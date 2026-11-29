@@ -1,11 +1,11 @@
 # Workbench: from meeting to pull request
 
-Status: step 1 (Meeting focus, projects, local ticket board). Plan: issues 1 to 8 of the repository.
+Status: step 1 (Meeting focus, projects, local ticket board) and step 2 (GitHub workspaces: part A library, part B in the app). Plan: issues 1 to 8 of the repository.
 
 Rules for every part:
 - The live meeting assistant is the core. Workbench code never sets `AppState::busy`, never calls `Store::send_state`, and never runs on the shared tokio runtime of `Services` (it has its own).
 - Workbench data lives in its own files under the data folder. The meeting format and the settings tables of the original app do not change.
-- Tickets are local drafts. Nothing here touches GitHub, git working copies or a CLI. (Step 2, part A below adds a read-only GitHub CLI wrapper as library code; the app does not call it yet, so this still holds for the running app.)
+- Tickets are local drafts. Nothing here writes to GitHub or changes a git working copy. Since step 2, part B the app reads from GitHub through the `gh` login of the person (read only, only after the person asked, see below).
 
 ## copilot-core `workbench`
 
@@ -64,9 +64,9 @@ While focus was switched on by hand and no session is open, a slim line under th
 
 `COPILOT_AUTOMATION` writes `probes` (x, y, width, height by name) next to `boardLayout`, so the hidden-desktop checks click the middle of what the app drew instead of fixed coordinates.
 
-## Step 2, part A: GitHub workspaces (no UI, not wired)
+## Step 2, part A: GitHub workspaces (library)
 
-Status: library code and tests only. Nothing in the app calls it yet, and no real `gh` is ever started by a test.
+Status: library code and tests. No real `gh` is ever started by a test. Part B below wires it into the app.
 
 ### copilot-core `workbench::workspaces`
 - `Workspace { id, kind: Personal | Organization | Owner, name, account, login }`; `account` is the signed-in GitHub account used, `login` the organization or owner. `WorkspaceStore::new(dir)`: `load`, `list` (Personal, id `personal`, always first and never stored), `get`, `exists`, `add`, `remove(id, &projects, &tickets)`. File `workspaces.json`. `remove` is refused for Personal and while a project or ticket uses the workspace. Entries that do not check out are reported and kept, as in `projects.json`.
@@ -83,4 +83,31 @@ Status: library code and tests only. Nothing in the app calls it yet, and no rea
 - Tests: `copilot-fake-gh` (crates/mock) answers from a JSON scenario (`FAKE_GH_SCENARIO`, or a file next to the program) and logs every call to `FAKE_GH_LOG` (arguments, whether `GH_TOKEN` was set, which scenario account it belongs to, never its value). It refuses any other command. `crates/mock/tests/gh.rs` drives `Gh` through it.
 
 ### Not done in part A
-No UI, no wiring into the app or into "Ask AI", no workspace picker, no GitHub Enterprise hosts, no writes to GitHub, no ETag-conditional requests (the ETag is returned only), no check against a real `gh`.
+No GitHub Enterprise hosts, no writes to GitHub, no ETag-conditional requests (the ETag is returned only), no check against a real `gh`.
+
+## Step 2, part B: GitHub workspaces in the app
+
+Read only. Nothing is written to GitHub: there is no new `gh` command, and no switch, refresh, login or logout. The structural guard of part A still holds (the app's `github.rs` starts no process).
+
+### Where `gh` comes from, and when it is called
+- Normally the program is the one `Gh::find()` finds. When `COPILOT_DATA_DIR` is set (every test and automated run) only `COPILOT_GH` is used, and without it GitHub is off, so a test cannot reach the real one (`github::locate`, tested).
+- The app calls `gh` only after the person asked: Connect or Refresh in Settings, opening "Add workspace", "Add from GitHub", or "Refresh access". Never at start, never by a timer, and never during Meeting focus: nothing starts then (the message is held), and a running call is cancelled when focus starts (the message "The GitHub request was stopped." is held like any other). One call runs at a time. Calls run on the workbench runtime and never set `busy`.
+- No token is in state, settings, logs, `state.json` or an error text. Only `workspaces.json` holds a login per used workspace (account and organization or owner).
+
+### Pages
+- **Settings, GitHub** (below "Board and Meeting focus"): not installed, not signed in ("Run gh auth login in a terminal, then choose Refresh." with Copy command), connecting, and the accounts (login, "Active in gh", "Ready" or what is wrong with its next step). One line says the app only reads, with the gh login, and stores no token.
+- **Workspace switcher** at the top of Board and Projects: a select (Personal first, "Personal (this PC only)"), one line "Organization acme-tools, as alice", "Add workspace" and, outside Personal, "Remove workspace" (confirm; refused while projects or tickets use it, in the store's words). The choice is `activeWorkspace` in `workbench-settings.json` (optional; old files are Personal). Board, filter, counts, projects, Create tickets and the sidebar count use the active workspace only. Switching and adding never touch the active account of gh; adding switches to the new workspace.
+- **Add workspace** (switcher area and Settings): per account, organizations with the role in them (Owner or Member), owners that shared repositories, and the own account; those already added say "Added".
+- **Projects in a GitHub workspace**: "Add from GitHub" lists the repositories of that owner (search field, Private or Public and the role as text, at most 3 pages of 100 with the line "More repositories exist than the N read here"). Choosing adds them as `owner/name` and ties a clone found by the folder search. "Refresh access" reads the access again. Each repository row shows its cached role, visibility and the time it was read: Read "You can read this repository. Changes will need a fork.", Triage "You can move tickets, not push.", no access "Your account cannot see this repository.", Public "Public: its pull requests will be visible to everyone." The role is cached in `projects.json` (`access: {role, public, checkedAt}`), shown only, never a permission: GitHub decides. The board repository field shows, after a refresh, private, public ("Public. Tickets shared there would be visible to everyone.") or no access.
+- **Saved meeting**: a labelled select "Workspace" (shown once there is more than Personal) in the Create tickets row, stored in `meeting-workspaces.json`, with the line that the meeting itself stays on this PC. Project choices and Create tickets follow it; tickets get the workspace of their meeting. Changing it when tickets from that meeting exist asks first and does not move them.
+- **Ask AI** (History) without a chosen meeting sends only the meetings of the active workspace (still at most 8, same order). With nothing assigned and Personal active the request is exactly the one of before. Outside Personal a small line says which workspace Ask AI uses. A chosen meeting is always just that one.
+- **Errors**: every `GhError` shows its sentence and next step next to the action (Settings, Add workspace, repository list, Refresh) and as a message. GitHub's own message for a restriction is plain text, at most 300 characters.
+
+### Automation (`COPILOT_AUTOMATION`)
+Commands: `gh-connect`, `workspace <name|personal>`, `open-add-workspace [account]`, `close-add-workspace`, `add-workspace <org|owner> <login> <account>`, `remove-workspace <name>`, `repositories-open`, `repositories-close`, `add-github owner/name,...`, `refresh-access`, `meeting-workspace <name>[;confirmed]` (first meeting). `state.json` adds `workspaces`, `activeWorkspace`, `workspaceLine`, `openCount`, `allTicketCount`, `ticketWorkspaces`, `allProjects`, `meetingWorkspaces`, `askScope` and `github` (program found, connection, status text, accounts, running work, errors by place, the Add workspace panel, the repository list, board checks). It never holds a token.
+
+### Tests
+Unit tests: `github::tests` (the rule for the program, bounded messages, candidates, rows, texts), `workbench::tests` (workspaces keep board, projects and counts apart and the choice survives a restart; removal; meeting workspace and ticket workspace; roles cached and a clone tied; Ask AI scope), core tests for the new fields. The fake (`copilot-fake-gh --dump-scenario <standard|workbench|not_signed_in|restricted|slow>`) gives the scenarios. `e2e/hidden_desktop_github.py` runs the app on the hidden desktop against the fake and the mock.
+
+### Not done in part B
+No GitHub writes of any kind (issues, pull requests, board sync). No GitHub Enterprise. No ETag requests. No moving of tickets or meetings between workspaces. No check against the real `gh` or GitHub. Roles of repositories are read per refresh only. The stills S26 to S29 are states in `shots.rs` and were not rendered or looked at; the scroll of S27 and S28 is a first guess.

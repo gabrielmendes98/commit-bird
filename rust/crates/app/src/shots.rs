@@ -35,6 +35,8 @@ pub fn scroll_for(id: &str) -> f32 {
     match id {
         "S11" => 1150.,
         "S25" => 430.,
+        "S27" => 360.,
+        "S28" => 3400.,
         _ => 0.,
     }
 }
@@ -218,6 +220,54 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.workbench.focus = true;
             ShotWindow::Workspace
         }
+        "S26" => {
+            s.page = Page::Board;
+            s.workbench = organization();
+            ShotWindow::Workspace
+        }
+        "S27" => {
+            use crate::github::{RepoPanel, RepoRow};
+            use copilot_core::workbench::RepositoryRole::*;
+            s.page = Page::Projects;
+            s.workbench = organization();
+            let row = |name: &str, public: bool, role| RepoRow { full_name: format!("acme-tools/{name}"), public: Some(public), role };
+            s.workbench.github.list = Some(RepoPanel {
+                project: "p1".into(),
+                rows: vec![row("checkout-api", false, Admin), row("checkout-board", false, Write), row("handbook", false, Read), row("help-center", false, Triage), row("oss-site", true, Read), row("storefront-web", false, Write)],
+                more: true,
+                loading: false,
+            });
+            ShotWindow::Workspace
+        }
+        "S28" => {
+            use crate::github::{AccountView, Connection, GhError};
+            s.page = Page::Settings;
+            s.workbench = organization();
+            s.workbench.github.program = true;
+            s.workbench.github.connection = Connection::Connected(vec![
+                AccountView { login: "alice".into(), active: true, ready: Some(Ok(())) },
+                AccountView { login: "alice-work".into(), active: false, ready: Some(Err(GhError::Expired)) },
+            ]);
+            ShotWindow::Workspace
+        }
+        "S29" => {
+            use crate::github::{AddPanel, Candidates, OrgChoice};
+            use copilot_core::workbench::OrganizationRole;
+            s.page = Page::Board;
+            s.workbench = organization();
+            s.workbench.github.program = true;
+            s.workbench.github.add = Some(AddPanel {
+                accounts: vec!["alice".into(), "alice-work".into()],
+                account: "alice".into(),
+                candidates: Some(Candidates {
+                    account: "alice".into(),
+                    organizations: vec![OrgChoice { login: "acme-tools".into(), role: OrganizationRole::Owner }, OrgChoice { login: "globex".into(), role: OrganizationRole::Member }],
+                    owners: vec!["octo-labs".into()],
+                }),
+                loading: false,
+            });
+            ShotWindow::Workspace
+        }
         "S25" => {
             s.page = Page::History;
             s.meetings = meetings();
@@ -292,6 +342,36 @@ fn meetings() -> Vec<MeetingItem> {
 
 const NOTES: &str = "## Decisions\n- The 2.4 release stays paused until the payment retries pass in staging.\n- Support gets a short timeline of the incident.\n\n## Action items\n- Priya: retry fix by Thursday.\n- Marco: incident timeline with support.";
 
+/// The same board in the organization workspace `acme-tools` (account alice), with the
+/// access of each repository as the last refresh said it.
+fn organization() -> crate::workbench::WorkbenchState {
+    use copilot_core::workbench::{RepositoryAccess, Workspace, WorkspaceKind};
+    use std::sync::Arc;
+    let mut w = workbench();
+    let acme = Workspace { id: "w1".into(), kind: WorkspaceKind::Organization, name: "acme-tools".into(), account: Some("alice".into()), login: Some("acme-tools".into()) };
+    let roles = [("storefront-web", "write", false), ("checkout-api", "admin", false), ("payments-sdk", "read", true), ("help-center", "triage", false)];
+    let projects: Vec<_> = w
+        .projects
+        .iter()
+        .cloned()
+        .map(|mut p| {
+            p.workspace = acme.id.clone();
+            for r in &mut p.repositories {
+                r.github = r.github.as_ref().map(|g| g.replace("example/", "acme-tools/"));
+                r.access = roles.iter().find(|(name, ..)| *name == r.id).map(|(_, role, public)| RepositoryAccess { role: role.to_string(), public: Some(*public), checked_at: 1_764_230_400_000 });
+            }
+            p.board_repository = p.board_repository.map(|b| b.replace("example/", "acme-tools/"));
+            p
+        })
+        .collect();
+    let tickets: Vec<_> = w.tickets.iter().cloned().map(|mut t| (t.workspace = acme.id.clone(), t).1).collect();
+    w.workspaces = Arc::new(vec![Workspace::personal(), acme.clone()]);
+    w.active_workspace = acme.id;
+    (w.projects, w.tickets) = (Arc::new(projects.clone()), Arc::new(tickets.clone()));
+    (w.all_projects, w.all_tickets) = (Arc::new(projects), Arc::new(tickets));
+    w
+}
+
 /// Two projects and eight tickets, for the stills of the WORK pages.
 fn workbench() -> crate::workbench::WorkbenchState {
     use copilot_core::workbench::{Approval, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus};
@@ -302,6 +382,7 @@ fn workbench() -> crate::workbench::WorkbenchState {
         github: github.map(Into::into),
         path: path.map(Into::into),
         default_branch: None,
+        access: None,
     };
     let project = |id: &str, name: &str, repositories: Vec<Repository>, board: Option<&str>| Project {
         id: id.into(),
@@ -360,6 +441,8 @@ fn workbench() -> crate::workbench::WorkbenchState {
     ];
     let ready = projects.iter().flat_map(|p| p.repositories.iter()).map(|r| (r.id.clone(), r.path.is_some())).collect();
     crate::workbench::WorkbenchState {
+        all_tickets: Arc::new(tickets.clone()),
+        all_projects: Arc::new(projects.clone()),
         tickets: Arc::new(tickets),
         projects: Arc::new(projects),
         ready: Arc::new(ready),
@@ -423,6 +506,17 @@ mod tests {
         let (meeting, ..) = open_meeting_for("S25").unwrap();
         assert!(history.page == Page::History && history.meetings.iter().any(|m| m.id == meeting));
         assert!(history.workbench.meeting_count(meeting) > 0);
+        // The GitHub stills: which workspace is active, roles as text, accounts, the panel.
+        let org = state("S26");
+        assert!(org.page == Page::Board && !org.workbench.is_personal());
+        assert_eq!(crate::github::workspace_line(&org.workbench.active()), "Organization acme-tools, as alice");
+        assert_eq!(org.workbench.tickets.len(), 8);
+        let list = state("S27").workbench.github.list.clone().unwrap();
+        assert!(list.more && list.rows.iter().any(|r| r.public == Some(true)) && org.workbench.project(&list.project).is_some());
+        let accounts = state("S28");
+        assert!(matches!(&accounts.workbench.github.connection, crate::github::Connection::Connected(a) if a.len() == 2 && a[1].ready.as_ref().is_some_and(|r| r.is_err())));
+        let add = state("S29").workbench.github.add.unwrap();
+        assert_eq!(add.candidates.unwrap().owners, ["octo-labs"]);
         // No em dashes in the new sample texts.
         assert!(!format!("{:?} {NOTES}", board.workbench).contains(['\u{2014}', '\u{2013}']));
     }

@@ -303,7 +303,20 @@ pub fn allowed(role: RepositoryRole) -> Allowed {
 }
 
 impl RepositoryRole {
-    fn from_name(name: &str) -> Option<Self> {
+    /// The standard lower-case name, as GitHub says it and as it is cached.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Read => "read",
+            Self::Triage => "triage",
+            Self::Write => "write",
+            Self::Maintain => "maintain",
+            Self::Admin => "admin",
+        }
+    }
+
+    /// The role of a standard name (`write` and `push` alike), if it is one.
+    pub fn from_name(name: &str) -> Option<Self> {
         match name.to_ascii_lowercase().as_str() {
             "admin" => Some(Self::Admin),
             "maintain" => Some(Self::Maintain),
@@ -430,6 +443,11 @@ impl MeetingWorkspaces {
     }
 
     /// The workspace id of a meeting; Personal when it is not listed.
+    /// Every meeting that is not Personal, with its workspace.
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.map.iter().map(|(meeting, workspace)| (meeting.as_str(), workspace.as_str()))
+    }
+
     pub fn workspace_of(&self, meeting_id: &str) -> &str {
         self.map
             .iter()

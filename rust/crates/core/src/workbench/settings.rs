@@ -27,6 +27,10 @@ pub struct WorkbenchSettings {
     pub focus_hotkey: String,
     /// Folders searched for repositories.
     pub repo_folders: Vec<PathBuf>,
+    /// The workspace the Board and Projects show: `personal` or the id of a workspace.
+    /// Missing in older files, which means Personal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_workspace: Option<String>,
 }
 
 impl Default for WorkbenchSettings {
@@ -34,6 +38,7 @@ impl Default for WorkbenchSettings {
         Self {
             focus_hotkey: FOCUS_HOTKEY_DEFAULT.into(),
             repo_folders: Vec::new(),
+            active_workspace: None,
         }
     }
 }
@@ -173,9 +178,15 @@ impl WorkbenchSettings {
                 "Choose at most {REPO_FOLDERS_MAX} repository folders."
             ));
         }
+        let active_workspace = match self.active_workspace.as_deref().map(str::trim) {
+            None | Some("") | Some(super::PERSONAL_WORKSPACE) => None,
+            Some(id) if super::is_id(id) => Some(id.to_string()),
+            Some(_) => return Err("The workspace is not valid.".into()),
+        };
         Ok(WorkbenchSettings {
             focus_hotkey,
             repo_folders,
+            active_workspace,
         })
     }
 
@@ -209,6 +220,7 @@ mod tests {
         WorkbenchSettings {
             focus_hotkey: hotkey.into(),
             repo_folders: Vec::new(),
+            active_workspace: None,
         }
     }
 
@@ -386,6 +398,7 @@ mod tests {
         let wanted = WorkbenchSettings {
             focus_hotkey: " Alt+Shift+J ".into(),
             repo_folders: vec![absolute("code")],
+            active_workspace: None,
         };
         let stored = wanted.save(dir.path(), &Env::new()).unwrap();
         assert_eq!(stored.focus_hotkey, "Alt+Shift+J");
@@ -398,6 +411,32 @@ mod tests {
             WorkbenchSettings::load(dir.path()).unwrap().focus_hotkey,
             ""
         );
+    }
+
+    #[test]
+    fn the_active_workspace_is_optional_and_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        // An older file has no such field.
+        fs::write(
+            dir.path().join("workbench-settings.json"),
+            r#"{"focusHotkey":"Alt+Shift+J","repoFolders":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(WorkbenchSettings::load(dir.path()).unwrap().active_workspace, None);
+        let id = super::super::new_id();
+        let mut chosen = settings("Alt+Shift+J");
+        chosen.active_workspace = Some(id.clone());
+        let stored = chosen.save(dir.path(), &Env::new()).unwrap();
+        assert_eq!(WorkbenchSettings::load(dir.path()).unwrap().active_workspace, Some(id));
+        // Personal is stored as nothing, and the field leaves the file.
+        let mut personal = stored.clone();
+        personal.active_workspace = Some("personal".into());
+        assert_eq!(personal.save(dir.path(), &Env::new()).unwrap().active_workspace, None);
+        let text = fs::read_to_string(dir.path().join("workbench-settings.json")).unwrap();
+        assert!(!text.contains("activeWorkspace"));
+        let mut bad = stored;
+        bad.active_workspace = Some("../x".into());
+        assert!(bad.save(dir.path(), &Env::new()).is_err());
     }
 
     #[test]

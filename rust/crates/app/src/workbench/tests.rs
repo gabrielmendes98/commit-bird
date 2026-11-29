@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use copilot_core::workbench::{RepoPurpose, TicketRepository, is_id, new_id};
+use crate::github::RepoRow;
 
 struct TempDir(PathBuf);
 
@@ -114,7 +115,7 @@ fn focus_leaves_the_work_pages_and_nothing_else() {
         s.page = page;
         assert!(sync_focus(&mut s).is_none(), "nothing changed");
         s.listening = true;
-        assert_eq!(sync_focus(&mut s), Some(FocusChange { closed_page: page != after, summary: None }));
+        assert_eq!(sync_focus(&mut s), Some(FocusChange { started: true, closed_page: page != after, summary: None }));
         assert_eq!(s.page, after);
         assert!(sync_focus(&mut s).is_none(), "reported once");
         // It does not come back by itself.
@@ -184,7 +185,7 @@ fn the_main_settings_refuse_the_focus_shortcut_and_the_other_way_round() {
     let dir = TempDir::new();
     let store = store_with(&dir);
     let main = |hotkey: &str| Env::from_iter([("HOTKEY".to_string(), hotkey.to_string())]);
-    let focus = |hotkey: &str| Some(WorkbenchSettings { focus_hotkey: hotkey.into(), repo_folders: Vec::new() });
+    let focus = |hotkey: &str| Some(WorkbenchSettings { focus_hotkey: hotkey.into(), repo_folders: Vec::new(), active_workspace: None });
     // Only main settings: the focus shortcut in use is taken, in any spelling.
     assert_eq!(store.check_workbench_settings(None, &main("Alt+Shift+K")), Ok(None));
     for hotkey in ["Alt+Shift+M", "shift+alt+m", " Alt+Shift+M "] {
@@ -601,7 +602,7 @@ fn no_workbench_action_changes_the_meeting_assistant() {
 /// assistant's working flag, its overlay, its runtime or its provider.
 #[test]
 fn workbench_sources_never_name_the_assistants_flag_overlay_or_runtime() {
-    let sources = [("workbench.rs", include_str!("../workbench.rs")), ("board.rs", include_str!("../ui/board.rs")), ("projects.rs", include_str!("../ui/projects.rs"))];
+    let sources = [("workbench.rs", include_str!("../workbench.rs")), ("board.rs", include_str!("../ui/board.rs")), ("projects.rs", include_str!("../ui/projects.rs")), ("github.rs", include_str!("../github.rs")), ("ui/github.rs", include_str!("../ui/github.rs"))];
     for (name, source) in sources {
         for needle in ["busy", "send_state", "overlay", "Overlay", "Status::Err", "svc()", "services.runtime", "s.runtime", "chat_cancel", "reset_provider", "dispose", "s.provider", "services.provider"] {
             assert!(!source.contains(needle), "{name} contains {needle}");
@@ -618,8 +619,190 @@ fn titles_from_an_ai_become_one_plain_line() {
 
 #[test]
 fn the_workbench_pages_have_no_em_dashes() {
-    let sources = [include_str!("../workbench.rs"), include_str!("../ui/board.rs"), include_str!("../ui/projects.rs"), include_str!("../ui/kit.rs")];
+    let sources = [include_str!("../workbench.rs"), include_str!("../ui/board.rs"), include_str!("../ui/projects.rs"), include_str!("../ui/kit.rs"), include_str!("../github.rs"), include_str!("../ui/github.rs")];
     for source in sources {
         assert!(!source.contains(['\u{2014}', '\u{2013}']));
     }
+}
+
+// ---------- workspaces (step 2, part B) ----------
+
+fn add_org(w: &mut WorkbenchServices, s: &mut WorkbenchState, login: &str, account: &str) -> String {
+    w.perform(s, &env(), &WorkbenchAction::AddWorkspace { kind: WorkspaceKind::Organization, account: account.into(), login: login.into() }).unwrap();
+    s.active_workspace.clone()
+}
+
+fn select(w: &mut WorkbenchServices, s: &mut WorkbenchState, id: &str) {
+    w.perform(s, &env(), &WorkbenchAction::SelectWorkspace(id.into())).unwrap();
+}
+
+#[test]
+fn a_workspace_has_its_own_board_projects_and_count_and_the_choice_is_kept() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &["One", "Two"]);
+    assert!(s.is_personal() && s.workspaces.len() == 1);
+    assert_eq!((s.open_count(), s.projects.len()), (2, 1));
+    let acme = add_org(&mut w, &mut s, "acme", "alice");
+    // Adding switches to it; nothing of Personal shows here.
+    assert!(!s.is_personal() && s.active().name == "acme");
+    assert_eq!((s.tickets.len(), s.projects.len(), s.open_count(), s.all_tickets.len()), (0, 0, 0, 2));
+    // A project made here is here only, and a filter of the other workspace is gone.
+    s.filter = Filter::Project("x".into());
+    w.perform(&mut s, &env(), &WorkbenchAction::CreateProject("Acme app".into())).unwrap();
+    assert_eq!((s.projects[0].workspace.as_str(), s.filter.clone()), (acme.as_str(), Filter::All));
+    assert_eq!(s.all_projects.len(), 2);
+    // Back to Personal: its own project and count again.
+    select(&mut w, &mut s, "personal");
+    assert!(s.is_personal());
+    assert_eq!((s.open_count(), s.projects.len(), s.projects[0].name.as_str()), (2, 1, "Checkout"));
+    // Restart: the choice stays, and an old data folder without it is Personal.
+    select(&mut w, &mut s, &acme);
+    let mut again = WorkbenchState::default();
+    let reopened = services(&dir, &mut again);
+    assert_eq!((again.active_workspace.as_str(), again.projects.len()), (acme.as_str(), 1));
+    drop(reopened);
+    let fresh = TempDir::new();
+    let mut none = WorkbenchState::default();
+    let _ = services(&fresh, &mut none);
+    assert!(none.is_personal() && none.workspaces.len() == 1);
+}
+
+#[test]
+fn a_workspace_in_use_cannot_be_removed_and_removing_one_returns_to_personal() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let mut w = services(&dir, &mut s);
+    let acme = add_org(&mut w, &mut s, "acme", "alice");
+    w.perform(&mut s, &env(), &WorkbenchAction::CreateProject("Acme app".into())).unwrap();
+    let refused = w.perform(&mut s, &env(), &WorkbenchAction::RemoveWorkspace(acme.clone())).unwrap_err();
+    assert!(refused.contains("still used by 1 project(s)"), "{refused}");
+    assert!(w.perform(&mut s, &env(), &WorkbenchAction::RemoveWorkspace("personal".into())).is_err());
+    let project = s.projects[0].id.clone();
+    w.perform(&mut s, &env(), &WorkbenchAction::RemoveProject(project)).unwrap();
+    // A meeting of the workspace goes back to Personal with it.
+    let m = new_id();
+    w.meeting_workspaces.set(&m, &acme, &w.workspaces).unwrap();
+    w.perform(&mut s, &env(), &WorkbenchAction::RemoveWorkspace(acme)).unwrap();
+    assert!(s.is_personal() && s.workspaces.len() == 1);
+    assert_eq!(w.meeting_workspaces.workspace_of(&m), "personal");
+    assert!(w.settings.active_workspace.is_none());
+}
+
+#[test]
+fn a_meeting_creates_tickets_in_its_own_workspace_and_changing_it_asks_when_tickets_exist() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &["One"]);
+    let personal_project = s.projects[0].id.clone();
+    let acme = add_org(&mut w, &mut s, "acme", "alice");
+    w.perform(&mut s, &env(), &WorkbenchAction::CreateProject("Acme app".into())).unwrap();
+    let acme_project = s.projects[0].id.clone();
+    let m = meeting();
+    assert_eq!(s.projects_in(&acme).len(), 1);
+    let set = |w: &mut WorkbenchServices, s: &mut WorkbenchState, to: &str, confirmed| w.perform(s, &env(), &WorkbenchAction::SetMeetingWorkspace { meeting: m.id.clone(), workspace: to.into(), confirmed });
+    assert!(set(&mut w, &mut s, &acme, false).is_ok());
+    assert_eq!(s.meeting_workspace(&m.id), acme);
+    // A project of another workspace is refused, one of its own is used.
+    let refused = w.begin_tickets(&mut s, false, &env(), &m, Some(&personal_project), false).err().unwrap();
+    assert!(refused.contains("not in the workspace of this meeting"), "{refused}");
+    let job = w.begin_tickets(&mut s, false, &env(), &m, Some(&acme_project), false).unwrap().unwrap();
+    w.finish_tickets(&mut s, &job.meeting, job.project.as_deref(), false, Ok(vec![draft("In the organization", &[])]));
+    assert_eq!((s.tickets.len(), s.tickets[0].workspace.as_str()), (1, acme.as_str()));
+    // Without a project the tickets still go to the meeting's workspace.
+    let other = meeting();
+    w.perform(&mut s, &env(), &WorkbenchAction::SetMeetingWorkspace { meeting: other.id.clone(), workspace: acme.clone(), confirmed: false }).unwrap();
+    w.finish_tickets(&mut s, &at(&other), None, false, Ok(vec![draft("No project", &[])]));
+    assert!(s.tickets.iter().any(|t| t.title == "No project" && t.workspace == acme));
+    // Changing the workspace of a meeting with tickets asks; the tickets stay.
+    let asked = set(&mut w, &mut s, "personal", false).unwrap_err();
+    assert!(asked.contains("already has 1 ticket") && asked.contains("stay where they are"), "{asked}");
+    assert_eq!(s.meeting_workspace(&m.id), acme);
+    set(&mut w, &mut s, "personal", true).unwrap();
+    assert_eq!(s.meeting_workspace(&m.id), "personal");
+    assert!(s.all_tickets.iter().any(|t| t.title == "In the organization" && t.workspace == acme));
+    // A workspace that does not exist is refused.
+    assert!(set(&mut w, &mut s, &new_id(), true).is_err());
+}
+
+#[test]
+fn repositories_from_github_keep_their_role_tie_a_clone_and_are_added_once() {
+    use copilot_core::workbench::RepositoryRole;
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let mut w = services(&dir, &mut s);
+    add_org(&mut w, &mut s, "acme", "alice");
+    w.perform(&mut s, &env(), &WorkbenchAction::CreateProject("Acme app".into())).unwrap();
+    let project = s.projects[0].id.clone();
+    let clone = clone_of(&dir, "api", "https://github.com/acme/api.git");
+    let found = vec![FoundRepository { name: "api".into(), path: clone.clone(), github: Some("ACME/api".into()), branch: Some("main".into()) }];
+    let rows = vec![
+        RepoRow { full_name: "acme/api".into(), public: Some(false), role: RepositoryRole::Admin },
+        RepoRow { full_name: "acme/oss-site".into(), public: Some(true), role: RepositoryRole::Read },
+    ];
+    let add = WorkbenchAction::AddGithub { project: project.clone(), rows: rows.clone(), found };
+    w.perform(&mut s, &env(), &add).unwrap();
+    let [api, site] = &s.projects[0].repositories[..] else { panic!("two repositories") };
+    assert_eq!((api.github.as_deref(), api.path.as_ref(), api.readiness()), (Some("acme/api"), Some(&clone), Readiness::Ready));
+    assert_eq!(api.access.as_ref().map(|a| (a.role.as_str(), a.public)), Some(("admin", Some(false))));
+    assert!(site.path.is_none() && site.access.as_ref().is_some_and(|a| a.role == "read" && a.public == Some(true) && a.checked_at > 0));
+    // The same again adds nothing.
+    assert!(w.perform(&mut s, &env(), &add).unwrap_err().contains("already in this project"));
+    // A refresh updates the cached role and its time, and leaves the others alone.
+    let before = s.projects[0].repositories[1].access.clone();
+    let mut access = BTreeMap::new();
+    access.insert("acme/api".to_string(), RepoRow { full_name: "acme/api".into(), public: Some(false), role: RepositoryRole::Triage });
+    w.keep_access(&mut s, &project, &access).unwrap();
+    assert_eq!(s.projects[0].repositories[0].access.as_ref().unwrap().role, "triage");
+    assert_eq!(s.projects[0].repositories[1].access, before);
+    // A reload from disk has the cache.
+    let mut again = WorkbenchState::default();
+    let _ = services(&dir, &mut again);
+    assert_eq!(again.projects[0].repositories[0].access.as_ref().unwrap().role, "triage");
+}
+
+#[test]
+fn ask_ai_only_sees_the_meetings_of_the_active_workspace() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let mut w = services(&dir, &mut s);
+    let (a, b) = (new_id(), new_id());
+    // Nothing assigned and Personal active: every meeting, as before.
+    let all = w.ask_scope();
+    assert!(all(&a) && all(&b));
+    let acme = add_org(&mut w, &mut s, "acme", "alice");
+    w.meeting_workspaces.set(&a, &acme, &w.workspaces).unwrap();
+    let in_acme = w.ask_scope();
+    assert!(in_acme(&a) && !in_acme(&b));
+    select(&mut w, &mut s, "personal");
+    let in_personal = w.ask_scope();
+    assert!(!in_personal(&a) && in_personal(&b));
+}
+
+#[test]
+fn the_real_cli_cannot_be_reached_from_the_services_of_a_test_or_a_data_folder() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let w = services(&dir, &mut s);
+    // The services start with no program; only the store sets one, by the rule of `github::locate`.
+    assert!(w.gh_program.is_none() && !s.github.program);
+    assert_eq!(github::locate(true, None, || panic!("looked for the real gh")), None);
+}
+
+#[test]
+fn ask_ai_reads_at_most_eight_meetings_of_its_scope_in_the_order_given() {
+    let listed: Vec<String> = (0..12).map(|i| format!("m{i}")).collect();
+    fn id(m: &String) -> &str {
+        m.as_str()
+    }
+    // No scope: the first eight, as before.
+    let all = ask_pick(listed.clone(), id, None);
+    assert_eq!(all, &listed[..8]);
+    // The scope comes before the cap: odd ones are in another workspace.
+    let even = |m: &str| m[1..].parse::<u32>().unwrap() % 2 == 0;
+    let picked = ask_pick(listed.clone(), id, Some(&even));
+    assert_eq!(picked, ["m0", "m2", "m4", "m6", "m8", "m10"]);
+    // Many in scope: still eight, still in order.
+    let most = |m: &str| m != "m1";
+    assert_eq!(ask_pick(listed, id, Some(&most)), ["m0", "m2", "m3", "m4", "m5", "m6", "m7", "m8"]);
 }

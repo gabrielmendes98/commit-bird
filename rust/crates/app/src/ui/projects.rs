@@ -13,6 +13,7 @@ use crate::model::AppState;
 use crate::theme as t;
 use crate::ui::board::empty_box;
 use crate::ui::fields;
+use crate::ui::github as github_ui;
 use crate::ui::kit;
 use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
@@ -203,7 +204,8 @@ pub fn projects_page(view: &mut WorkspaceView, state: &AppState, cx: &mut Contex
         _ => new_project(view, w, &entity, cx),
     };
     div()
-        .child(div().mb(px(30.)).child(kit::h1("Projects")).child(kit::subtitle("Group the repositories your tickets change or read.")))
+        .child(div().mb(px(18.)).child(kit::h1("Projects")).child(kit::subtitle("Group the repositories your tickets change or read.")))
+        .child(github_ui::switcher_bar(view, state, cx))
         .child(
             div()
                 .flex()
@@ -307,7 +309,8 @@ fn project_editor(view: &WorkspaceView, project: &Project, w: &WorkbenchState, e
                     .flex_1()
                     .min_w_0()
                     .child(div().text_size(px(12.)).font_weight(FontWeight(550.)).truncate().child(one_line(&r.name)))
-                    .child(div().mt(px(5.)).text_size(px(11.)).text_color(t::muted()).truncate().child(repository_about(r))),
+                    .child(div().mt(px(5.)).text_size(px(11.)).text_color(t::muted()).truncate().child(repository_about(r)))
+                    .children(github_ui::access_lines(r).into_iter().map(|line| div().mt(px(3.)).text_size(px(11.)).line_height(relative(1.45)).text_color(t::muted()).child(line))),
             )
             .when(w.is_ready(r) == Some(false), |d| {
                 d.child(kit::secondary_button(
@@ -384,6 +387,7 @@ fn project_editor(view: &WorkspaceView, project: &Project, w: &WorkbenchState, e
                     .mt(px(17.)),
                 ),
         )
+        .children(github_ui::repositories_card(view, state, project, entity, cx))
         .child(
             kit::field(
                 "Board repository, optional",
@@ -395,6 +399,7 @@ fn project_editor(view: &WorkspaceView, project: &Project, w: &WorkbenchState, e
                     .when(board_dirty, |d| d.child(kit::secondary_button("save-board-repository", "Save", None, false, Box::new(move |_, _, cx| e_board.update(cx, save_board))))),
             )
             .child(kit::small_hint("Tickets will be shared there later. Use a private repository."))
+            .children(w.github.board.get(&project.id).map(|check| div().id("board-check").mt(px(6.)).text_size(px(11.)).line_height(relative(1.5)).text_color(if *check == crate::github::BoardCheck::Public { t::warning_text() } else { t::muted() }).child(crate::github::board_text(check))))
             .mb(px(20.)),
         )
         .child(div().border_t_1().border_color(t::line()).py(px(14.)).child(kit::danger_button("remove-project", "Remove project", false, state.stealth, remove)))
@@ -468,7 +473,7 @@ impl WorkbenchForm {
     }
 
     pub fn input(&self, cx: &App) -> WorkbenchSettings {
-        WorkbenchSettings { focus_hotkey: fields::input_value(&self.hotkey, cx), repo_folders: self.folders.clone() }
+        WorkbenchSettings { focus_hotkey: fields::input_value(&self.hotkey, cx), repo_folders: self.folders.clone(), active_workspace: None }
     }
 
     /// Folders added on the Projects page are saved at once.

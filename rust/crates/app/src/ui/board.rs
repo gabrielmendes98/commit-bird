@@ -156,6 +156,15 @@ fn filter_options(w: &WorkbenchState) -> Vec<Opt> {
     options
 }
 
+/// "No project" and the projects of the workspace of the saved meeting that is open (the
+/// active workspace without one), and the project chosen by default there.
+fn meeting_project_options(v: &WorkspaceView, w: &WorkbenchState) -> (Vec<Opt>, String) {
+    let workspace = v.page_state.selected_meeting.as_deref().map(|m| w.meeting_workspace(m)).unwrap_or_else(|| w.active().id);
+    let mut options = vec![Opt::new(NO_PROJECT, "No project")];
+    options.extend(w.projects_in(&workspace).into_iter().map(|p| Opt::new(p.id.clone(), one_line(&p.name))));
+    (options, w.default_project_in(&workspace).unwrap_or_default())
+}
+
 fn known(w: &WorkbenchState, project: &str) -> String {
     if w.project(project).is_some() { project.to_string() } else { NO_PROJECT.into() }
 }
@@ -186,8 +195,9 @@ fn fill(v: &mut WorkspaceView, ticket: &Ticket, w: &WorkbenchState, window: &mut
 pub fn reload(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     let w = v.store.read(cx).state.workbench.clone();
     fields::set_select(&v.board.filter, Some(filter_options(&w)), &filter_value(&w.filter), window, cx);
-    let chosen = known(&w, &fields::select_value(&v.board.meeting_project, cx));
-    fields::set_select(&v.board.meeting_project, Some(project_options(&w)), &chosen, window, cx);
+    let (options, default) = meeting_project_options(v, &w);
+    let chosen = Some(fields::select_value(&v.board.meeting_project, cx)).filter(|c| options.iter().any(|o| o.value.as_ref() == c.as_str())).unwrap_or(default);
+    fields::set_select(&v.board.meeting_project, Some(options), &chosen, window, cx);
     let Some((id, revision)) = v.board.form.as_ref().map(|f| (f.id.clone(), f.revision)) else { return cx.notify() };
     match w.tickets.iter().find(|t| t.id == id) {
         None => v.board.form = None,
@@ -204,7 +214,8 @@ pub fn reload(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<Works
 /// The default project for the meeting that was just opened.
 pub fn meeting_opened(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     let w = v.store.read(cx).state.workbench.clone();
-    fields::set_select(&v.board.meeting_project, Some(project_options(&w)), &w.default_project().unwrap_or_default(), window, cx);
+    let (options, default) = meeting_project_options(v, &w);
+    fields::set_select(&v.board.meeting_project, Some(options), &default, window, cx);
 }
 
 /// Opening Board shows the columns, unless the open ticket has unsaved changes.
@@ -322,6 +333,8 @@ pub fn board_page(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<W
         .gap(px(20.))
         .child(div().flex_1().min_w_0().child(kit::h1("Board")).child(kit::subtitle("Draft tickets from your meetings. Approve a ticket before its work starts.")))
         .when(!w.tickets.is_empty(), |d| d.child(div().w(px(200.)).flex_none().child(fields::select_el(&view.board.filter))));
+    let header = header.mb(px(18.));
+    let header = div().child(header).child(crate::ui::github::switcher_bar(view, state, cx));
     if w.tickets.is_empty() {
         return div().child(header).child(empty_board(&view.store));
     }
@@ -720,6 +733,7 @@ pub fn create_tickets_row(view: &WorkspaceView, state: &AppState, meeting: &str)
     let blocked = state.focus_active() || w.working.is_some();
     let existing = w.meeting_count(meeting);
     let select = view.board.meeting_project.clone();
+    let meeting_id = meeting.to_string();
     let meeting = meeting.to_string();
     let create = move |again: bool, cx: &mut App| {
         let project = Some(fields::select_value(&select, cx)).filter(|id| id != NO_PROJECT);
@@ -738,19 +752,27 @@ pub fn create_tickets_row(view: &WorkspaceView, state: &AppState, meeting: &str)
     } else {
         "Create tickets"
     };
+    // The meeting's own workspace decides which projects it can use.
+    let many = w.workspaces.len() > 1;
+    let has_projects = !w.projects_in(&w.meeting_workspace(&meeting_id)).is_empty();
     div()
         .mt(px(18.))
         .pt(px(18.))
         .border_t_1()
         .border_color(t::line())
-        .flex()
-        .items_end()
-        .gap(px(14.))
-        .when(!working_here && !w.projects.is_empty(), |d| {
-            d.child(kit::field("Project for tickets", fields::select_el(&view.board.meeting_project)).w(px(240.)).flex_none().relative().child(probe("ticketsProject")))
-        })
-        .child(kit::secondary_button("create-tickets", label, None, blocked, click).relative().child(probe("createTickets")))
-        .when(working_here, |d| d.child(kit::text_button("stop-tickets", "Stop", None, false, act(&view.store, WorkbenchAction::CancelTickets))))
+        .child(
+            div()
+                .flex()
+                .items_end()
+                .gap(px(14.))
+                .when(many && !working_here, |d| d.child(kit::field("Workspace", fields::select_el(&view.github.meeting_workspace)).w(px(240.)).flex_none().relative().child(probe("meetingWorkspace"))))
+                .when(!working_here && has_projects, |d| {
+                    d.child(kit::field("Project for tickets", fields::select_el(&view.board.meeting_project)).w(px(240.)).flex_none().relative().child(probe("ticketsProject")))
+                })
+                .child(kit::secondary_button("create-tickets", label, None, blocked, click).relative().child(probe("createTickets")))
+                .when(working_here, |d| d.child(kit::text_button("stop-tickets", "Stop", None, false, act(&view.store, WorkbenchAction::CancelTickets)))),
+        )
+        .when(many, |d| d.child(kit::small_hint("The workspace says where the tickets of this meeting go. The meeting itself stays on this PC.").mt(px(9.))))
 }
 
 /// What happened to the meeting's tickets, below the row.

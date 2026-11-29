@@ -8,12 +8,13 @@ pub mod tickets;
 pub mod workspaces;
 
 pub use projects::{
-    FoundRepository, Project, ProjectStore, Readiness, Repository, discover, github_address,
+    FoundRepository, Project, ProjectStore, Readiness, Repository, RepositoryAccess, discover,
+    github_address,
 };
 pub use settings::WorkbenchSettings;
 pub use workspaces::{
     Allowed, MeetingWorkspaces, OrganizationRole, RepositoryRole, Workspace, WorkspaceKind,
-    WorkspaceStore, allowed, same_workspace, visible_to_others,
+    WorkspaceStore, allowed, same_workspace, valid_login, visible_to_others,
 };
 pub use tickets::{
     Approval, DraftTicket, MeetingRef, RepoPurpose, Ticket, TicketEdit, TicketRepository,

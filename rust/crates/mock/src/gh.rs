@@ -300,6 +300,16 @@ fn api(scenario: &Value, args: &[String]) -> i32 {
 /// The program: returns the exit code.
 pub fn main_exit() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // `--dump-scenario <name>` prints a ready-made scenario, so a test script can write it.
+    if args.first().map(String::as_str) == Some("--dump-scenario") {
+        return match args.get(1).and_then(|name| scenarios::named(name)) {
+            Some(scenario) => {
+                println!("{scenario}");
+                0
+            }
+            None => 2,
+        };
+    }
     if args.first().map(String::as_str) == Some(HEARTBEAT_ARG) {
         return args.get(1).map_or(2, |file| heartbeat(file));
     }
@@ -451,6 +461,74 @@ pub mod scenarios {
         let mut scenario = standard();
         scenario["auth"]["mode"] = json!(mode);
         scenario
+    }
+
+    fn with_routes_first(mut scenario: Value, first: Vec<Value>) -> Value {
+        let mut routes = first;
+        routes.extend(scenario["routes"].as_array().cloned().unwrap_or_default());
+        scenario["routes"] = Value::Array(routes);
+        scenario
+    }
+
+    fn repo_route(account: &str, full: &str, private: bool, role: &str, permissions: Value) -> Value {
+        json!({"account": account, "path": format!("repos/{full}"), "status": 200,
+               "body": repo(full, private, role, permissions)})
+    }
+
+    /// The standard scenario with what the workbench pages need: organization `acme` with
+    /// four repositories of different roles (one public), a single-repository answer for
+    /// each, a board repository, an organization `globex` whose list never ends, and
+    /// repositories for bob.
+    pub fn workbench() -> Value {
+        let all = perms(true, true, true, true);
+        let acme = vec![
+            repo("acme/api", true, "admin", all.clone()),
+            repo("acme/web", true, "write", perms(false, false, true, true)),
+            repo("acme/handbook", true, "triage", perms(false, false, false, true)),
+            repo("acme/oss-site", false, "read", perms(false, false, false, false)),
+        ];
+        let mut first = vec![json!({"account": "alice", "path": "orgs/acme/repos", "status": 200, "body": acme})];
+        first.push(repo_route("alice", "acme/api", true, "admin", all.clone()));
+        first.push(repo_route("alice", "acme/web", true, "write", perms(false, false, true, true)));
+        first.push(repo_route("alice", "acme/handbook", true, "triage", perms(false, false, false, true)));
+        first.push(repo_route("alice", "acme/oss-site", false, "read", perms(false, false, false, false)));
+        first.push(repo_route("alice", "acme/board", true, "write", perms(false, false, true, true)));
+        first.push(json!({"account": "alice", "path": "orgs/globex/repos", "status": 200, "endless_pages": true}));
+        first.push(json!({"account": "bob", "path": "user/repos", "status": 200,
+                          "body": [repo("bob/tools", false, "admin", all.clone()), repo("bob/site", true, "admin", all)]}));
+        with_routes_first(standard(), first)
+    }
+
+    /// `workbench` where an organization restricts the sign-in when its list is asked for.
+    pub fn restricted() -> Value {
+        with_routes_first(workbench(), vec![error_for("acme")])
+    }
+
+    fn error_for(org: &str) -> Value {
+        json!({"account": "alice", "path": format!("orgs/{org}/repos"), "status": 403,
+               "body": {"message": format!("Although you appear to have the correct authorization credentials, the `{org}` organization has enabled OAuth App access restrictions, meaning that data access to third-parties is limited.")}})
+    }
+
+    /// `workbench` where the list of `acme` takes eight seconds.
+    pub fn slow() -> Value {
+        let mut scenario = workbench();
+        let first = scenario["routes"][0].clone();
+        let mut slow = first;
+        slow["delay_ms"] = json!(8000);
+        scenario["routes"][0] = slow;
+        scenario
+    }
+
+    /// A ready-made scenario by name, for `copilot-fake-gh --dump-scenario`.
+    pub fn named(name: &str) -> Option<Value> {
+        Some(match name {
+            "standard" => standard(),
+            "workbench" => workbench(),
+            "not_signed_in" => not_signed_in(),
+            "restricted" => restricted(),
+            "slow" => slow(),
+            _ => return None,
+        })
     }
 
     /// A second account whose sign-in failed.

@@ -339,10 +339,12 @@ pub fn history_page(view: &mut WorkspaceView, state: &AppState, transcript_max: 
             )
     });
 
+    let ask_scope = crate::github::ask_scope_text(&state.workbench);
     let panel_open = ps.question_panel_open;
     let e_panel = cx.entity();
     div()
         .child(browser)
+        .children(ask_scope.map(|text| div().id("ask-scope").mb(px(16.)).text_size(px(11.)).line_height(relative(1.5)).text_color(t::muted()).child(text)))
         .child(
             div()
                 .mb(px(22.))

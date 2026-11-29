@@ -1469,10 +1469,16 @@ impl Store {
                 return self.notify_user(e, true, cx);
             }
         };
+        let scope = self.workbench.as_ref().map(|w| w.ask_scope());
         let history = &self.svc().history;
         let selected: Vec<copilot_core::history::Meeting> = match &id {
             Some(id) => history.get(id).into_iter().collect(),
-            None => history.list(&query).unwrap_or_default().into_iter().take(8).filter_map(|m| history.get(&m.id).ok()).collect(),
+            // Only the meetings of the workspace Board shows; with nothing assigned and Personal
+            // active this is every meeting, as before.
+            None => {
+                let listed = history.list(&query).unwrap_or_default();
+                crate::workbench::ask_pick(listed, |m| m.id.as_str(), scope.as_ref().map(|f| f as &dyn Fn(&str) -> bool)).into_iter().filter_map(|m| history.get(&m.id).ok()).collect()
+            }
         };
         if selected.is_empty() {
             cx.emit(StoreEvent::HistoryAnswerFailed);

@@ -4,6 +4,7 @@
 mod assets;
 mod automation;
 mod controller;
+mod github;
 mod model;
 mod services;
 mod shortcuts;

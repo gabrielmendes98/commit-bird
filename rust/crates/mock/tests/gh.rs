@@ -362,3 +362,22 @@ fn the_fake_reads_its_files_from_the_environment_and_refuses_other_verbs() {
     // The call made through `Gh` above left its own log untouched by these.
     assert!(fake.log().is_empty());
 }
+
+#[test]
+fn the_workbench_scenarios_are_named_and_differ_where_they_should() {
+    for name in ["standard", "workbench", "not_signed_in", "restricted", "slow"] {
+        assert!(scenarios::named(name).is_some(), "{name}");
+    }
+    assert!(scenarios::named("nope").is_none());
+    assert_eq!(scenarios::slow()["routes"][0]["delay_ms"], 8000);
+    assert_eq!(scenarios::restricted()["routes"][0]["status"], 403);
+    assert_eq!(scenarios::workbench()["routes"][0]["path"], "orgs/acme/repos");
+    // The program prints a scenario by name, for scripts that write it to a file.
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_copilot-fake-gh"))
+        .args(["--dump-scenario", "restricted"])
+        .output()
+        .unwrap();
+    let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(printed, scenarios::restricted());
+    assert!(!std::process::Command::new(env!("CARGO_BIN_EXE_copilot-fake-gh")).args(["--dump-scenario", "nope"]).status().unwrap().success());
+}

@@ -11,14 +11,16 @@ use copilot_ai::tickets::{RepositoryHint, TicketInput};
 use copilot_core::history::Meeting;
 use copilot_core::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
 use copilot_core::workbench::{
-    DraftTicket, FoundRepository, MeetingRef, Project, ProjectStore, Readiness, Repository, Ticket, TicketEdit, TicketStatus, TicketStore, WorkbenchSettings,
-    discover, github_address,
+    DraftTicket, FoundRepository, MeetingRef, MeetingWorkspaces, PERSONAL_WORKSPACE, Project, ProjectStore, Readiness, Repository, Ticket, TicketEdit, TicketStatus, TicketStore, WorkbenchSettings, Workspace,
+    WorkspaceKind, WorkspaceStore, discover, github_address,
 };
+use copilot_platform::gh::Cancel;
 use copilot_core::{Env, Platform};
 use gpui_kit::*;
 use tokio_util::sync::CancellationToken;
 
 use crate::controller::{Action, Store, StoreEvent};
+use crate::github::{self, GithubState, RepoRow, Work};
 use crate::model::{AppState, Page};
 use crate::shortcuts;
 
@@ -65,6 +67,24 @@ pub enum WorkbenchAction {
     /// Asks for a folder, saves it and searches.
     ChooseFolder,
     AddFolders(Vec<PathBuf>),
+    // ---- workspaces and GitHub (read only) ----
+    /// Connect or Refresh in Settings: lists the accounts of the GitHub CLI.
+    GhConnect,
+    SelectWorkspace(String),
+    /// Opens "Add workspace" and reads what the account offers. `account` is the one to use.
+    OpenAddWorkspace { account: Option<String> },
+    CloseAddWorkspace,
+    AddWorkspace { kind: WorkspaceKind, account: String, login: String },
+    RemoveWorkspace(String),
+    /// Opens "Add from GitHub" and reads the repositories of the project's workspace.
+    OpenRepositoryList { project: String },
+    CloseRepositoryList,
+    /// Adds repositories read from GitHub; a clone among `found` is tied to its repository.
+    AddGithub { project: String, rows: Vec<RepoRow>, found: Vec<FoundRepository> },
+    /// Reads the access of the account to the repositories of the project.
+    RefreshAccess { project: String },
+    /// `confirmed`: the person agreed to change it although tickets exist.
+    SetMeetingWorkspace { meeting: String, workspace: String, confirmed: bool },
 }
 
 /// The action of a registered shortcut that is not one of `SHORTCUT_KEYS`.
@@ -115,8 +135,19 @@ pub struct WorkbenchState {
     pub focus: bool,
     /// Whether Meeting focus was active when it was last looked at.
     pub(crate) was_active: bool,
+    /// The tickets and projects of the active workspace: what Board and Projects show.
     pub tickets: Arc<Vec<Ticket>>,
     pub projects: Arc<Vec<Project>>,
+    /// Those of every workspace.
+    pub all_tickets: Arc<Vec<Ticket>>,
+    pub all_projects: Arc<Vec<Project>>,
+    /// Personal first. Empty only before the first load, which means Personal alone.
+    pub workspaces: Arc<Vec<Workspace>>,
+    /// `personal` or a workspace id; empty means Personal.
+    pub active_workspace: String,
+    /// Meeting id to workspace id, for the meetings that are not Personal.
+    pub meeting_workspaces: Arc<BTreeMap<String, String>>,
+    pub github: GithubState,
     /// Repository id to "its folder is on this PC"; missing while that is being checked.
     pub ready: Arc<BTreeMap<String, bool>>,
     pub filter: Filter,
@@ -143,8 +174,30 @@ impl WorkbenchState {
         ticket.project_id.as_deref().and_then(|id| self.project(id))
     }
 
+    /// The workspace Board and Projects show.
+    pub fn active(&self) -> Workspace {
+        self.workspace(&self.active_workspace)
+    }
+
+    pub fn workspace(&self, id: &str) -> Workspace {
+        self.workspaces.iter().find(|w| w.id == id).cloned().unwrap_or_else(Workspace::personal)
+    }
+
+    pub fn is_personal(&self) -> bool {
+        self.active_workspace.is_empty() || self.active_workspace == PERSONAL_WORKSPACE
+    }
+
+    /// The workspace of a saved meeting; Personal unless one was chosen.
+    pub fn meeting_workspace(&self, meeting: &str) -> String {
+        self.meeting_workspaces.get(meeting).cloned().unwrap_or_else(|| PERSONAL_WORKSPACE.into())
+    }
+
+    pub fn projects_in(&self, workspace: &str) -> Vec<&Project> {
+        self.all_projects.iter().filter(|p| p.workspace == workspace).collect()
+    }
+
     pub fn repository_name(&self, id: &str) -> Option<&str> {
-        self.projects.iter().flat_map(|p| p.repositories.iter()).find(|r| r.id == id).map(|r| r.name.as_str())
+        self.all_projects.iter().flat_map(|p| p.repositories.iter()).find(|r| r.id == id).map(|r| r.name.as_str())
     }
 
     /// Whether a repository's folder is on this PC; `None` while that is being checked.
@@ -176,17 +229,25 @@ impl WorkbenchState {
         self.tickets.iter().filter(|t| t.status != TicketStatus::Done).count()
     }
 
+    /// Tickets of the meeting in every workspace.
     pub fn meeting_count(&self, meeting: &str) -> usize {
-        self.tickets.iter().filter(|t| t.meeting_id.as_deref() == Some(meeting)).count()
+        self.all_tickets.iter().filter(|t| t.meeting_id.as_deref() == Some(meeting)).count()
     }
 
-    /// The project chosen by default for new tickets: the last one used, if it still exists.
+    /// The project chosen by default for new tickets of the active workspace.
     pub fn default_project(&self) -> Option<String> {
+        self.default_project_in(&self.active_workspace)
+    }
+
+    /// The project chosen by default for new tickets in `workspace`: the last one used, if
+    /// it is still there and belongs to it.
+    pub fn default_project_in(&self, workspace: &str) -> Option<String> {
+        let workspace = if workspace.is_empty() { PERSONAL_WORKSPACE } else { workspace };
         let last = match &self.last_project {
             Some(chosen) => chosen.clone(),
-            None => self.tickets.last().and_then(|t| t.project_id.clone()),
+            None => self.all_tickets.iter().rfind(|t| t.workspace == workspace).and_then(|t| t.project_id.clone()),
         };
-        last.filter(|id| self.project(id).is_some())
+        last.filter(|id| self.all_projects.iter().any(|p| &p.id == id && p.workspace == workspace))
     }
 }
 
@@ -200,6 +261,20 @@ pub fn neighbours(status: TicketStatus) -> (Option<TicketStatus>, Option<TicketS
 pub fn one_line(text: &str) -> String {
     let spaced: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     spaced.split(' ').filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// The most meetings "Ask AI" reads when none was chosen.
+pub const ASK_MEETINGS_MAX: usize = 8;
+
+/// The meetings "Ask AI" reads: those in scope (all without a scope), the first
+/// [`ASK_MEETINGS_MAX`] of them in the order given. The scope is applied before the cap.
+pub fn ask_pick<T>(listed: Vec<T>, id: impl Fn(&T) -> &str, in_scope: Option<&dyn Fn(&str) -> bool>) -> Vec<T> {
+    listed.into_iter().filter(|m| in_scope.is_none_or(|f| f(id(m)))).take(ASK_MEETINGS_MAX).collect()
+}
+
+/// Milliseconds since 1970.
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 fn quoted(title: &str) -> String {
@@ -229,6 +304,8 @@ fn toggle_focus(state: &mut AppState) -> Result<(), &'static str> {
 /// What Meeting focus starting or ending did.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct FocusChange {
+    /// Meeting focus just started: a running GitHub call is cancelled.
+    started: bool,
     closed_page: bool,
     /// The summary of the messages that were held.
     summary: Option<Message>,
@@ -249,7 +326,7 @@ fn sync_focus(state: &mut AppState) -> Option<FocusChange> {
     if closed_page {
         state.page = Page::Meeting;
     }
-    Some(FocusChange { closed_page, summary: None })
+    Some(FocusChange { started: true, closed_page, summary: None })
 }
 
 /// Holds a message during Meeting focus; otherwise returns it to be shown.
@@ -325,7 +402,12 @@ pub struct WorkbenchServices {
     dir: PathBuf,
     tickets: TicketStore,
     projects: ProjectStore,
+    workspaces: WorkspaceStore,
+    meeting_workspaces: MeetingWorkspaces,
     settings: WorkbenchSettings,
+    /// The GitHub CLI; `None` switches GitHub off. Set by `Store::start_workbench`.
+    gh_program: Option<PathBuf>,
+    gh_cancel: Option<Cancel>,
     provider: Option<Arc<OpenAiProvider>>,
     cancel: Option<CancellationToken>,
     /// Set when the tickets could not be read: adding some could reuse numbers.
@@ -337,6 +419,9 @@ pub struct WorkbenchServices {
 impl Drop for WorkbenchServices {
     fn drop(&mut self) {
         if let Some(cancel) = &self.cancel {
+            cancel.cancel();
+        }
+        if let Some(cancel) = &self.gh_cancel {
             cancel.cancel();
         }
         if let Some(runtime) = self.runtime.take() {
@@ -359,6 +444,18 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(e),
         }
+        let mut workspaces = WorkspaceStore::new(dir.clone());
+        match workspaces.load() {
+            Ok(report) if !report.skipped.is_empty() => problems.push(format!("{} could not be read and stayed where it was.", plural(report.skipped.len(), "workspace", "workspaces"))),
+            Ok(_) => {}
+            Err(e) => problems.push(e),
+        }
+        let mut meeting_workspaces = MeetingWorkspaces::new(dir.clone());
+        match meeting_workspaces.load() {
+            Ok(report) if !report.skipped.is_empty() => problems.push("Some meeting workspaces could not be read and stayed where they were.".into()),
+            Ok(_) => {}
+            Err(e) => problems.push(e),
+        }
         let mut tickets = TicketStore::new(dir.clone());
         let mut tickets_error = None;
         match tickets.load() {
@@ -370,7 +467,7 @@ impl WorkbenchServices {
                 tickets_error = Some(text);
             }
         }
-        Self { runtime: Some(runtime), dir, tickets, projects, settings, provider: None, cancel: None, tickets_error, problems }
+        Self { runtime: Some(runtime), dir, tickets, projects, workspaces, meeting_workspaces, settings, gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
     }
 
     fn runtime(&self) -> &tokio::runtime::Runtime {
@@ -379,13 +476,72 @@ impl WorkbenchServices {
 
     /// Copies the stores into the state the pages render.
     fn publish(&self, state: &mut WorkbenchState) {
-        state.tickets = Arc::new(self.tickets.list());
-        state.projects = Arc::new(self.projects.list());
+        let active = self.active_id();
+        let (tickets, projects) = (self.tickets.list(), self.projects.list());
+        state.tickets = Arc::new(tickets.iter().filter(|t| t.workspace == active).cloned().collect());
+        state.projects = Arc::new(projects.iter().filter(|p| p.workspace == active).cloned().collect());
+        state.all_tickets = Arc::new(tickets);
+        state.all_projects = Arc::new(projects);
+        state.workspaces = Arc::new(self.workspaces.list());
+        state.meeting_workspaces = Arc::new(self.meeting_workspaces.entries().map(|(m, w)| (m.to_string(), w.to_string())).collect());
+        if state.active_workspace != active {
+            state.filter = Filter::All;
+            state.github.list = None;
+            state.github.board.clear();
+        }
+        state.active_workspace = active;
+        state.github.program = self.gh_program.is_some();
+        if state.github.list.as_ref().is_some_and(|l| state.project(&l.project).is_none()) {
+            state.github.list = None;
+        }
         state.focus_hotkey = self.settings.focus_hotkey.clone();
         state.repo_folders = self.settings.repo_folders.clone();
         if matches!(&state.filter, Filter::Project(id) if state.project(id).is_none()) {
             state.filter = Filter::All;
         }
+    }
+
+    /// The workspace Board and Projects show: the saved choice while it still exists.
+    fn active_id(&self) -> String {
+        match &self.settings.active_workspace {
+            Some(id) if self.workspaces.exists(id) => id.clone(),
+            _ => PERSONAL_WORKSPACE.into(),
+        }
+    }
+
+    /// Whether a saved meeting belongs to the active workspace, as a test to keep: the
+    /// meetings "Ask AI" may send when no meeting was chosen.
+    pub fn ask_scope(&self) -> impl Fn(&str) -> bool + 'static {
+        let (meetings, active) = (self.meeting_workspaces.clone(), self.active_id());
+        move |meeting| copilot_core::workbench::same_workspace(&meetings, &active)(meeting)
+    }
+
+    fn save_project(&mut self, project: Project) -> Result<Project, String> {
+        self.projects.save_in(project, &self.workspaces)
+    }
+
+    fn save_workbench_settings(&mut self, env: &Env, change: impl FnOnce(&mut WorkbenchSettings)) -> Result<(), String> {
+        let mut settings = self.settings.clone();
+        change(&mut settings);
+        self.settings = settings.save(&self.dir, env).map_err(|e| {
+            if e == SHORTCUT_TAKEN { "The Meeting focus shortcut is already used by another action. Change it in Settings first.".into() } else { e }
+        })?;
+        Ok(())
+    }
+
+    /// Keeps what GitHub said about the account's access to a project's repositories, with
+    /// the time. It is shown, never used to allow anything.
+    fn keep_access(&mut self, state: &mut WorkbenchState, project: &str, found: &BTreeMap<String, RepoRow>) -> Result<(), String> {
+        let mut project = self.projects.get(project)?;
+        let now = now_ms();
+        for repository in &mut project.repositories {
+            if let Some(row) = repository.github.as_ref().and_then(|g| found.get(&g.to_lowercase())) {
+                repository.access = Some(row.access(now));
+            }
+        }
+        self.save_project(project)?;
+        self.publish(state);
+        Ok(())
     }
 
     /// Every change to tickets, projects and folders.
@@ -415,13 +571,15 @@ impl WorkbenchServices {
                 Done::told("Ticket deleted.")
             }
             WorkbenchAction::CreateProject(name) => {
-                let project = self.projects.save(Project::new(name))?;
+                let mut project = Project::new(name);
+                project.workspace = self.active_id();
+                let project = self.save_project(project)?;
                 Ok(Done { notice: Some("Project created.".into()), created_project: Some(project.id) })
             }
             WorkbenchAction::RenameProject { id, name } => {
                 let mut project = self.projects.get(id)?;
                 project.name = name.clone();
-                self.projects.save(project)?;
+                self.save_project(project)?;
                 Done::told("Project renamed.")
             }
             WorkbenchAction::RemoveProject(id) => {
@@ -431,12 +589,12 @@ impl WorkbenchServices {
             WorkbenchAction::SetBoardRepository { project, repository } => {
                 let mut project = self.projects.get(project)?;
                 project.board_repository = repository.clone();
-                self.projects.save(project)?;
+                self.save_project(project)?;
                 Done::told("Board repository saved.")
             }
             WorkbenchAction::SetRepositoryFolder { project, repository, folder } => {
                 let project = clone_folder(&self.projects.get(project)?, repository, folder)?;
-                self.projects.save(project)?;
+                self.save_project(project)?;
                 Done::told("Folder set. The repository is ready.")
             }
             WorkbenchAction::AddFound { project, found } => {
@@ -445,7 +603,7 @@ impl WorkbenchServices {
                 if added == 0 {
                     return Err("Those repositories are already in this project.".into());
                 }
-                self.projects.save(project)?;
+                self.save_project(project)?;
                 Done::told(format!("{} added.", plural(added, "repository", "repositories")))
             }
             WorkbenchAction::AddAddress { project, address } => {
@@ -457,22 +615,79 @@ impl WorkbenchServices {
                 let mut repository = Repository::new(address.rsplit('/').next().unwrap_or(&address));
                 repository.github = Some(address);
                 project.repositories.push(repository);
-                self.projects.save(project)?;
+                self.save_project(project)?;
                 Done::told("1 repository added.")
             }
             WorkbenchAction::RemoveRepository { project, repository } => {
                 let mut project = self.projects.get(project)?;
                 project.repositories.retain(|r| &r.id != repository);
-                self.projects.save(project)?;
+                self.save_project(project)?;
                 Done::told("Repository removed from the project.")
             }
             WorkbenchAction::AddFolders(folders) => {
-                let mut settings = self.settings.clone();
-                settings.repo_folders.extend(folders.iter().cloned());
-                self.settings = settings.save(&self.dir, env).map_err(|e| {
-                    if e == SHORTCUT_TAKEN { "The Meeting focus shortcut is already used by another action. Change it in Settings first.".into() } else { e }
-                })?;
+                self.save_workbench_settings(env, |s| s.repo_folders.extend(folders.iter().cloned()))?;
                 Done::quiet()
+            }
+            WorkbenchAction::SelectWorkspace(id) => {
+                let workspace = self.workspaces.get(id)?;
+                self.save_workbench_settings(env, |s| s.active_workspace = Some(workspace.id.clone()))?;
+                Done::quiet()
+            }
+            WorkbenchAction::AddWorkspace { kind, account, login } => {
+                let workspace = self.workspaces.add(Workspace::new(*kind, login, account, login))?;
+                self.save_workbench_settings(env, |s| s.active_workspace = Some(workspace.id.clone()))?;
+                Done::told(format!("Workspace added: {}. Board and Projects show it now.", github::workspace_label(&workspace)))
+            }
+            WorkbenchAction::RemoveWorkspace(id) => {
+                let workspace = self.workspaces.get(id)?;
+                // In the store's words: refused while a project or a ticket uses it.
+                self.workspaces.remove(id, &self.projects.list(), &self.tickets.list())?;
+                let meetings: Vec<String> = self.meeting_workspaces.entries().filter(|(_, w)| *w == id).map(|(m, _)| m.to_string()).collect();
+                for meeting in meetings {
+                    self.meeting_workspaces.set(&meeting, PERSONAL_WORKSPACE, &self.workspaces)?;
+                }
+                if self.settings.active_workspace.as_deref() == Some(id.as_str()) {
+                    self.save_workbench_settings(env, |s| s.active_workspace = None)?;
+                }
+                Done::told(format!("Workspace removed: {}.", github::workspace_label(&workspace)))
+            }
+            WorkbenchAction::AddGithub { project, rows, found } => {
+                let mut project = self.projects.get(project)?;
+                let now = now_ms();
+                let same = |a: &Option<String>, b: &str| a.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(b));
+                let mut added = 0;
+                for row in rows {
+                    if project.repositories.iter().any(|r| same(&r.github, &row.full_name)) {
+                        continue;
+                    }
+                    let mut repository = Repository::new(row.full_name.rsplit('/').next().unwrap_or(&row.full_name));
+                    repository.github = Some(row.full_name.clone());
+                    repository.access = Some(row.access(now));
+                    // A clone found on this PC is tied at once.
+                    if let Some(clone) = found.iter().find(|f| same(&f.github, &row.full_name) && f.path.is_dir()) {
+                        repository.path = Some(clone.path.clone());
+                        repository.default_branch = clone.branch.clone();
+                    }
+                    project.repositories.push(repository);
+                    added += 1;
+                }
+                if added == 0 {
+                    return Err("Those repositories are already in this project.".into());
+                }
+                self.save_project(project)?;
+                Done::told(format!("{} added.", plural(added, "repository", "repositories")))
+            }
+            WorkbenchAction::SetMeetingWorkspace { meeting, workspace, confirmed } => {
+                let existing = self.tickets.list().iter().filter(|t| t.meeting_id.as_deref() == Some(meeting.as_str())).count();
+                if self.meeting_workspaces.workspace_of(meeting) == workspace {
+                    return Done::quiet();
+                }
+                if existing > 0 && !confirmed {
+                    return Err(format!("This meeting already has {}. Confirm to change its workspace. The tickets stay where they are.", plural(existing, "ticket", "tickets")));
+                }
+                let target = self.workspaces.get(workspace)?;
+                self.meeting_workspaces.set(meeting, workspace, &self.workspaces)?;
+                Done::told(format!("The workspace of this meeting is now {}. The meeting itself stays on this PC.", github::workspace_label(&target)))
             }
             // The rest is not a change to stored data.
             _ => Done::quiet(),
@@ -509,7 +724,11 @@ impl WorkbenchServices {
             return Err("Add your AI provider key in Settings.".into());
         }
         let provider = self.provider(env)?;
-        let project = project.and_then(|id| state.project(id)).cloned();
+        let workspace = self.meeting_workspaces.workspace_of(&meeting.id).to_string();
+        let project = project.and_then(|id| self.projects.get(id).ok());
+        if project.as_ref().is_some_and(|p| p.workspace != workspace) {
+            return Err("That project is not in the workspace of this meeting. Choose one of its projects, or change the workspace of the meeting.".into());
+        }
         let repositories = project.iter().flat_map(|p| p.repositories.iter()).map(|r| RepositoryHint { id: r.id.clone(), name: r.name.clone(), github: r.github.clone() }).collect();
         let cancel = CancellationToken::new();
         self.cancel = Some(cancel.clone());
@@ -543,7 +762,8 @@ impl WorkbenchServices {
                 for draft in &mut drafts {
                     draft.repository_ids.retain(|id| project.as_ref().is_some_and(|p| p.repositories.iter().any(|r| &r.id == id)));
                 }
-                match self.tickets.add_drafts(meeting, project.as_ref().map(|p| p.id.as_str()), &drafts) {
+                let workspace = project.as_ref().map(|p| p.workspace.clone()).unwrap_or_else(|| self.meeting_workspaces.workspace_of(&meeting.id).to_string());
+                match self.tickets.add_drafts_in(meeting, project.as_ref().map(|p| p.id.as_str()), &workspace, &drafts) {
                     Ok(tickets) if tickets.is_empty() => Message::info(format!("No work to turn into tickets was found in {}.", quoted(&meeting.title))),
                     Ok(tickets) => Message {
                         link: Some(Page::Board),
@@ -635,7 +855,8 @@ impl Store {
     /// Loads the workbench data. Before the shortcuts are registered.
     pub fn start_workbench(&mut self) {
         let Some(s) = self.services.as_ref() else { return };
-        let workbench = WorkbenchServices::new(s.data_dir.clone());
+        let mut workbench = WorkbenchServices::new(s.data_dir.clone());
+        workbench.gh_program = github::locate_here();
         workbench.publish(&mut self.state.workbench);
         self.workbench = Some(workbench);
     }
@@ -669,6 +890,32 @@ impl Store {
             }
             _ if self.services.is_none() || self.workbench.is_none() => self.notify_user("This action is not available in preview mode.", true, cx),
             WorkbenchAction::CreateTickets { meeting, project, again } => self.create_tickets(&meeting, project.as_deref(), again, cx),
+            WorkbenchAction::GhConnect => self.gh_connect(cx),
+            WorkbenchAction::OpenAddWorkspace { account } => self.gh_open_add(account, cx),
+            WorkbenchAction::CloseAddWorkspace => {
+                self.state.workbench.github.add = None;
+                self.state.workbench.github.errors.remove(&github::Spot::AddWorkspace);
+                cx.emit(StoreEvent::WorkbenchChanged);
+            }
+            WorkbenchAction::OpenRepositoryList { project } => self.gh_open_list(project, cx),
+            WorkbenchAction::CloseRepositoryList => {
+                self.state.workbench.github.list = None;
+                self.state.workbench.github.errors.remove(&github::Spot::Repositories);
+                cx.emit(StoreEvent::WorkbenchChanged);
+            }
+            WorkbenchAction::RefreshAccess { project } => self.gh_refresh(project, cx),
+            // Nothing was searched in this run: the saved folders are searched first (files
+            // only, on a background thread), so a clone there is tied at once.
+            WorkbenchAction::AddGithub { project, rows, found } if found.is_empty() && !self.state.workbench.repo_folders.is_empty() => {
+                let Some(w) = self.workbench.as_ref() else { return };
+                let folders = self.state.workbench.repo_folders.clone();
+                let search = w.runtime().spawn_blocking(move || discover(&folders, DISCOVER_DEPTH));
+                cx.spawn(async move |this, cx| {
+                    let found = search.await.unwrap_or_default();
+                    let _ = this.update(cx, |store, cx| store.run_change(WorkbenchAction::AddGithub { project, rows, found }, cx));
+                })
+                .detach();
+            }
             WorkbenchAction::CancelTickets => {
                 if let Some(w) = self.workbench.as_mut() {
                     w.cancel_tickets();
@@ -678,23 +925,34 @@ impl Store {
             WorkbenchAction::FindRepositories => self.find_repositories(cx),
             WorkbenchAction::ChooseFolder => self.choose_folder(cx),
             WorkbenchAction::ChooseRepositoryFolder { project, repository } => self.choose_repository_folder(project, repository, cx),
-            change => {
-                let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return };
-                match w.perform(&mut self.state.workbench, &s.env, &change) {
-                    Ok(done) => {
-                        if let Some(id) = done.created_project {
-                            cx.emit(StoreEvent::ProjectCreated(id));
-                        }
-                        if let Some(text) = done.notice {
-                            self.workbench_message(Message::info(text), cx);
-                        }
-                        self.check_repositories(cx);
-                        cx.emit(StoreEvent::WorkbenchChanged);
-                    }
-                    // Nothing changed: the forms keep what was typed.
-                    Err(e) => self.workbench_message(Message::error(e), cx),
+            change => self.run_change(change, cx),
+        }
+    }
+
+    /// A change of stored data: its notice, or why nothing changed.
+    fn run_change(&mut self, change: WorkbenchAction, cx: &mut Context<Self>) {
+let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return };
+        match w.perform(&mut self.state.workbench, &s.env, &change) {
+            Ok(done) => {
+                let g = &mut self.state.workbench.github;
+                match &change {
+                    WorkbenchAction::AddWorkspace { .. } => g.add = None,
+                    WorkbenchAction::AddGithub { .. } => g.list = None,
+                    // What a refresh said was about the old repository.
+                    WorkbenchAction::SetBoardRepository { project, .. } => drop(g.board.remove(project)),
+                    _ => {}
                 }
+                if let Some(id) = done.created_project {
+                    cx.emit(StoreEvent::ProjectCreated(id));
+                }
+                if let Some(text) = done.notice {
+                    self.workbench_message(Message::info(text), cx);
+                }
+                self.check_repositories(cx);
+                cx.emit(StoreEvent::WorkbenchChanged);
             }
+            // Nothing changed: the forms keep what was typed.
+            Err(e) => self.workbench_message(Message::error(e), cx),
         }
     }
 
@@ -716,6 +974,9 @@ impl Store {
     /// before the windows are drawn.
     pub fn sync_focus(&mut self, cx: &mut Context<Self>) {
         let Some(change) = sync_focus(&mut self.state) else { return };
+        if change.started {
+            self.cancel_github();
+        }
         if let Some(message) = change.summary {
             self.show_message(message, cx);
         }
@@ -749,6 +1010,177 @@ impl Store {
             });
         })
         .detach();
+    }
+
+    // ---------- GitHub (read only, only after the person asked) ----------
+
+    /// Stops the running call of the GitHub CLI, if any.
+    fn cancel_github(&mut self) {
+        if let Some(cancel) = self.workbench.as_ref().and_then(|w| w.gh_cancel.as_ref()) {
+            cancel.cancel();
+        }
+    }
+
+    /// Runs `job` with the CLI on the workbench runtime and hands its answer to `done`.
+    /// Nothing starts during Meeting focus (the message is held), without a CLI, or while
+    /// another call runs. False when nothing started.
+    fn gh_start<T: Send + 'static>(
+        &mut self,
+        work: Work,
+        spot: github::Spot,
+        job: impl FnOnce(&std::path::Path, &Cancel) -> Result<T, github::GhError> + Send + 'static,
+        done: impl FnOnce(&mut Store, T, &mut Context<Store>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.state.focus_active() {
+            self.workbench_message(Message::info("Meeting focus is on. GitHub waits until it ends."), cx);
+            return false;
+        }
+        let Some(w) = self.workbench.as_mut() else { return false };
+        let Some(program) = w.gh_program.clone() else {
+            // The panel opens anyway, so the reason is shown where the person looked.
+            if spot == github::Spot::AddWorkspace {
+                self.state.workbench.github.add.get_or_insert_with(Default::default);
+            }
+            self.gh_failed(spot, github::GhError::NotInstalled, cx);
+            return false;
+        };
+        if self.state.workbench.github.work.is_some() {
+            self.workbench_message(Message::error("Wait for the GitHub request that is running."), cx);
+            return false;
+        }
+        let cancel = Cancel::new();
+        w.gh_cancel = Some(cancel.clone());
+        let running = w.runtime().spawn_blocking(move || job(&program, &cancel));
+        let g = &mut self.state.workbench.github;
+        g.work = Some(work);
+        g.errors.remove(&spot);
+        cx.emit(StoreEvent::WorkbenchChanged);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = running.await.map_err(|_| github::GhError::Unreadable).and_then(|r| r);
+            let _ = this.update(cx, |store, cx| {
+                if let Some(w) = store.workbench.as_mut() {
+                    w.gh_cancel = None;
+                }
+                store.state.workbench.github.work = None;
+                match result {
+                    Ok(value) => done(store, value, cx),
+                    Err(error) => store.gh_failed(spot, error, cx),
+                }
+                cx.emit(StoreEvent::WorkbenchChanged);
+                cx.notify();
+            });
+        })
+        .detach();
+        true
+    }
+
+    /// Shows what went wrong next to the action, and as a message. A stopped call is not
+    /// an error.
+    fn gh_failed(&mut self, spot: github::Spot, error: github::GhError, cx: &mut Context<Self>) {
+        let g = &mut self.state.workbench.github;
+        let stopped = error == github::GhError::Cancelled;
+        match spot {
+            github::Spot::Settings => g.connection = if stopped { github::Connection::Unchecked } else { github::Connection::Problem(error.clone()) },
+            github::Spot::AddWorkspace => g.add.iter_mut().for_each(|panel| panel.loading = false),
+            github::Spot::Repositories => g.list.iter_mut().for_each(|panel| panel.loading = false),
+            github::Spot::Refresh => {}
+        }
+        if stopped {
+            return self.workbench_message(Message::info("The GitHub request was stopped."), cx);
+        }
+        let text = github::error_text(&error);
+        g.errors.insert(spot, text.clone());
+        self.workbench_message(Message::error(text), cx);
+        cx.emit(StoreEvent::WorkbenchChanged);
+    }
+
+    fn gh_connect(&mut self, cx: &mut Context<Self>) {
+        let started = self.gh_start(
+            Work::Connect,
+            github::Spot::Settings,
+            github::connect,
+            |store, accounts, _| store.state.workbench.github.connection = github::Connection::Connected(accounts),
+            cx,
+        );
+        if started {
+            self.state.workbench.github.connection = github::Connection::Connecting;
+        }
+    }
+
+    fn gh_open_add(&mut self, account: Option<String>, cx: &mut Context<Self>) {
+        let started = self.gh_start(
+            Work::Candidates,
+            github::Spot::AddWorkspace,
+            move |program, cancel| github::open_add(program, account.as_deref(), cancel),
+            |store, opened, cx| {
+                let github::Opened { accounts, account, candidates } = opened;
+                let loaded = candidates.as_ref().ok().cloned();
+                if let Some(panel) = store.state.workbench.github.add.as_mut() {
+                    *panel = github::AddPanel { accounts, account, candidates: loaded, loading: false };
+                }
+                if let Err(error) = candidates {
+                    store.gh_failed(github::Spot::AddWorkspace, error, cx);
+                }
+            },
+            cx,
+        );
+        if started {
+            let panel = self.state.workbench.github.add.get_or_insert_with(Default::default);
+            panel.loading = true;
+        }
+    }
+
+    fn gh_open_list(&mut self, project: String, cx: &mut Context<Self>) {
+        let workspace = self.state.workbench.active();
+        if workspace.kind == WorkspaceKind::Personal || self.state.workbench.project(&project).is_none() {
+            return self.workbench_message(Message::error("Repositories of GitHub can be listed in an organization or owner workspace."), cx);
+        }
+        let id = project.clone();
+        let started = self.gh_start(
+            Work::Repositories,
+            github::Spot::Repositories,
+            move |program, cancel| github::repositories(program, &workspace, cancel),
+            move |store, (rows, more), _| {
+                if let Some(panel) = store.state.workbench.github.list.as_mut().filter(|l| l.project == id) {
+                    (panel.rows, panel.more, panel.loading) = (rows, more, false);
+                }
+            },
+            cx,
+        );
+        if started {
+            self.state.workbench.github.list = Some(github::RepoPanel { project, loading: true, ..Default::default() });
+        }
+    }
+
+    fn gh_refresh(&mut self, project: String, cx: &mut Context<Self>) {
+        let workspace = self.state.workbench.active();
+        let Some(found) = self.state.workbench.project(&project).cloned().filter(|_| workspace.kind != WorkspaceKind::Personal) else {
+            return self.workbench_message(Message::error("Access is read from GitHub for projects of an organization or owner workspace."), cx);
+        };
+        let wanted = found.repositories.iter().filter_map(|r| r.github.clone()).collect();
+        let board = found.board_repository.clone();
+        self.gh_start(
+            Work::Refresh,
+            github::Spot::Refresh,
+            move |program, cancel| github::refresh(program, &workspace, &wanted, board.as_deref(), cancel),
+            move |store, refreshed, cx| {
+                let (Some(w), board) = (store.workbench.as_mut(), refreshed.board) else { return };
+                match w.keep_access(&mut store.state.workbench, &project, &refreshed.access) {
+                    Ok(()) => {
+                        match board {
+                            Some(check) => store.state.workbench.github.board.insert(project, check),
+                            None => store.state.workbench.github.board.remove(&project),
+                        };
+                        let more = if refreshed.more { " More repositories exist than were read." } else { "" };
+                        store.workbench_message(Message::info(format!("Access read from GitHub.{more}")), cx);
+                    }
+                    Err(e) => store.workbench_message(Message::error(e), cx),
+                }
+            },
+            cx,
+        );
     }
 
     // ---------- repositories ----------
@@ -859,6 +1291,11 @@ impl Store {
     pub fn apply_workbench_settings(&mut self, new: Option<WorkbenchSettings>) -> Result<(), String> {
         let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return Ok(()) };
         w.provider = None;
+        // The form does not know the workspace: the choice stays.
+        let new = new.map(|mut n| {
+            n.active_workspace = w.settings.active_workspace.clone();
+            n
+        });
         let saved = match new {
             Some(new) => new.save(&w.dir, &s.env).map(|stored| w.settings = stored).map_err(|e| format!("The main settings were saved, the Board and Meeting focus settings were not. {e}")),
             None => Ok(()),

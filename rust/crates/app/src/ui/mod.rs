@@ -1,5 +1,6 @@
 pub mod board;
 pub mod fields;
+pub mod github;
 pub mod kit;
 pub mod markdown;
 pub mod overlay;

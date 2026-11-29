@@ -8,6 +8,7 @@ use crate::model::{AppState, Page};
 use crate::theme as t;
 use crate::ui::board::{self, BoardView};
 use crate::ui::fields::{self, Opt, SelectBox};
+use crate::ui::github::{self as github_ui, GithubView};
 use crate::ui::kit::{self, noop};
 use crate::ui::markdown;
 use crate::ui::pages;
@@ -108,6 +109,7 @@ pub struct WorkspaceView {
     pub page_state: pages::PageState,
     pub board: BoardView,
     pub projects: ProjectsView,
+    pub github: GithubView,
     pub main_scroll: ScrollHandle,
     model_selections: std::collections::HashMap<String, String>,
     last_transcript: String,
@@ -124,6 +126,7 @@ impl WorkspaceView {
         let page_state = pages::PageState::new(&state, window, cx);
         let board = BoardView::new(&state, window, cx);
         let projects = ProjectsView::new(&state, window, cx);
+        let github = GithubView::new(&state, window, cx);
         let mut subs = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.subscribe_in(&store, window, |this, _, event: &StoreEvent, window, cx| match event {
@@ -164,19 +167,22 @@ impl WorkspaceView {
                     this.settings.workbench.folders_saved(&state);
                     board::reload(this, window, cx);
                     projects::reload(this, window, cx);
+                    github_ui::reload(this, window, cx);
                 }
                 StoreEvent::ProjectCreated(id) => projects::project_created(this, id, window, cx),
                 StoreEvent::WorkPageClosed => this.main_scroll.set_offset(point(px(0.), px(0.))),
                 StoreEvent::MeetingOpened { id, title, notes, transcript } => {
-                    if this.page_state.selected_meeting.as_ref() != Some(id) {
-                        board::meeting_opened(this, window, cx);
-                    }
+                    let changed = this.page_state.selected_meeting.as_ref() != Some(id);
                     let ps = &mut this.page_state;
                     ps.selected_meeting = Some(id.clone());
                     ps.meeting_transcript = transcript.clone();
                     let (title, notes) = (title.clone(), notes.clone());
                     ps.meeting_title.update(cx, |i, cx| i.set_value(title, window, cx));
                     ps.meeting_notes.update(cx, |i, cx| i.set_value(notes, window, cx));
+                    if changed {
+                        board::meeting_opened(this, window, cx);
+                    }
+                    github_ui::reload(this, window, cx);
                     cx.notify();
                 }
                 StoreEvent::MeetingClosed => {
@@ -248,10 +254,11 @@ impl WorkspaceView {
         }));
         subs.extend(board.subscriptions(window, cx));
         subs.extend(projects.subscriptions(window, cx));
+        subs.extend(github.subscriptions(window, cx));
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, main_scroll: ScrollHandle::new(), model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
+        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, main_scroll: ScrollHandle::new(), model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
     /// The form's live behaviour. The fields are rebuilt after every save, so these are too.
@@ -1101,6 +1108,7 @@ impl WorkspaceView {
                     .child(div().grid().grid_cols(2).gap(px(18.)).child(kit::field("Overlay display", fields::select_el(&f.display))).child(kit::field("Open at login", fields::select_el(&f.auto_launch)))),
             )
             .child(projects::settings_section(&f.workbench, cx))
+            .child(github_ui::settings_section(self, state))
     }
 
     fn save_bar(&self, state: &AppState) -> impl IntoElement {

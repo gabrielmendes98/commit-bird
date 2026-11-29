@@ -41,6 +41,23 @@ pub struct Repository {
     pub path: Option<PathBuf>,
     #[serde(default)]
     pub default_branch: Option<String>,
+    /// What GitHub last said about the signed-in account's access. A cached value for
+    /// showing, never a permission: GitHub decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<RepositoryAccess>,
+}
+
+/// The access of an account to a repository as of `checked_at`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryAccess {
+    /// A standard role name (`none`, `read`, `triage`, `write`, `maintain`, `admin`).
+    pub role: String,
+    /// `Some(true)` when anyone can see the repository; `None` when GitHub did not say.
+    #[serde(default)]
+    pub public: Option<bool>,
+    /// Milliseconds since 1970.
+    pub checked_at: u64,
 }
 
 impl Repository {
@@ -52,6 +69,7 @@ impl Repository {
             github: None,
             path: None,
             default_branch: None,
+            access: None,
         }
     }
 
@@ -391,6 +409,14 @@ fn normalize_repository(repository: &Repository) -> Result<Repository, String> {
         github,
         path: path.map(PathBuf::from),
         default_branch,
+        access: match &repository.access {
+            None => None,
+            Some(access) if super::workspaces::RepositoryRole::from_name(&access.role).is_some() => {
+                Some(access.clone())
+            }
+            // A cache that cannot be read is dropped; the next refresh fills it again.
+            Some(_) => None,
+        },
     })
 }
 
@@ -1217,5 +1243,30 @@ mod tests {
         assert!(value.get("boardRepository").is_some());
         assert!(value["repositories"][0].get("defaultBranch").is_some());
         assert_eq!(value["workspace"], "personal");
+    }
+
+    #[test]
+    fn cached_access_is_kept_checked_and_optional() {
+        use super::super::workspaces::RepositoryRole;
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProjectStore::new(dir.path());
+        let mut project = Project::new("Access");
+        let mut repository = Repository::new("api");
+        repository.github = Some("acme/api".into());
+        assert!(repository.access.is_none());
+        repository.access = Some(RepositoryAccess { role: RepositoryRole::Triage.name().into(), public: Some(false), checked_at: 5 });
+        let mut odd = Repository::new("odd");
+        odd.access = Some(RepositoryAccess { role: "owner-ish".into(), public: None, checked_at: 1 });
+        project.repositories = vec![repository.clone(), odd];
+        let saved = store.save(project).unwrap();
+        assert_eq!(saved.repositories[0].access, repository.access);
+        // An unknown role is dropped, not trusted.
+        assert!(saved.repositories[1].access.is_none());
+        let mut again = ProjectStore::new(dir.path());
+        again.load().unwrap();
+        assert_eq!(again.list()[0].repositories[0].access, repository.access);
+        // Without a cache nothing is written for it.
+        let text = std::fs::read_to_string(dir.path().join(PROJECTS_FILE)).unwrap();
+        assert_eq!(text.matches("\"access\"").count(), 1);
     }
 }

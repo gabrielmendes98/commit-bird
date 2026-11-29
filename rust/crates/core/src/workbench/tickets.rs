@@ -415,6 +415,21 @@ impl TicketStore {
         project: Option<&str>,
         drafts: &[DraftTicket],
     ) -> Result<Vec<Ticket>, String> {
+        self.add_drafts_in(meeting, project, PERSONAL_WORKSPACE, drafts)
+    }
+
+    /// [`add_drafts`](Self::add_drafts) for a ticket of `workspace` (`personal` or the
+    /// id of a workspace; the caller checks that it exists).
+    pub fn add_drafts_in(
+        &mut self,
+        meeting: &MeetingRef,
+        project: Option<&str>,
+        workspace: &str,
+        drafts: &[DraftTicket],
+    ) -> Result<Vec<Ticket>, String> {
+        if workspace != PERSONAL_WORKSPACE && !is_id(workspace) {
+            return Err("The workspace is not valid.".into());
+        }
         if !is_id(&meeting.id) {
             return Err("Invalid meeting identifier.".into());
         }
@@ -451,7 +466,7 @@ impl TicketStore {
                     questions: draft.questions,
                     excerpt: draft.excerpt,
                     status: TicketStatus::Todo,
-                    workspace: PERSONAL_WORKSPACE.into(),
+                    workspace: workspace.to_string(),
                     project_id: project.map(str::to_string),
                     repositories: change_repositories(&draft.repository_ids),
                     meeting_id: Some(meeting.id.clone()),
@@ -1591,5 +1606,22 @@ mod tests {
         let mut store = TicketStore::new(dir.path().join("nothing-here"));
         assert_eq!(store.load().unwrap(), LoadReport::default());
         assert!(store.list().is_empty());
+    }
+
+    #[test]
+    fn drafts_can_be_added_to_another_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = TicketStore::new(dir.path());
+        store.load().unwrap();
+        let meeting = MeetingRef { id: new_id(), title: "Sync".into() };
+        let draft = DraftTicket { title: "Do it".into(), ..Default::default() };
+        let workspace = new_id();
+        let made = store.add_drafts_in(&meeting, None, &workspace, &[draft.clone()]).unwrap();
+        assert_eq!(made[0].workspace, workspace);
+        assert_eq!(store.add_drafts(&meeting, None, &[draft.clone()]).unwrap()[0].workspace, "personal");
+        assert!(store.add_drafts_in(&meeting, None, "team", &[draft]).is_err());
+        let mut again = TicketStore::new(dir.path());
+        again.load().unwrap();
+        assert!(again.list().iter().any(|t| t.workspace == workspace));
     }
 }

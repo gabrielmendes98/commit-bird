@@ -4,13 +4,13 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use copilot_core::workbench::{TicketEdit, TicketStatus, WorkbenchSettings};
+use copilot_core::workbench::{TicketEdit, TicketStatus, WorkbenchSettings, WorkspaceKind};
 use gpui_kit::*;
 
 use crate::controller::{Action, AskTarget, Store, StoreEvent};
 use crate::model::{AppState, Page};
 use crate::windows::AppWindows;
-use crate::workbench::{Filter, WorkbenchAction};
+use crate::workbench::{Filter, WorkbenchAction, WorkbenchState};
 
 pub fn start(store: Entity<Store>, cx: &mut App) {
     let Some(dir) = std::env::var_os("COPILOT_AUTOMATION").map(PathBuf::from) else { return };
@@ -117,6 +117,11 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             None => return,
         },
         "ask-history" => Action::AskHistory { id: None, question: arg.clone(), query: String::new() },
+        // The same question about the first meeting of the list, chosen by name.
+        "ask-first-meeting" => match store.read(cx).state.meetings.first() {
+            Some(m) => Action::AskHistory { id: Some(m.id.clone()), question: arg.clone(), query: String::new() },
+            None => return,
+        },
         "add-context" => {
             Store::dispatch_paths(store, vec![PathBuf::from(arg)], cx);
             return;
@@ -130,7 +135,7 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
         "save-all-settings" => {
             let (main, focus_hotkey) = arg.rsplit_once('|').unwrap_or((&arg, ""));
             let repo_folders = store.read(cx).state.workbench.repo_folders.clone();
-            Action::SaveAllSettings(pairs(main), WorkbenchSettings { focus_hotkey: focus_hotkey.into(), repo_folders })
+            Action::SaveAllSettings(pairs(main), WorkbenchSettings { focus_hotkey: focus_hotkey.into(), repo_folders, active_workspace: None })
         }
         "check-permissions" => Action::CheckPermissions,
         "quit" => Action::Quit,
@@ -188,7 +193,83 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
             let missing = first.repositories.iter().find(|r| w.is_ready(r) == Some(false))?;
             WorkbenchAction::SetRepositoryFolder { project: first.id.clone(), repository: missing.id.clone(), folder: PathBuf::from(arg) }
         }
+        // ---- workspaces and GitHub ----
+        "gh-connect" => WorkbenchAction::GhConnect,
+        // workspace <login, name, id or personal>
+        "workspace" => WorkbenchAction::SelectWorkspace(workspace_named(w, &arg)?),
+        // open-add-workspace [account]
+        "open-add-workspace" => WorkbenchAction::OpenAddWorkspace { account: Some(arg).filter(|a| !a.trim().is_empty()) },
+        "close-add-workspace" => WorkbenchAction::CloseAddWorkspace,
+        // add-workspace <org|owner> <login> <account>
+        "add-workspace" => {
+            let parts: Vec<&str> = arg.split_whitespace().collect();
+            let kind = if parts.first() == Some(&"org") { WorkspaceKind::Organization } else { WorkspaceKind::Owner };
+            WorkbenchAction::AddWorkspace { kind, login: parts.get(1)?.to_string(), account: parts.get(2)?.to_string() }
+        }
+        "remove-workspace" => WorkbenchAction::RemoveWorkspace(workspace_named(w, &arg)?),
+        "repositories-open" => WorkbenchAction::OpenRepositoryList { project: project()? },
+        "repositories-close" => WorkbenchAction::CloseRepositoryList,
+        // add-github owner/name,owner/name: from the list that is open
+        "add-github" => {
+            let wanted: Vec<String> = arg.split(',').map(|n| n.trim().to_lowercase()).collect();
+            let rows = w.github.list.as_ref()?.rows.iter().filter(|r| wanted.contains(&r.full_name.to_lowercase())).cloned().collect();
+            WorkbenchAction::AddGithub { project: project()?, rows, found: w.found.as_ref().map(|f| f.to_vec()).unwrap_or_default() }
+        }
+        "refresh-access" => WorkbenchAction::RefreshAccess { project: project()? },
+        // meeting-workspace <login, name, id or personal>[;confirmed]: of the first meeting
+        "meeting-workspace" => {
+            let (name, rest) = arg.split_once(';').unwrap_or((&arg, ""));
+            WorkbenchAction::SetMeetingWorkspace { meeting: state.meetings.first()?.id.clone(), workspace: workspace_named(w, name)?, confirmed: rest == "confirmed" }
+        }
         _ => return None,
+    })
+}
+
+/// The id of the workspace a command names by login, name, label or id.
+fn workspace_named(w: &WorkbenchState, name: &str) -> Option<String> {
+    let name = name.trim();
+    if name.eq_ignore_ascii_case("personal") {
+        return Some(copilot_core::workbench::PERSONAL_WORKSPACE.into());
+    }
+    w.workspaces.iter().find(|x| x.id == name || x.name.eq_ignore_ascii_case(name) || crate::github::workspace_label(x).eq_ignore_ascii_case(name)).map(|x| x.id.clone())
+}
+
+fn github_json(w: &WorkbenchState) -> serde_json::Value {
+    use crate::github::{Connection, GhError};
+    let g = &w.github;
+    let connection = match &g.connection {
+        Connection::Unchecked => "unchecked",
+        Connection::Connecting => "connecting",
+        Connection::Connected(_) => "connected",
+        Connection::Problem(GhError::NotInstalled) => "notInstalled",
+        Connection::Problem(GhError::NotSignedIn) => "notSignedIn",
+        Connection::Problem(_) => "problem",
+    };
+    serde_json::json!({
+        "program": g.program,
+        "statusText": crate::github::status_text(g),
+        "connection": connection,
+        "problem": match &g.connection { Connection::Problem(e) => Some(crate::github::error_text(e)), _ => None },
+        "accounts": match &g.connection {
+            Connection::Connected(accounts) => accounts.iter().map(|a| serde_json::json!({"login": a.login, "active": a.active, "ready": crate::github::ready_text(&a.ready)})).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        },
+        "work": g.work.map(|work| work.name()),
+        "errors": g.errors.iter().map(|(spot, text)| (spot.name().to_string(), text.clone())).collect::<std::collections::BTreeMap<_, _>>(),
+        "addWorkspace": g.add.as_ref().map(|p| serde_json::json!({
+            "accounts": p.accounts,
+            "account": p.account,
+            "loading": p.loading,
+            "organizations": p.candidates.as_ref().map(|c| c.organizations.iter().map(|o| serde_json::json!({"login": o.login, "role": crate::github::org_role_text(o.role)})).collect::<Vec<_>>()),
+            "owners": p.candidates.as_ref().map(|c| c.owners.clone()),
+        })),
+        "repositories": g.list.as_ref().map(|l| serde_json::json!({
+            "project": w.project(&l.project).map(|p| p.name.clone()),
+            "loading": l.loading,
+            "more": l.more,
+            "rows": l.rows.iter().map(|r| serde_json::json!({"name": r.full_name, "visibility": crate::github::visibility_text(r.public), "role": crate::github::role_text(r.role), "limit": crate::github::limit_text(r.role)})).collect::<Vec<_>>(),
+        })),
+        "boardChecks": g.board.iter().map(|(project, check)| (w.project(project).map(|p| p.name.clone()).unwrap_or_default(), crate::github::board_text(check))).collect::<std::collections::BTreeMap<_, _>>(),
     })
 }
 
@@ -213,10 +294,21 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "columns": TicketStatus::ALL.iter().map(|s| w.column(*s).iter().map(|t| t.number).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "projects": w.projects.iter().map(|p| serde_json::json!({
             "name": p.name,
+            "workspace": p.workspace,
             "boardRepository": p.board_repository,
-            "repositories": p.repositories.iter().map(|r| serde_json::json!({"name": r.name, "github": r.github, "ready": w.is_ready(r)})).collect::<Vec<_>>(),
+            "repositories": p.repositories.iter().map(|r| serde_json::json!({"name": r.name, "github": r.github, "ready": w.is_ready(r), "access": r.access.as_ref().map(|a| serde_json::json!({"role": a.role, "public": a.public, "checkedAt": a.checked_at}))})).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
+        "workspaces": w.workspaces.iter().map(|x| serde_json::json!({"id": x.id, "kind": format!("{:?}", x.kind), "name": x.name, "account": x.account, "login": x.login})).collect::<Vec<_>>(),
+        "activeWorkspace": w.active().id,
+        "workspaceLine": crate::github::workspace_line(&w.active()),
+        "allTicketCount": w.all_tickets.len(),
+        "openCount": w.open_count(),
+        "askScope": crate::github::ask_scope_text(w),
+        "allProjects": w.all_projects.iter().map(|p| serde_json::json!({"name": p.name, "workspace": p.workspace})).collect::<Vec<_>>(),
+        "meetingWorkspaces": &*w.meeting_workspaces,
+        "github": github_json(w),
         "workbenchWorking": w.working.is_some(),
+        "ticketWorkspaces": w.all_tickets.iter().map(|t| serde_json::json!({"number": t.number, "workspace": t.workspace})).collect::<Vec<_>>(),
         "heldMessages": w.held.iter().map(|m| m.text.clone()).collect::<Vec<_>>(),
         "repoFolders": w.repo_folders,
         "found": w.found.as_ref().map(|found| found.iter().map(|f| f.name.clone()).collect::<Vec<_>>()),
