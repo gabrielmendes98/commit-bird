@@ -309,7 +309,6 @@ fn project_editor(view: &WorkspaceView, project: &Project, w: &WorkbenchState, e
                     .child(div().text_size(px(12.)).font_weight(FontWeight(550.)).truncate().child(one_line(&r.name)))
                     .child(div().mt(px(5.)).text_size(px(11.)).text_color(t::muted()).truncate().child(repository_about(r))),
             )
-            .child(ready_badge(w.is_ready(r)))
             .when(w.is_ready(r) == Some(false), |d| {
                 d.child(kit::secondary_button(
                     SharedString::from(format!("choose-folder-{}", r.id)),
@@ -323,6 +322,8 @@ fn project_editor(view: &WorkspaceView, project: &Project, w: &WorkbenchState, e
                 .relative()
                 .child(probe(format!("chooseFolder{}", r.name))))
             })
+            // A fixed place, so the states line up from row to row.
+            .child(div().flex_none().w(px(112.)).flex().justify_end().child(ready_badge(w.is_ready(r))))
             .child(kit::danger_button(
                 SharedString::from(format!("remove-repo-{}", r.id)),
                 "Remove",

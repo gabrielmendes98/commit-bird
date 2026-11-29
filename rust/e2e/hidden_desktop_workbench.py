@@ -343,7 +343,7 @@ def main():
         s = wait(lambda s: not s["boardLayout"]["openTicket"], 4)
         check("the back arrow closes the ticket", not s["boardLayout"]["openTicket"], s["boardLayout"])
         wait(lambda s: "approve2" in s.get("probes", {}), 4)
-        check("a card that needs approval and can have it has an Approve button, one without a repository to change has Review", not state()["tickets"][1]["approved"] and "approve2" in probes() and "approve3" not in probes(), probes())
+        check("a card that needs approval and can have it has an Approve button, one without a repository to change has Open", not state()["tickets"][1]["approved"] and "approve2" in probes() and "approve3" not in probes(), probes())
         click(*middle("approve2"))
         s = wait(lambda s: s["tickets"][1]["approved"], 4)
         check("a click on Approve approves the ticket", s["tickets"][1]["approved"], s["tickets"][1])

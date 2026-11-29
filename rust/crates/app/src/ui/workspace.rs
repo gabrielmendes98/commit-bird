@@ -553,7 +553,7 @@ impl WorkspaceView {
                 .text_color(t::banner_text())
                 .child(div().flex_1().min_w_0().truncate().child("Meeting focus is on. Board and Projects are hidden, and their messages wait until it ends."))
                 .child(
-                    kit::secondary_button("leave-focus", "Leave", None, false, self.act(Action::Workbench(WorkbenchAction::LeaveFocus)))
+                    kit::secondary_button("leave-focus", "Leave focus", None, false, self.act(Action::Workbench(WorkbenchAction::LeaveFocus)))
                         .px(px(12.))
                         .py(px(4.))
                         .text_size(px(12.))

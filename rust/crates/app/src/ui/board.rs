@@ -350,27 +350,30 @@ pub fn board_page(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<W
     )
 }
 
-/// The four columns drawn faintly, with what to do inside them.
+/// What to do first, above the four columns tickets will move through.
 fn empty_board(store: &Entity<Store>) -> Div {
     let store = store.clone();
-    let step = |text: &'static str| div().text_size(px(12.)).line_height(relative(1.7)).text_color(t::inline_check()).child(text);
-    div().relative().child(div().flex().gap(px(12.)).opacity(0.45).children(TicketStatus::ALL.map(|status| column_shell(status, 0)))).child(
-        div().absolute().inset_0().flex().items_center().justify_center().child(
-            div()
-                .w(px(300.))
-                .p(px(24.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .bg(t::settings_card())
-                .border_1()
-                .border_color(t::line())
-                .rounded(px(12.))
-                .child(kit::h2("No tickets yet"))
-                .child(div().mt(px(12.)).mb(px(18.)).flex().flex_col().items_center().child(step("1. Open History")).child(step("2. Pick a meeting")).child(step("3. Choose Create tickets")))
-                .child(kit::primary_button("board-open-history", "Open History", None, false, Box::new(move |_, _, cx| Store::dispatch(&store, Action::OpenPage(Page::History), cx)))),
-        ),
-    )
+    let hint = |status: TicketStatus| match status {
+        TicketStatus::Todo => "Drafts wait here for your approval.",
+        TicketStatus::InProgress => "Approved work that has started.",
+        TicketStatus::Review => "Work that is ready to check.",
+        TicketStatus::Done => "Finished work.",
+    };
+    div()
+        .child(
+            empty_box(
+                "▥",
+                "No tickets yet",
+                "Tickets are drafted from a saved meeting. Open History, pick a meeting and choose Create tickets.",
+                Some(kit::primary_button("board-open-history", "Open History", None, false, Box::new(move |_, _, cx| Store::dispatch(&store, Action::OpenPage(Page::History), cx)))),
+            )
+            .mb(px(18.)),
+        )
+        .child(
+            div().flex().gap(px(12.)).children(
+                TicketStatus::ALL.map(|status| column_shell(status, 0).min_h(px(0.)).child(div().py(px(14.)).px(px(4.)).text_size(px(12.)).line_height(relative(1.45)).text_color(t::muted()).child(hint(status)))),
+            ),
+        )
 }
 
 /// A small label with a leading mark.
@@ -405,6 +408,16 @@ fn status_badge(status: TicketStatus) -> Div {
     div().flex_none().text_size(px(11.)).border_1().border_color(t::secondary_border()).bg(t::count_bg()).text_color(t::count_text()).rounded(px(6.)).px(px(7.)).py(px(3.)).child(status.label())
 }
 
+/// The button that moves a card on.
+fn next_label(status: TicketStatus) -> &'static str {
+    match status {
+        TicketStatus::Todo => "To do →",
+        TicketStatus::InProgress => "Start →",
+        TicketStatus::Review => "Review →",
+        TicketStatus::Done => "Done →",
+    }
+}
+
 /// "Change: api, web" for a card, or nothing when there is none.
 fn repositories_line(ticket: &Ticket, purpose: RepoPurpose, label: &str, w: &WorkbenchState) -> Option<String> {
     let names: Vec<String> =
@@ -432,7 +445,7 @@ fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Ent
         } else {
             // Nothing to approve yet: the ticket opens, to name a repository to change.
             let (e, id) = (entity.clone(), ticket.id.clone());
-            kit::small_button(SharedString::from(format!("review-{}", ticket.id)), "Review", false, Box::new(move |_, window, cx| e.update(cx, |v, cx| open_ticket(v, &id, window, cx))))
+            kit::small_button(SharedString::from(format!("review-{}", ticket.id)), "Open", false, Box::new(move |_, window, cx| e.update(cx, |v, cx| open_ticket(v, &id, window, cx))))
         }
     });
     let e = entity.clone();
@@ -480,7 +493,7 @@ fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Ent
                 .border_color(t::line())
                 .children(left.map(|s| move_to("left", "← Back".to_string(), s)))
                 .children(approve)
-                .children(right.map(|s| move_to("right", format!("{} →", s.label()), s))),
+                .children(right.map(|s| move_to("right", next_label(s).to_string(), s))),
         )
 }
 
@@ -718,7 +731,13 @@ pub fn create_tickets_row(view: &WorkspaceView, state: &AppState, meeting: &str)
     } else {
         Box::new(move |_, _, cx| create(false, cx))
     };
-    let label = if working_here { "Creating tickets…" } else { "Create tickets" };
+    let label = if working_here {
+        "Creating tickets…"
+    } else if existing > 0 {
+        "Create more tickets"
+    } else {
+        "Create tickets"
+    };
     div()
         .mt(px(18.))
         .pt(px(18.))
@@ -730,7 +749,7 @@ pub fn create_tickets_row(view: &WorkspaceView, state: &AppState, meeting: &str)
         .when(!working_here && !w.projects.is_empty(), |d| {
             d.child(kit::field("Project for tickets", fields::select_el(&view.board.meeting_project)).w(px(240.)).flex_none().relative().child(probe("ticketsProject")))
         })
-        .child(kit::primary_button("create-tickets", label, None, blocked, click).relative().child(probe("createTickets")))
+        .child(kit::secondary_button("create-tickets", label, None, blocked, click).relative().child(probe("createTickets")))
         .when(working_here, |d| d.child(kit::text_button("stop-tickets", "Stop", None, false, act(&view.store, WorkbenchAction::CancelTickets))))
 }
 
