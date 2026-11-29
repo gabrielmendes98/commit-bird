@@ -1,0 +1,161 @@
+//! The only values that can reach the command line of the GitHub CLI. A `Login` and an
+//! `ApiPath` can only be made by the checks below, so the process starter never sees a
+//! free string.
+
+use super::error::GhError;
+
+/// A GitHub login: letters, digits, `-` and `_`, 1 to 64 characters, not starting with `-`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Login(String);
+
+impl Login {
+    pub fn new(login: &str) -> Result<Self, GhError> {
+        let ok = !login.is_empty()
+            && login.len() <= 64
+            && !login.starts_with('-')
+            && login.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if ok { Ok(Self(login.to_string())) } else { Err(GhError::NotSignedIn) }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A GitHub REST path with its query: `user`, `user/...`, `orgs/...` or `repos/...`,
+/// made of letters, digits and `._~-` between single slashes; no `..`, no scheme or host,
+/// no leading `-` or `/`. The query is `key=value` pairs, values percent-encoded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiPath(String);
+
+const PATH_MAX: usize = 300;
+
+fn path_ok(path: &str) -> bool {
+    if path.is_empty() || path.len() > PATH_MAX || path.starts_with('-') {
+        return false;
+    }
+    let segments: Vec<&str> = path.split('/').collect();
+    let first_ok = match segments[0] {
+        "user" => true,
+        "orgs" | "repos" => segments.len() > 1,
+        _ => false,
+    };
+    first_ok
+        && segments.iter().all(|segment| {
+            !segment.is_empty()
+                && *segment != "."
+                && *segment != ".."
+                && !segment.contains("..")
+                && !segment.starts_with('-')
+                && segment
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'-'))
+        })
+}
+
+fn encode(value: &str) -> String {
+    let mut out = String::new();
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'-') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+impl ApiPath {
+    pub fn new(path: &str, query: &[(&str, &str)]) -> Result<Self, GhError> {
+        if !path_ok(path) {
+            return Err(GhError::NoAccess);
+        }
+        let mut full = path.to_string();
+        for (index, (key, value)) in query.iter().enumerate() {
+            if key.is_empty() || !key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+                return Err(GhError::NoAccess);
+            }
+            full.push(if index == 0 { '?' } else { '&' });
+            full.push_str(key);
+            full.push('=');
+            full.push_str(&encode(value));
+        }
+        if full.len() > 2 * PATH_MAX {
+            return Err(GhError::NoAccess);
+        }
+        Ok(Self(full))
+    }
+
+    /// The page number of a `rel="next"` link, when the link stays on `https://api.github.com/`.
+    /// Only the number is used: the path is rebuilt from the one that was checked, because
+    /// GitHub may name the same list by an id (`organizations/42/repos`).
+    pub fn next_page(url: &str) -> Option<u32> {
+        let rest = url.strip_prefix("https://api.github.com/")?;
+        let (_, query) = rest.split_once('?')?;
+        let digits = query.split('&').find_map(|pair| pair.strip_prefix("page="))?;
+        (!digits.is_empty() && digits.len() <= 6 && digits.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| digits.parse().ok())
+            .flatten()
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logins() {
+        for ok in ["alice", "a", "Bob-1", "user_acme", "x".repeat(64).as_str()] {
+            assert!(Login::new(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "-x", "a b", "a/b", "a;b", "a\n", "ä", "x".repeat(65).as_str(), "--user", "a=b", "a\"b"] {
+            assert!(Login::new(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn paths() {
+        for ok in ["user", "user/orgs", "user/repos", "user/memberships/orgs", "orgs/acme/repos", "repos/acme/api", "repos/acme/my.repo/issues/3", "orgs/a-b/members"] {
+            assert!(ApiPath::new(ok, &[]).is_ok(), "{ok}");
+        }
+        for bad in [
+            "", "/user", "user/", "users/x", "orgs", "repos", "-user", "user/-x", "graphql", "../user", "user/../x", "repos/a/..", "repos/a/b..c",
+            "https://evil.com/user", "//evil.com/user", "user//x", "user?x=1", "user#x", "user:x", "repos/a@b/c", "repos/a/b c", r"repos/a\b","repos/{owner}/x",
+            "repos/a/b%2e%2e", "user\n", "repos/a/b\0", "http://x", "api.github.com/user", "/../user", "repos/./x",
+        ] {
+            assert!(ApiPath::new(bad, &[]).is_err(), "{bad:?}");
+        }
+        assert!(ApiPath::new(&format!("repos/{}", "a/".repeat(200)), &[]).is_err());
+    }
+
+    #[test]
+    fn query_is_encoded_and_keys_checked() {
+        let path = ApiPath::new("user/repos", &[("per_page", "100"), ("affiliation", "owner,collaborator"), ("q", "a b&c=d")]).unwrap();
+        assert_eq!(path.as_str(), "user/repos?per_page=100&affiliation=owner%2Ccollaborator&q=a%20b%26c%3Dd");
+        for key in ["", "A", "a b", "a=b", "-x", "a&b"] {
+            assert!(ApiPath::new("user", &[(key, "1")]).is_err(), "{key}");
+        }
+    }
+
+    #[test]
+    fn next_links_give_only_a_page_number_on_the_api_host() {
+        assert_eq!(ApiPath::next_page("https://api.github.com/user/repos?per_page=100&page=2"), Some(2));
+        assert_eq!(ApiPath::next_page("https://api.github.com/organizations/42/repos?page=17"), Some(17));
+        for bad in [
+            "https://evil.com/user/repos?page=2",
+            "https://api.github.com.evil.com/user/repos?page=2",
+            "http://api.github.com/user/repos?page=2",
+            "https://api.github.com/user/repos",
+            "https://api.github.com/user/repos?page=",
+            "https://api.github.com/user/repos?page=2x",
+            "https://api.github.com/user/repos?page=-1",
+            "https://api.github.com/user/repos?page=99999999",
+        ] {
+            assert_eq!(ApiPath::next_page(bad), None, "{bad}");
+        }
+    }
+}

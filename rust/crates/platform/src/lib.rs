@@ -11,6 +11,7 @@
 //! `audio::start_capture` spawns and owns its own capture thread; call it from anywhere.
 pub mod audio;
 pub mod autostart;
+pub mod gh;
 pub mod hotkeys;
 pub mod permissions;
 pub mod screen;

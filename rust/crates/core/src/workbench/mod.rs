@@ -5,17 +5,22 @@
 pub mod projects;
 pub mod settings;
 pub mod tickets;
+pub mod workspaces;
 
 pub use projects::{
     FoundRepository, Project, ProjectStore, Readiness, Repository, discover, github_address,
 };
 pub use settings::WorkbenchSettings;
+pub use workspaces::{
+    Allowed, MeetingWorkspaces, OrganizationRole, RepositoryRole, Workspace, WorkspaceKind,
+    WorkspaceStore, allowed, same_workspace, visible_to_others,
+};
 pub use tickets::{
     Approval, DraftTicket, MeetingRef, RepoPurpose, Ticket, TicketEdit, TicketRepository,
     TicketStatus, TicketStore,
 };
 
-/// The only workspace there is for now.
+/// The id of the workspace every data folder has.
 pub const PERSONAL_WORKSPACE: &str = "personal";
 
 /// A fresh lower-case UUID, the form every workbench id has.

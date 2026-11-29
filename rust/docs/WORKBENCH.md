@@ -5,7 +5,7 @@ Status: step 1 (Meeting focus, projects, local ticket board). Plan: issues 1 to 
 Rules for every part:
 - The live meeting assistant is the core. Workbench code never sets `AppState::busy`, never calls `Store::send_state`, and never runs on the shared tokio runtime of `Services` (it has its own).
 - Workbench data lives in its own files under the data folder. The meeting format and the settings tables of the original app do not change.
-- Tickets are local drafts. Nothing here touches GitHub, git working copies or a CLI.
+- Tickets are local drafts. Nothing here touches GitHub, git working copies or a CLI. (Step 2, part A below adds a read-only GitHub CLI wrapper as library code; the app does not call it yet, so this still holds for the running app.)
 
 ## copilot-core `workbench`
 
@@ -63,3 +63,24 @@ While focus was switched on by hand and no session is open, a slim line under th
 ### Off-screen checks
 
 `COPILOT_AUTOMATION` writes `probes` (x, y, width, height by name) next to `boardLayout`, so the hidden-desktop checks click the middle of what the app drew instead of fixed coordinates.
+
+## Step 2, part A: GitHub workspaces (no UI, not wired)
+
+Status: library code and tests only. Nothing in the app calls it yet, and no real `gh` is ever started by a test.
+
+### copilot-core `workbench::workspaces`
+- `Workspace { id, kind: Personal | Organization | Owner, name, account, login }`; `account` is the signed-in GitHub account used, `login` the organization or owner. `WorkspaceStore::new(dir)`: `load`, `list` (Personal, id `personal`, always first and never stored), `get`, `exists`, `add`, `remove(id, &projects, &tickets)`. File `workspaces.json`. `remove` is refused for Personal and while a project or ticket uses the workspace. Entries that do not check out are reported and kept, as in `projects.json`.
+- `ProjectStore::save_in(project, &WorkspaceStore)` needs the workspace to exist. `save` still accepts only `personal`; old data stays Personal. A file entry with a workspace that is neither `personal` nor a UUID is reported and kept.
+- `RepositoryRole { None, Read, Triage, Write, Maintain, Admin }` from `role_name` (standard names) or the `permissions` object; `allowed(role) -> Allowed { create_ticket, move_ticket, push, manage }`: read creates tickets, triage also moves them, write also pushes, admin also manages (maintain is write).
+- `OrganizationRole { Member, Owner }` (`admin` membership is Owner); only an owner `can_invite`. `visible_to_others(repository)` is true for public and internal repositories and when nothing is known: publishing there needs a confirmation.
+- `MeetingWorkspaces` (file `meeting-workspaces.json`, meeting id to workspace id, missing is Personal) and `same_workspace(&meetings, workspace)`, a filter for "Ask AI". Not used by the app yet.
+
+### copilot-platform `gh` (read only)
+- `Gh::new(program)`, `Gh::find()` (PATH, then the default install folder; looks at files, starts nothing). `version`, `accounts` (`auth status --json hosts`, plain-text fallback), `token(account)`, `get(account, path, query)` (`gh api --method GET -i`, follows `Link: next` up to `max_pages`, returns status, ETag, JSON). Only github.com.
+- Every call: argument vector, `CREATE_NO_WINDOW`, stdin closed, timeout (20 s) that ends the process and its children (a Windows job object), output limit (4 MiB), `GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`, `NO_COLOR=1`, ambient `GH_TOKEN`, `GITHUB_TOKEN`, `GH_DEBUG`, `GH_HOST` removed, and a `Cancel` flag.
+- Safety guard: `gh/proc.rs` is the only code that starts a process and takes an enum of four commands (`--version`, `auth status`, `auth token --user`, `api --method GET`). There is no way to give it another verb, so `auth switch`, `refresh`, `login`, `logout` and any write are not expressible. Logins and paths are checked first (`user`, `orgs/..`, `repos/..`; no `..`, scheme, host, leading `-`). A test scans `src`, `examples` and `tests` of core, ai, platform and app and fails unless exactly three files start a process or shell: `gh/proc.rs`, and two unrelated old ones (`permissions.rs` opens a Windows Settings page, `probe_single_instance.rs` is a manual probe). `crates/mock` (the fake) is not scanned. The job object is assigned right after the start, so a grandchild made in the first instants could escape it.
+- A token lives in `Token`: no `Display`, `Debug` prints `Token(***)`, bytes are overwritten on drop, and it goes only into the child's environment for `api`. `GhError` (NotInstalled, NotSignedIn, Expired, Restricted { message }, NoAccess, RateLimited { seconds }, Unreachable, Unreadable, TimedOut, Cancelled) has one short sentence each and never holds a token; `redact` cleans the one free-text field.
+- Tests: `copilot-fake-gh` (crates/mock) answers from a JSON scenario (`FAKE_GH_SCENARIO`, or a file next to the program) and logs every call to `FAKE_GH_LOG` (arguments, whether `GH_TOKEN` was set, which scenario account it belongs to, never its value). It refuses any other command. `crates/mock/tests/gh.rs` drives `Gh` through it.
+
+### Not done in part A
+No UI, no wiring into the app or into "Ask AI", no workspace picker, no GitHub Enterprise hosts, no writes to GitHub, no ETag-conditional requests (the ETag is returned only), no check against a real `gh`.

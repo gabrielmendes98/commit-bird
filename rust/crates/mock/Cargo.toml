@@ -12,6 +12,10 @@ path = "src/lib.rs"
 name = "copilot-mock"
 path = "src/main.rs"
 
+[[bin]]
+name = "copilot-fake-gh"
+path = "src/fake_gh.rs"
+
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { workspace = true, features = ["signal"] }
@@ -22,3 +26,6 @@ futures-util.workspace = true
 [dev-dependencies]
 # Declared directly (not inherited) so the tests do not pull in a TLS stack.
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "multipart"] }
+copilot-platform.workspace = true
+copilot-core.workspace = true
+tempfile = "3"

@@ -12,6 +12,7 @@
 
 pub mod chat;
 pub mod error;
+pub mod gh;
 pub mod log;
 pub mod replies;
 pub mod script;

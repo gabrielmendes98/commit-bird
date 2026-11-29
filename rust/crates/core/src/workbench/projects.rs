@@ -70,7 +70,7 @@ impl Repository {
 pub struct Project {
     pub id: String,
     pub name: String,
-    /// `"personal"` for now.
+    /// `"personal"` or the id of a workspace (see `WorkspaceStore`).
     pub workspace: String,
     #[serde(default)]
     pub repositories: Vec<Repository>,
@@ -398,8 +398,8 @@ fn normalize_repository(repository: &Repository) -> Result<Repository, String> {
 fn normalize_project(project: &Project) -> Result<Project, String> {
     check_id(&project.id, "project")?;
     let name = bounded_text(Some(&project.name), NAME_MAX, "Project name", false)?;
-    if project.workspace != PERSONAL_WORKSPACE {
-        return Err("Only the personal workspace exists for now.".into());
+    if project.workspace != PERSONAL_WORKSPACE && !is_id(&project.workspace) {
+        return Err("The workspace is not valid.".into());
     }
     if project.repositories.len() > REPOSITORIES_MAX {
         return Err(format!(
@@ -540,6 +540,21 @@ impl ProjectStore {
     /// stored. Nothing changes, on disk or here, when the project is refused or the
     /// write fails.
     pub fn save(&mut self, project: Project) -> Result<Project, String> {
+        if is_id(&project.workspace) {
+            return Err("Use save_in for a project outside the personal workspace.".into());
+        }
+        self.store(project)
+    }
+
+    /// Like `save`, for a project whose `workspace` must be one of `workspaces`.
+    pub fn save_in(&mut self, project: Project, workspaces: &super::WorkspaceStore) -> Result<Project, String> {
+        if !workspaces.exists(&project.workspace) {
+            return Err("The workspace does not exist.".into());
+        }
+        self.store(project)
+    }
+
+    fn store(&mut self, project: Project) -> Result<Project, String> {
         let project = normalize_project(&project)?;
         let mut projects = self.projects.clone();
         match projects
@@ -939,6 +954,33 @@ mod tests {
     }
 
     #[test]
+    fn save_in_needs_an_existing_workspace_and_old_data_stays_personal() {
+        use super::super::workspaces::{Workspace, WorkspaceKind, WorkspaceStore};
+        let dir = tempfile::tempdir().unwrap();
+        let mut workspaces = WorkspaceStore::new(dir.path());
+        let acme = workspaces
+            .add(Workspace::new(WorkspaceKind::Organization, "Acme", "alice", "acme"))
+            .unwrap();
+        let mut store = ProjectStore::new(dir.path());
+        let mut project = sample_project();
+        project.workspace = acme.id.clone();
+        assert!(store.save(project.clone()).is_err());
+        assert!(store.save_in(project.clone(), &workspaces).is_ok());
+        let mut missing = sample_project();
+        missing.workspace = super::super::new_id();
+        assert_eq!(store.save_in(missing, &workspaces).unwrap_err(), "The workspace does not exist.");
+        let mut gone = sample_project();
+        gone.workspace = "team".into();
+        assert!(store.save_in(gone, &workspaces).is_err());
+        // Personal works through both, and a reload keeps each project's workspace.
+        assert!(store.save_in(sample_project(), &workspaces).is_ok());
+        let mut again = ProjectStore::new(dir.path());
+        assert_eq!(again.load().unwrap().loaded, 2);
+        assert!(again.list().iter().any(|p| p.workspace == acme.id));
+        assert!(again.list().iter().any(|p| p.workspace == "personal"));
+    }
+
+    #[test]
     fn invalid_projects_are_refused_and_change_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = ProjectStore::new(dir.path());
@@ -954,7 +996,7 @@ mod tests {
         cases.push((p, "Project name must contain between 1 and 120 characters."));
         let mut p = sample_project();
         p.workspace = "team".into();
-        cases.push((p, "Only the personal workspace exists for now."));
+        cases.push((p, "The workspace is not valid."));
         let mut p = sample_project();
         p.repositories[0].id = "UPPER".into();
         cases.push((p, "Invalid repository identifier."));

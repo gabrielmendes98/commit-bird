@@ -1168,10 +1168,13 @@ name = "copilot-mock"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "copilot-core",
+ "copilot-platform",
  "futures-util",
  "reqwest",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -1184,6 +1187,7 @@ dependencies = [
  "global-hotkey",
  "image",
  "keyring",
+ "serde_json",
  "tray-icon",
  "windows 0.62.2",
 ]
