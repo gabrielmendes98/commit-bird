@@ -11,6 +11,7 @@ mod prompts;
 mod request;
 mod service;
 mod stt;
+mod tickets;
 
 /// Serves `router` on an ephemeral local port and returns its base URL.
 pub(crate) async fn serve(router: axum::Router) -> String {

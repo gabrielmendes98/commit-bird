@@ -97,7 +97,7 @@ pub fn meeting_title(started_at_ms: i64) -> String {
 }
 
 /// `/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/` (lower-case UUIDs only).
-fn is_meeting_id(id: &str) -> bool {
+pub(crate) fn is_meeting_id(id: &str) -> bool {
     let groups: Vec<&str> = id.split('-').collect();
     groups.len() == 5
         && groups.iter().zip([8, 4, 4, 4, 12]).all(|(group, len)| {

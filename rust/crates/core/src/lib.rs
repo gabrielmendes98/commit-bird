@@ -11,3 +11,4 @@ pub mod modes;
 pub mod paths;
 pub mod settings;
 pub mod text;
+pub mod workbench;

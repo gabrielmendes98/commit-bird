@@ -10,6 +10,7 @@ pub mod prompts;
 pub mod request;
 pub mod service;
 pub mod stt;
+pub mod tickets;
 
 #[cfg(test)]
 mod tests;

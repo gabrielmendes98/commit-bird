@@ -1,0 +1,443 @@
+//! Settings of the workbench, kept apart from the main settings
+//! (`workbench-settings.json`): the system-wide shortcut for Meeting focus and the
+//! folders searched for repositories.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::read_text_file;
+use crate::history::write_private_json;
+use crate::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
+use crate::text::{js_len, js_trim};
+use crate::types::{Env, Platform};
+
+/// File name inside the data folder.
+pub const WORKBENCH_SETTINGS_FILE: &str = "workbench-settings.json";
+pub const FOCUS_HOTKEY_DEFAULT: &str = "Alt+Shift+M";
+/// At most this many folders are searched.
+pub const REPO_FOLDERS_MAX: usize = 20;
+pub const FOLDER_PATH_MAX: usize = 1_000;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WorkbenchSettings {
+    /// System-wide shortcut for Meeting focus; empty switches it off.
+    pub focus_hotkey: String,
+    /// Folders searched for repositories.
+    pub repo_folders: Vec<PathBuf>,
+}
+
+impl Default for WorkbenchSettings {
+    fn default() -> Self {
+        Self {
+            focus_hotkey: FOCUS_HOTKEY_DEFAULT.into(),
+            repo_folders: Vec::new(),
+        }
+    }
+}
+
+const MODIFIERS: &[&str] = &[
+    "commandorcontrol",
+    "cmdorctrl",
+    "command",
+    "cmd",
+    "control",
+    "ctrl",
+    "alt",
+    "option",
+    "altgr",
+    "shift",
+    "super",
+    "meta",
+];
+const NAMED_KEYS: &[&str] = &[
+    "space",
+    "tab",
+    "backspace",
+    "delete",
+    "insert",
+    "return",
+    "enter",
+    "up",
+    "down",
+    "left",
+    "right",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "escape",
+    "esc",
+    "plus",
+];
+
+/// Whether `value` is an accelerator the system-wide registration accepts: modifiers
+/// and one key joined by `+`, no spaces, at least one modifier besides Shift (a plain
+/// letter, or Shift and a letter, would take over typing).
+fn is_accelerator(value: &str) -> bool {
+    let tokens: Vec<String> = value.split('+').map(str::to_lowercase).collect();
+    let Some((key, modifiers)) = tokens.split_last() else {
+        return false;
+    };
+    if tokens
+        .iter()
+        .any(|token| token.is_empty() || token.chars().any(char::is_whitespace))
+    {
+        return false;
+    }
+    fn canonical(modifier: &str) -> &str {
+        match modifier {
+            "commandorcontrol" | "cmdorctrl" => "mod",
+            "command" | "cmd" => "cmd",
+            "control" | "ctrl" => "ctrl",
+            "option" => "alt",
+            other => other,
+        }
+    }
+    let mut seen = HashSet::new();
+    if modifiers.is_empty()
+        || !modifiers.iter().all(|modifier| {
+            MODIFIERS.contains(&modifier.as_str()) && seen.insert(canonical(modifier))
+        })
+        || modifiers.iter().all(|modifier| modifier == "shift")
+    {
+        return false;
+    }
+    let function_key = key
+        .strip_prefix('f')
+        .and_then(|number| number.parse::<u8>().ok())
+        .is_some_and(|number| (1..=24).contains(&number))
+        && key[1..].bytes().all(|b| b.is_ascii_digit());
+    let mut chars = key.chars();
+    let single = matches!((chars.next(), chars.next()), (Some(c), None)
+        if c.is_ascii_alphanumeric() || "`-=[]\\;',./".contains(c));
+    function_key || single || NAMED_KEYS.contains(&key.as_str())
+}
+
+impl WorkbenchSettings {
+    /// Checks the settings against the main settings `env` and returns them as they
+    /// are stored: the shortcut must parse and must not be the shortcut of another
+    /// action (an empty one switches Meeting focus off); folders are full paths, at
+    /// most 20, once each.
+    pub fn validate(&self, env: &Env) -> Result<WorkbenchSettings, String> {
+        self.validate_for(env, Platform::current())
+    }
+
+    /// [`validate`](Self::validate) with `CommandOrControl` read as on `platform`.
+    pub fn validate_for(&self, env: &Env, platform: Platform) -> Result<WorkbenchSettings, String> {
+        let focus_hotkey = js_trim(&self.focus_hotkey).to_string();
+        if !focus_hotkey.is_empty() {
+            if !is_accelerator(&focus_hotkey) {
+                return Err(
+                    "Enter a shortcut with a modifier and a key, for example Alt+Shift+M.".into(),
+                );
+            }
+            let wanted = normalize_shortcut(&focus_hotkey, platform);
+            let taken = SHORTCUT_KEYS.iter().any(|key| {
+                let value = env
+                    .get(*key)
+                    .map(String::as_str)
+                    .or_else(|| setting_default(key));
+                value.map(js_trim).is_some_and(|value| {
+                    !value.is_empty() && normalize_shortcut(value, platform) == wanted
+                })
+            });
+            if taken {
+                return Err("Each action needs a different shortcut.".into());
+            }
+        }
+        let mut repo_folders: Vec<PathBuf> = Vec::new();
+        for folder in &self.repo_folders {
+            let text = folder.to_string_lossy();
+            let text = js_trim(&text);
+            if text.is_empty() {
+                continue;
+            }
+            if js_len(text) > FOLDER_PATH_MAX {
+                return Err(format!(
+                    "A folder path must contain at most {FOLDER_PATH_MAX} characters."
+                ));
+            }
+            let path = PathBuf::from(text);
+            if !path.is_absolute() {
+                return Err("Repository folders must be full paths.".into());
+            }
+            if !repo_folders.contains(&path) {
+                repo_folders.push(path);
+            }
+        }
+        if repo_folders.len() > REPO_FOLDERS_MAX {
+            return Err(format!(
+                "Choose at most {REPO_FOLDERS_MAX} repository folders."
+            ));
+        }
+        Ok(WorkbenchSettings {
+            focus_hotkey,
+            repo_folders,
+        })
+    }
+
+    /// The settings in `dir`. A missing file gives the defaults, and fields missing
+    /// from the file get their defaults. A file that cannot be read is an error.
+    pub fn load(dir: &Path) -> Result<WorkbenchSettings, String> {
+        let file = dir.join(WORKBENCH_SETTINGS_FILE);
+        if !file.exists() {
+            return Ok(Self::default());
+        }
+        read_text_file(&file)
+            .and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string()))
+            .map_err(|_| "The workbench settings could not be read.".to_string())
+    }
+
+    /// Validates and writes the settings atomically; returns what was stored. A
+    /// refused or failed save leaves the old file.
+    pub fn save(&self, dir: &Path, env: &Env) -> Result<WorkbenchSettings, String> {
+        let settings = self.validate(env)?;
+        write_private_json(&dir.join(WORKBENCH_SETTINGS_FILE), &settings)?;
+        Ok(settings)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn settings(hotkey: &str) -> WorkbenchSettings {
+        WorkbenchSettings {
+            focus_hotkey: hotkey.into(),
+            repo_folders: Vec::new(),
+        }
+    }
+
+    fn env(pairs: &[(&str, &str)]) -> Env {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    fn absolute(name: &str) -> PathBuf {
+        std::env::temp_dir().join(name)
+    }
+
+    #[test]
+    fn the_default_is_valid_against_the_default_settings() {
+        let defaults = WorkbenchSettings::default();
+        assert_eq!(defaults.focus_hotkey, "Alt+Shift+M");
+        assert!(defaults.repo_folders.is_empty());
+        assert_eq!(defaults.validate(&Env::new()).unwrap(), defaults);
+        // Also against a full settings map.
+        let full: Env = crate::settings::SETTING_DEFAULTS
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        assert!(defaults.validate(&full).is_ok());
+    }
+
+    #[test]
+    fn accelerators_must_parse() {
+        for good in [
+            "Alt+Shift+M",
+            "CommandOrControl+Alt+F",
+            "Ctrl+Shift+F12",
+            "Super+Space",
+            "Alt+1",
+            "Ctrl+Alt+Up",
+            "cmd+shift+[",
+            "Option+Return",
+            "Alt+Plus",
+            "Control+Alt+PageDown",
+            "Alt+F24",
+        ] {
+            assert!(is_accelerator(good), "{good}");
+        }
+        for bad in [
+            "",
+            "M",
+            "Shift+M",
+            "Alt+",
+            "+M",
+            "Alt++M",
+            "Alt+Shift",
+            "Alt+Nonsense",
+            "Alt + M",
+            "Alt+MM",
+            "Alt+Alt+M",
+            "Ctrl+Control+M",
+            "Alt+F0",
+            "Alt+F25",
+            "Alt+f1x",
+            "Ctrl+É",
+            "Banana+M",
+            "Alt+Shift+M+K",
+            "Alt+M ",
+            "Alt+Ctrl+Space bar",
+        ] {
+            assert!(!is_accelerator(bad), "{bad:?}");
+        }
+        assert_eq!(
+            settings("Alt+Nonsense").validate(&Env::new()).unwrap_err(),
+            "Enter a shortcut with a modifier and a key, for example Alt+Shift+M."
+        );
+    }
+
+    #[test]
+    fn an_empty_shortcut_switches_the_focus_off() {
+        for value in ["", "   "] {
+            assert_eq!(
+                settings(value).validate(&Env::new()).unwrap().focus_hotkey,
+                ""
+            );
+        }
+    }
+
+    #[test]
+    fn a_shortcut_of_the_main_settings_is_refused() {
+        let message = "Each action needs a different shortcut.";
+        // A default of the main settings, in different spelling and order.
+        assert_eq!(
+            settings("alt+shift+i").validate(&Env::new()).unwrap_err(),
+            message
+        );
+        assert_eq!(
+            settings("Shift+Alt+I").validate(&Env::new()).unwrap_err(),
+            message
+        );
+        // One the person chose.
+        let chosen = env(&[("HOTKEY", "Alt+Shift+M")]);
+        assert_eq!(
+            settings("Alt+Shift+M").validate(&chosen).unwrap_err(),
+            message
+        );
+        assert_eq!(
+            settings("shift+alt+m").validate(&chosen).unwrap_err(),
+            message
+        );
+        // An alias: CommandOrControl is Ctrl on Windows and Linux, Cmd on macOS.
+        let alias = env(&[("SETTINGS_HOTKEY", "Ctrl+Alt+K")]);
+        assert_eq!(
+            settings("CommandOrControl+Alt+K")
+                .validate_for(&alias, Platform::Win32)
+                .unwrap_err(),
+            message
+        );
+        assert!(
+            settings("CommandOrControl+Alt+K")
+                .validate_for(&alias, Platform::Darwin)
+                .is_ok()
+        );
+        // A shortcut the main settings switched off (blank) is free, and does not
+        // fall back to its default.
+        let off = env(&[("IMPROVE_SOLUTION_HOTKEY", "")]);
+        assert!(settings("Alt+Shift+I").validate(&off).is_ok());
+        // Every shortcut of the main settings, at its default, is taken.
+        for key in SHORTCUT_KEYS {
+            if let Some(default) = setting_default(key).filter(|value| !value.is_empty()) {
+                assert_eq!(
+                    settings(default).validate(&Env::new()).unwrap_err(),
+                    message,
+                    "{key}"
+                );
+            }
+        }
+        // Not touching the other settings: a different key is fine.
+        assert!(settings("Alt+Shift+J").validate(&chosen).is_ok());
+    }
+
+    #[test]
+    fn folders_are_full_paths_once_each_and_at_most_20() {
+        let mut s = settings("");
+        s.repo_folders = vec![
+            absolute("a"),
+            absolute("a"),
+            PathBuf::from("  "),
+            absolute("b"),
+        ];
+        assert_eq!(
+            s.validate(&Env::new()).unwrap().repo_folders,
+            [absolute("a"), absolute("b")]
+        );
+        s.repo_folders = vec![PathBuf::from("relative/dir")];
+        assert_eq!(
+            s.validate(&Env::new()).unwrap_err(),
+            "Repository folders must be full paths."
+        );
+        s.repo_folders = (0..21).map(|i| absolute(&format!("f{i}"))).collect();
+        assert_eq!(
+            s.validate(&Env::new()).unwrap_err(),
+            "Choose at most 20 repository folders."
+        );
+        s.repo_folders.pop();
+        assert!(s.validate(&Env::new()).is_ok());
+        s.repo_folders = vec![absolute(&"x".repeat(FOLDER_PATH_MAX))];
+        assert!(s.validate(&Env::new()).is_err());
+    }
+
+    #[test]
+    fn settings_round_trip_and_default_when_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            WorkbenchSettings::load(dir.path()).unwrap(),
+            WorkbenchSettings::default()
+        );
+        let wanted = WorkbenchSettings {
+            focus_hotkey: " Alt+Shift+J ".into(),
+            repo_folders: vec![absolute("code")],
+        };
+        let stored = wanted.save(dir.path(), &Env::new()).unwrap();
+        assert_eq!(stored.focus_hotkey, "Alt+Shift+J");
+        assert_eq!(WorkbenchSettings::load(dir.path()).unwrap(), stored);
+        let text = fs::read_to_string(dir.path().join("workbench-settings.json")).unwrap();
+        assert!(text.contains("focusHotkey") && text.contains("repoFolders"));
+        // Switched off stays off after a reload.
+        settings("").save(dir.path(), &Env::new()).unwrap();
+        assert_eq!(
+            WorkbenchSettings::load(dir.path()).unwrap().focus_hotkey,
+            ""
+        );
+    }
+
+    #[test]
+    fn a_refused_save_keeps_the_old_file() {
+        let dir = tempfile::tempdir().unwrap();
+        settings("Alt+Shift+J")
+            .save(dir.path(), &Env::new())
+            .unwrap();
+        let before = fs::read_to_string(dir.path().join(WORKBENCH_SETTINGS_FILE)).unwrap();
+        assert!(
+            settings("Alt+Shift+I")
+                .save(dir.path(), &Env::new())
+                .is_err()
+        );
+        assert!(settings("Nope").save(dir.path(), &Env::new()).is_err());
+        assert_eq!(
+            fs::read_to_string(dir.path().join(WORKBENCH_SETTINGS_FILE)).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn partial_and_corrupt_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(WORKBENCH_SETTINGS_FILE);
+        fs::write(&file, r#"{"repoFolders":["/x"]}"#).unwrap();
+        let loaded = WorkbenchSettings::load(dir.path()).unwrap();
+        assert_eq!(loaded.focus_hotkey, "Alt+Shift+M");
+        assert_eq!(loaded.repo_folders, [PathBuf::from("/x")]);
+        fs::write(&file, "{ not json").unwrap();
+        assert_eq!(
+            WorkbenchSettings::load(dir.path()).unwrap_err(),
+            "The workbench settings could not be read."
+        );
+    }
+
+    #[test]
+    fn the_main_settings_tables_are_untouched() {
+        // The workbench shortcut is not one of the main shortcuts.
+        assert!(!SHORTCUT_KEYS.iter().any(|key| key.contains("FOCUS")));
+        assert_eq!(SHORTCUT_KEYS.len(), 18);
+    }
+}

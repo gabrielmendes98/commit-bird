@@ -994,3 +994,51 @@ async fn responses_streams_the_same_replies_as_chat() {
     let refused = post(vec![("x-mock-refusal", "1")]).await;
     assert!(refused.iter().any(|e| e["type"] == "response.refusal.delta"));
 }
+
+#[tokio::test]
+async fn ticket_requests_get_three_stable_tickets_as_json() {
+    // The phrase the mock keys on is in both ticket prompts of copilot-ai.
+    let ai_source = include_str!("../../ai/src/tickets.rs");
+    assert!(ai_source.matches(replies::TICKETS_PHRASE).count() >= 2);
+
+    let base = start().await;
+    let instructions = format!("Turn the decisions and work that were really discussed in this meeting into {}.", replies::TICKETS_PHRASE);
+    let payload = json!({
+        "repositories": [
+            { "id": "11111111-1111-4111-8111-111111111111", "name": "api", "github": "acme/api" },
+            { "id": "22222222-2222-4222-8222-222222222222", "name": "web", "github": null },
+        ],
+        "meeting": MEETING_TITLE,
+        "notes": "",
+        "transcript": replies::full_transcript(),
+    })
+    .to_string();
+    let body = chat_body(&format!("{instructions}{LANGUAGE}"), Some(&payload), 0, true);
+    let first = answer_text(&base, &body).await;
+    let value: Value = serde_json::from_str(&first).expect("the reply is JSON only");
+    let tickets = value["tickets"].as_array().unwrap();
+    assert_eq!(tickets.len(), 3);
+    assert_eq!(
+        tickets[0]["repositoryIds"],
+        json!(["11111111-1111-4111-8111-111111111111", replies::UNKNOWN_REPOSITORY_ID])
+    );
+    assert_eq!(tickets[1]["repositoryIds"], json!(["11111111-1111-4111-8111-111111111111"]));
+    // Stable: the same request, streamed or not, gives the same text.
+    assert_eq!(answer_text(&base, &body).await, first);
+    let streamed = post_stream(&base, &body, &[]).await;
+    assert_eq!(streamed.deltas("content"), first);
+    assert_eq!(requests(&base).await[0]["summary"]["reply_kind"], "tickets");
+
+    // The notes request that follows is still a notes reply.
+    let notes = answer_text(
+        &base,
+        &chat_body(
+            &format!("{NOTES_INSTRUCTIONS}{LANGUAGE}"),
+            Some(&json!({ "transcript": "We need tickets." }).to_string()),
+            0,
+            true,
+        ),
+    )
+    .await;
+    assert!(notes.contains("## Summary"));
+}
