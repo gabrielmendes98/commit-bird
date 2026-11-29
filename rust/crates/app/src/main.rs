@@ -13,6 +13,7 @@ mod tray;
 mod ui;
 mod win;
 mod windows;
+mod workbench;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -105,6 +106,7 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
     let store = cx.new(|_| store_value);
     cx.subscribe(&store, |_, event: &StoreEvent, cx| windows::on_store_event(event, cx)).detach();
     cx.observe(&store, |_, cx| tray::refresh(cx)).detach();
+    cx.observe(&store, |store, cx| store.update(cx, |s, cx| s.sync_focus(cx))).detach();
 
     let overlay = windows::create_overlay(store.clone(), false, None, cx).ok();
     if let Some((_, _, hwnd)) = &overlay {
@@ -120,12 +122,14 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
 
     // Hotkeys live on the main thread, which pumps their Win32 messages.
     store.update(cx, |s, cx| {
+        s.start_workbench();
         match copilot_platform::hotkeys::Hotkeys::new() {
             Ok(h) => s.services.as_mut().unwrap().hotkeys = Some(h),
             Err(e) => s.notify_user(e, true, cx),
         }
         s.register_hotkeys(cx);
         s.refresh_from_services();
+        s.workbench_started(cx);
     });
 
     automation::start(store.clone(), cx);
@@ -157,7 +161,7 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
                     if std::env::var("COPILOT_DEBUG").is_ok() {
                         eprintln!("hotkey {name}");
                     }
-                    if let Some(action) = shortcuts::action_for(&name) {
+                    if let Some(action) = shortcuts::action_for(&name).or_else(|| workbench::hotkey_action(&name)) {
                         Store::dispatch(&store, action, cx);
                     }
                 }
@@ -192,6 +196,7 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
 fn run_shot(args: shots::ShotArgs, cx: &mut App) {
     let (state, kind) = shots::shot(&args.id);
     let store = cx.new(|_| Store::new(state));
+    let events = store.clone();
     let out = args.out.clone();
     match kind {
         shots::ShotWindow::Workspace => {
@@ -199,6 +204,14 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
             let (_, view, hwnd) = windows::create_workspace(store, 60., 40., cx).expect("workspace");
             if modes_shot {
                 let _ = view_window_update(&view, cx);
+            }
+            if let Some(ticket) = shots::open_ticket_for(&args.id) {
+                let opened = cx.windows().into_iter().next();
+                let _ = opened.map(|window| window.update(cx, |_, window, cx| view.update(cx, |v, cx| ui::board::open_ticket(v, ticket, window, cx))));
+            }
+            if let Some((id, title, notes, transcript)) = shots::open_meeting_for(&args.id) {
+                let event = StoreEvent::MeetingOpened { id: id.into(), title: title.into(), notes: notes.into(), transcript: transcript.into() };
+                events.update(cx, |_, cx| cx.emit(event));
             }
             let scroll = shots::scroll_for(&args.id);
             if scroll > 0. {

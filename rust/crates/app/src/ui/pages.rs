@@ -6,6 +6,7 @@ use gpui_kit::*;
 use crate::controller::{Action, Store};
 use crate::model::{AppState, ModeInfo, Page};
 use crate::theme as t;
+use crate::ui::board;
 use crate::ui::fields;
 use crate::ui::kit;
 use crate::ui::workspace::WorkspaceView;
@@ -306,6 +307,7 @@ pub fn history_page(view: &mut WorkspaceView, state: &AppState, transcript_max: 
                             kit::confirm("Replace these notes with a new AI summary?", move |cx| Store::dispatch(&s, Action::GenerateNotes(id.clone()), cx))
                         }
                     }))
+                    .children(board::create_tickets_controls(view, state, &id))
                     .child(kit::text_button("export-meeting", "Export Markdown", None, false, act(&store, Action::ExportMeeting { id: id.clone(), copy: false })))
                     .child(kit::text_button("copy-meeting", "Copy Markdown", None, false, act(&store, Action::ExportMeeting { id: id.clone(), copy: true })))
                     .child(kit::text_button("copy-meeting-transcript", "Copy transcript", None, false, act(&store, Action::CopyText(ps.meeting_transcript.clone()))))
@@ -320,6 +322,7 @@ pub fn history_page(view: &mut WorkspaceView, state: &AppState, transcript_max: 
                         kit::confirm("Delete this transcript and its notes from Meeting Copilot?", move |cx| Store::dispatch(&s, Action::DeleteMeeting(id.clone()), cx))
                     })),
             )
+            .children(board::tickets_line(view, state, &id))
             .child(kit::h2("Transcript").mt(px(18.)))
             .child(
                 div()

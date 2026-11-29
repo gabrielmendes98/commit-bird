@@ -32,7 +32,21 @@ pub enum ShotWindow {
 
 /// Extra per-shot view setup: main-area scroll (px) and an open overlay menu.
 pub fn scroll_for(id: &str) -> f32 {
-    if id == "S11" { 1150. } else { 0. }
+    match id {
+        "S11" => 1150.,
+        "S25" => 430.,
+        _ => 0.,
+    }
+}
+
+/// The ticket that is open in a still.
+pub fn open_ticket_for(id: &str) -> Option<&'static str> {
+    (id == "S21").then_some("t4")
+}
+
+/// The meeting that is open in a still: id, title, notes and transcript.
+pub fn open_meeting_for(id: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
+    (id == "S25").then_some(("a1", "Weekly product sync", NOTES, TRANSCRIPT))
 }
 
 pub fn more_open_for(id: &str) -> bool {
@@ -146,6 +160,7 @@ pub fn base_state() -> AppState {
         permission_status: None,
         microphone_denied: false,
         clock_override: None,
+        workbench: Default::default(),
     }
 }
 
@@ -181,12 +196,32 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         }
         "S08" => {
             s.page = Page::History;
-            let at = |iso: &str| chrono::NaiveDateTime::parse_from_str(iso, "%Y-%m-%dT%H:%M").map(|d| d.and_local_timezone(chrono::Local).unwrap().timestamp_millis()).unwrap_or(0);
-            s.meetings = vec![
-                MeetingItem { id: "a1".into(), title: "Weekly product sync".into(), started_at: at("2026-11-27T10:00"), ended_at: at("2026-11-27T10:42"), has_notes: true },
-                MeetingItem { id: "a2".into(), title: "Payment retry incident review".into(), started_at: at("2026-11-26T15:30"), ended_at: at("2026-11-26T15:58"), has_notes: true },
-                MeetingItem { id: "a3".into(), title: "Meeting · Nov 24, 2026, 9:05 AM".into(), started_at: at("2026-11-24T09:05"), ended_at: at("2026-11-24T09:17"), has_notes: false },
-            ];
+            s.meetings = meetings();
+            ShotWindow::Workspace
+        }
+        "S20" | "S21" => {
+            s.page = Page::Board;
+            s.workbench = workbench();
+            ShotWindow::Workspace
+        }
+        "S22" => {
+            s.page = Page::Board;
+            ShotWindow::Workspace
+        }
+        "S23" => {
+            s.page = Page::Projects;
+            s.workbench = workbench();
+            ShotWindow::Workspace
+        }
+        "S24" => {
+            s.workbench = workbench();
+            s.workbench.focus = true;
+            ShotWindow::Workspace
+        }
+        "S25" => {
+            s.page = Page::History;
+            s.meetings = meetings();
+            s.workbench = workbench();
             ShotWindow::Workspace
         }
         "S09" => {
@@ -246,6 +281,94 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
     (s, window)
 }
 
+fn meetings() -> Vec<MeetingItem> {
+    let at = |iso: &str| chrono::NaiveDateTime::parse_from_str(iso, "%Y-%m-%dT%H:%M").map(|d| d.and_local_timezone(chrono::Local).unwrap().timestamp_millis()).unwrap_or(0);
+    vec![
+        MeetingItem { id: "a1".into(), title: "Weekly product sync".into(), started_at: at("2026-11-27T10:00"), ended_at: at("2026-11-27T10:42"), has_notes: true },
+        MeetingItem { id: "a2".into(), title: "Payment retry incident review".into(), started_at: at("2026-11-26T15:30"), ended_at: at("2026-11-26T15:58"), has_notes: true },
+        MeetingItem { id: "a3".into(), title: "Meeting · Nov 24, 2026, 9:05 AM".into(), started_at: at("2026-11-24T09:05"), ended_at: at("2026-11-24T09:17"), has_notes: false },
+    ]
+}
+
+const NOTES: &str = "## Decisions\n- The 2.4 release stays paused until the payment retries pass in staging.\n- Support gets a short timeline of the incident.\n\n## Action items\n- Priya: retry fix by Thursday.\n- Marco: incident timeline with support.";
+
+/// Two projects and eight tickets, for the stills of the WORK pages.
+fn workbench() -> crate::workbench::WorkbenchState {
+    use copilot_core::workbench::{Approval, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus};
+    use std::sync::Arc;
+    let repository = |id: &str, github: Option<&str>, path: Option<&str>| Repository {
+        id: id.into(),
+        name: id.into(),
+        github: github.map(Into::into),
+        path: path.map(Into::into),
+        default_branch: None,
+    };
+    let project = |id: &str, name: &str, repositories: Vec<Repository>, board: Option<&str>| Project {
+        id: id.into(),
+        name: name.into(),
+        workspace: copilot_core::workbench::PERSONAL_WORKSPACE.into(),
+        repositories,
+        board_repository: board.map(Into::into),
+    };
+    let projects = vec![
+        project(
+            "p1",
+            "Checkout",
+            vec![
+                repository("storefront-web", Some("example/storefront-web"), Some("D:\\code\\storefront-web")),
+                repository("checkout-api", Some("example/checkout-api"), Some("D:\\code\\checkout-api")),
+                repository("payments-sdk", Some("example/payments-sdk"), None),
+            ],
+            Some("checkout-api"),
+        ),
+        project("p2", "Support tools", vec![repository("help-center", Some("example/help-center"), Some("D:\\code\\help-center"))], None),
+    ];
+    let ticket = |number: u64, title: &str, status: TicketStatus, approved: bool, project: Option<&str>, change: &[&str], reference: &[&str], meeting: &str| {
+        let purpose = |ids: &[&str], purpose: RepoPurpose| ids.iter().map(|id| TicketRepository { repository_id: id.to_string(), purpose }).collect::<Vec<_>>();
+        Ticket {
+            id: format!("t{number}"),
+            number,
+            title: title.into(),
+            description: "The retry sends a second charge when the gateway times out after the first one succeeded. Send the same idempotency key with every retry of one payment.".into(),
+            acceptance: vec!["A retry after a timeout never charges twice".into(), "The key of each attempt is in the payment log".into()],
+            questions: vec!["Does the gateway keep keys for longer than a day?".into()],
+            excerpt: "The retry logic double-charges when the gateway times out, so I have a patch in review and I'd like to test it in staging tomorrow.".into(),
+            status,
+            workspace: copilot_core::workbench::PERSONAL_WORKSPACE.into(),
+            project_id: project.map(Into::into),
+            repositories: [purpose(change, RepoPurpose::Change), purpose(reference, RepoPurpose::Reference)].concat(),
+            meeting_id: Some(if meeting == "Weekly product sync" { "a1" } else { "a2" }.into()),
+            meeting_title: meeting.into(),
+            created_at: 0,
+            updated_at: 0,
+            revision: 1,
+            approval: approved.then_some(Approval { at: 0, revision: 1 }),
+        }
+    };
+    use TicketStatus::*;
+    const SYNC: &str = "Weekly product sync";
+    const REVIEW: &str = "Payment retry incident review";
+    let tickets = vec![
+        ticket(1, "Show the retry state on the order page", Done, true, Some("p1"), &["storefront-web"], &["checkout-api"], REVIEW),
+        ticket(2, "Pause the 2.4 rollout from the release page", Done, true, Some("p1"), &["checkout-api"], &[], SYNC),
+        ticket(3, "Add an alert for duplicate charges", Review, true, Some("p1"), &["checkout-api"], &[], REVIEW),
+        ticket(4, "Reuse one idempotency key for every payment retry", InProgress, true, Some("p1"), &["checkout-api"], &["payments-sdk"], REVIEW),
+        ticket(5, "Run the retry test in staging", InProgress, true, Some("p1"), &["checkout-api"], &[], SYNC),
+        ticket(6, "Write the incident timeline for support", Todo, false, Some("p2"), &["help-center"], &[], REVIEW),
+        ticket(7, "Explain refunds in the help center", Review, true, Some("p2"), &["help-center"], &[], SYNC),
+        ticket(8, "Decide who approves a paused release", Todo, false, None, &[], &[], SYNC),
+    ];
+    let ready = projects.iter().flat_map(|p| p.repositories.iter()).map(|r| (r.id.clone(), r.path.is_some())).collect();
+    crate::workbench::WorkbenchState {
+        tickets: Arc::new(tickets),
+        projects: Arc::new(projects),
+        ready: Arc::new(ready),
+        focus_hotkey: "Alt+Shift+M".into(),
+        repo_folders: vec!["D:\\code".into()],
+        ..Default::default()
+    }
+}
+
 /// The eleven built-in modes as the original lists them (titles, groups, icons).
 pub fn full_modes() -> Vec<ModeInfo> {
     copilot_core::modes::MeetingModes::new(std::env::temp_dir().join("copilot-shot-modes-none.json"))
@@ -269,4 +392,38 @@ pub fn full_modes() -> Vec<ModeInfo> {
 pub fn save_png(path: &str, width: u32, height: u32, rgba: Vec<u8>) -> Result<(), String> {
     let image = image::RgbaImage::from_raw(width, height, rgba).ok_or("bad capture buffer")?;
     image.save(path).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use copilot_core::workbench::TicketStatus;
+
+    #[test]
+    fn the_workbench_stills_show_what_the_shot_list_asks_for() {
+        let state = |id: &str| shot(id).0;
+        let board = state("S20");
+        assert_eq!(board.page, Page::Board);
+        for status in TicketStatus::ALL {
+            assert_eq!(board.workbench.column(status).len(), 2, "{status:?}");
+        }
+        let ticket = open_ticket_for("S21").unwrap();
+        let open = board.workbench.tickets.iter().find(|t| t.id == ticket).unwrap().clone();
+        let purposes: Vec<String> = open.repositories.iter().map(|r| format!("{:?}", r.purpose)).collect();
+        assert_eq!(purposes, ["Change", "Reference"]);
+        let empty = state("S22");
+        assert!(empty.page == Page::Board && empty.workbench.tickets.is_empty());
+        let projects = state("S23");
+        let w = &projects.workbench;
+        let ready: Vec<Option<bool>> = w.projects[0].repositories.iter().map(|r| w.is_ready(r)).collect();
+        assert_eq!((projects.page, ready), (Page::Projects, vec![Some(true), Some(true), Some(false)]));
+        let focus = state("S24");
+        assert!(focus.page == Page::Meeting && focus.focus_active() && !focus.session_open());
+        let history = state("S25");
+        let (meeting, ..) = open_meeting_for("S25").unwrap();
+        assert!(history.page == Page::History && history.meetings.iter().any(|m| m.id == meeting));
+        assert!(history.workbench.meeting_count(meeting) > 0);
+        // No em dashes in the new sample texts.
+        assert!(!format!("{:?} {NOTES}", board.workbench).contains(['\u{2014}', '\u{2013}']));
+    }
 }

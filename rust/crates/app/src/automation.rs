@@ -4,11 +4,13 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use copilot_core::workbench::{TicketEdit, TicketStatus, WorkbenchSettings};
 use gpui_kit::*;
 
 use crate::controller::{Action, AskTarget, Store, StoreEvent};
-use crate::model::Page;
+use crate::model::{AppState, Page};
 use crate::windows::AppWindows;
+use crate::workbench::{Filter, WorkbenchAction};
 
 pub fn start(store: Entity<Store>, cx: &mut App) {
     let Some(dir) = std::env::var_os("COPILOT_AUTOMATION").map(PathBuf::from) else { return };
@@ -78,6 +80,8 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             "transcript" => Page::Transcript,
             "history" => Page::History,
             "context" => Page::Context,
+            "board" => Page::Board,
+            "projects" => Page::Projects,
             "modes" => Page::Modes,
             "settings" => Page::Settings,
             _ => Page::Meeting,
@@ -110,14 +114,98 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             None => return,
         },
         "save-context" => Action::SaveContextText(arg),
-        "save-settings" => Action::SaveSettings(
-            arg.split(';').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect(),
-        ),
+        "save-settings" => Action::SaveSettings(pairs(&arg)),
+        "save-all-settings" => {
+            let (main, focus_hotkey) = arg.rsplit_once('|').unwrap_or((&arg, ""));
+            let repo_folders = store.read(cx).state.workbench.repo_folders.clone();
+            Action::SaveAllSettings(pairs(main), WorkbenchSettings { focus_hotkey: focus_hotkey.into(), repo_folders })
+        }
         "check-permissions" => Action::CheckPermissions,
         "quit" => Action::Quit,
-        _ => return,
+        _ => match workbench_action(cmd, arg, &store.read(cx).state) {
+            Some(action) => Action::Workbench(action),
+            None => return,
+        },
     };
     Store::dispatch(store, action, cx);
+}
+
+/// `KEY=value;KEY=value`
+fn pairs(text: &str) -> Vec<(String, String)> {
+    text.split(';').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+/// The workbench commands. "First" is the lowest ticket number, the first project, and the
+/// first meeting of the list.
+fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<WorkbenchAction> {
+    let w = &state.workbench;
+    let ticket = || w.tickets.first().map(|t| t.id.clone());
+    let project = || w.projects.first().map(|p| p.id.clone());
+    let named = |name: &str| w.projects.iter().find(|p| p.name == name).map(|p| p.id.clone());
+    Some(match cmd {
+        "focus" => WorkbenchAction::ToggleFocus,
+        "leave-focus" => WorkbenchAction::LeaveFocus,
+        "set-filter" => WorkbenchAction::SetFilter(match arg.as_str() {
+            "all" => Filter::All,
+            "none" => Filter::NoProject,
+            name => Filter::Project(named(name)?),
+        }),
+        // create-tickets [again];[project=<name>]
+        "create-tickets" => WorkbenchAction::CreateTickets {
+            meeting: state.meetings.first()?.id.clone(),
+            project: arg.split(';').find_map(|part| part.strip_prefix("project=")).and_then(named),
+            again: arg.split(';').any(|part| part == "again"),
+        },
+        "cancel-tickets" => WorkbenchAction::CancelTickets,
+        "approve-first-ticket" => WorkbenchAction::ApproveTicket(ticket()?),
+        "move-first-ticket" => WorkbenchAction::MoveTicket { id: ticket()?, status: TicketStatus::ALL.into_iter().find(|s| s.label().eq_ignore_ascii_case(&arg))? },
+        "edit-first-ticket" => WorkbenchAction::EditTicket { id: ticket()?, edit: TicketEdit { title: Some(arg), ..Default::default() } },
+        "delete-first-ticket" => WorkbenchAction::DeleteTicket(ticket()?),
+        "add-project" => WorkbenchAction::CreateProject(arg),
+        "rename-first-project" => WorkbenchAction::RenameProject { id: project()?, name: arg },
+        "remove-first-project" => WorkbenchAction::RemoveProject(project()?),
+        "add-repository" => WorkbenchAction::AddAddress { project: project()?, address: arg },
+        "add-folder" => WorkbenchAction::AddFolders(vec![PathBuf::from(arg)]),
+        "find-repositories" => WorkbenchAction::FindRepositories,
+        "add-found" => WorkbenchAction::AddFound { project: project()?, found: w.found.as_ref()?.to_vec() },
+        "board-repository" => {
+            let first = w.projects.first()?;
+            let repository = first.repositories.iter().find(|r| r.github.as_deref() == Some(arg.as_str())).map(|r| r.id.clone());
+            WorkbenchAction::SetBoardRepository { project: first.id.clone(), repository }
+        }
+        _ => return None,
+    })
+}
+
+fn workbench_json(state: &AppState) -> serde_json::Value {
+    let w = &state.workbench;
+    serde_json::json!({
+        "focus": w.focus,
+        "focusActive": state.focus_active(),
+        "focusHotkey": w.focus_hotkey,
+        "focusRegistered": w.focus_registered,
+        "tickets": w.tickets.iter().map(|t| serde_json::json!({
+            "number": t.number,
+            "title": t.title,
+            "status": t.status.label(),
+            "approved": t.approved(),
+            "project": w.project_of(t).map(|p| p.name.clone()),
+            "repositories": t.repositories.iter().map(|r| serde_json::json!({
+                "name": w.repository_name(&r.repository_id),
+                "purpose": format!("{:?}", r.purpose),
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "columns": TicketStatus::ALL.iter().map(|s| w.column(*s).iter().map(|t| t.number).collect::<Vec<_>>()).collect::<Vec<_>>(),
+        "projects": w.projects.iter().map(|p| serde_json::json!({
+            "name": p.name,
+            "boardRepository": p.board_repository.as_deref().and_then(|id| w.repository_name(id)),
+            "repositories": p.repositories.iter().map(|r| serde_json::json!({"name": r.name, "github": r.github, "ready": w.is_ready(r)})).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "workbenchWorking": w.working.is_some(),
+        "heldMessages": w.held.iter().map(|m| m.text.clone()).collect::<Vec<_>>(),
+        "repoFolders": w.repo_folders,
+        "found": w.found.as_ref().map(|found| found.iter().map(|f| f.name.clone()).collect::<Vec<_>>()),
+    })
 }
 
 fn write_state(dir: &std::path::Path, store: &Entity<Store>, cx: &App) {
@@ -125,7 +213,7 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, cx: &App) {
     let windows = cx.global::<AppWindows>();
     let overlay_rect = windows.overlay.as_ref().map(|o| crate::win::client_rect(o.2));
     let overlay_shown = windows.overlay.as_ref().map(|o| crate::win::visible(o.2));
-    let json = serde_json::json!({
+    let mut json = serde_json::json!({
         "page": format!("{:?}", s.page),
         "status": format!("{:?}", s.overlay.status),
         "overlayText": s.overlay.text,
@@ -149,12 +237,18 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, cx: &App) {
         "contextFiles": s.context_files.iter().map(|f| serde_json::json!({"name": f.name, "available": f.available, "error": f.error})).collect::<Vec<_>>(),
         "contextText": s.context_text,
         "meetings": s.meetings.iter().map(|m| serde_json::json!({"title": m.title, "hasNotes": m.has_notes})).collect::<Vec<_>>(),
-        "notice": s.notice.as_ref().map(|n| serde_json::json!({"text": n.text, "error": n.error})),
+        "notice": s.notice.as_ref().map(|n| serde_json::json!({"text": n.text, "error": n.error, "link": n.link.map(|p| format!("{p:?}"))})),
         "settings": s.settings,
         "hasAgentKey": s.has_agent_key,
         "hasSttKey": s.has_stt_key,
         "stealthAvailable": s.stealth_available,
         "permissionStatus": s.permission_status,
     });
+    if let (Some(all), serde_json::Value::Object(workbench)) = (json.as_object_mut(), workbench_json(s)) {
+        all.extend(workbench);
+        if let Some((_, view, _)) = windows.workspace.as_ref() {
+            all.insert("boardLayout".into(), view.read(cx).board.layout(cx));
+        }
+    }
     let _ = std::fs::write(dir.join("state.json"), serde_json::to_string_pretty(&json).unwrap_or_default());
 }

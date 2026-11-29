@@ -3,12 +3,16 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use crate::workbench::WorkbenchState;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Meeting,
     Transcript,
     History,
     Context,
+    Board,
+    Projects,
     Modes,
     Settings,
 }
@@ -20,9 +24,16 @@ impl Page {
             Page::Transcript => "Transcript",
             Page::History => "History",
             Page::Context => "Context library",
+            Page::Board => "Board",
+            Page::Projects => "Projects",
             Page::Modes => "Modes",
             Page::Settings => "Settings",
         }
+    }
+
+    /// The WORK pages, which Meeting focus closes.
+    pub fn is_work(self) -> bool {
+        matches!(self, Page::Board | Page::Projects)
     }
 }
 
@@ -107,6 +118,8 @@ pub struct Notice {
     pub text: String,
     pub error: bool,
     pub at: Instant,
+    /// A page the notice offers to open.
+    pub link: Option<Page>,
 }
 
 /// Everything the windows render. The controller is the only writer.
@@ -146,6 +159,7 @@ pub struct AppState {
     pub microphone_denied: bool,
     /// Fixed clock text for reference stills; `None` in normal use.
     pub clock_override: Option<String>,
+    pub workbench: WorkbenchState,
 }
 
 impl AppState {
@@ -160,6 +174,16 @@ impl AppState {
         let started = self.session_started_at?;
         let elapsed = started.elapsed().as_secs();
         Some(format!("{:02}:{:02}", elapsed / 60, elapsed % 60))
+    }
+
+    /// A session is open: listening, or paused.
+    pub fn session_open(&self) -> bool {
+        self.listening || self.session_started_at.is_some()
+    }
+
+    /// Meeting focus: switched on, or a session is open.
+    pub fn focus_active(&self) -> bool {
+        self.workbench.focus || self.session_open()
     }
 
     pub fn active_mode(&self) -> Option<&ModeInfo> {

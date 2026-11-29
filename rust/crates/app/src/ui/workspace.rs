@@ -6,10 +6,13 @@ use gpui_kit::*;
 use crate::controller::{Action, AskTarget, Store, StoreEvent};
 use crate::model::{AppState, Page};
 use crate::theme as t;
+use crate::ui::board::{self, BoardView};
 use crate::ui::fields::{self, Opt, SelectBox};
 use crate::ui::kit::{self, noop};
 use crate::ui::markdown;
 use crate::ui::pages;
+use crate::ui::projects::{self, ProjectsView, WorkbenchForm};
+use crate::workbench::WorkbenchAction;
 
 pub const SHORTCUT_FIELDS: &[(&str, &str)] = &[
     ("HOTKEY", "Start or end session"),
@@ -89,6 +92,7 @@ pub struct SettingsForm {
     pub opacity: Entity<InputState>,
     pub display: SelectBox,
     pub auto_launch: SelectBox,
+    pub workbench: WorkbenchForm,
     /// The provider whose models the Model list shows.
     pub model_provider: String,
     pub saving: bool,
@@ -102,6 +106,8 @@ pub struct WorkspaceView {
     pub mode_select: SelectBox,
     pub settings: SettingsForm,
     pub page_state: pages::PageState,
+    pub board: BoardView,
+    pub projects: ProjectsView,
     pub main_scroll: ScrollHandle,
     model_selections: std::collections::HashMap<String, String>,
     last_transcript: String,
@@ -116,6 +122,8 @@ impl WorkspaceView {
         let mode_select = fields::new_select(mode_options(&state), &state.selected_mode, window, cx);
         let settings = Self::build_settings(&state, window, cx);
         let page_state = pages::PageState::new(&state, window, cx);
+        let board = BoardView::new(&state, window, cx);
+        let projects = ProjectsView::new(&state, window, cx);
         let mut subs = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.subscribe_in(&store, window, |this, _, event: &StoreEvent, window, cx| match event {
@@ -127,8 +135,10 @@ impl WorkspaceView {
                 StoreEvent::NewChat => this.question.update(cx, |q, cx| q.set_value("", window, cx)),
                 StoreEvent::OpenPage(page) => {
                     this.main_scroll.set_offset(point(px(0.), px(0.)));
-                    if *page == Page::Modes {
-                        pages::open_selected_mode(this, true, window, cx);
+                    match page {
+                        Page::Modes => pages::open_selected_mode(this, true, window, cx),
+                        Page::Board => board::page_opened(this, cx),
+                        _ => {}
                     }
                 }
                 StoreEvent::ContextImported => pages::apply_mode_import(this, cx),
@@ -149,7 +159,18 @@ impl WorkspaceView {
                     this.submit_question(window, cx)
                 }
                 StoreEvent::SettingsSaved => this.reload_settings(window, cx),
+                StoreEvent::WorkbenchChanged => {
+                    let state = this.store.read(cx).state.clone();
+                    this.settings.workbench.folders_saved(&state);
+                    board::reload(this, window, cx);
+                    projects::reload(this, window, cx);
+                }
+                StoreEvent::ProjectCreated(id) => projects::project_created(this, id, window, cx),
+                StoreEvent::WorkPageClosed => this.main_scroll.set_offset(point(px(0.), px(0.))),
                 StoreEvent::MeetingOpened { id, title, notes, transcript } => {
+                    if this.page_state.selected_meeting.as_ref() != Some(id) {
+                        board::meeting_opened(this, window, cx);
+                    }
                     let ps = &mut this.page_state;
                     ps.selected_meeting = Some(id.clone());
                     ps.meeting_transcript = transcript.clone();
@@ -225,10 +246,12 @@ impl WorkspaceView {
                 cx.notify();
             }
         }));
+        subs.extend(board.subscriptions(window, cx));
+        subs.extend(projects.subscriptions(window, cx));
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, main_scroll: ScrollHandle::new(), model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
+        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, main_scroll: ScrollHandle::new(), model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
     /// The form's live behaviour. The fields are rebuilt after every save, so these are too.
@@ -250,7 +273,7 @@ impl WorkspaceView {
         for select in [&f.model, &f.stt_provider] {
             subs.push(cx.subscribe_in(select, window, |_, _, _: &gpui_kit::component::select::SelectEvent<Vec<Opt>>, _, cx| cx.notify()));
         }
-        let inputs = [&f.custom_model, &f.agent_key, &f.stt_key, &f.opacity].into_iter().chain(f.shortcuts.iter().map(|(_, _, input)| input));
+        let inputs = [&f.custom_model, &f.agent_key, &f.stt_key, &f.opacity].into_iter().chain(f.shortcuts.iter().map(|(_, _, input)| input)).chain([&f.workbench.hotkey]);
         for input in inputs {
             subs.push(fields::on_enter(input, window, cx, |this, _, cx| this.save_settings(cx)));
         }
@@ -269,7 +292,8 @@ impl WorkspaceView {
             return;
         }
         let input = self.settings_input(cx);
-        Store::dispatch(&self.store, Action::SaveSettings(input), cx);
+        let workbench = self.settings.workbench.input(cx);
+        Store::dispatch(&self.store, Action::SaveAllSettings(input, workbench), cx);
     }
 
     fn build_settings(state: &AppState, window: &mut Window, cx: &mut App) -> SettingsForm {
@@ -318,6 +342,7 @@ impl WorkspaceView {
             opacity: fields::new_input(&v("OVERLAY_OPACITY"), "", false, window, cx),
             display: fields::new_select(displays, &saved_display, window, cx),
             auto_launch: fields::new_select(vec![Opt::new("off", "Off"), Opt::new("on", "On")], &v("AUTO_LAUNCH"), window, cx),
+            workbench: WorkbenchForm::new(state, window, cx),
             model_provider: provider,
             saving: false,
         }
@@ -409,6 +434,7 @@ impl WorkspaceView {
                     d.child(div().ml_auto().bg(t::count_bg()).text_color(t::count_text()).rounded(px(5.)).px(px(6.)).py(px(2.)).text_size(px(10.)).child(n.to_string()))
                 })
         };
+        let section = |label: &'static str| div().flex_none().text_size(px(10.)).text_color(t::nav_label()).pt(px(24.)).px(px(12.)).pb(px(8.)).child(label);
         let status = if state.busy {
             "Copilot is working"
         } else if state.listening {
@@ -449,6 +475,10 @@ impl WorkspaceView {
             )
             .child(
                 div()
+                    .id("nav")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .gap(px(4.))
@@ -456,12 +486,37 @@ impl WorkspaceView {
                     .child(nav("nav-transcript", "✎", "Transcript", Page::Transcript, None))
                     .child(nav("nav-history", "◷", "History", Page::History, None))
                     .child(nav("nav-context", "▤", "Context library", Page::Context, Some(state.context_files.len())))
-                    .child(div().text_size(px(10.)).text_color(t::nav_label()).pt(px(24.)).px(px(12.)).pb(px(8.)).child("PERSONALIZE"))
+                    .when(!state.focus_active(), |d| {
+                        d.child(section("WORK"))
+                            .child(nav("nav-board", "▥", "Board", Page::Board, Some(state.workbench.open_count())))
+                            .child(nav("nav-projects", "◫", "Projects", Page::Projects, None))
+                    })
+                    .child(section("PERSONALIZE"))
                     .child(nav("nav-modes", "▦", "Modes", Page::Modes, None))
                     .child(nav("nav-settings", "⚙", "Settings", Page::Settings, None)),
             )
+            .when(state.focus_active(), |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(6.))
+                        .px(px(8.))
+                        .py(px(10.))
+                        .text_size(px(11.))
+                        .text_color(t::footer_text())
+                        .child("Meeting focus is on")
+                        // The sidebar moves the window; the button must keep its own clicks.
+                        .when(!state.session_open(), |d| {
+                            d.child(kit::secondary_button("leave-focus", "Leave", None, false, self.act(Action::Workbench(WorkbenchAction::LeaveFocus))).px(px(10.)).py(px(5.)).text_size(px(11.)).occlude())
+                        }),
+                )
+            })
             .child(
                 div()
+                    .flex_none()
                     .mt_auto()
                     .pt(px(18.))
                     .px(px(8.))
@@ -1017,6 +1072,7 @@ impl WorkspaceView {
                     .child(kit::settings_heading("Desktop", None))
                     .child(div().grid().grid_cols(2).gap(px(18.)).child(kit::field("Overlay display", fields::select_el(&f.display))).child(kit::field("Open at login", fields::select_el(&f.auto_launch)))),
             )
+            .child(projects::settings_section(&f.workbench, cx))
     }
 
     fn save_bar(&self, state: &AppState) -> impl IntoElement {
@@ -1057,7 +1113,8 @@ impl WorkspaceView {
 
     fn notice(&self, state: &AppState) -> Option<impl IntoElement> {
         let notice = state.notice.as_ref()?;
-        let ttl = if notice.error { 9 } else { 4 };
+        let link = notice.link.filter(|page| !page.is_work() || !state.focus_active());
+        let ttl = if notice.error || link.is_some() { 9 } else { 4 };
         (notice.at.elapsed().as_secs() < ttl).then(|| {
             div().absolute().bottom(px(24.)).left_0().right_0().flex().justify_center().child(
                 div()
@@ -1071,7 +1128,11 @@ impl WorkspaceView {
                     .rounded(px(10.))
                     .text_size(px(12.))
                     .shadow_lg()
-                    .child(notice.text.clone()),
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(div().min_w_0().child(notice.text.clone()))
+                    .when_some(link, |d, page| d.child(kit::secondary_button("notice-link", format!("Open {}", page.title()), None, false, self.act(Action::OpenPage(page))).px(px(10.)).py(px(6.)).occlude())),
             )
         })
     }
@@ -1097,6 +1158,8 @@ impl Render for WorkspaceView {
             Page::Settings => self.settings_page(&state, cx),
             Page::History => pages::history_page(self, &state, transcript_max, cx),
             Page::Context => pages::context_page(self, &state, cx),
+            Page::Board => board::board_page(self, &state, cx),
+            Page::Projects => projects::projects_page(self, &state, cx),
             Page::Modes => pages::modes_page(self, &state, cx),
         };
         let _ = noop;
@@ -1130,6 +1193,9 @@ impl Render for WorkspaceView {
                             .child(div().max_w(px(1100.)).mx_auto().px(px(34.)).pt(px(30.)).pb(px(42.)).child(page)),
                     )
                     .when(state.page == Page::Settings, |d| d.child(self.save_bar(&state)))
+                    .when_some((state.page == Page::Board).then(|| board::ticket_actions(self, &state, cx)).flatten(), |d, bar| {
+                        d.child(div().flex_none().bg(t::surface()).child(div().max_w(px(1100.)).mx_auto().px(px(34.)).child(bar.border_t_1().border_color(t::line()))))
+                    })
                     .when_some((state.page == Page::Modes).then(|| pages::mode_actions(self, &state, cx)).flatten(), |d, bar| {
                         d.child(
                             div().flex_none().bg(t::surface()).child(

@@ -40,6 +40,18 @@ pub struct Services {
     pub stealth_registered: bool,
 }
 
+/// A new agent provider for the configuration in `env` (`createAgentProvider`).
+pub fn build_provider(env: &Env) -> Result<OpenAiProvider, String> {
+    let cfg = config::read_agent_config(env)?;
+    if cfg.api_key.is_empty() {
+        return Err("AGENT_API_KEY is not set. See .env.example.".into());
+    }
+    if cfg.provider != config::AgentProviderKind::OpenAi {
+        return Err("The Cursor provider is not available in the Rust version yet. Choose OpenAI in Settings.".into());
+    }
+    Ok(OpenAiProvider::new(cfg.api_key, cfg.model, cfg.base_url).with_service_tier(cfg.service_tier))
+}
+
 impl Services {
     pub fn new(secrets: Arc<dyn SecretStore>, data_dir: PathBuf) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(4).build().expect("tokio runtime");
@@ -89,14 +101,7 @@ impl Services {
         if let Some(p) = &self.provider {
             return Ok(p.clone());
         }
-        let cfg = config::read_agent_config(&self.env)?;
-        if cfg.api_key.is_empty() {
-            return Err("AGENT_API_KEY is not set. See .env.example.".into());
-        }
-        if cfg.provider != config::AgentProviderKind::OpenAi {
-            return Err("The Cursor provider is not available in the Rust version yet. Choose OpenAI in Settings.".into());
-        }
-        let provider = Arc::new(OpenAiProvider::new(cfg.api_key, cfg.model, cfg.base_url).with_service_tier(cfg.service_tier));
+        let provider = Arc::new(build_provider(&self.env)?);
         self.provider = Some(provider.clone());
         Ok(provider)
     }

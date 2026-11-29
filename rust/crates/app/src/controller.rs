@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::model::{AppState, ContextFile, MeetingItem, ModeInfo, OverlayState, Page, Status, Turn};
 use crate::services::Services;
 use crate::windows::AppWindows;
+use crate::workbench::{WorkbenchAction, WorkbenchServices};
 use crate::{shortcuts, win};
 
 #[derive(Clone, Debug)]
@@ -63,6 +64,8 @@ pub enum Action {
     CopyText(String),
     // Settings.
     SaveSettings(Vec<(String, String)>),
+    /// The whole settings page: the same, with the settings of the workbench.
+    SaveAllSettings(Vec<(String, String)>, copilot_core::workbench::WorkbenchSettings),
     // History (`app-history-*`).
     SearchMeetings(String),
     OpenMeeting(String),
@@ -78,6 +81,8 @@ pub enum Action {
     // Permissions (`app-permissions`, `app-request-microphone`).
     CheckPermissions,
     OpenMicrophoneSettings,
+    /// Meeting focus, projects and the ticket board.
+    Workbench(WorkbenchAction),
     Quit,
 }
 
@@ -126,12 +131,19 @@ pub enum StoreEvent {
     ModeSaved(bool),
     /// `askHistory` failed.
     HistoryAnswerFailed,
+    /// Tickets, projects or workbench settings changed.
+    WorkbenchChanged,
+    /// A project was created.
+    ProjectCreated(String),
+    /// Meeting focus started and closed the WORK page that was open.
+    WorkPageClosed,
     Quit,
 }
 
 pub struct Store {
     pub state: AppState,
     pub services: Option<Services>,
+    pub workbench: Option<WorkbenchServices>,
     pub overlay_suppressed: bool,
     pub stealth_transition: bool,
     /// Auto-answer: the pause being waited for or answered (`quietTurn`).
@@ -151,6 +163,7 @@ impl Store {
         Self {
             state,
             services: None,
+            workbench: None,
             overlay_suppressed: false,
             stealth_transition: false,
             quiet: QuietTurn::default(),
@@ -231,7 +244,7 @@ impl Store {
     }
 
     pub fn notify_user(&mut self, text: impl Into<String>, error: bool, cx: &mut Context<Self>) {
-        self.state.notice = Some(crate::model::Notice { text: text.into(), error, at: Instant::now() });
+        self.state.notice = Some(crate::model::Notice { text: text.into(), error, at: Instant::now(), link: None });
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(9100)).await;
@@ -286,12 +299,15 @@ impl Store {
                 self.apply_protection(cx);
             }
             Action::OpenPage(page) => {
-                if self.state.stealth {
+                if self.state.stealth || (page.is_work() && self.state.focus_active()) {
                     return;
                 }
                 self.state.page = page;
                 if page == Page::History && has_services {
                     self.search_meetings(String::new(), cx);
+                }
+                if page == Page::Projects {
+                    self.check_repositories(cx);
                 }
                 cx.emit(StoreEvent::OpenPage(page));
             }
@@ -353,6 +369,7 @@ impl Store {
                 cx.write_to_clipboard(ClipboardItem::new_string(self.state.transcript.clone()));
                 self.notify_user("Transcript copied.", false, cx);
             }
+            Action::Workbench(action) => self.workbench_action(action, cx),
             _ if !has_services => self.notify_user("This action is not available in preview mode.", true, cx),
             Action::Capture => self.toggle_capture(cx),
             Action::Pause => self.stop_listening(true, cx),
@@ -423,7 +440,8 @@ impl Store {
                 let result = self.svc().modes.remove(&id);
                 self.after_mode_change(result, cx);
             }
-            Action::SaveSettings(input) => self.save_settings(input, cx),
+            Action::SaveSettings(input) => self.save_settings(input, None, cx),
+            Action::SaveAllSettings(input, workbench) => self.save_settings(input, Some(workbench), cx),
             Action::SearchMeetings(q) => self.search_meetings(q, cx),
             Action::OpenMeeting(id) => match self.svc().history.get(&id) {
                 Ok(m) => cx.emit(StoreEvent::MeetingOpened { id: m.id, title: m.title, notes: m.notes, transcript: m.transcript }),
@@ -1208,7 +1226,7 @@ impl Store {
     // ---------- settings ----------
 
     /// `app-save-settings`.
-    fn save_settings(&mut self, input: Vec<(String, String)>, cx: &mut Context<Self>) {
+    fn save_settings(&mut self, input: Vec<(String, String)>, workbench: Option<copilot_core::workbench::WorkbenchSettings>, cx: &mut Context<Self>) {
         if self.state.stealth {
             return self.notify_user("Turn off stealth mode before changing settings.", true, cx);
         }
@@ -1226,7 +1244,12 @@ impl Store {
         for (k, v) in &validated {
             trial.insert(k.clone(), v.clone());
         }
-        if let Err(e) = self.register_hotkeys_from(&trial) {
+        // The Meeting focus shortcut must differ from every new shortcut, and the other way round.
+        let workbench = match self.check_workbench_settings(workbench, &trial) {
+            Ok(w) => w,
+            Err(e) => return self.notify_user(e, true, cx),
+        };
+        if let Err(e) = self.register_hotkeys_from(&trial).and_then(|()| self.try_focus_hotkey(workbench.as_ref())) {
             let _ = self.register_hotkeys_from(&previous);
             return self.notify_user(e, true, cx);
         }
@@ -1253,13 +1276,23 @@ impl Store {
         if self.state.setting("OVERLAY_DISPLAY") != previous.get("OVERLAY_DISPLAY").cloned().unwrap_or_else(|| "primary".into()) {
             cx.emit(StoreEvent::ResetOverlay);
         }
-        self.notify_user("Settings saved. Your copilot is ready to use them.", false, cx);
+        match self.apply_workbench_settings(workbench) {
+            Ok(()) => self.notify_user("Settings saved. Your copilot is ready to use them.", false, cx),
+            Err(e) => self.notify_user(e, true, cx),
+        }
         cx.emit(StoreEvent::SettingsSaved);
     }
 
     /// Registers every shortcut from `env`, returning the original's error on the first
     /// one that cannot be registered (`registerHotkeys` / save rollback).
     pub fn register_hotkeys_from(&mut self, env: &Env) -> Result<(), String> {
+        let result = self.register_main_hotkeys_from(env);
+        // Every shortcut was unregistered, Meeting focus included.
+        let _ = self.register_focus_hotkey();
+        result
+    }
+
+    fn register_main_hotkeys_from(&mut self, env: &Env) -> Result<(), String> {
         let overlay_visible = self.state.overlay_visible;
         let s = self.svc();
         let Some(hotkeys) = s.hotkeys.as_mut() else { return Ok(()) };
@@ -1288,6 +1321,11 @@ impl Store {
 
     /// Startup registration: failures show the original error but keep the others.
     pub fn register_hotkeys(&mut self, cx: &mut Context<Self>) {
+        self.register_main_hotkeys(cx);
+        self.register_focus_hotkey_at_startup();
+    }
+
+    fn register_main_hotkeys(&mut self, cx: &mut Context<Self>) {
         let env = self.svc().env.clone();
         let s = self.svc();
         let Some(hotkeys) = s.hotkeys.as_mut() else { return };

@@ -95,10 +95,18 @@ pub fn handle_local(store: &gpui_kit::Entity<crate::controller::Store>, keystrok
     }
     let Some(accelerator) = keystroke_accelerator(keystroke) else { return false };
     let settings = store.read(cx).state.settings.clone();
-    let key = match_binding(&accelerator, SHORTCUT_KEYS.iter().map(|k| (*k, settings.get(*k).map(String::as_str).unwrap_or(""))));
-    let Some(action) = key.and_then(action_for) else { return false };
+    let focus = store.read(cx).state.workbench.focus_hotkey.clone();
+    let Some(action) = local_action(&accelerator, &settings, &focus) else { return false };
     crate::controller::Store::dispatch(store, action, cx);
     true
+}
+
+/// The action of a key press inside our windows. Meeting focus comes last: a shortcut of
+/// the meeting assistant always wins.
+fn local_action(accelerator: &str, settings: &std::collections::BTreeMap<String, String>, focus: &str) -> Option<Action> {
+    let bindings = SHORTCUT_KEYS.iter().map(|k| (*k, settings.get(*k).map(String::as_str).unwrap_or("")));
+    let key = match_binding(accelerator, bindings.chain([(crate::workbench::FOCUS_HOTKEY, focus)]))?;
+    action_for(key).or_else(|| crate::workbench::hotkey_action(key))
 }
 
 /// The setting whose binding matches a key press.
@@ -131,6 +139,22 @@ mod tests {
         for value in ["CommandOrControl+Shift+\\", "CommandOrControl+\\", "Alt+Shift+Space", "Alt+Ctrl+Space", "Alt+Shift+S", "Alt+Shift+="] {
             assert!(!is_contextual(value), "{value}");
         }
+    }
+
+    #[test]
+    fn the_focus_shortcut_works_in_our_windows_unless_the_meeting_assistant_has_it() {
+        use crate::workbench::WorkbenchAction;
+        let press = |text: &'static str| keystroke_accelerator(&Keystroke::parse(text).unwrap()).unwrap();
+        let mut settings = std::collections::BTreeMap::from([("HOTKEY".to_string(), "CommandOrControl+Shift+\\".to_string())]);
+        let focused = |action: Option<Action>| matches!(action, Some(Action::Workbench(WorkbenchAction::ToggleFocus)));
+        assert!(focused(local_action(&press("alt-shift-m"), &settings, "Alt+Shift+M")));
+        assert!(focused(local_action(&press("alt-shift-m"), &settings, "shift+ALT+m")));
+        assert!(local_action(&press("alt-m"), &settings, "Alt+Shift+M").is_none());
+        // Switched off.
+        assert!(local_action(&press("alt-shift-m"), &settings, "").is_none());
+        // The meeting assistant keeps its shortcut.
+        settings.insert("HOTKEY".into(), "Alt+Shift+M".into());
+        assert!(matches!(local_action(&press("alt-shift-m"), &settings, "Alt+Shift+M"), Some(Action::SessionHotkey)));
     }
 
     #[test]

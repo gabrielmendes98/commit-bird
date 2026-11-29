@@ -62,6 +62,8 @@ def main():
     settings["shortcutVersion"] = "2"
     settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F24"
     json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
+    # The Meeting focus shortcut has its own file and a default; off here as well.
+    json.dump({"focusHotkey": ""}, open(os.path.join(data, "workbench-settings.json"), "w"))
 
     desktop = user32.CreateDesktopW("copilot-hidden-test", None, None, 0, 0x10000000, None)
     if not desktop or not user32.SetThreadDesktop(desktop):

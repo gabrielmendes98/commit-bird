@@ -101,10 +101,11 @@ pub fn text_button(id: impl Into<ElementId>, label: impl Into<SharedString>, sho
 }
 
 /// `window.confirm(message)`: runs `then` only after OK.
-pub fn confirm(message: &'static str, then: impl Fn(&mut App) + 'static) -> Click {
+pub fn confirm(message: impl Into<String>, then: impl Fn(&mut App) + 'static) -> Click {
+    let message = message.into();
     let then = std::rc::Rc::new(then);
     Box::new(move |_, window, cx| {
-        let answer = window.prompt(PromptLevel::Warning, "Meeting Copilot", Some(message), &["OK", "Cancel"], cx);
+        let answer = window.prompt(PromptLevel::Warning, "Meeting Copilot", Some(message.as_str()), &["OK", "Cancel"], cx);
         let then = then.clone();
         cx.spawn(async move |cx| {
             if answer.await == Ok(0) {

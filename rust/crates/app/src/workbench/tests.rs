@@ -1,0 +1,524 @@
+// GPUI has a `test` attribute of its own, and the glob import brings it along.
+use core::prelude::v1::test;
+use std::time::{Duration, Instant};
+
+use super::*;
+use copilot_core::workbench::{RepoPurpose, TicketRepository, is_id, new_id};
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("copilot-workbench-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn app() -> AppState {
+    crate::shots::base_state()
+}
+
+fn services(dir: &TempDir, state: &mut WorkbenchState) -> WorkbenchServices {
+    let services = WorkbenchServices::new(dir.0.clone());
+    services.publish(state);
+    services
+}
+
+/// An environment with an agent key and an address nothing listens on.
+fn env() -> Env {
+    [("AGENT_PROVIDER", "openai"), ("AGENT_API_KEY", "test"), ("AGENT_MODEL", "gpt-6.2-sol"), ("COPILOT_OPENAI_BASE_URL", "http://127.0.0.1:9/v1")]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+fn meeting() -> Meeting {
+    Meeting { id: new_id(), title: "Weekly product sync".into(), started_at: 1, ended_at: 2, transcript: "We ship on Friday.".into(), notes: String::new() }
+}
+
+fn draft(title: &str, repositories: &[String]) -> DraftTicket {
+    DraftTicket { title: title.into(), repository_ids: repositories.to_vec(), ..Default::default() }
+}
+
+fn at(meeting: &Meeting) -> MeetingRef {
+    MeetingRef { id: meeting.id.clone(), title: meeting.title.clone() }
+}
+
+/// A project with one repository, and tickets `titles` made from one meeting in it.
+fn board(dir: &TempDir, state: &mut WorkbenchState, titles: &[&str]) -> (WorkbenchServices, Meeting) {
+    let mut w = services(dir, state);
+    w.perform(state, &env(), &WorkbenchAction::CreateProject("Checkout".into())).unwrap();
+    let project = state.projects[0].id.clone();
+    w.perform(state, &env(), &WorkbenchAction::AddAddress { project: project.clone(), address: "acme/checkout-api".into() }).unwrap();
+    let repository = state.projects[0].repositories[0].id.clone();
+    let meeting = meeting();
+    let drafts: Vec<DraftTicket> = titles.iter().map(|t| draft(t, std::slice::from_ref(&repository))).collect();
+    w.finish_tickets(state, &at(&meeting), Some(&project), false, Ok(drafts));
+    (w, meeting)
+}
+
+fn numbers(tickets: Vec<&Ticket>) -> Vec<u64> {
+    tickets.iter().map(|t| t.number).collect()
+}
+
+// ---------- Meeting focus ----------
+
+#[test]
+fn focus_is_on_while_listening_while_paused_or_when_switched_on() {
+    let mut s = app();
+    assert!(!s.focus_active());
+    s.listening = true;
+    assert!(s.focus_active());
+    s.session_started_at = Some(Instant::now());
+    s.listening = false;
+    assert!(s.focus_active(), "a paused session keeps it on");
+    s.session_started_at = None;
+    assert!(!s.focus_active());
+    s.workbench.focus = true;
+    assert!(s.focus_active());
+}
+
+#[test]
+fn the_shortcut_switches_focus_only_without_a_session() {
+    let mut s = app();
+    assert_eq!(toggle_focus(&mut s), Ok(()));
+    assert!(s.workbench.focus);
+    assert_eq!(toggle_focus(&mut s), Ok(()));
+    assert!(!s.workbench.focus);
+    s.session_started_at = Some(Instant::now());
+    s.listening = true;
+    assert_eq!(toggle_focus(&mut s), Err(FOCUS_LISTENING));
+    s.listening = false;
+    assert_eq!(toggle_focus(&mut s), Err(FOCUS_SESSION));
+    assert!(!s.workbench.focus && s.focus_active());
+    // Switched on before the session, it is still on after it.
+    s.session_started_at = None;
+    s.workbench.focus = true;
+    s.listening = true;
+    let _ = toggle_focus(&mut s);
+    s.listening = false;
+    assert!(s.focus_active());
+}
+
+#[test]
+fn focus_leaves_the_work_pages_and_nothing_else() {
+    for (page, after) in [(Page::Board, Page::Meeting), (Page::Projects, Page::Meeting), (Page::History, Page::History), (Page::Settings, Page::Settings)] {
+        let mut s = app();
+        s.page = page;
+        assert!(sync_focus(&mut s).is_none(), "nothing changed");
+        s.listening = true;
+        assert_eq!(sync_focus(&mut s), Some(FocusChange { closed_page: page != after, summary: None }));
+        assert_eq!(s.page, after);
+        assert!(sync_focus(&mut s).is_none(), "reported once");
+        // It does not come back by itself.
+        s.listening = false;
+        assert_eq!(sync_focus(&mut s), Some(FocusChange::default()));
+        assert_eq!(s.page, after);
+    }
+}
+
+#[test]
+fn messages_are_held_during_focus_and_shown_as_one_summary() {
+    let mut s = app();
+    let first = Message::info("3 tickets created from “Weekly product sync”.");
+    assert_eq!(hold(&mut s, first.clone()), Some(first.clone()), "shown at once without focus");
+    s.listening = true;
+    sync_focus(&mut s);
+    assert_eq!(hold(&mut s, Message { link: Some(Page::Board), ..first.clone() }), None);
+    assert_eq!(hold(&mut s, Message::error("Could not create tickets. Request timed out.")), None);
+    assert_eq!(s.workbench.held.len(), 2);
+    assert!(s.notice.is_none());
+    // Paused: still held.
+    s.session_started_at = Some(Instant::now());
+    s.listening = false;
+    assert!(sync_focus(&mut s).is_none());
+    s.session_started_at = None;
+    let shown = sync_focus(&mut s).unwrap().summary.unwrap();
+    assert_eq!(shown.text, "While Meeting focus was on: 3 tickets created from “Weekly product sync”. Could not create tickets. Request timed out.");
+    assert!(shown.error);
+    assert_eq!(shown.link, Some(Page::Board));
+    assert!(s.workbench.held.is_empty());
+}
+
+#[test]
+fn the_summary_names_three_messages_and_counts_the_rest() {
+    assert_eq!(summary(Vec::new()), None);
+    let held: Vec<Message> = (1..=5).map(|n| Message::info(format!("Message {n}."))).collect();
+    assert_eq!(summary(held[..1].to_vec()).unwrap().text, "While Meeting focus was on: Message 1.");
+    assert_eq!(summary(held[..4].to_vec()).unwrap().text, "While Meeting focus was on: Message 1. Message 2. Message 3. And 1 more message.");
+    let all = summary(held).unwrap();
+    assert_eq!(all.text, "While Meeting focus was on: Message 1. Message 2. Message 3. And 2 more messages.");
+    assert!(!all.error);
+}
+
+// ---------- shortcut ----------
+
+#[test]
+fn the_focus_shortcut_has_its_own_name_and_action() {
+    assert!(!SHORTCUT_KEYS.contains(&FOCUS_HOTKEY) && !shortcuts::SHORTCUT_KEYS.contains(&FOCUS_HOTKEY));
+    assert!(setting_default(FOCUS_HOTKEY).is_none(), "not a key of the main settings");
+    assert!(matches!(hotkey_action(FOCUS_HOTKEY), Some(Action::Workbench(WorkbenchAction::ToggleFocus))));
+    for key in SHORTCUT_KEYS {
+        assert!(hotkey_action(key).is_none());
+    }
+    // Its default can be registered, and is not one of the everyday Ctrl combinations.
+    assert!(copilot_platform::hotkeys::parse_accelerator("Alt+Shift+M").is_ok());
+    assert!(!shortcuts::is_contextual("Alt+Shift+M"));
+}
+
+fn store_with(dir: &TempDir) -> Store {
+    let mut store = Store::new(app());
+    store.workbench = Some(services(dir, &mut store.state.workbench));
+    store
+}
+
+#[test]
+fn the_main_settings_refuse_the_focus_shortcut_and_the_other_way_round() {
+    let dir = TempDir::new();
+    let store = store_with(&dir);
+    let main = |hotkey: &str| Env::from_iter([("HOTKEY".to_string(), hotkey.to_string())]);
+    let focus = |hotkey: &str| Some(WorkbenchSettings { focus_hotkey: hotkey.into(), repo_folders: Vec::new() });
+    // Only main settings: the focus shortcut in use is taken, in any spelling.
+    assert_eq!(store.check_workbench_settings(None, &main("Alt+Shift+K")), Ok(None));
+    for hotkey in ["Alt+Shift+M", "shift+alt+m", " Alt+Shift+M "] {
+        assert_eq!(store.check_workbench_settings(None, &main(hotkey)), Err(SHORTCUT_TAKEN.into()), "{hotkey}");
+    }
+    // The other way round, against the new main settings and against the defaults.
+    assert_eq!(store.check_workbench_settings(focus("Alt+Shift+K"), &main("Alt+Shift+K")), Err(SHORTCUT_TAKEN.into()));
+    assert_eq!(store.check_workbench_settings(focus("Alt+Shift+S"), &main("Alt+Shift+K")), Err(SHORTCUT_TAKEN.into()));
+    // Both change at once: swapping is fine.
+    assert!(store.check_workbench_settings(focus("Alt+Shift+K"), &main("Alt+Shift+M")).is_ok());
+    // Switched off, or not a shortcut.
+    assert_eq!(store.check_workbench_settings(focus(""), &main("Alt+Shift+M")).unwrap().unwrap().focus_hotkey, "");
+    assert!(store.check_workbench_settings(focus("Nonsense"), &main("Alt+Shift+K")).is_err());
+    assert!(!taken_by_main("", &main("")));
+}
+
+#[test]
+fn without_hotkeys_registering_is_not_an_error() {
+    let dir = TempDir::new();
+    let mut store = store_with(&dir);
+    assert_eq!(store.register_focus_hotkey(), Ok(()));
+    assert!(!store.state.workbench.focus_registered);
+    store.register_focus_hotkey_at_startup();
+    assert!(store.workbench.as_ref().unwrap().problems.is_empty());
+    assert!(store.state.notice.is_none());
+}
+
+// ---------- board ----------
+
+#[test]
+fn columns_and_the_filter_show_the_right_tickets() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &["One", "Two", "Three"]);
+    let project = s.projects[0].id.clone();
+    w.finish_tickets(&mut s, &at(&meeting()), None, false, Ok(vec![draft("Four", &[])]));
+    assert_eq!(numbers(s.column(TicketStatus::Todo)), [1, 2, 3, 4]);
+    assert_eq!(s.open_count(), 4);
+    let first = s.tickets[0].id.clone();
+    w.perform(&mut s, &env(), &WorkbenchAction::ApproveTicket(first.clone())).unwrap();
+    w.perform(&mut s, &env(), &WorkbenchAction::MoveTicket { id: first, status: TicketStatus::Done }).unwrap();
+    assert_eq!(numbers(s.column(TicketStatus::Todo)), [2, 3, 4]);
+    assert_eq!(numbers(s.column(TicketStatus::Done)), [1]);
+    assert_eq!(s.open_count(), 3, "Done is not counted");
+    s.filter = Filter::Project(project.clone());
+    assert_eq!(numbers(s.column(TicketStatus::Todo)), [2, 3]);
+    s.filter = Filter::NoProject;
+    assert_eq!(numbers(s.column(TicketStatus::Todo)), [4]);
+    assert_eq!(s.open_count(), 3, "the filter does not change the count");
+    // The project goes away: its tickets have none, and its filter is dropped.
+    s.filter = Filter::Project(project.clone());
+    w.perform(&mut s, &env(), &WorkbenchAction::RemoveProject(project)).unwrap();
+    assert_eq!(s.filter, Filter::All);
+    s.filter = Filter::NoProject;
+    assert_eq!(numbers(s.column(TicketStatus::Todo)), [2, 3, 4]);
+    assert_eq!(s.repository_name(&s.tickets[1].repositories[0].repository_id), None);
+}
+
+#[test]
+fn tickets_move_between_neighbouring_columns() {
+    use TicketStatus::*;
+    assert_eq!(neighbours(Todo), (None, Some(InProgress)));
+    assert_eq!(neighbours(InProgress), (Some(Todo), Some(Review)));
+    assert_eq!(neighbours(Review), (Some(InProgress), Some(Done)));
+    assert_eq!(neighbours(Done), (Some(Review), None));
+}
+
+#[test]
+fn a_ticket_leaves_todo_only_with_an_approval_of_what_it_says_now() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &["One"]);
+    let id = s.tickets[0].id.clone();
+    let go = WorkbenchAction::MoveTicket { id: id.clone(), status: TicketStatus::InProgress };
+    assert_eq!(w.perform(&mut s, &env(), &go).unwrap_err(), "Approve the ticket before moving it out of TODO.");
+    w.perform(&mut s, &env(), &WorkbenchAction::ApproveTicket(id.clone())).unwrap();
+    let edit = TicketEdit { title: Some("Another".into()), ..Default::default() };
+    let done = w.perform(&mut s, &env(), &WorkbenchAction::EditTicket { id: id.clone(), edit: edit.clone() }).unwrap();
+    assert_eq!(done.notice.as_deref(), Some("Ticket saved. It needs approval again."));
+    assert!(!s.tickets[0].approved());
+    assert!(w.perform(&mut s, &env(), &go).is_err());
+    // Nothing changed: no new revision.
+    assert_eq!(w.perform(&mut s, &env(), &WorkbenchAction::EditTicket { id: id.clone(), edit }).unwrap().notice.as_deref(), Some("Ticket saved."));
+    // Reference repositories alone cannot be approved.
+    let repository_id = s.tickets[0].repositories[0].repository_id.clone();
+    let reference = TicketEdit { repositories: Some(vec![TicketRepository { repository_id, purpose: RepoPurpose::Reference }]), ..Default::default() };
+    w.perform(&mut s, &env(), &WorkbenchAction::EditTicket { id: id.clone(), edit: reference }).unwrap();
+    assert!(w.perform(&mut s, &env(), &WorkbenchAction::ApproveTicket(id.clone())).is_err());
+    w.perform(&mut s, &env(), &WorkbenchAction::DeleteTicket(id)).unwrap();
+    assert!(s.tickets.is_empty());
+}
+
+// ---------- creating tickets ----------
+
+#[test]
+fn creating_tickets_never_starts_in_focus_twice_or_over_existing_ones() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, first) = board(&dir, &mut s, &["One", "Two"]);
+    let project = s.projects[0].id.clone();
+    // Meeting focus.
+    let new = meeting();
+    assert!(w.begin_tickets(&mut s, true, &env(), &new, None, false).unwrap().is_none());
+    assert!(s.working.is_none());
+    // The meeting already has tickets.
+    let refused = w.begin_tickets(&mut s, false, &env(), &first, None, false).err().unwrap();
+    assert!(refused.contains("already has 2 tickets"), "{refused}");
+    assert!(s.working.is_none());
+    // Without a key.
+    assert!(w.begin_tickets(&mut s, false, &Env::new(), &new, None, false).is_err());
+    assert!(s.working.is_none());
+    // Confirmed, with the project's repositories as hints.
+    let job = w.begin_tickets(&mut s, false, &env(), &first, Some(&project), true).unwrap().unwrap();
+    assert_eq!(job.input.repositories.iter().map(|r| r.github.clone().unwrap()).collect::<Vec<_>>(), ["acme/checkout-api"]);
+    assert_eq!(s.working.as_ref().unwrap().meeting_id, first.id);
+    // One at a time.
+    assert!(w.begin_tickets(&mut s, false, &env(), &new, None, false).is_err());
+    // Stopping cancels this request.
+    w.cancel_tickets();
+    assert!(job.cancel.is_cancelled());
+    let message = w.finish_tickets(&mut s, &job.meeting, job.project.as_deref(), true, Ok(vec![draft("Late", &[])]));
+    assert_eq!(message, Message::info("Ticket creation stopped."));
+    assert!(s.working.is_none());
+    assert_eq!(s.tickets.len(), 2, "what arrived after stopping is dropped");
+}
+
+#[test]
+fn finished_drafts_are_stored_counted_and_tied_to_what_still_exists() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &["One"]);
+    let project = s.projects[0].id.clone();
+    let repository = s.projects[0].repositories[0].id.clone();
+    let m = meeting();
+    let message = w.finish_tickets(&mut s, &at(&m), Some(&project), false, Ok(vec![draft("A", &[repository.clone(), new_id()]), draft("B", &[])]));
+    assert_eq!(message.text, "2 tickets created from “Weekly product sync”.");
+    assert_eq!(message.link, Some(Page::Board));
+    assert_eq!(s.meeting_count(&m.id), 2);
+    assert_eq!(s.tickets[1].repositories.len(), 1, "a repository that is not in the project is dropped");
+    // The project was removed while the request ran.
+    w.perform(&mut s, &env(), &WorkbenchAction::RemoveProject(project.clone())).unwrap();
+    w.finish_tickets(&mut s, &at(&meeting()), Some(&project), false, Ok(vec![draft("C", &[repository])]));
+    let c = s.tickets.last().unwrap();
+    assert!(c.project_id.is_none() && c.repositories.is_empty());
+    // Nothing to do, and an error.
+    assert!(w.finish_tickets(&mut s, &at(&m), None, false, Ok(Vec::new())).text.starts_with("No work to turn into tickets"));
+    let failed = w.finish_tickets(&mut s, &at(&m), None, false, Err("Request timed out.".into()));
+    assert!(failed.error && failed.text == "Could not create tickets. Request timed out.");
+}
+
+#[test]
+fn the_last_project_is_the_default_for_new_tickets() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, first) = board(&dir, &mut s, &["One"]);
+    let project = s.projects[0].id.clone();
+    assert_eq!(s.default_project(), Some(project.clone()), "from the newest ticket, so it survives a restart");
+    let mut again = WorkbenchState::default();
+    let _second = services(&dir, &mut again);
+    assert_eq!(again.default_project(), Some(project.clone()));
+    // Choosing No project is remembered too.
+    w.begin_tickets(&mut s, false, &env(), &first, None, true).unwrap();
+    assert_eq!(s.default_project(), None);
+    s.working = None;
+    w.begin_tickets(&mut s, false, &env(), &first, Some(&project), true).unwrap();
+    assert_eq!(s.default_project(), Some(project.clone()));
+    w.perform(&mut s, &env(), &WorkbenchAction::RemoveProject(project)).unwrap();
+    assert_eq!(s.default_project(), None);
+}
+
+#[test]
+fn the_provider_is_the_workbenchs_own_and_is_built_again_after_a_save() {
+    let dir = TempDir::new();
+    let mut store = store_with(&dir);
+    let w = store.workbench.as_mut().unwrap();
+    let a = w.provider(&env()).unwrap();
+    assert!(Arc::ptr_eq(&a, &w.provider(&env()).unwrap()), "kept between requests");
+    let mut changed = env();
+    changed.insert("AGENT_MODEL".into(), "gpt-6-luna".into());
+    assert_eq!(w.provider(&changed).unwrap().model(), "gpt-6.2-sol");
+    w.provider = None;
+    assert_eq!(w.provider(&changed).unwrap().model(), "gpt-6-luna");
+    // A request that is running keeps its own.
+    assert_eq!(a.model(), "gpt-6.2-sol");
+}
+
+// ---------- projects ----------
+
+#[test]
+fn addresses_are_read_and_credentials_dropped() {
+    for text in ["acme/api", " acme/api ", "https://github.com/acme/api.git", "git@github.com:acme/api.git", "github.com/acme/api", "https://user:secret@github.com/acme/api"] {
+        assert_eq!(parse_address(text), "acme/api", "{text}");
+    }
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &[]);
+    let project = s.projects[0].id.clone();
+    let add = |address: &str| WorkbenchAction::AddAddress { project: project.clone(), address: address.into() };
+    for bad in ["not an address", "https://user:secret@example.com/acme/api", "acme"] {
+        assert_eq!(w.perform(&mut s, &env(), &add(bad)).unwrap_err(), "A GitHub address must look like owner/name.", "{bad}");
+    }
+    assert_eq!(w.perform(&mut s, &env(), &add("ACME/checkout-api")).unwrap_err(), "That repository is already in this project.");
+    assert_eq!(s.projects[0].repositories.len(), 1);
+    assert!(!std::fs::read_to_string(dir.0.join("projects.json")).unwrap().contains("secret"));
+}
+
+#[test]
+fn found_repositories_are_added_once_and_fill_in_a_known_address() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &[]);
+    let project = s.projects[0].id.clone();
+    assert_eq!(s.is_ready(&s.projects[0].repositories[0]), Some(false), "no folder, no check needed");
+    let found = |name: &str, github: Option<&str>| {
+        let path = dir.0.join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        FoundRepository { name: name.into(), path, github: github.map(Into::into), branch: Some("feature/x".into()) }
+    };
+    let api = found("checkout-api", Some("Acme/Checkout-API"));
+    let web = found("web", None);
+    let add = WorkbenchAction::AddFound { project: project.clone(), found: vec![api.clone(), web] };
+    assert_eq!(w.perform(&mut s, &env(), &add).unwrap().notice.as_deref(), Some("2 repositories added."));
+    let repositories = s.projects[0].repositories.clone();
+    assert_eq!(repositories.len(), 2);
+    assert_eq!(repositories[0].path.as_ref(), Some(&api.path));
+    assert_eq!(repositories[1].default_branch, None, "the checked-out branch is not the default branch");
+    assert!(repositories.iter().all(|r| is_id(&r.id)));
+    assert!(readiness(&s.projects).values().all(|ready| *ready));
+    assert_eq!(s.is_ready(&repositories[0]), None, "not known before the check");
+    s.ready = Arc::new(readiness(&s.projects));
+    assert_eq!(s.is_ready(&repositories[0]), Some(true));
+    assert!(w.perform(&mut s, &env(), &add).is_err(), "already there");
+    // A board repository is one of the project's, and goes with it.
+    let set = |id: &str| WorkbenchAction::SetBoardRepository { project: project.clone(), repository: Some(id.into()) };
+    assert!(w.perform(&mut s, &env(), &set(&new_id())).is_err());
+    w.perform(&mut s, &env(), &set(&repositories[0].id)).unwrap();
+    w.perform(&mut s, &env(), &WorkbenchAction::RemoveRepository { project, repository: repositories[0].id.clone() }).unwrap();
+    assert_eq!(s.projects[0].board_repository, None);
+}
+
+#[test]
+fn projects_are_renamed_and_folders_saved_in_their_own_file() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &[]);
+    let id = s.projects[0].id.clone();
+    w.perform(&mut s, &env(), &WorkbenchAction::RenameProject { id: id.clone(), name: "Payments".into() }).unwrap();
+    assert_eq!(s.projects[0].name, "Payments");
+    assert!(w.perform(&mut s, &env(), &WorkbenchAction::RenameProject { id, name: "  ".into() }).is_err());
+    assert_eq!(s.projects[0].name, "Payments");
+    w.perform(&mut s, &env(), &WorkbenchAction::AddFolders(vec![dir.0.clone(), dir.0.clone()])).unwrap();
+    assert_eq!(s.repo_folders, std::slice::from_ref(&dir.0));
+    assert!(!dir.0.join("settings.json").exists(), "the main settings are not touched");
+    // A shortcut the main settings took is named instead of a puzzling error.
+    let clash = Env::from_iter([("HOTKEY".to_string(), "Alt+Shift+M".to_string())]);
+    let e = w.perform(&mut s, &clash, &WorkbenchAction::AddFolders(vec![dir.0.join("more")])).unwrap_err();
+    assert!(e.starts_with("The Meeting focus shortcut is already used"), "{e}");
+}
+
+// ---------- isolation ----------
+
+/// Everything of the meeting assistant in the state, as text.
+fn assistant(s: &AppState) -> String {
+    format!(
+        "{} {:?} {} {} {} {:?} {} {} {:?} {:?} {:?} {:?}",
+        s.busy, s.overlay, s.overlay_visible, s.overlay_opacity, s.latest_reply, s.conversation, s.transcript, s.listening, s.session_started_at, s.chat_active, s.meetings, s.settings
+    )
+}
+
+#[test]
+fn no_workbench_action_changes_the_meeting_assistant() {
+    let dir = TempDir::new();
+    let mut s = app();
+    s.busy = true;
+    s.overlay.text = "Listening…".into();
+    s.overlay_visible = true;
+    s.session_started_at = Some(Instant::now() - Duration::from_secs(5));
+    let before = assistant(&s);
+    let (mut w, first) = board(&dir, &mut s.workbench, &["One", "Two"]);
+    let project = s.workbench.projects[0].id.clone();
+    let repository = s.workbench.projects[0].repositories[0].id.clone();
+    let id = s.workbench.tickets[0].id.clone();
+    let actions = [
+        WorkbenchAction::ToggleFocus,
+        WorkbenchAction::LeaveFocus,
+        WorkbenchAction::SetFilter(Filter::NoProject),
+        WorkbenchAction::CreateTickets { meeting: first.id.clone(), project: None, again: true },
+        WorkbenchAction::CancelTickets,
+        WorkbenchAction::EditTicket { id: id.clone(), edit: TicketEdit { title: Some("New".into()), ..Default::default() } },
+        WorkbenchAction::ApproveTicket(id.clone()),
+        WorkbenchAction::MoveTicket { id: id.clone(), status: TicketStatus::Review },
+        WorkbenchAction::MoveTicket { id: id.clone(), status: TicketStatus::Todo },
+        WorkbenchAction::DeleteTicket(id),
+        WorkbenchAction::CreateProject("Other".into()),
+        WorkbenchAction::RenameProject { id: project.clone(), name: "Renamed".into() },
+        WorkbenchAction::SetBoardRepository { project: project.clone(), repository: None },
+        WorkbenchAction::AddFound { project: project.clone(), found: vec![FoundRepository { name: "web".into(), path: dir.0.join("web"), github: None, branch: None }] },
+        WorkbenchAction::AddAddress { project: project.clone(), address: "acme/more".into() },
+        WorkbenchAction::RemoveRepository { project: project.clone(), repository },
+        WorkbenchAction::RemoveProject(project),
+        WorkbenchAction::FindRepositories,
+        WorkbenchAction::ChooseFolder,
+        WorkbenchAction::AddFolders(vec![dir.0.clone()]),
+    ];
+    for action in actions {
+        let _ = w.perform(&mut s.workbench, &env(), &action);
+        assert_eq!(assistant(&s), before, "{action:?}");
+    }
+    // Starting, stopping and finishing a ticket creation, and Meeting focus.
+    let job = w.begin_tickets(&mut s.workbench, false, &env(), &first, None, true).unwrap().unwrap();
+    assert_eq!(assistant(&s), before);
+    w.cancel_tickets();
+    w.finish_tickets(&mut s.workbench, &job.meeting, None, false, Ok(vec![draft("Three", &[])]));
+    let _ = toggle_focus(&mut s);
+    let _ = sync_focus(&mut s);
+    let _ = hold(&mut s, Message::info("Held."));
+    assert_eq!(assistant(&s), before);
+}
+
+/// The rules of `docs/WORKBENCH.md`, on the sources: workbench code has no way to the
+/// assistant's working flag, its overlay, its runtime or its provider.
+#[test]
+fn workbench_sources_never_name_the_assistants_flag_overlay_or_runtime() {
+    let sources = [("workbench.rs", include_str!("../workbench.rs")), ("board.rs", include_str!("../ui/board.rs")), ("projects.rs", include_str!("../ui/projects.rs"))];
+    for (name, source) in sources {
+        for needle in ["busy", "send_state", "overlay", "Overlay", "Status::Err", "svc()", "services.runtime", "s.runtime", "chat_cancel", "reset_provider", "dispose", "s.provider", "services.provider"] {
+            assert!(!source.contains(needle), "{name} contains {needle}");
+        }
+    }
+}
+
+#[test]
+fn titles_from_an_ai_become_one_plain_line() {
+    assert_eq!(one_line("  Fix\r\n the\t\u{7}  bug "), "Fix the bug");
+    let long = "word ".repeat(40);
+    assert!(quoted(&long).chars().count() <= 63 && quoted(&long).ends_with("…”"));
+}

@@ -1,7 +1,9 @@
+pub mod board;
 pub mod fields;
 pub mod kit;
 pub mod markdown;
 pub mod overlay;
 pub mod pages;
+pub mod projects;
 pub mod region;
 pub mod workspace;
