@@ -1,6 +1,8 @@
 //! The one place that starts the GitHub CLI. It accepts a [`Command`], an enum of exactly
-//! the four things the app does; there is no way to give it another verb, a method, or
-//! `auth switch`, `auth refresh`, `auth login` or `auth logout`.
+//! the things the app does; there is no way to give it another verb, a method, or
+//! `auth switch`, `auth refresh`, `auth login` or `auth logout`. The only writes that can
+//! be expressed are [`Write`]: create an issue, update an issue, create a label, each of
+//! one validated repository, with the JSON body on stdin.
 
 use std::io::Read;
 use std::path::Path;
@@ -11,12 +13,43 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::Token;
-use super::validate::{ApiPath, Login};
+use super::validate::{ApiPath, Etag, Login, Repo};
 
 /// `CREATE_NO_WINDOW`: the CLI never opens a console window.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// The four things that can be run.
+/// The three writes that can be run. Nothing else (no delete, no comment) has a shape.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Write {
+    /// `POST repos/{owner}/{name}/issues`
+    CreateIssue { repo: Repo },
+    /// `PATCH repos/{owner}/{name}/issues/{number}`
+    UpdateIssue { repo: Repo, number: u64 },
+    /// `POST repos/{owner}/{name}/labels`
+    CreateLabel { repo: Repo },
+}
+
+impl Write {
+    fn method(&self) -> &'static str {
+        match self {
+            Self::UpdateIssue { .. } => "PATCH",
+            _ => "POST",
+        }
+    }
+
+    fn path(&self) -> String {
+        match self {
+            Self::CreateIssue { repo } => format!("repos/{}/issues", repo.as_str()),
+            Self::UpdateIssue { repo, number } => format!("repos/{}/issues/{number}", repo.as_str()),
+            Self::CreateLabel { repo } => format!("repos/{}/labels", repo.as_str()),
+        }
+    }
+}
+
+/// Largest JSON body of a write.
+pub(super) const BODY_MAX: usize = 128 * 1024;
+
+/// The things that can be run.
 pub(super) enum Command {
     /// `gh --version`
     Version,
@@ -25,11 +58,13 @@ pub(super) enum Command {
     /// `gh auth token --hostname github.com --user <login>`
     AuthToken { login: Login },
     /// `gh api --method GET -i <path>`, with the token of one account in its environment.
-    Api { path: ApiPath },
+    Api { path: ApiPath, etag: Option<Etag> },
+    /// `gh api --method POST|PATCH --input - <path>` of a [`Write`], the body on stdin.
+    Write { write: Write, body: Vec<u8> },
 }
 
 impl Command {
-    fn args(&self) -> Vec<String> {
+    pub(super) fn args(&self) -> Vec<String> {
         let own = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         match self {
             Self::Version => own(&["--version"]),
@@ -40,7 +75,7 @@ impl Command {
                 args.push(login.as_str().to_string());
                 args
             }
-            Self::Api { path } => {
+            Self::Api { path, etag } => {
                 let mut args = own(&[
                     "api",
                     "--method",
@@ -49,7 +84,18 @@ impl Command {
                     "-H",
                     "Accept: application/vnd.github+json",
                 ]);
+                if let Some(etag) = etag {
+                    args.push("-H".into());
+                    args.push(format!("If-None-Match: {}", etag.as_str()));
+                }
                 args.push(path.as_str().to_string());
+                args
+            }
+            Self::Write { write, .. } => {
+                let mut args = own(&["api", "--method"]);
+                args.push(write.method().to_string());
+                args.extend(own(&["-i", "-H", "Accept: application/vnd.github+json", "--input", "-"]));
+                args.push(write.path());
                 args
             }
         }
@@ -170,7 +216,7 @@ pub(super) fn run(
     let mut process = std::process::Command::new(program);
     process
         .args(command.args())
-        .stdin(Stdio::null())
+        .stdin(if matches!(command, Command::Write { .. }) { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("GH_PROMPT_DISABLED", "1")
@@ -179,7 +225,7 @@ pub(super) fn run(
     for name in REMOVED_ENV {
         process.env_remove(name);
     }
-    if let (Command::Api { .. }, Some(token)) = (command, token) {
+    if let (Command::Api { .. } | Command::Write { .. }, Some(token)) = (command, token) {
         process.env("GH_TOKEN", token.expose());
     }
     #[cfg(windows)]
@@ -190,6 +236,14 @@ pub(super) fn run(
     let mut child = process.spawn().map_err(|_| RunError::NotInstalled)?;
     #[cfg(windows)]
     let job = job::Job::around(&child);
+    if let (Command::Write { body, .. }, Some(mut stdin)) = (command, child.stdin.take()) {
+        // A thread writes the body, so a process that never reads cannot block the timeout.
+        let body = body.clone();
+        std::thread::spawn(move || {
+            use std::io::Write as _;
+            let _ = stdin.write_all(&body);
+        });
+    }
     let exceeded = Arc::new(AtomicBool::new(false));
     let stdout = child
         .stdout
@@ -298,6 +352,53 @@ mod job {
             unsafe {
                 let _ = CloseHandle(self.0);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repo() -> Repo {
+        Repo::new("acme/board").unwrap()
+    }
+
+    fn strs(args: Vec<String>) -> Vec<String> {
+        args
+    }
+
+    /// The complete list of argument vectors that can be produced. A change here is a change
+    /// to what the app may do to GitHub.
+    #[test]
+    fn the_exact_argument_shapes() {
+        let accept = "Accept: application/vnd.github+json";
+        let get = |path: &str, etag: Option<&str>| Command::Api { path: ApiPath::new(path, &[]).unwrap(), etag: etag.and_then(Etag::new) }.args();
+        assert_eq!(strs(Command::Version.args()), ["--version"]);
+        assert_eq!(Command::AuthStatus { json: true }.args(), ["auth", "status", "--json", "hosts"]);
+        assert_eq!(Command::AuthStatus { json: false }.args(), ["auth", "status"]);
+        assert_eq!(Command::AuthToken { login: Login::new("alice").unwrap() }.args(), ["auth", "token", "--hostname", "github.com", "--user", "alice"]);
+        assert_eq!(get("repos/acme/board/issues", None), ["api", "--method", "GET", "-i", "-H", accept, "repos/acme/board/issues"]);
+        assert_eq!(
+            get("repos/acme/board/issues", Some("W/\"x\"")),
+            ["api", "--method", "GET", "-i", "-H", accept, "-H", "If-None-Match: W/\"x\"", "repos/acme/board/issues"]
+        );
+        let write = |write: Write| Command::Write { write, body: Vec::new() }.args();
+        assert_eq!(write(Write::CreateIssue { repo: repo() }), ["api", "--method", "POST", "-i", "-H", accept, "--input", "-", "repos/acme/board/issues"]);
+        assert_eq!(write(Write::UpdateIssue { repo: repo(), number: 12 }), ["api", "--method", "PATCH", "-i", "-H", accept, "--input", "-", "repos/acme/board/issues/12"]);
+        assert_eq!(write(Write::CreateLabel { repo: repo() }), ["api", "--method", "POST", "-i", "-H", accept, "--input", "-", "repos/acme/board/labels"]);
+    }
+
+    #[test]
+    fn a_write_cannot_name_another_path_or_repository() {
+        // The path of a write is built from a validated repository and a number only.
+        for bad in ["acme", "acme/board/issues/1/comments", "a/b/../c", "-x/y", "acme/b c", "a/b?x=1", "acme/board#1"] {
+            assert!(Repo::new(bad).is_err(), "{bad}");
+        }
+        for write in [Write::CreateIssue { repo: repo() }, Write::UpdateIssue { repo: repo(), number: u64::MAX }, Write::CreateLabel { repo: repo() }] {
+            let path = write.path();
+            let parts: Vec<&str> = path.split('/').collect();
+            assert!(parts[0] == "repos" && parts.len() >= 4 && !path.contains("comments") && !path.contains(".."), "{path}");
         }
     }
 }

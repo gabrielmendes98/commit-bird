@@ -221,7 +221,76 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
             let (name, rest) = arg.split_once(';').unwrap_or((&arg, ""));
             WorkbenchAction::SetMeetingWorkspace { meeting: state.meetings.first()?.id.clone(), workspace: workspace_named(w, name)?, confirmed: rest == "confirmed" }
         }
+        // ---- shared tickets; <n> is the local ticket number ----
+        "refresh-board" => WorkbenchAction::RefreshBoard,
+        "select" => WorkbenchAction::ToggleSelect(by_number(w, &arg)?.id.clone()),
+        // publish <n,n,...>: opens the Publish panel
+        "publish" => WorkbenchAction::OpenPublish { ids: arg.split(',').filter_map(|n| by_number(w, n).map(|t| t.id.clone())).collect() },
+        "publish-excerpt" => WorkbenchAction::PublishToggleExcerpt(by_number(w, &arg)?.id.clone()),
+        "publish-understood" => WorkbenchAction::PublishUnderstood(arg != "off"),
+        "publish-cancel" => WorkbenchAction::PublishCancel,
+        "publish-confirm" => WorkbenchAction::PublishConfirm,
+        "save-shared" => WorkbenchAction::SaveShared(by_number(w, &arg)?.id.clone()),
+        // move <n> <COLUMN>
+        "move-ticket" => {
+            let (n, column) = arg.split_once(' ')?;
+            WorkbenchAction::MoveTicket { id: by_number(w, n)?.id.clone(), status: TicketStatus::ALL.into_iter().find(|s| s.label().eq_ignore_ascii_case(column.trim()))? }
+        }
+        "approve" => WorkbenchAction::ApproveTicket(by_number(w, &arg)?.id.clone()),
+        // edit <n>|<new title>
+        "edit" => {
+            let (n, title) = arg.split_once('|')?;
+            WorkbenchAction::EditTicket { id: by_number(w, n)?.id.clone(), edit: TicketEdit { title: Some(title.to_string()), ..Default::default() } }
+        }
+        "take-over" => WorkbenchAction::TakeOver(by_number(w, &arg)?.id.clone()),
+        "stop-sharing" => WorkbenchAction::StopSharing(by_number(w, &arg)?.id.clone()),
+        "delete" => WorkbenchAction::DeleteTicket(by_number(w, &arg)?.id.clone()),
+        // resolve <n> mine|theirs
+        "resolve" => {
+            let (n, which) = arg.split_once(' ')?;
+            WorkbenchAction::ResolveConflict { id: by_number(w, n)?.id.clone(), take_theirs: which.trim() == "theirs" }
+        }
+        "remove-hidden" => WorkbenchAction::RemoveHidden,
+        "copy-link" => WorkbenchAction::CopyIssueLink(by_number(w, &arg)?.id.clone()),
         _ => return None,
+    })
+}
+
+/// A ticket of any workspace by its local number.
+fn by_number<'a>(w: &'a WorkbenchState, n: &str) -> Option<&'a copilot_core::workbench::Ticket> {
+    let n: u64 = n.trim().parse().ok()?;
+    w.all_tickets.iter().find(|t| t.number == n)
+}
+
+fn shared_json(w: &WorkbenchState) -> serde_json::Value {
+    let s = &w.shared;
+    let number = |id: &String| w.all_tickets.iter().find(|t| &t.id == id).map(|t| t.number);
+    serde_json::json!({
+        "activated": s.activated,
+        "lastRead": s.last_read,
+        "etagBoards": s.etags.keys().collect::<Vec<_>>(),
+        "notes": s.notes,
+        "backoffUntil": s.backoff_until,
+        "selected": s.selected.iter().filter_map(number).collect::<Vec<_>>(),
+        "hidden": s.hidden,
+        "assignedTo": s.assigned_to.iter().filter_map(|(id, login)| number(id).map(|n| (n.to_string(), login.clone()))).collect::<std::collections::BTreeMap<_, _>>(),
+        "copied": s.copied,
+        "error": w.github.errors.get(&crate::github::Spot::Board),
+        "publish": s.publish.as_ref().map(|d| serde_json::json!({
+            "repo": d.repo, "account": d.account, "project": d.project, "tickets": d.ids.iter().filter_map(number).collect::<Vec<_>>(),
+            "check": d.check.as_ref().map(|c| format!("{c:?}")), "excerpt": d.excerpt.iter().filter_map(number).collect::<Vec<_>>(), "understood": d.understood,
+        })),
+        "tickets": w.all_tickets.iter().filter(|t| t.is_shared()).map(|t| {
+            let r = t.remote.as_ref();
+            serde_json::json!({
+                "number": t.number, "title": t.title, "status": t.status.label(), "approved": t.approved(), "revision": t.revision,
+                "repository": r.map(|r| r.repository.clone()), "issue": r.map(|r| r.number), "owner": r.and_then(|r| r.owner.clone()),
+                "gone": r.is_some_and(|r| r.gone), "hidden": r.is_some_and(|r| r.hidden), "changedHere": t.changed_here(),
+                "conflict": crate::workbench::shared::conflict_diffs(t).iter().map(|d| d.field).collect::<Vec<_>>(),
+                "where": crate::ui::shared::where_text(t), "marks": crate::ui::shared::state_marks(t),
+            })
+        }).collect::<Vec<_>>(),
+        "localDrafts": w.all_tickets.iter().filter(|t| !t.is_shared()).map(|t| serde_json::json!({"number": t.number, "where": crate::ui::shared::where_text(t)})).collect::<Vec<_>>(),
     })
 }
 
@@ -307,6 +376,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "allProjects": w.all_projects.iter().map(|p| serde_json::json!({"name": p.name, "workspace": p.workspace})).collect::<Vec<_>>(),
         "meetingWorkspaces": &*w.meeting_workspaces,
         "github": github_json(w),
+        "shared": shared_json(w),
         "workbenchWorking": w.working.is_some(),
         "ticketWorkspaces": w.all_tickets.iter().map(|t| serde_json::json!({"number": t.number, "workspace": t.workspace})).collect::<Vec<_>>(),
         "heldMessages": w.held.iter().map(|m| m.text.clone()).collect::<Vec<_>>(),

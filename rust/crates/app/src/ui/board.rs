@@ -127,11 +127,11 @@ fn redraw<V: 'static>(event: &InputEvent, cx: &mut Context<V>) {
     }
 }
 
-fn send(store: &Entity<Store>, action: WorkbenchAction, cx: &mut App) {
+pub(crate) fn send(store: &Entity<Store>, action: WorkbenchAction, cx: &mut App) {
     Store::dispatch(store, Action::Workbench(action), cx);
 }
 
-fn act(store: &Entity<Store>, action: WorkbenchAction) -> kit::Click {
+pub(crate) fn act(store: &Entity<Store>, action: WorkbenchAction) -> kit::Click {
     let store = store.clone();
     Box::new(move |_, _, cx| send(&store, action.clone(), cx))
 }
@@ -334,7 +334,7 @@ pub fn board_page(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<W
         .child(div().flex_1().min_w_0().child(kit::h1("Board")).child(kit::subtitle("Draft tickets from your meetings. Approve a ticket before its work starts.")))
         .when(!w.tickets.is_empty(), |d| d.child(div().w(px(200.)).flex_none().child(fields::select_el(&view.board.filter))));
     let header = header.mb(px(18.));
-    let header = div().child(header).child(crate::ui::github::switcher_bar(view, state, cx));
+    let header = div().child(header).child(crate::ui::github::switcher_bar(view, state, cx)).children(crate::ui::shared::toolbar(view, state)).children(crate::ui::shared::publish_panel(view, state));
     if w.tickets.is_empty() {
         return div().child(header).child(empty_board(&view.store));
     }
@@ -461,6 +461,10 @@ fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Ent
             kit::small_button(SharedString::from(format!("review-{}", ticket.id)), "Open", false, Box::new(move |_, window, cx| e.update(cx, |v, cx| open_ticket(v, &id, window, cx))))
         }
     });
+    let draft = !ticket.is_shared() && w.active().kind != copilot_core::workbench::WorkspaceKind::Personal;
+    let selected = w.shared.selected.contains(&ticket.id);
+    let select = draft.then(|| kit::small_button(SharedString::from(format!("select-{}", ticket.id)), if selected { "Selected ✓" } else { "Select" }, false, act(store, WorkbenchAction::ToggleSelect(ticket.id.clone()))));
+    let publish = draft.then(|| kit::small_button(SharedString::from(format!("publish-{}", ticket.id)), "Publish", false, act(store, WorkbenchAction::OpenPublish { ids: vec![ticket.id.clone()] })));
     let e = entity.clone();
     let id = ticket.id.clone();
     div()
@@ -490,6 +494,8 @@ fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Ent
                         .child(div().text_size(px(12.)).text_color(t::muted()).child(format!("#{}", ticket.number)))
                         .child(approval_badge(ticket.approved())),
                 )
+                .child(div().id(SharedString::from(format!("where-{}", ticket.id))).mt(px(5.)).text_size(px(11.)).text_color(t::secondary_text()).truncate().child(crate::ui::shared::where_text(ticket)))
+                .children(crate::ui::shared::state_marks(ticket).into_iter().map(|mark| div().mt(px(3.)).text_size(px(11.)).text_color(t::warning_text()).child(mark)))
                 .child(div().mt(px(7.)).mb(px(6.)).text_size(px(13.)).line_height(relative(1.35)).font_weight(FontWeight(550.)).line_clamp(3).child(one_line(&ticket.title)))
                 .child(small(project).text_color(t::secondary_text()).truncate())
                 .children(repositories.into_iter().map(|text| small(text).line_clamp(2)))
@@ -506,6 +512,8 @@ fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Ent
                 .border_color(t::line())
                 .children(left.map(|s| move_to("left", "← Back".to_string(), s)))
                 .children(approve)
+                .children(select)
+                .children(publish)
                 .children(right.map(|s| move_to("right", next_label(s).to_string(), s))),
         )
 }
@@ -632,7 +640,8 @@ fn ticket_page(view: &WorkspaceView, ticket: &Ticket, w: &WorkbenchState, cx: &m
                         .flex_1()
                         .min_w_0()
                         .child(div().text_size(px(20.)).line_height(relative(1.2)).font_weight(FontWeight::SEMIBOLD).truncate().child(format!("#{}  {}", ticket.number, one_line(&ticket.title))))
-                        .child(div().mt(px(5.)).text_size(px(12.)).text_color(t::muted()).truncate().child(from)),
+                        .child(div().mt(px(5.)).text_size(px(12.)).text_color(t::muted()).truncate().child(from))
+                        .child(div().id("ticket-where").mt(px(3.)).text_size(px(12.)).text_color(t::secondary_text()).truncate().child(crate::ui::shared::where_text(ticket))),
                 )
                 .child(div().flex().flex_none().items_center().gap(px(8.)).child(status_badge(ticket.status)).child(approval_badge(ticket.approved()))),
         )
@@ -685,6 +694,7 @@ fn ticket_page(view: &WorkspaceView, ticket: &Ticket, w: &WorkbenchState, cx: &m
                     )
                 }),
         )
+        .child(crate::ui::shared::ticket_section(view, ticket, w, view.store.read(cx).state.focus_active() || w.github.work.is_some()))
 }
 
 /// The open ticket's action row, pinned to the bottom of the page. The frame around it
@@ -707,7 +717,7 @@ pub fn ticket_actions(view: &WorkspaceView, state: &AppState, cx: &mut Context<W
     let delete = {
         let id = ticket.id.clone();
         let store = store.clone();
-        kit::confirm(format!("Delete ticket #{}? This cannot be undone.", ticket.number), move |cx| send(&store, WorkbenchAction::DeleteTicket(id.clone()), cx))
+        kit::confirm(if ticket.is_shared() { format!("Delete ticket #{} here? The issue stays on GitHub and is not read in again.", ticket.number) } else { format!("Delete ticket #{}? This cannot be undone.", ticket.number) }, move |cx| send(&store, WorkbenchAction::DeleteTicket(id.clone()), cx))
     };
     Some(
         div()

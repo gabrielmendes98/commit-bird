@@ -22,6 +22,12 @@ pub enum GhError {
 }
 
 impl GhError {
+    /// For a write: GitHub gave no answer, so the change may have reached it. An answer that
+    /// refused (no access, rate limit, a restriction, an expired sign-in) means it did not.
+    pub fn write_unknown(&self) -> bool {
+        matches!(self, Self::Unreachable | Self::Unreadable | Self::TimedOut | Self::Cancelled)
+    }
+
     /// One short sentence and, where it helps, the next step.
     pub fn message(&self) -> String {
         match self {

@@ -11,7 +11,7 @@ use copilot_ai::tickets::{RepositoryHint, TicketInput};
 use copilot_core::history::Meeting;
 use copilot_core::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
 use copilot_core::workbench::{
-    DraftTicket, FoundRepository, MeetingRef, MeetingWorkspaces, PERSONAL_WORKSPACE, Project, ProjectStore, Readiness, Repository, Ticket, TicketEdit, TicketStatus, TicketStore, WorkbenchSettings, Workspace,
+    IgnoredIssues, DraftTicket, FoundRepository, MeetingRef, MeetingWorkspaces, PERSONAL_WORKSPACE, Project, ProjectStore, Readiness, Repository, Ticket, TicketEdit, TicketStatus, TicketStore, WorkbenchSettings, Workspace,
     WorkspaceKind, WorkspaceStore, discover, github_address,
 };
 use copilot_platform::gh::Cancel;
@@ -19,6 +19,7 @@ use copilot_core::{Env, Platform};
 use gpui_kit::*;
 use tokio_util::sync::CancellationToken;
 
+pub use shared::SharedState;
 use crate::controller::{Action, Store, StoreEvent};
 use crate::github::{self, GithubState, RepoRow, Work};
 use crate::model::{AppState, Page};
@@ -85,6 +86,28 @@ pub enum WorkbenchAction {
     RefreshAccess { project: String },
     /// `confirmed`: the person agreed to change it although tickets exist.
     SetMeetingWorkspace { meeting: String, workspace: String, confirmed: bool },
+    // ---- shared tickets (GitHub Issues of the board repository) ----
+    /// The Refresh button of the Board: reads the issues of the board repositories.
+    RefreshBoard,
+    /// Opens the Publish panel for these drafts and reads the board repository.
+    OpenPublish { ids: Vec<String> },
+    PublishToggleExcerpt(String),
+    PublishUnderstood(bool),
+    PublishCancel,
+    /// The Publish button of the panel.
+    PublishConfirm,
+    ToggleSelect(String),
+    /// Save to GitHub: writes the local changes of a shared ticket to its issue.
+    SaveShared(String),
+    /// Starts a ticket although someone else has it. The person confirmed.
+    TakeOver(String),
+    /// Unlinks on this PC only; the issue stays on GitHub.
+    StopSharing(String),
+    ResolveConflict { id: String, take_theirs: bool },
+    /// Removes the cached shared tickets whose board is no longer visible.
+    RemoveHidden,
+    /// Copies the link of the issue; no browser is started.
+    CopyIssueLink(String),
 }
 
 /// The action of a registered shortcut that is not one of `SHORTCUT_KEYS`.
@@ -148,6 +171,7 @@ pub struct WorkbenchState {
     /// Meeting id to workspace id, for the meetings that are not Personal.
     pub meeting_workspaces: Arc<BTreeMap<String, String>>,
     pub github: GithubState,
+    pub shared: SharedState,
     /// Repository id to "its folder is on this PC"; missing while that is being checked.
     pub ready: Arc<BTreeMap<String, bool>>,
     pub filter: Filter,
@@ -401,6 +425,7 @@ pub struct WorkbenchServices {
     runtime: Option<tokio::runtime::Runtime>,
     dir: PathBuf,
     tickets: TicketStore,
+    ignored: IgnoredIssues,
     projects: ProjectStore,
     workspaces: WorkspaceStore,
     meeting_workspaces: MeetingWorkspaces,
@@ -467,7 +492,9 @@ impl WorkbenchServices {
                 tickets_error = Some(text);
             }
         }
-        Self { runtime: Some(runtime), dir, tickets, projects, workspaces, meeting_workspaces, settings, gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
+        let mut ignored = IgnoredIssues::new(dir.clone());
+        ignored.load();
+        Self { runtime: Some(runtime), dir, tickets, ignored, projects, workspaces, meeting_workspaces, settings, gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
     }
 
     fn runtime(&self) -> &tokio::runtime::Runtime {
@@ -478,7 +505,10 @@ impl WorkbenchServices {
     fn publish(&self, state: &mut WorkbenchState) {
         let active = self.active_id();
         let (tickets, projects) = (self.tickets.list(), self.projects.list());
-        state.tickets = Arc::new(tickets.iter().filter(|t| t.workspace == active).cloned().collect());
+        let hidden = |t: &Ticket| t.remote.as_ref().is_some_and(|r| r.hidden);
+        state.shared.hidden = tickets.iter().filter(|t| t.workspace == active && hidden(t)).count();
+        state.shared.selected.retain(|id| tickets.iter().any(|t| &t.id == id && !t.is_shared()));
+        state.tickets = Arc::new(tickets.iter().filter(|t| t.workspace == active && !hidden(t)).cloned().collect());
         state.projects = Arc::new(projects.iter().filter(|p| p.workspace == active).cloned().collect());
         state.all_tickets = Arc::new(tickets);
         state.all_projects = Arc::new(projects);
@@ -890,6 +920,7 @@ impl Store {
             }
             _ if self.services.is_none() || self.workbench.is_none() => self.notify_user("This action is not available in preview mode.", true, cx),
             WorkbenchAction::CreateTickets { meeting, project, again } => self.create_tickets(&meeting, project.as_deref(), again, cx),
+            action if action.is_sharing(&self.state.workbench) => self.shared_action(action, cx),
             WorkbenchAction::GhConnect => self.gh_connect(cx),
             WorkbenchAction::OpenAddWorkspace { account } => self.gh_open_add(account, cx),
             WorkbenchAction::CloseAddWorkspace => {
@@ -1032,6 +1063,20 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         done: impl FnOnce(&mut Store, T, &mut Context<Store>) + 'static,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.gh_start_with(true, work, spot, job, done, cx)
+    }
+
+    /// [`gh_start`](Self::gh_start); a call that is not `cancellable` (a write) is not stopped
+    /// by Meeting focus: it finishes and is recorded, and its message is held.
+    fn gh_start_with<T: Send + 'static>(
+        &mut self,
+        cancellable: bool,
+        work: Work,
+        spot: github::Spot,
+        job: impl FnOnce(&std::path::Path, &Cancel) -> Result<T, github::GhError> + Send + 'static,
+        done: impl FnOnce(&mut Store, T, &mut Context<Store>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.state.focus_active() {
             self.workbench_message(Message::info("Meeting focus is on. GitHub waits until it ends."), cx);
             return false;
@@ -1050,11 +1095,14 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
             return false;
         }
         let cancel = Cancel::new();
-        w.gh_cancel = Some(cancel.clone());
+        w.gh_cancel = cancellable.then(|| cancel.clone());
         let running = w.runtime().spawn_blocking(move || job(&program, &cancel));
         let g = &mut self.state.workbench.github;
         g.work = Some(work);
         g.errors.remove(&spot);
+        if matches!(spot, github::Spot::Board | github::Spot::BoardAuto) {
+            g.errors.remove(&github::Spot::Board);
+        }
         cx.emit(StoreEvent::WorkbenchChanged);
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -1085,12 +1133,17 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
             github::Spot::Settings => g.connection = if stopped { github::Connection::Unchecked } else { github::Connection::Problem(error.clone()) },
             github::Spot::AddWorkspace => g.add.iter_mut().for_each(|panel| panel.loading = false),
             github::Spot::Repositories => g.list.iter_mut().for_each(|panel| panel.loading = false),
-            github::Spot::Refresh => {}
+            github::Spot::Refresh | github::Spot::Board | github::Spot::BoardAuto => {}
         }
         if stopped {
             return self.workbench_message(Message::info("The GitHub request was stopped."), cx);
         }
         let text = github::error_text(&error);
+        if spot == github::Spot::BoardAuto {
+            // The periodic read only says it in the toolbar.
+            g.errors.insert(github::Spot::Board, text);
+            return cx.emit(StoreEvent::WorkbenchChanged);
+        }
         g.errors.insert(spot, text.clone());
         self.workbench_message(Message::error(text), cx);
         cx.emit(StoreEvent::WorkbenchChanged);
@@ -1336,6 +1389,8 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         }
     }
 }
+
+pub mod shared;
 
 #[cfg(test)]
 mod tests;

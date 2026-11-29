@@ -103,6 +103,52 @@ impl ApiPath {
     }
 }
 
+/// One GitHub repository `owner/name`: the only place a write can go. Owner: letters, digits
+/// and single `-` (1 to 39); name: letters, digits, `.`, `_`, `-` (1 to 100), not `.` or `..`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Repo(String);
+
+impl Repo {
+    pub fn new(full: &str) -> Result<Self, GhError> {
+        let (owner, name) = full.split_once('/').ok_or(GhError::NoAccess)?;
+        let owner_ok = !owner.is_empty()
+            && owner.len() <= 39
+            && !owner.starts_with('-')
+            && !owner.ends_with('-')
+            && !owner.contains("--")
+            && owner.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        let name_ok = !name.is_empty()
+            && name.len() <= 100
+            && name != "."
+            && name != ".."
+            && !name.contains("..")
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+        if owner_ok && name_ok { Ok(Self(full.to_string())) } else { Err(GhError::NoAccess) }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// An ETag as GitHub sends it (`W/"abc"`): short, printable ASCII, no spaces or backslash. It is
+/// one argument of the child, never part of a shell line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Etag(String);
+
+impl Etag {
+    pub fn new(value: &str) -> Option<Self> {
+        let ok = !value.is_empty()
+            && value.len() <= 120
+            && value.bytes().all(|b| (0x21..=0x7e).contains(&b) && b != b'\\');
+        ok.then(|| Self(value.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +202,20 @@ mod tests {
             "https://api.github.com/user/repos?page=99999999",
         ] {
             assert_eq!(ApiPath::next_page(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn repos_and_etags() {
+        for ok in ["acme/board", "a/b", "Acme-1/my.repo_x", "a/.github"] {
+            assert!(Repo::new(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "a", "a/", "/b", "a/b/c", "-a/b", "a-/b", "a--b/c", "a/..", "a/b..c", "a b/c", "a/b c", "a/b?x", "a/b#1", r"a\b/c", "a/b\n", "\u{e4}/b", "../x/y"] {
+            assert!(Repo::new(bad).is_err(), "{bad:?}");
+        }
+        assert!(Etag::new("W/\"i-acme-1\"").is_some());
+        for bad in ["", "a b", "a\nb", "a\"; rm", &"x".repeat(200)] {
+            assert!(Etag::new(bad).is_none(), "{bad:?}");
         }
     }
 }

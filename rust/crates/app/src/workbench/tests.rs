@@ -792,17 +792,174 @@ fn the_real_cli_cannot_be_reached_from_the_services_of_a_test_or_a_data_folder()
 #[test]
 fn ask_ai_reads_at_most_eight_meetings_of_its_scope_in_the_order_given() {
     let listed: Vec<String> = (0..12).map(|i| format!("m{i}")).collect();
-    fn id(m: &String) -> &str {
-        m.as_str()
-    }
     // No scope: the first eight, as before.
-    let all = ask_pick(listed.clone(), id, None);
+    let all = ask_pick(listed.clone(), String::as_str, None);
     assert_eq!(all, &listed[..8]);
     // The scope comes before the cap: odd ones are in another workspace.
     let even = |m: &str| m[1..].parse::<u32>().unwrap() % 2 == 0;
-    let picked = ask_pick(listed.clone(), id, Some(&even));
+    let picked = ask_pick(listed.clone(), String::as_str, Some(&even));
     assert_eq!(picked, ["m0", "m2", "m4", "m6", "m8", "m10"]);
     // Many in scope: still eight, still in order.
     let most = |m: &str| m != "m1";
-    assert_eq!(ask_pick(listed, id, Some(&most)), ["m0", "m2", "m3", "m4", "m5", "m6", "m7", "m8"]);
+    assert_eq!(ask_pick(listed, String::as_str, Some(&most)), ["m0", "m2", "m3", "m4", "m5", "m6", "m7", "m8"]);
+}
+
+// ---------- shared tickets ----------
+
+mod sharing {
+    use core::prelude::v1::test;
+
+    use copilot_core::workbench::sharing::{IssueOptions, to_issue};
+    use copilot_core::workbench::{IgnoredIssues, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus, TicketStore, new_id};
+    use serde_json::{Value, json};
+
+    use super::TempDir;
+    use crate::workbench::shared::{ReadSummary, merge_issues, poll_interval};
+
+    const BOARD: &str = "acme/board";
+
+    fn project() -> Project {
+        let mut p = Project::new("Platform");
+        p.board_repository = Some(BOARD.into());
+        let mut api = Repository::new("api");
+        api.github = Some("acme/api".into());
+        p.repositories.push(api);
+        p
+    }
+
+    /// A draft of another person's PC, published as the issue GitHub would hold.
+    fn issue_for(title: &str, number: u64, state: &str) -> (Ticket, Value) {
+        let dir = TempDir::new();
+        let mut store = TicketStore::new(dir.0.clone());
+        let meeting = copilot_core::workbench::MeetingRef { id: new_id(), title: "M".into() };
+        let draft = copilot_core::workbench::DraftTicket { title: title.into(), description: "Body".into(), acceptance: vec!["Works".into()], questions: vec![], excerpt: String::new(), repository_ids: vec![new_id()] };
+        let ticket = store.add_drafts(&meeting, None, &[draft]).unwrap().remove(0);
+        let content = to_issue(&ticket, &IssueOptions { repositories: vec![("acme/api".into(), RepoPurpose::Change)], project: "Platform".into(), include_excerpt: false }).unwrap();
+        let labels: Vec<Value> = content.labels.iter().map(|l| json!({"name": l})).collect();
+        let issue = json!({"number": number, "title": content.title, "body": content.body, "state": state, "labels": labels, "assignees": [], "updated_at": "2026-01-01T00:00:01Z"});
+        (ticket, issue)
+    }
+
+    struct Setup {
+        dir: TempDir,
+        store: TicketStore,
+        ignored: IgnoredIssues,
+        projects: Vec<Project>,
+    }
+
+    fn setup() -> Setup {
+        let dir = TempDir::new();
+        Setup { store: TicketStore::new(dir.0.clone()), ignored: IgnoredIssues::new(dir.0.clone()), projects: vec![project()], dir }
+    }
+
+    fn read(s: &mut Setup, issues: &[Value], complete: bool) -> ReadSummary {
+        merge_issues(&mut s.store, &s.ignored, &s.projects, "personal", BOARD, issues, complete).unwrap()
+    }
+
+    #[test]
+    fn issues_become_shared_tickets_of_the_project_with_the_board_and_are_not_made_twice() {
+        let mut s = setup();
+        let (_, one) = issue_for("First", 1, "open");
+        let (_, two) = issue_for("Second", 2, "closed");
+        let other = json!({"number": 3, "title": "not ours", "body": "x", "labels": [{"name": "bug"}], "state": "open"});
+        let summary = read(&mut s, &[one.clone(), two.clone(), other], true);
+        assert_eq!((summary.imported, summary.updated), (2, 0));
+        let tickets = s.store.list();
+        assert_eq!(tickets.len(), 2);
+        let first = tickets.iter().find(|t| t.title == "First").unwrap();
+        assert_eq!((first.project_id.as_deref(), first.remote.as_ref().unwrap().number, first.approved(), first.status), (Some(s.projects[0].id.as_str()), 1, false, TicketStatus::Todo));
+        // The repository named in the issue is the project's, by its GitHub address.
+        assert_eq!(first.repositories, [TicketRepository { repository_id: s.projects[0].repositories[0].id.clone(), purpose: RepoPurpose::Change }]);
+        assert_eq!(tickets.iter().find(|t| t.title == "Second").unwrap().status, TicketStatus::Done);
+        // Reading again changes nothing.
+        let again = read(&mut s, &[one, two], true);
+        assert_eq!((again.imported, again.updated, again.conflicts, again.gone), (0, 0, 0, 0));
+        assert_eq!(s.store.list().len(), 2);
+    }
+
+    #[test]
+    fn a_project_without_that_board_imports_nothing() {
+        let mut s = setup();
+        s.projects[0].board_repository = Some("acme/other".into());
+        let (_, one) = issue_for("First", 1, "open");
+        assert_eq!(read(&mut s, &[one], true).imported, 0);
+        assert!(s.store.list().is_empty());
+    }
+
+    #[test]
+    fn a_change_on_github_is_taken_and_loses_the_approval_and_both_changed_is_a_conflict() {
+        let mut s = setup();
+        let (_, one) = issue_for("First", 1, "open");
+        read(&mut s, std::slice::from_ref(&one), true);
+        let id = s.store.list()[0].id.clone();
+        // The column moved there.
+        let mut moved = one.clone();
+        moved["labels"] = json!([{"name": "meeting-copilot"}, {"name": "copilot: review"}]);
+        let summary = read(&mut s, std::slice::from_ref(&moved), true);
+        assert_eq!(summary.updated, 1);
+        let t = s.store.get(&id).unwrap();
+        assert_eq!((t.status, t.revision, t.approved()), (TicketStatus::Review, 2, false));
+        // A local edit and a different remote change: a conflict, nothing silent.
+        s.store.edit(&id, copilot_core::workbench::TicketEdit { title: Some("Mine".into()), ..Default::default() }).unwrap();
+        let mut theirs = moved.clone();
+        theirs["labels"] = json!([{"name": "meeting-copilot"}, {"name": "copilot: in progress"}]);
+        let summary = read(&mut s, std::slice::from_ref(&theirs), true);
+        assert_eq!(summary.conflicts, 1);
+        let t = s.store.get(&id).unwrap();
+        assert_eq!(t.title, "Mine");
+        assert_eq!(t.remote.as_ref().unwrap().theirs.as_ref().unwrap().status, TicketStatus::InProgress);
+        // Reading the same again is not a second conflict.
+        assert_eq!(read(&mut s, &[theirs], true).conflicts, 0);
+    }
+
+    #[test]
+    fn a_missing_issue_keeps_its_copy_and_says_so_only_when_everything_was_read() {
+        let mut s = setup();
+        let (_, one) = issue_for("First", 1, "open");
+        read(&mut s, &[one], true);
+        assert_eq!(read(&mut s, &[], false).gone, 0, "more pages exist: cannot tell");
+        assert!(!s.store.list()[0].remote.as_ref().unwrap().gone);
+        assert_eq!(read(&mut s, &[], true).gone, 1);
+        let t = &s.store.list()[0];
+        assert!(t.remote.as_ref().unwrap().gone && t.title == "First", "nothing is deleted automatically");
+    }
+
+    #[test]
+    fn an_issue_of_an_unrecorded_publish_is_linked_and_a_stopped_one_is_not_brought_back() {
+        let mut s = setup();
+        let (draft, one) = issue_for("First", 1, "open");
+        // The ticket exists here as a draft with the id the issue carries (the publish was not recorded).
+        let dir = s.dir.0.clone();
+        std::fs::create_dir_all(dir.join("tickets")).unwrap();
+        std::fs::write(dir.join("tickets").join(format!("{}.json", draft.id)), serde_json::to_string(&draft).unwrap()).unwrap();
+        s.store.load().unwrap();
+        let summary = read(&mut s, std::slice::from_ref(&one), true);
+        assert_eq!((summary.linked, summary.imported), (1, 0));
+        assert_eq!(s.store.list().len(), 1);
+        assert_eq!(s.store.list()[0].remote.as_ref().unwrap().number, 1);
+        // Stopped: it is not read in again.
+        let (_, two) = issue_for("Second", 2, "open");
+        s.ignored.add(BOARD, 2).unwrap();
+        assert_eq!(read(&mut s, &[one, two], true).imported, 0);
+    }
+
+    #[test]
+    fn the_periodic_read_has_its_own_interval_only_under_automation() {
+        // Without COPILOT_AUTOMATION the interval is the one of the rules: 60 seconds.
+        if std::env::var_os("COPILOT_AUTOMATION").is_none() {
+            assert_eq!(poll_interval(), 60_000);
+        }
+    }
+}
+
+#[test]
+fn sharing_actions_are_told_apart_from_local_ones() {
+    use copilot_core::workbench::TicketStatus;
+    let w = WorkbenchState::default();
+    for action in [WorkbenchAction::RefreshBoard, WorkbenchAction::PublishConfirm, WorkbenchAction::RemoveHidden, WorkbenchAction::OpenPublish { ids: vec![] }] {
+        assert!(action.is_sharing(&w));
+    }
+    // A move or a delete of a ticket that is not shared stays a local change.
+    assert!(!WorkbenchAction::MoveTicket { id: new_id(), status: TicketStatus::Review }.is_sharing(&w));
+    assert!(!WorkbenchAction::DeleteTicket(new_id()).is_sharing(&w));
 }

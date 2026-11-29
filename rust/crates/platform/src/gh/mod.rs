@@ -2,8 +2,10 @@
 //!
 //! Rules (see `docs/WORKBENCH.md`, "Step 2, part A"):
 //! - `proc::run` is the only code that starts a process, and it takes a [`proc::Command`]:
-//!   `--version`, `auth status`, `auth token --user <login>` and `api --method GET`. There is
-//!   no way to pass another verb, so nothing here can switch, refresh, log in or log out.
+//!   `--version`, `auth status`, `auth token --user <login>`, `api --method GET` and three
+//!   writes ([`Write`]: create an issue, update an issue, create a label, each of one
+//!   validated repository, the JSON body on stdin). There is no way to pass another verb, so
+//!   nothing here can switch, refresh, log in, log out, delete or comment.
 //! - Every call is an argument vector (no shell), has no console window, no stdin, a timeout
 //!   that ends the process and its children, an output limit and can be cancelled.
 //! - A token lives in a [`Token`], reaches only the child's environment, is never printed
@@ -22,7 +24,8 @@ use serde_json::Value;
 
 pub use error::{GhError, redact};
 pub use proc::{CREATE_NO_WINDOW, Cancel};
-pub use validate::{ApiPath, Login};
+pub use proc::Write;
+pub use validate::{ApiPath, Etag, Login, Repo};
 
 use proc::{Command, Limits, RunError};
 
@@ -243,17 +246,30 @@ impl Gh {
     /// given to the CLI through its environment only. A list answer is followed through its
     /// pages up to the limit and returned as one list.
     pub fn get(&self, account: &str, path: &str, query: &[(&str, &str)], cancel: &Cancel) -> Result<Response, GhError> {
+        self.get_if(account, path, query, None, cancel)
+    }
+
+    /// [`get`](Self::get) that sends `If-None-Match: <etag>` with the first page; a `304`
+    /// answer is returned as a `Response` with status 304 and no JSON (`Null`).
+    pub fn get_if(&self, account: &str, path: &str, query: &[(&str, &str)], etag: Option<&str>, cancel: &Cancel) -> Result<Response, GhError> {
+        let etag = etag.and_then(Etag::new);
         let mut next = ApiPath::new(path, query)?;
         let base: Vec<(&str, &str)> = query.iter().copied().filter(|(key, _)| *key != "page").collect();
         let token = self.token(account, cancel)?;
         let mut response: Option<Response> = None;
         loop {
-            let output = self.call(&Command::Api { path: next.clone() }, Some(&token), cancel)?;
+            let first = response.is_none();
+            let command = Command::Api { path: next.clone(), etag: if first { etag.clone() } else { None } };
+            let output = self.call(&command, Some(&token), cancel)?;
             let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
             let Some(http) = parse::parse_http(&stdout) else {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 return Err(if output.success { GhError::Unreadable } else { parse::error_from_stderr(&stderr) });
             };
+            if http.status == 304 && first && etag.is_some() {
+                let sent = etag.as_ref().map(|e| e.as_str().to_string());
+                return Ok(Response { status: 304, etag: http.header("etag").map(str::to_string).or(sent), json: Value::Null, pages: 1, truncated: false });
+            }
             if let Some(error) = parse::error_for(&http, token.expose()) {
                 return Err(error);
             }
@@ -296,6 +312,112 @@ impl Gh {
             }
         }
         response.ok_or(GhError::Unreadable)
+    }
+    /// One of the three writes, as `account`. The body is built here from typed fields and
+    /// goes to the CLI on stdin. An error that is not an answer of GitHub (`TimedOut`,
+    /// `Unreachable`, `Unreadable`, `Cancelled`) means the write may or may not have happened:
+    /// see [`GhError::write_unknown`]. Nothing here retries.
+    pub fn write(&self, account: &str, request: &WriteRequest, cancel: &Cancel) -> Result<Response, GhError> {
+        let (write, body) = request.build()?;
+        let token = self.token(account, cancel)?;
+        let output = self.call(&Command::Write { write, body }, Some(&token), cancel)?;
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let Some(http) = parse::parse_http(&stdout) else {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(if output.success { GhError::Unreadable } else { parse::error_from_stderr(&stderr) });
+        };
+        if let Some(error) = parse::error_for(&http, token.expose()) {
+            return Err(error);
+        }
+        let json: Value = serde_json::from_str(http.body.trim()).map_err(|_| GhError::Unreadable)?;
+        Ok(Response { status: http.status, etag: http.header("etag").map(str::to_string), json, pages: 1, truncated: false })
+    }
+}
+
+/// Open or closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IssueState {
+    Open,
+    Closed,
+}
+
+/// The only fields of an issue a write can carry. `None` leaves a field out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IssueFields {
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub state: Option<IssueState>,
+    pub labels: Option<Vec<String>>,
+    /// Logins.
+    pub assignees: Option<Vec<String>>,
+}
+
+/// The fields of a new label.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LabelFields {
+    pub name: String,
+    /// Six hex digits.
+    pub color: String,
+    pub description: String,
+}
+
+/// A write, with the repository as `owner/name` (checked when it is built).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WriteRequest {
+    CreateIssue { repo: String, fields: IssueFields },
+    UpdateIssue { repo: String, number: u64, fields: IssueFields },
+    CreateLabel { repo: String, label: LabelFields },
+}
+
+impl IssueFields {
+    fn json(&self) -> Result<Value, GhError> {
+        let mut map = serde_json::Map::new();
+        if let Some(title) = &self.title {
+            map.insert("title".into(), Value::String(title.clone()));
+        }
+        if let Some(body) = &self.body {
+            map.insert("body".into(), Value::String(body.clone()));
+        }
+        if let Some(state) = self.state {
+            map.insert("state".into(), Value::String(if state == IssueState::Open { "open" } else { "closed" }.into()));
+        }
+        if let Some(labels) = &self.labels {
+            map.insert("labels".into(), Value::Array(labels.iter().map(|l| Value::String(l.clone())).collect()));
+        }
+        if let Some(assignees) = &self.assignees {
+            for login in assignees {
+                Login::new(login)?;
+            }
+            map.insert("assignees".into(), Value::Array(assignees.iter().map(|l| Value::String(l.clone())).collect()));
+        }
+        Ok(Value::Object(map))
+    }
+}
+
+impl WriteRequest {
+    /// The checked write and its JSON body.
+    fn build(&self) -> Result<(Write, Vec<u8>), GhError> {
+        let (write, json) = match self {
+            Self::CreateIssue { repo, fields } => (Write::CreateIssue { repo: Repo::new(repo)? }, fields.json()?),
+            Self::UpdateIssue { repo, number, fields } => {
+                if *number == 0 {
+                    return Err(GhError::NoAccess);
+                }
+                (Write::UpdateIssue { repo: Repo::new(repo)?, number: *number }, fields.json()?)
+            }
+            Self::CreateLabel { repo, label } => {
+                let ok = label.color.len() == 6 && label.color.bytes().all(|b| b.is_ascii_hexdigit()) && !label.name.is_empty();
+                if !ok {
+                    return Err(GhError::Unreadable);
+                }
+                (Write::CreateLabel { repo: Repo::new(repo)? }, serde_json::json!({"name": label.name, "color": label.color, "description": label.description}))
+            }
+        };
+        let body = serde_json::to_vec(&json).map_err(|_| GhError::Unreadable)?;
+        if body.len() > proc::BODY_MAX {
+            return Err(GhError::Unreadable);
+        }
+        Ok((write, body))
     }
 }
 
@@ -411,11 +533,18 @@ mod tests {
         let proc = code_of(&std::fs::read_to_string(src.join("gh").join("proc.rs")).unwrap());
         assert_eq!(proc.matches("process::Command::new(").count(), 1);
         assert_eq!(proc.matches(".spawn()").count(), 1);
-        // No verb that changes an account or anything on GitHub can be spelled in the args.
-        for word in ["\"switch\"", "\"refresh\"", "\"login\"", "\"logout\"", "\"setup-git\"", "\"POST\"", "\"PATCH\"", "\"PUT\"", "\"DELETE\"", "--input", "\"-f\"", "\"-F\"", "--paginate"] {
+        // No verb that changes an account, no other method, no delete, no comment, no form field.
+        for word in ["\"switch\"", "\"refresh\"", "\"login\"", "\"logout\"", "\"setup-git\"", "\"PUT\"", "\"DELETE\"", "\"-f\"", "\"-F\"", "\"-X\"", "--paginate", "comments", "reactions"] {
             assert!(!proc.contains(word), "proc.rs spells {word}");
         }
-        // The method is fixed to GET.
+        // The writes: exactly one POST spelling (create issue, create label), one PATCH (update
+        // issue), the body only from stdin, and the three paths.
+        assert_eq!(proc.matches("\"POST\"").count(), 1);
+        assert_eq!(proc.matches("\"PATCH\"").count(), 1);
+        assert_eq!(proc.matches("\"--input\"").count(), 1);
+        assert_eq!(proc.matches("repos/{}/").count(), 3);
+        assert_eq!(proc.matches("/issues\"").count() + proc.matches("/issues/{number}\"").count() + proc.matches("/labels\"").count(), 3);
+        // The read method is fixed to GET.
         assert!(proc.contains("\"--method\",
                     \"GET\""));
     }

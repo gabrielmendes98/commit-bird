@@ -16,12 +16,37 @@
 //! A route matches on the exact `path`, the exact `query` when given, and the owner of the
 //! token when `account` is given; the first match wins. `{TOKEN}` in a body is replaced by
 //! the caller's token, to test that errors never echo it.
+//!
+//! # Stateful issues mode (`FAKE_GH_STATE=<json file>`, see [`gh_state`])
+//! Other routes still come from the scenario; accounts and tokens too. Every call locks
+//! `<state>.lock`, reads the file, acts and writes it back (temp file + rename). Besides
+//! reads, `api --method GET -i [-H "If-None-Match: <etag>"] <path>`, it accepts only
+//! `api --method POST|PATCH -i -H "Accept: application/vnd.github+json" --input - <path>` (JSON
+//! object on stdin) for `repos/o/n/issues`, `repos/o/n/labels` and `repos/o/n/issues/N`
+//! (PATCH); anything else is refused (exit 2, `"refused": true`, no state change). The log
+//! gets `method`, `path`, `account` and, for writes, `body`. `--dump-state-example` prints a seed:
+//! ```text
+//! { clock: int (+1 per change; updated_at = 2026-01-01T00:00:00Z + clock s),
+//!   repos: { "o/n": { private, permissions: {login: read|triage|write|maintain|admin},
+//!       labels: [{name,color,description}], issues: [{number,title,body,state,labels:[names],
+//!       assignees:[logins],user:{login},created_at,updated_at,seq,pull_request?}],
+//!       next_number, seq (any issue change; list ETag), branches: [names] } },
+//!   faults: [{method,path,account?,phase: before|after,kind: unreachable|hang|http500|
+//!       rate_limit,times}],  // first match fires, times-1; "after": the write is applied first
+//!   hooks: [{method:GET,path,nth,mutate:{repo,number,set:{title?,body?,state?,labels?,
+//!       assignees?}},fired}],  // after the nth matching GET, the issue changes (a race)
+//!   rate_limit?: {remaining, retry_after} }  // at 0 every call answers 403 + Retry-After
+//! ```
+//! Without an entry a public repository reads as `read`, a private one answers 404. `read`
+//! drops labels and assignees of a new issue; `triage` and up may create labels.
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+
+use crate::gh_state;
 
 const HEARTBEAT_ARG: &str = "--heartbeat";
 
@@ -71,10 +96,12 @@ fn reason(status: u64) -> &'static str {
     match status {
         200 => "OK",
         301 => "Moved Permanently",
+        201 => "Created",
         304 => "Not Modified",
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
+        422 => "Unprocessable Entity",
         429 => "Too Many Requests",
         500 => "Internal Server Error",
         502 => "Bad Gateway",
@@ -83,7 +110,7 @@ fn reason(status: u64) -> &'static str {
     }
 }
 
-fn log_call(args: &[String], token_account: Option<&str>, refused: bool) {
+fn log_call(args: &[String], token_account: Option<&str>, refused: bool, extra: Value) {
     let Some(file) = file_for("FAKE_GH_LOG", "fake-gh-log.jsonl") else { return };
     let line = json!({
         "args": args,
@@ -97,6 +124,10 @@ fn log_call(args: &[String], token_account: Option<&str>, refused: bool) {
         "console_window": has_console_window(),
         "refused": refused,
     });
+    let mut line = line;
+    if let (Some(line), Some(extra)) = (line.as_object_mut(), extra.as_object()) {
+        line.extend(extra.clone());
+    }
     if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
         let _ = out.write_all(format!("{line}\n").as_bytes());
     }
@@ -210,10 +241,10 @@ fn api_allowed(args: &[String]) -> bool {
             .any(|a| matches!(a.as_str(), "-X" | "-f" | "-F" | "--input" | "--paginate"))
 }
 
-fn api(scenario: &Value, args: &[String]) -> i32 {
+fn api(scenario: &Value, args: &[String], body: Option<Value>) -> i32 {
     // api --method GET -i -H <header> <path>
     let path_arg = args.last().cloned().unwrap_or_default();
-    if !api_allowed(args) {
+    if body.is_none() && !api_allowed(args) {
         eprintln!("fake gh: refused api call");
         return 2;
     }
@@ -223,6 +254,28 @@ fn api(scenario: &Value, args: &[String]) -> i32 {
         return 4;
     }
     let token = std::env::var("GH_TOKEN").unwrap_or_default();
+    if let (Some(file), Some(account)) = (env("FAKE_GH_STATE"), account.as_deref()) {
+        let value_of = |flag: &str| args.windows(2).find(|w| w[0] == flag).map(|w| w[1].as_str());
+        let inm = args
+            .windows(2)
+            .filter(|w| w[0] == "-H")
+            .find_map(|w| w[1].to_ascii_lowercase().starts_with("if-none-match:").then(|| w[1][14..].trim()));
+        match gh_state::handle(&file, account, value_of("--method").unwrap_or("GET"), &path_arg, inm, body.as_ref()) {
+            Some(gh_state::Outcome::Resp(status, headers, text)) => {
+                let message = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["message"].as_str().map(String::from));
+                return emit(status, &headers, &text, message.as_deref().unwrap_or("error"));
+            }
+            Some(gh_state::Outcome::Unreachable) => {
+                eprintln!("error connecting to api.github.com: i/o timeout");
+                return 1;
+            }
+            Some(gh_state::Outcome::Hang) => {
+                std::thread::sleep(Duration::from_secs(60));
+                return 1;
+            }
+            None => {}
+        }
+    }
     let (path, query) = path_arg.split_once('?').unwrap_or((path_arg.as_str(), ""));
     let routes = scenario["routes"].as_array().cloned().unwrap_or_default();
     let route = if account.is_none() {
@@ -274,8 +327,14 @@ fn api(scenario: &Value, args: &[String]) -> i32 {
         route["body"].to_string()
     }
     .replace("{TOKEN}", &token);
+    emit(status, &headers, &body, route["body"]["message"].as_str().unwrap_or("error"))
+}
+
+/// Status line, headers and body on stdout, like `gh api -i`; exit 1 (and a message on
+/// stderr) from status 400.
+fn emit(status: u64, headers: &[(String, String)], body: &str, message: &str) -> i32 {
     let mut out = format!("HTTP/2.0 {status} {}\r\n", reason(status));
-    for (key, value) in &headers {
+    for (key, value) in headers {
         out.push_str(&format!("{key}: {value}\r\n"));
     }
     out.push_str("\r\n");
@@ -289,12 +348,21 @@ fn api(scenario: &Value, args: &[String]) -> i32 {
     }
     let _ = stdout.flush();
     if status >= 400 {
-        let message = route["body"]["message"].as_str().unwrap_or("error");
         eprintln!("gh: {message} (HTTP {status})");
         1
     } else {
         0
     }
+}
+
+/// The JSON object on stdin (at most 1 MiB), and its raw text.
+fn read_body() -> (Option<String>, Option<Value>) {
+    use std::io::Read;
+    let mut raw = Vec::new();
+    let _ = std::io::stdin().take(1 << 20 | 1).read_to_end(&mut raw);
+    let text = (raw.len() <= 1 << 20).then(|| String::from_utf8(raw).ok()).flatten();
+    let value = text.as_deref().and_then(|t| serde_json::from_str::<Value>(t).ok()).filter(Value::is_object);
+    (text, value)
 }
 
 /// The program: returns the exit code.
@@ -310,6 +378,10 @@ pub fn main_exit() -> i32 {
             None => 2,
         };
     }
+    if args.first().map(String::as_str) == Some("--dump-state-example") {
+        println!("{}", gh_state::example());
+        return 0;
+    }
     if args.first().map(String::as_str) == Some(HEARTBEAT_ARG) {
         return args.get(1).map_or(2, |file| heartbeat(file));
     }
@@ -318,11 +390,22 @@ pub fn main_exit() -> i32 {
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or(Value::Null);
     let strs: Vec<&str> = args.iter().map(String::as_str).collect();
+    // A write needs the stateful mode, the exact command shape and a JSON object on stdin.
+    let write = env("FAKE_GH_STATE").is_some() && gh_state::parse_write(&args).is_some();
+    let (body_text, body) = if write { read_body() } else { (None, None) };
     let known = matches!(
         strs.as_slice(),
         ["--version"] | ["auth", "status", ..] | ["auth", "token", ..]
-    ) || (strs.first() == Some(&"api") && api_allowed(&args));
-    log_call(&args, token_account(&scenario).as_deref(), !known);
+    ) || (strs.first() == Some(&"api") && (api_allowed(&args) || (write && body.is_some())));
+    let mut extra = json!({});
+    if strs.first() == Some(&"api") {
+        let method = args.windows(2).find(|w| w[0] == "--method").map(|w| w[1].clone());
+        extra = json!({"method": method, "path": args.last(), "account": token_account(&scenario)});
+        if write {
+            extra["body"] = json!(body_text);
+        }
+    }
+    log_call(&args, token_account(&scenario).as_deref(), !known, extra);
     if scenario.is_null() {
         eprintln!("fake gh: FAKE_GH_SCENARIO is missing or unreadable");
         return 3;
@@ -337,7 +420,7 @@ pub fn main_exit() -> i32 {
         }
         ["auth", "status", ..] => auth_status(&scenario, &args),
         ["auth", "token", ..] => auth_token(&scenario, &args),
-        ["api", ..] => api(&scenario, &args),
+        ["api", ..] => api(&scenario, &args, body),
         _ => {
             eprintln!("fake gh: refused command");
             2

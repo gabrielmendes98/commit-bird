@@ -7,5 +7,6 @@ pub mod overlay;
 pub mod pages;
 pub mod probe;
 pub mod projects;
+pub mod shared;
 pub mod region;
 pub mod workspace;

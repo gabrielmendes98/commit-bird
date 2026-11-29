@@ -4,6 +4,7 @@
 
 pub mod projects;
 pub mod settings;
+pub mod sharing;
 pub mod tickets;
 pub mod workspaces;
 
@@ -12,13 +13,14 @@ pub use projects::{
     github_address,
 };
 pub use settings::WorkbenchSettings;
+pub use sharing::{IgnoredIssues, issue_key};
 pub use workspaces::{
     Allowed, MeetingWorkspaces, OrganizationRole, RepositoryRole, Workspace, WorkspaceKind,
     WorkspaceStore, allowed, same_workspace, valid_login, visible_to_others,
 };
 pub use tickets::{
-    Approval, DraftTicket, MeetingRef, RepoPurpose, Ticket, TicketEdit, TicketRepository,
-    TicketStatus, TicketStore,
+    Approval, DraftTicket, MeetingRef, NewShared, RemoteTicket, RepoPurpose, Synced, Ticket,
+    TicketEdit, TicketRepository, TicketStatus, TicketStore,
 };
 
 /// The id of the workspace every data folder has.

@@ -85,6 +85,50 @@ pub struct Approval {
     pub revision: u64,
 }
 
+/// The fields a shared ticket keeps in step with its GitHub issue.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Synced {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub acceptance: Vec<String>,
+    #[serde(default)]
+    pub questions: Vec<String>,
+    pub status: TicketStatus,
+}
+
+/// The GitHub issue a shared ticket is tied to (the board repository of its project).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteTicket {
+    /// `owner/name` of the board repository.
+    pub repository: String,
+    pub number: u64,
+    /// GitHub's `updated_at` as last read.
+    #[serde(default)]
+    pub updated_at: String,
+    /// The local revision that was last in step with the issue.
+    pub synced_revision: u64,
+    /// Login of the single assignee, as last read.
+    #[serde(default)]
+    pub owner: Option<String>,
+    /// The content last in step with GitHub: what "changed here" and "changed there" are
+    /// measured against.
+    #[serde(default)]
+    pub base: Option<Synced>,
+    /// The issue as read while both sides had changed; the conflict waits for the person.
+    #[serde(default)]
+    pub theirs: Option<Synced>,
+    /// The issue is not there any more (or not visible). The local copy stays.
+    #[serde(default)]
+    pub gone: bool,
+    /// The access to the board ended: hidden until it comes back or the person removes it.
+    #[serde(default)]
+    pub hidden: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ticket {
@@ -117,9 +161,32 @@ pub struct Ticket {
     pub revision: u64,
     #[serde(default)]
     pub approval: Option<Approval>,
+    /// The issue of a shared ticket; `None` for a draft that is only on this PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteTicket>,
 }
 
 impl Ticket {
+    /// The fields kept in step with GitHub, as they are here now.
+    pub fn synced(&self) -> Synced {
+        Synced {
+            title: self.title.clone(),
+            description: self.description.clone(),
+            acceptance: self.acceptance.clone(),
+            questions: self.questions.clone(),
+            status: self.status,
+        }
+    }
+
+    /// A shared ticket whose content or column differs from the last state in step.
+    pub fn changed_here(&self) -> bool {
+        self.remote.as_ref().is_some_and(|remote| remote.base.as_ref() != Some(&self.synced()))
+    }
+
+    pub fn is_shared(&self) -> bool {
+        self.remote.is_some()
+    }
+
     /// True only when the approval is for the current revision, so any change to
     /// the content or the repositories asks again.
     pub fn approved(&self) -> bool {
@@ -137,6 +204,16 @@ impl Ticket {
             .iter()
             .any(|repository| repository.purpose == RepoPurpose::Change)
     }
+}
+
+/// What `add_shared` needs to make a ticket from an issue.
+#[derive(Clone, Debug)]
+pub struct NewShared {
+    pub synced: Synced,
+    pub workspace: String,
+    pub project_id: Option<String>,
+    pub repositories: Vec<TicketRepository>,
+    pub remote: RemoteTicket,
 }
 
 /// The saved meeting a draft came from.
@@ -275,7 +352,14 @@ fn check_loaded(ticket: &Ticket) -> Result<(), String> {
     strict_lines(&ticket.acceptance, "Acceptance line", "Acceptance criteria")?;
     strict_lines(&ticket.questions, "Question", "Questions")?;
     check_repositories(&ticket.repositories)?;
-    check_ids(ticket)
+    check_ids(ticket)?;
+    if let Some(remote) = &ticket.remote {
+        let name = &remote.repository;
+        if remote.number == 0 || super::projects::github_address(&format!("https://github.com/{name}")).as_deref() != Some(name.as_str()) {
+            return Err("The ticket has an invalid GitHub issue.".into());
+        }
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -475,6 +559,7 @@ impl TicketStore {
                     updated_at: now,
                     revision: 1,
                     approval: None,
+                    remote: None,
                 }
             })
             .collect();
@@ -618,6 +703,160 @@ impl TicketStore {
         }
         self.tickets.remove(index);
         Ok(())
+    }
+
+    // ---- shared tickets (see `sharing`) ----
+
+    /// Ties a draft to the issue made for it. The content did not change, so neither does the
+    /// revision or the approval.
+    pub fn link(&mut self, id: &str, repository: &str, number: u64, updated_at: &str, owner: Option<String>) -> Result<Ticket, String> {
+        let index = self.index(id)?;
+        let mut ticket = self.tickets[index].clone();
+        ticket.remote = Some(RemoteTicket {
+            repository: repository.to_string(),
+            number,
+            updated_at: updated_at.to_string(),
+            synced_revision: ticket.revision,
+            owner,
+            base: Some(ticket.synced()),
+            theirs: None,
+            gone: false,
+            hidden: false,
+        });
+        self.store(index, ticket)
+    }
+
+    /// Changes only the link of a shared ticket (what was read about its issue); the content
+    /// and the approval stay.
+    pub fn update_remote(&mut self, id: &str, change: impl FnOnce(&mut RemoteTicket)) -> Result<Ticket, String> {
+        let index = self.index(id)?;
+        let mut ticket = self.tickets[index].clone();
+        let Some(remote) = ticket.remote.as_mut() else {
+            return Err("This ticket is only on this PC.".into());
+        };
+        let before = remote.clone();
+        change(remote);
+        if *remote == before {
+            return Ok(ticket);
+        }
+        self.store(index, ticket)
+    }
+
+    /// Takes what GitHub has: the content and column of `synced`. This is a new revision, so
+    /// the approval is lost and the person who runs the code approves again.
+    pub fn apply_remote(&mut self, id: &str, synced: &Synced, updated_at: &str, owner: Option<String>) -> Result<Ticket, String> {
+        let index = self.index(id)?;
+        let mut ticket = self.tickets[index].clone();
+        let Some(mut remote) = ticket.remote.take() else {
+            return Err("This ticket is only on this PC.".into());
+        };
+        ticket.title = synced.title.clone();
+        ticket.description = synced.description.clone();
+        ticket.acceptance = synced.acceptance.clone();
+        ticket.questions = synced.questions.clone();
+        ticket.status = synced.status;
+        check_loaded(&ticket)?;
+        ticket.revision += 1;
+        ticket.updated_at = now_ms();
+        remote.base = Some(synced.clone());
+        remote.theirs = None;
+        remote.synced_revision = ticket.revision;
+        remote.updated_at = updated_at.to_string();
+        remote.owner = owner;
+        remote.gone = false;
+        remote.hidden = false;
+        ticket.remote = Some(remote);
+        self.store(index, ticket)
+    }
+
+    /// After the person's own move was written to GitHub: the column and the owner as GitHub
+    /// now has them. Not a new revision; the approval stays.
+    pub fn after_move(&mut self, id: &str, status: TicketStatus, updated_at: &str, owner: Option<String>) -> Result<Ticket, String> {
+        let index = self.index(id)?;
+        let mut ticket = self.tickets[index].clone();
+        let Some(remote) = ticket.remote.as_mut() else {
+            return Err("This ticket is only on this PC.".into());
+        };
+        ticket.status = status;
+        if let Some(base) = remote.base.as_mut() {
+            base.status = status;
+        }
+        remote.updated_at = updated_at.to_string();
+        remote.owner = owner;
+        remote.gone = false;
+        ticket.updated_at = now_ms();
+        self.store(index, ticket)
+    }
+
+    /// After the person's own save was written to GitHub: what is here is now what is there.
+    pub fn after_save(&mut self, id: &str, updated_at: &str, owner: Option<String>) -> Result<Ticket, String> {
+        let index = self.index(id)?;
+        let mut ticket = self.tickets[index].clone();
+        let synced = ticket.synced();
+        let revision = ticket.revision;
+        let Some(remote) = ticket.remote.as_mut() else {
+            return Err("This ticket is only on this PC.".into());
+        };
+        remote.base = Some(synced);
+        remote.theirs = None;
+        remote.synced_revision = revision;
+        remote.updated_at = updated_at.to_string();
+        remote.owner = owner;
+        remote.gone = false;
+        self.store(index, ticket)
+    }
+
+    /// Takes the ticket off GitHub on this PC only. The issue stays where it is.
+    pub fn unlink(&mut self, id: &str) -> Result<Ticket, String> {
+        let index = self.index(id)?;
+        let mut ticket = self.tickets[index].clone();
+        if ticket.remote.take().is_none() {
+            return Ok(ticket);
+        }
+        self.store(index, ticket)
+    }
+
+    /// A new shared ticket for an issue that someone else made, numbered here. Its approval is
+    /// empty: whoever runs the code approves it on their own PC.
+    pub fn add_shared(&mut self, shared: NewShared) -> Result<Ticket, String> {
+        if shared.workspace != PERSONAL_WORKSPACE && !is_id(&shared.workspace) {
+            return Err("The workspace is not valid.".into());
+        }
+        let now = now_ms();
+        let number = self.next_number;
+        let mut remote = shared.remote;
+        remote.base = Some(shared.synced.clone());
+        remote.synced_revision = 1;
+        let ticket = Ticket {
+            id: new_id(),
+            number,
+            title: shared.synced.title,
+            description: shared.synced.description,
+            acceptance: shared.synced.acceptance,
+            questions: shared.synced.questions,
+            excerpt: String::new(),
+            status: shared.synced.status,
+            workspace: shared.workspace,
+            project_id: shared.project_id,
+            repositories: shared.repositories,
+            meeting_id: None,
+            meeting_title: String::new(),
+            created_at: now,
+            updated_at: now,
+            revision: 1,
+            approval: None,
+            remote: Some(remote),
+        };
+        check_loaded(&ticket)?;
+        write_private_json(&self.tickets_dir().join(COUNTER_FILE), &Counter { next: number + 1 })?;
+        self.next_number = number + 1;
+        self.store_new(ticket)
+    }
+
+    fn store_new(&mut self, ticket: Ticket) -> Result<Ticket, String> {
+        write_private_json(&self.file(&ticket.id)?, &ticket)?;
+        self.tickets.push(ticket.clone());
+        Ok(ticket)
     }
 
     /// Writes `ticket`, and only then replaces the one at `index`.
@@ -1616,9 +1855,9 @@ mod tests {
         let meeting = MeetingRef { id: new_id(), title: "Sync".into() };
         let draft = DraftTicket { title: "Do it".into(), ..Default::default() };
         let workspace = new_id();
-        let made = store.add_drafts_in(&meeting, None, &workspace, &[draft.clone()]).unwrap();
+        let made = store.add_drafts_in(&meeting, None, &workspace, std::slice::from_ref(&draft)).unwrap();
         assert_eq!(made[0].workspace, workspace);
-        assert_eq!(store.add_drafts(&meeting, None, &[draft.clone()]).unwrap()[0].workspace, "personal");
+        assert_eq!(store.add_drafts(&meeting, None, std::slice::from_ref(&draft)).unwrap()[0].workspace, "personal");
         assert!(store.add_drafts_in(&meeting, None, "team", &[draft]).is_err());
         let mut again = TicketStore::new(dir.path());
         again.load().unwrap();

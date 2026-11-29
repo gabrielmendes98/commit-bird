@@ -424,6 +424,7 @@ fn workbench() -> crate::workbench::WorkbenchState {
             updated_at: 0,
             revision: 1,
             approval: approved.then_some(Approval { at: 0, revision: 1 }),
+            remote: None,
         }
     };
     use TicketStatus::*;

@@ -1,11 +1,11 @@
 # Workbench: from meeting to pull request
 
-Status: step 1 (Meeting focus, projects, local ticket board) and step 2 (GitHub workspaces: part A library, part B in the app). Plan: issues 1 to 8 of the repository.
+Status: step 1 (Meeting focus, projects, local ticket board), step 2 (GitHub workspaces: part A library, part B in the app) and step 3 (the shared board through GitHub Issues, the first writes to GitHub). Plan: issues 1 to 8 of the repository.
 
 Rules for every part:
 - The live meeting assistant is the core. Workbench code never sets `AppState::busy`, never calls `Store::send_state`, and never runs on the shared tokio runtime of `Services` (it has its own).
 - Workbench data lives in its own files under the data folder. The meeting format and the settings tables of the original app do not change.
-- Tickets are local drafts. Nothing here writes to GitHub or changes a git working copy. Since step 2, part B the app reads from GitHub through the `gh` login of the person (read only, only after the person asked, see below).
+- Tickets are local drafts until a person publishes them (step 3). Nothing changes a git working copy. Since step 2, part B the app reads from GitHub through the `gh` login of the person; since step 3 it writes issues of the board repository only, right after an action of the person (see "Step 3").
 
 ## copilot-core `workbench`
 
@@ -87,7 +87,7 @@ No GitHub Enterprise hosts, no writes to GitHub, no ETag-conditional requests (t
 
 ## Step 2, part B: GitHub workspaces in the app
 
-Read only. Nothing is written to GitHub: there is no new `gh` command, and no switch, refresh, login or logout. The structural guard of part A still holds (the app's `github.rs` starts no process).
+Read only (until step 3, below). Part B writes nothing to GitHub: there is no new `gh` command, and no switch, refresh, login or logout. The structural guard of part A still holds (the app's `github.rs` starts no process).
 
 ### Where `gh` comes from, and when it is called
 - Normally the program is the one `Gh::find()` finds. When `COPILOT_DATA_DIR` is set (every test and automated run) only `COPILOT_GH` is used, and without it GitHub is off, so a test cannot reach the real one (`github::locate`, tested).
@@ -111,3 +111,46 @@ Unit tests: `github::tests` (the rule for the program, bounded messages, candida
 
 ### Not done in part B
 No GitHub writes of any kind (issues, pull requests, board sync). No GitHub Enterprise. No ETag requests. No moving of tickets or meetings between workspaces. No check against the real `gh` or GitHub. Roles of repositories are read per refresh only. The stills S26 to S29 are states in `shots.rs` and were not rendered or looked at; the scroll of S27 and S28 is a first guess.
+
+## Step 3: the shared board through GitHub Issues
+
+Status: built and tested against the fake. Not checked against the real `gh` or GitHub. This step adds the first writes to GitHub. The stills S30 to S32 were not made.
+
+### Rules
+- A write happens only right after an action of the person in the app: Publish, Save to GitHub, a Move (Start included) or Take over. Never from a timer, at start-up, in a retry loop or from an AI answer. A failed write is shown, and tried again only by the person.
+- Reads (Refresh and the periodic read) never write. Nothing is read or written during Meeting focus (the message is held). A read that runs when focus starts is cancelled; a write that already started finishes and is recorded (it has no cancel), and its message is held.
+- The destination is the board repository of the ticket's project, `owner/name`, validated. Without one, Publish says where to set it.
+- What leaves the PC: title, description, acceptance, questions, the `owner/name` of the ticket's repositories that have a GitHub address, the project name. Never the transcript, notes, meeting title, local paths, or the excerpt (only with "Include the meeting excerpt", per ticket, default off). Text is neutralised: a zero-width joiner after `@`, after `#` before a digit, after the first letter of `close(s|d)`, `fix(es|ed)`, `resolve(s|d)` and of `GH` in `GH-12`; `<` becomes `&lt;` so no comment can start. Bounded: title 256 characters, body 64 000 bytes (the marker is kept whole, the readable part is cut).
+- What is read from Issues is text of other people: plain text, bounded, never a path or a command. An issue is ours only with the label `meeting-copilot`, no pull request, and exactly one valid hidden marker `<!-- meeting-copilot:v1 {json} -->` (at most 56 000 bytes, `deny_unknown_fields`, ticket limits, repositories only as validated `owner/name`, ticket id a UUID; `<`, `>`, `&`, `@`, `#` inside it are written as `\u` escapes). Others are ignored. The marker holds the ticket fields; the title is the issue's own (a rename on GitHub is read). Edits to the readable body on GitHub are not read.
+- Approval stays on this PC and for one revision. A change that comes from GitHub (content or column) is a new revision, so the approval is lost and the person who runs the code approves again. The person's own writes (Save, Move) keep it.
+
+### Core (`workbench::sharing`, `workbench::tickets`)
+- `Ticket.remote: Option<RemoteTicket { repository, number, updated_at, synced_revision, owner, base, theirs, gone, hidden }>`; old files load without it. `base` is the content and column last in step with GitHub (`Synced { title, description, acceptance, questions, status }`), `theirs` the issue as read while both sides had changed.
+- Pure: `to_issue(ticket, options)`, `from_issue(json)`, `neutralize`, `merge(local, base, remote)` (unchanged here and there: in sync; only there: take remote; only here: offer Save; both: conflict, unless equal), `field_diffs`, `status_label` (`copilot: todo|in progress|review|done`, exactly one), `status_from(state, labels)` (closed is Done), `labels_after` (other people's labels are kept), Done closes the issue and moving back reopens it, the owner is the single assignee.
+- `TicketStore`: `link`, `update_remote`, `apply_remote`, `after_move`, `after_save`, `unlink`, `add_shared`. `IgnoredIssues` (`ignored-issues.json`): issues a person stopped sharing or deleted the ticket of are not read in again.
+
+### gh (platform)
+The guard of part A is extended, not loosened. `gh/proc.rs` takes `Command`: `--version`, `auth status`, `auth token --user`, `api --method GET` (with an optional `If-None-Match`) and `Write`, an enum of exactly three writes, each of one validated `Repo`, with the JSON body only on stdin (`--input -`):
+
+- `gh api --method POST -i -H "Accept: application/vnd.github+json" --input - repos/{owner}/{name}/issues` (create an issue)
+- `gh api --method PATCH -i -H "Accept: application/vnd.github+json" --input - repos/{owner}/{name}/issues/{number}` (update title, body, state, labels, assignees)
+- `gh api --method POST -i -H "Accept: application/vnd.github+json" --input - repos/{owner}/{name}/labels` (create a label)
+
+There is no delete, no comment, no other method or path. The body is built from typed fields (`IssueFields`, `LabelFields`), assignees checked as logins. `GH_TOKEN` only in the child's environment. The test `the_exact_argument_shapes` lists every vector; the source scan fails on any other method, `-f`, `-F`, `-X`, `comments`, and counts the spellings. `GhError::write_unknown()` says a write got no answer and may have happened. `Gh::get_if` sends the ETag (validated) and returns status 304 for "not changed".
+
+### App (`workbench/shared.rs`, `ui/shared.rs`)
+- **Board toolbar** (GitHub workspaces): Refresh, "Last read …", "Publish N selected", the error of the last call, the honest line "Read the 300 most recently changed issues. More exist." and, when access to a board ended, "N shared tickets are hidden …" with a button that removes them here. Cards: "Only on this PC" for a draft, "Shared #12 · owner bob" for a shared ticket, marks for Conflict, "Not saved to GitHub", "Not visible on GitHub"; drafts have Select and Publish.
+- **Publish panel**: names the destination `owner/name`, the account, the project, the number of tickets, says whether the repository is private (read when the panel opens; no access or not found refuses; public refuses unless "I understand that everyone can see these tickets" is ticked), and has "Include the meeting excerpt" per ticket. Before anything is made the board is read: an issue that already carries the ticket's id (an earlier publish that timed out after it reached GitHub) is linked, never made twice. Missing labels are created first.
+- **Refresh**: conditional reads (ETag, 304 costs nothing), up to 3 pages of 100 newest-first, backs off on a rate limit (`backoffUntil`). Issues become shared tickets of the project of the active workspace that has this board; an issue that is gone keeps its copy ("Not visible on GitHub"); 404 or 403 hides the cached tickets of that board.
+- **Periodic read**: every 60 s, only while the Board page is open, the workspace window is visible, Meeting focus is off, nothing else runs, and the person pressed Refresh or Publish once in this run (the first one comes one interval later). `COPILOT_SHARED_POLL_MS` shortens it only under `COPILOT_AUTOMATION`.
+- **Moving a shared ticket** (any column) re-reads the issue, then writes labels (and state, and for IN PROGRESS the assignee), then for IN PROGRESS re-reads again. Assigned to someone else: refused, naming the login, with "Take over" as a separate confirmed action. If someone else wins the race the app gives way and says so. It also looks (read only) for a branch `ticket-<issue number>` in the Change repositories and warns. Leaving TODO needs the local approval first. While a conflict stands nothing is saved or moved.
+- **Conflict panel** (ticket page): the fields that differ, Yours and Theirs, "Keep mine" (then Save to GitHub is offered) or "Take theirs" (new revision, approval lost), per ticket. "Open on GitHub" copies the link (no browser). "Stop sharing" unlinks here after a confirm that says the issue stays on GitHub. Deleting a shared ticket does the same and also stops it coming back.
+
+### Automation and the fake
+`COPILOT_AUTOMATION` commands: `refresh-board`, `select <n>`, `publish <n,n>`, `publish-excerpt <n>`, `publish-understood on|off`, `publish-cancel`, `publish-confirm`, `save-shared <n>`, `move-ticket <n> <COLUMN>`, `approve <n>`, `edit <n>|<title>`, `take-over <n>`, `stop-sharing <n>`, `delete <n>`, `resolve <n> mine|theirs`, `remove-hidden`, `copy-link <n>` (`<n>` is the local number). `state.json` adds `shared` (no token). The fake (`copilot-fake-gh`, `FAKE_GH_STATE=<file>`) keeps issues, labels, assignees, `updated_at`, ETags and 304, permissions by account, public and private repositories, faults (before or after the write: no answer, hang, 500, rate limit), hooks that change an issue after the nth call of a method and path (a race), and refuses and logs every other command. Several fake processes share the one file under a lock.
+
+### Tests
+`workbench::sharing` (neutralising, nothing private goes out, marker forging, round trip, strict parsing, merge, store rules), `gh::proc` (exact shapes), `gh::validate`, `crates/mock/tests/gh_state.rs` and `gh_write.rs` (the fake and `Gh` through it), `workbench::tests::sharing` (import, conflict, missing, recovery, stopped). `e2e/hidden_desktop_shared.py` runs two apps (alice and bob, two data folders) on one fake state.
+
+### Not done in step 3
+No check against the real `gh` or GitHub. No stills S30 to S32. Edits to the readable body of an issue on GitHub are not read (only the marker, the title, state, labels and assignee). No comment, no delete, no re-import of an issue that was stopped. Meeting focus starting while a write runs was reasoned about (writes have no cancel) but not measured by a script. Ticket numbers differ between PCs; the issue number is the shared one. No pagination of the label list beyond 100 labels.

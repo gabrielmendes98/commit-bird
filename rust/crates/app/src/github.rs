@@ -109,6 +109,12 @@ pub enum Work {
     Candidates,
     Repositories,
     Refresh,
+    /// Reading the issues of a board repository.
+    Board,
+    /// A write the person asked for: publish, save, move, take over.
+    Write,
+    /// The read of a board repository before a publish.
+    Check,
 }
 
 impl Work {
@@ -118,6 +124,9 @@ impl Work {
             Self::Candidates => "candidates",
             Self::Repositories => "repositories",
             Self::Refresh => "refresh",
+            Self::Board => "board",
+            Self::Write => "write",
+            Self::Check => "check",
         }
     }
 }
@@ -129,6 +138,10 @@ pub enum Spot {
     AddWorkspace,
     Repositories,
     Refresh,
+    /// The Board toolbar (Refresh, Publish and the writes of shared tickets).
+    Board,
+    /// The same for the periodic read: shown in the toolbar, never as a message.
+    BoardAuto,
 }
 
 impl Spot {
@@ -138,6 +151,7 @@ impl Spot {
             Self::AddWorkspace => "addWorkspace",
             Self::Repositories => "repositories",
             Self::Refresh => "refresh",
+            Self::Board | Self::BoardAuto => "board",
         }
     }
 }
@@ -324,7 +338,7 @@ pub fn candidates_from(account: &str, memberships: &Value, repositories: &Value)
 
 // ---------- the calls (blocking; run on the workbench runtime) ----------
 
-fn gh(program: &std::path::Path) -> Gh {
+pub(crate) fn gh(program: &std::path::Path) -> Gh {
     Gh::new(program.to_path_buf()).with_max_pages(PAGES_MAX)
 }
 
