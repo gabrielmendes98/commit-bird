@@ -221,16 +221,17 @@ fn columns_and_the_filter_show_the_right_tickets() {
     let (mut w, _) = board(&dir, &mut s, &["One", "Two", "Three"]);
     let project = s.projects[0].id.clone();
     w.finish_tickets(&mut s, &at(&meeting()), None, false, Ok(vec![draft("Four", &[])]));
-    assert_eq!(numbers(s.column(TicketStatus::Todo)), [1, 2, 3, 4]);
+    assert_eq!(numbers(s.column(TicketStatus::Todo)), [4, 3, 2, 1], "newest number first");
     assert_eq!(s.open_count(), 4);
+    assert_eq!(numbers(s.tickets.iter().collect()), [1, 2, 3, 4], "the stored list stays by number");
     let first = s.tickets[0].id.clone();
     w.perform(&mut s, &env(), &WorkbenchAction::ApproveTicket(first.clone())).unwrap();
     w.perform(&mut s, &env(), &WorkbenchAction::MoveTicket { id: first, status: TicketStatus::Done }).unwrap();
-    assert_eq!(numbers(s.column(TicketStatus::Todo)), [2, 3, 4]);
+    assert_eq!(numbers(s.column(TicketStatus::Todo)), [4, 3, 2]);
     assert_eq!(numbers(s.column(TicketStatus::Done)), [1]);
     assert_eq!(s.open_count(), 3, "Done is not counted");
     s.filter = Filter::Project(project.clone());
-    assert_eq!(numbers(s.column(TicketStatus::Todo)), [2, 3]);
+    assert_eq!(numbers(s.column(TicketStatus::Todo)), [3, 2]);
     s.filter = Filter::NoProject;
     assert_eq!(numbers(s.column(TicketStatus::Todo)), [4]);
     assert_eq!(s.open_count(), 3, "the filter does not change the count");
@@ -239,7 +240,7 @@ fn columns_and_the_filter_show_the_right_tickets() {
     w.perform(&mut s, &env(), &WorkbenchAction::RemoveProject(project)).unwrap();
     assert_eq!(s.filter, Filter::All);
     s.filter = Filter::NoProject;
-    assert_eq!(numbers(s.column(TicketStatus::Todo)), [2, 3, 4]);
+    assert_eq!(numbers(s.column(TicketStatus::Todo)), [4, 3, 2]);
     assert_eq!(s.repository_name(&s.tickets[1].repositories[0].repository_id), None);
 }
 
@@ -417,12 +418,104 @@ fn found_repositories_are_added_once_and_fill_in_a_known_address() {
     s.ready = Arc::new(readiness(&s.projects));
     assert_eq!(s.is_ready(&repositories[0]), Some(true));
     assert!(w.perform(&mut s, &env(), &add).is_err(), "already there");
-    // A board repository is one of the project's, and goes with it.
-    let set = |id: &str| WorkbenchAction::SetBoardRepository { project: project.clone(), repository: Some(id.into()) };
+    // The board repository is a repository of its own. It is not one of the project's and
+    // removing a repository does not touch it.
+    let set = |text: &str| WorkbenchAction::SetBoardRepository { project: project.clone(), repository: Some(text.into()) };
     assert!(w.perform(&mut s, &env(), &set(&new_id())).is_err());
-    w.perform(&mut s, &env(), &set(&repositories[0].id)).unwrap();
-    w.perform(&mut s, &env(), &WorkbenchAction::RemoveRepository { project, repository: repositories[0].id.clone() }).unwrap();
+    assert!(w.perform(&mut s, &env(), &set("not a repository")).is_err());
+    assert_eq!(s.projects[0].board_repository, None, "a refused save changes nothing");
+    w.perform(&mut s, &env(), &set("https://octo:secret@github.com/acme/team-board.git")).unwrap();
+    assert_eq!(s.projects[0].board_repository.as_deref(), Some("acme/team-board"));
+    w.perform(&mut s, &env(), &WorkbenchAction::RemoveRepository { project: project.clone(), repository: repositories[0].id.clone() }).unwrap();
+    assert_eq!(s.projects[0].board_repository.as_deref(), Some("acme/team-board"));
+    w.perform(&mut s, &env(), &WorkbenchAction::SetBoardRepository { project, repository: None }).unwrap();
     assert_eq!(s.projects[0].board_repository, None);
+}
+
+#[test]
+fn what_is_typed_for_the_board_repository_is_compared_as_it_will_be_stored() {
+    assert_eq!(board_address("  acme/board "), Some("acme/board".into()));
+    assert_eq!(board_address("https://github.com/acme/board.git"), Some("acme/board".into()));
+    assert_eq!(board_address("   "), None);
+    assert_eq!(board_address("nonsense"), Some("nonsense".into()), "refused when saved");
+}
+
+/// A clone of `github` in `dir/name`, as files only.
+fn clone_of(dir: &TempDir, name: &str, origin: &str) -> PathBuf {
+    let git = dir.0.join(name).join(".git");
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(git.join("config"), format!("[remote \"origin\"]\n\turl = {origin}\n")).unwrap();
+    dir.0.join(name)
+}
+
+#[test]
+fn a_folder_is_tied_to_a_missing_repository_only_when_it_is_a_clone_of_it() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &[]);
+    let project = s.projects[0].id.clone();
+    let repository = s.projects[0].repositories[0].id.clone();
+    assert_eq!(s.projects[0].repositories[0].github.as_deref(), Some("acme/checkout-api"));
+    let set = |folder: PathBuf| WorkbenchAction::SetRepositoryFolder { project: project.clone(), repository: repository.clone(), folder };
+    let stored = |s: &WorkbenchState| s.projects[0].repositories[0].path.clone();
+
+    let plain = dir.0.join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    assert_eq!(w.perform(&mut s, &env(), &set(plain)).unwrap_err(), "That folder is not a git repository.");
+    let other = clone_of(&dir, "other", "https://github.com/acme/other.git");
+    assert_eq!(w.perform(&mut s, &env(), &set(other)).unwrap_err(), "That folder is not a clone of acme/checkout-api.");
+    assert_eq!(w.perform(&mut s, &env(), &set(dir.0.join("gone"))).unwrap_err(), "That folder is not a git repository.");
+    assert_eq!(stored(&s), None, "nothing changed");
+
+    // The address is compared without case, and credentials in the origin do not matter.
+    let api = clone_of(&dir, "api", "https://octo:secret@github.com/Acme/Checkout-API.git");
+    let done = w.perform(&mut s, &env(), &set(api.clone())).unwrap();
+    assert_eq!(done.notice.as_deref(), Some("Folder set. The repository is ready."));
+    assert_eq!(stored(&s), Some(api));
+    assert_eq!(s.projects[0].repositories[0].default_branch, None);
+    assert!(readiness(&s.projects).values().all(|ready| *ready));
+
+    // A repository that is not in the project any more, or has no address to compare.
+    let gone = WorkbenchAction::SetRepositoryFolder { project: project.clone(), repository: new_id(), folder: dir.0.clone() };
+    assert!(w.perform(&mut s, &env(), &gone).is_err());
+    w.perform(&mut s, &env(), &WorkbenchAction::AddFound { project: project.clone(), found: vec![FoundRepository { name: "web".into(), path: dir.0.join("web"), github: None, branch: None }] }).unwrap();
+    let web = s.projects[0].repositories[1].id.clone();
+    let action = WorkbenchAction::SetRepositoryFolder { project, repository: web, folder: clone_of(&dir, "web2", "https://github.com/acme/web.git") };
+    assert!(w.perform(&mut s, &env(), &action).unwrap_err().contains("no GitHub address"));
+}
+
+#[test]
+fn projects_that_could_not_be_read_are_one_notice_at_start_and_stay_in_the_file() {
+    assert_eq!(unreadable_projects(1), "One project could not be read and was left as it is.");
+    assert_eq!(unreadable_projects(3), "3 projects could not be read and were left as they are.");
+    let dir = TempDir::new();
+    let strange = serde_json::json!({ "id": "not-an-id", "name": 5, "kept": [1, 2] });
+    let good = Project::new("Checkout");
+    std::fs::write(dir.0.join("projects.json"), serde_json::json!({ "projects": [strange, good.clone(), good.clone()] }).to_string()).unwrap();
+    let mut s = WorkbenchState::default();
+    let mut w = services(&dir, &mut s);
+    assert_eq!(w.problems, [unreadable_projects(2)]);
+    assert_eq!(s.projects.len(), 1);
+    // Changing the good one does not lose the others.
+    w.perform(&mut s, &env(), &WorkbenchAction::RenameProject { id: good.id.clone(), name: "Renamed".into() }).unwrap();
+    let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.0.join("projects.json")).unwrap()).unwrap();
+    let projects = file["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 3);
+    assert_eq!(projects[0]["name"], "Renamed");
+    assert!(projects.iter().any(|p| p["kept"] == serde_json::json!([1, 2])));
+    assert!(projects.iter().any(|p| p["name"] == "Checkout"), "the duplicate as it was read");
+}
+
+#[test]
+fn a_card_can_be_approved_only_with_a_title_and_a_change_repository() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, m) = board(&dir, &mut s, &["With repository"]);
+    w.finish_tickets(&mut s, &at(&m), None, false, Ok(vec![draft("Without", &[])]));
+    let by = |s: &WorkbenchState, number: u64| s.tickets.iter().find(|t| t.number == number).unwrap().clone();
+    assert!(by(&s, 1).can_approve());
+    assert!(!by(&s, 2).can_approve(), "a card like this says Review and opens the ticket");
 }
 
 #[test]
@@ -521,4 +614,12 @@ fn titles_from_an_ai_become_one_plain_line() {
     assert_eq!(one_line("  Fix\r\n the\t\u{7}  bug "), "Fix the bug");
     let long = "word ".repeat(40);
     assert!(quoted(&long).chars().count() <= 63 && quoted(&long).ends_with("…”"));
+}
+
+#[test]
+fn the_workbench_pages_have_no_em_dashes() {
+    let sources = [include_str!("../workbench.rs"), include_str!("../ui/board.rs"), include_str!("../ui/projects.rs"), include_str!("../ui/kit.rs")];
+    for source in sources {
+        assert!(!source.contains(['\u{2014}', '\u{2013}']));
+    }
 }

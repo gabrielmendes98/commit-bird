@@ -74,7 +74,10 @@ pub struct Project {
     pub workspace: String,
     #[serde(default)]
     pub repositories: Vec<Repository>,
-    /// The repository whose issues hold the board, one of `repositories`.
+    /// The GitHub `owner/name` that will hold the shared board. It is a repository of its
+    /// own, usually private, and does not have to be one of `repositories`. Older files
+    /// held the id of one of the project's repositories here; loading turns it into that
+    /// repository's `owner/name`.
     #[serde(default)]
     pub board_repository: Option<String>,
 }
@@ -90,11 +93,6 @@ impl Project {
             board_repository: None,
         }
     }
-}
-
-#[derive(Serialize, Deserialize)]
-struct ProjectsFile {
-    projects: Vec<Project>,
 }
 
 fn is_name_char(c: char) -> bool {
@@ -420,13 +418,19 @@ fn normalize_project(project: &Project) -> Result<Project, String> {
     {
         return Err("A repository can only be listed once in a project.".into());
     }
-    let board_repository = clean(&project.board_repository);
-    if board_repository
-        .as_ref()
-        .is_some_and(|id| !ids.contains(id.as_str()))
-    {
-        return Err("The board repository must be one of the project's repositories.".into());
-    }
+    let board_repository = match clean(&project.board_repository) {
+        None => None,
+        // A file of an older version names one of the repositories by its id.
+        Some(value) if ids.contains(value.as_str()) => repositories
+            .iter()
+            .find(|repository| repository.id == value)
+            .and_then(|repository| repository.github.clone()),
+        Some(value) => Some(
+            github_address(&value)
+                .or_else(|| valid_owner_name(&value).then_some(value))
+                .ok_or("The board repository must look like owner/name.")?,
+        ),
+    };
     Ok(Project {
         id: project.id.clone(),
         name,
@@ -441,6 +445,9 @@ fn normalize_project(project: &Project) -> Result<Project, String> {
 pub struct ProjectStore {
     dir: PathBuf,
     projects: Vec<Project>,
+    /// Entries of `projects.json` that did not check out, exactly as they were read. They
+    /// are written back with every save, so a project is never lost by an update.
+    kept: Vec<serde_json::Value>,
 }
 
 impl ProjectStore {
@@ -448,6 +455,7 @@ impl ProjectStore {
         Self {
             dir: dir.into(),
             projects: Vec::new(),
+            kept: Vec::new(),
         }
     }
 
@@ -456,20 +464,28 @@ impl ProjectStore {
     }
 
     /// Reads `projects.json` (a missing file is an empty store). A project that does
-    /// not check out is skipped and reported. A file that cannot be read at all is
-    /// kept as `projects.json.bad` and reported as an error, so a later save does not
-    /// destroy it; the store stays empty.
+    /// not check out, or appears twice, is reported and kept as it was read: it stays in
+    /// the file with every save. A file that cannot be read at all is kept as
+    /// `projects.json.bad` and reported as an error, so a later save does not destroy
+    /// it; the store stays empty.
     pub fn load(&mut self) -> Result<LoadReport, String> {
         self.projects.clear();
+        self.kept.clear();
         let file = self.file();
         if !file.exists() {
             return Ok(LoadReport::default());
         }
-        let parsed = read_text_file(&file).and_then(|text| {
-            serde_json::from_str::<ProjectsFile>(&text).map_err(|e| e.to_string())
-        });
-        let parsed = match parsed {
-            Ok(parsed) => parsed,
+        let entries = read_text_file(&file)
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).map_err(|e| e.to_string()))
+            .and_then(|value| match value {
+                serde_json::Value::Object(mut map) => match map.remove("projects") {
+                    Some(serde_json::Value::Array(entries)) => Ok(entries),
+                    _ => Err("There is no list of projects.".to_string()),
+                },
+                _ => Err("The file is not an object.".to_string()),
+            });
+        let entries = match entries {
+            Ok(entries) => entries,
             Err(_) => {
                 let mut backup = file.as_os_str().to_owned();
                 backup.push(".bad");
@@ -482,20 +498,26 @@ impl ProjectStore {
         };
         let mut report = LoadReport::default();
         let mut ids = HashSet::new();
-        for (index, project) in parsed.projects.iter().enumerate() {
-            match normalize_project(project) {
+        for (index, entry) in entries.into_iter().enumerate() {
+            let checked = serde_json::from_value::<Project>(entry.clone())
+                .map_err(|_| "The project could not be read.".to_string())
+                .and_then(|project| normalize_project(&project));
+            match checked {
                 Ok(project) if ids.insert(project.id.clone()) => {
                     self.projects.push(project);
                     report.loaded += 1;
                 }
-                Ok(_) => report.skipped.push(SkippedFile {
-                    file: format!("{PROJECTS_FILE} #{}", index + 1),
-                    reason: "The project appears twice.".into(),
-                }),
-                Err(reason) => report.skipped.push(SkippedFile {
-                    file: format!("{PROJECTS_FILE} #{}", index + 1),
-                    reason,
-                }),
+                other => {
+                    let reason = match other {
+                        Err(reason) => reason,
+                        Ok(_) => "The project appears twice.".into(),
+                    };
+                    report.skipped.push(SkippedFile {
+                        file: format!("{PROJECTS_FILE} #{}", index + 1),
+                        reason,
+                    });
+                    self.kept.push(entry);
+                }
             }
         }
         Ok(report)
@@ -552,12 +574,14 @@ impl ProjectStore {
         Ok(())
     }
 
+    /// The projects, then the entries that were kept as they were read.
     fn write(&self, projects: &[Project]) -> Result<(), String> {
-        #[derive(Serialize)]
-        struct Out<'a> {
-            projects: &'a [Project],
-        }
-        write_private_json(&self.file(), &Out { projects })
+        let mut entries = projects
+            .iter()
+            .map(|project| serde_json::to_value(project).map_err(|e| e.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
+        entries.extend(self.kept.iter().cloned());
+        write_private_json(&self.file(), &serde_json::json!({ "projects": entries }))
     }
 }
 
@@ -883,7 +907,7 @@ mod tests {
         api.github = Some(" acme/api ".into());
         api.default_branch = Some("main".into());
         let web = Repository::new("web");
-        project.board_repository = Some(api.id.clone());
+        project.board_repository = Some("acme/board".into());
         project.repositories = vec![api, web];
         project
     }
@@ -944,11 +968,14 @@ mod tests {
         p.repositories[0].default_branch = Some("my branch".into());
         cases.push((p, "A branch name cannot contain spaces."));
         let mut p = sample_project();
-        p.board_repository = Some(crate::workbench::new_id());
-        cases.push((
-            p,
-            "The board repository must be one of the project's repositories.",
-        ));
+        p.board_repository = Some("acme".into());
+        cases.push((p, "The board repository must look like owner/name."));
+        let mut p = sample_project();
+        p.board_repository = Some("https://gitlab.com/acme/board".into());
+        cases.push((p, "The board repository must look like owner/name."));
+        let mut p = sample_project();
+        p.board_repository = Some("acme/bo ard".into());
+        cases.push((p, "The board repository must look like owner/name."));
         let mut p = sample_project();
         p.repositories = (0..=REPOSITORIES_MAX)
             .map(|i| Repository::new(&format!("r{i}")))
@@ -1017,6 +1044,129 @@ mod tests {
         assert_eq!(report.skipped.len(), 2);
         assert_eq!(report.skipped[0].file, "projects.json #1");
         assert_eq!(report.skipped[1].reason, "The project appears twice.");
+    }
+
+    #[test]
+    fn the_board_repository_is_any_github_repository_and_credentials_are_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProjectStore::new(dir.path());
+        for (typed, stored) in [
+            ("acme/board", Some("acme/board")),
+            ("  acme/board  ", Some("acme/board")),
+            ("https://github.com/acme/board.git", Some("acme/board")),
+            ("git@github.com:acme/board.git", Some("acme/board")),
+            (
+                "https://octo:ghp_secret@github.com/acme/board.git",
+                Some("acme/board"),
+            ),
+            ("   ", None),
+        ] {
+            let mut project = sample_project();
+            project.board_repository = Some(typed.into());
+            let saved = store.save(project).unwrap();
+            assert_eq!(saved.board_repository.as_deref(), stored, "{typed:?}");
+        }
+        let text = fs::read_to_string(store.file()).unwrap();
+        assert!(!text.contains("ghp_") && !text.contains("secret"), "{text}");
+        // It is not one of the project's repositories, and that is fine.
+        let saved = store.list().remove(0);
+        assert!(
+            saved
+                .repositories
+                .iter()
+                .all(|r| r.github.as_deref() != Some("acme/board"))
+        );
+    }
+
+    #[test]
+    fn an_old_file_with_a_repository_id_loads_as_its_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut old = sample_project();
+        let with_address = old.repositories[0].id.clone();
+        let without_address = old.repositories[1].id.clone();
+        let mut second = old.clone();
+        second.id = crate::workbench::new_id();
+        old.board_repository = Some(with_address);
+        second.board_repository = Some(without_address);
+        let text = serde_json::json!({ "projects": [old, second] }).to_string();
+        fs::write(dir.path().join(PROJECTS_FILE), text).unwrap();
+        let mut store = ProjectStore::new(dir.path());
+        let report = store.load().unwrap();
+        assert_eq!((report.loaded, report.skipped.len()), (2, 0));
+        let projects = store.list();
+        assert_eq!(projects[0].board_repository.as_deref(), Some("acme/api"));
+        assert_eq!(projects[1].board_repository, None);
+    }
+
+    fn entry(project: &Project) -> serde_json::Value {
+        serde_json::to_value(project).unwrap()
+    }
+
+    fn stored_entries(store: &ProjectStore) -> Vec<serde_json::Value> {
+        let text = fs::read_to_string(store.file()).unwrap();
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        file["projects"].as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn a_project_that_does_not_check_out_stays_in_the_file_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bad_name = entry(&sample_project());
+        bad_name["name"] = "   ".into();
+        let mut bad_workspace = entry(&sample_project());
+        bad_workspace["workspace"] = "team".into();
+        // A shape that is not a project at all, with a field a newer version may know.
+        let strange = serde_json::json!({ "id": 5, "future": { "a": [1, 2.5, null] } });
+        let good = sample_project();
+        let duplicate = entry(&good);
+        let text = serde_json::json!({
+            "projects": [bad_name, good.clone(), bad_workspace, strange, duplicate]
+        })
+        .to_string();
+        fs::write(dir.path().join(PROJECTS_FILE), text).unwrap();
+        let mut store = ProjectStore::new(dir.path());
+        let report = store.load().unwrap();
+        assert_eq!(report.loaded, 1);
+        let files: Vec<&str> = report.skipped.iter().map(|s| s.file.as_str()).collect();
+        assert_eq!(
+            files,
+            [
+                "projects.json #1",
+                "projects.json #3",
+                "projects.json #4",
+                "projects.json #5"
+            ]
+        );
+        assert_eq!(report.skipped[3].reason, "The project appears twice.");
+        let kept = report.skipped.len();
+
+        // Every kind of save and remove writes them back, equal as parsed JSON.
+        let mut changed = store.list().remove(0);
+        changed.name = "Renamed".into();
+        store.save(changed).unwrap();
+        let extra = store.save(Project::new("Another")).unwrap();
+        store.remove(&extra.id).unwrap();
+        let entries = stored_entries(&store);
+        assert_eq!(entries.len(), 1 + kept);
+        assert_eq!(entries[0]["name"], "Renamed");
+        let got = &entries[1..];
+        assert_eq!(got.len(), kept);
+        assert!(got.iter().any(|v| v["name"] == "   "));
+        assert!(got.iter().any(|v| v["workspace"] == "team"));
+        assert!(
+            got.iter()
+                .any(|v| v["future"] == serde_json::json!({ "a": [1, 2.5, null] }))
+        );
+        assert!(got.iter().any(|v| v["name"] == "  Checkout  "), "the duplicate as read");
+
+        // A fresh load reports the same ones again.
+        let mut again = ProjectStore::new(dir.path());
+        let report = again.load().unwrap();
+        assert_eq!((report.loaded, report.skipped.len()), (1, kept));
+        // Removing the last good project keeps them too.
+        let id = again.list()[0].id.clone();
+        again.remove(&id).unwrap();
+        assert_eq!(stored_entries(&again).len(), kept);
     }
 
     #[test]

@@ -64,6 +64,11 @@ pub fn file_row() -> Rgba { rgb(0x302d2b) }
 pub fn file_icon_bg() -> Rgba { rgb(0x403a36) }
 pub fn file_icon_text() -> Rgba { rgb(0xd2c8c1) }
 pub fn file_error() -> Rgba { rgb(0xe9b7a1) }
+// Danger: the error text above, the error notice's background and a border between it and
+// the notice's own.
+pub fn danger_text() -> Rgba { rgb(0xe9b7a1) }
+pub fn danger_bg() -> Rgba { rgb(0x573a30) }
+pub fn danger_border() -> Rgba { rgb(0x7a5143) }
 
 // Overlay (the override layer at the end of overlay.css).
 pub fn o_ink() -> Rgba { rgb(0xf0eeec) }

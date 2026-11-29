@@ -38,7 +38,7 @@ const SHORTCUT_TAKEN: &str = "Each action needs a different shortcut.";
 pub enum WorkbenchAction {
     /// The Meeting focus shortcut.
     ToggleFocus,
-    /// The Leave button in the sidebar.
+    /// The Leave button of the line under the title bar.
     LeaveFocus,
     SetFilter(Filter),
     /// `again`: the person confirmed that the meeting gets more tickets.
@@ -51,7 +51,12 @@ pub enum WorkbenchAction {
     CreateProject(String),
     RenameProject { id: String, name: String },
     RemoveProject(String),
+    /// `owner/name` or a GitHub address of the repository that will hold the board.
     SetBoardRepository { project: String, repository: Option<String> },
+    /// Asks for a folder, then ties it to a repository that is not on this PC.
+    ChooseRepositoryFolder { project: String, repository: String },
+    /// Ties a folder to a repository that is not on this PC, when it is a clone of it.
+    SetRepositoryFolder { project: String, repository: String, folder: PathBuf },
     AddFound { project: String, found: Vec<FoundRepository> },
     AddAddress { project: String, address: String },
     RemoveRepository { project: String, repository: String },
@@ -159,9 +164,11 @@ impl WorkbenchState {
         }
     }
 
-    /// The tickets of one board column, with the filter applied, by number.
+    /// The tickets of one board column, with the filter applied, newest number first.
     pub fn column(&self, status: TicketStatus) -> Vec<&Ticket> {
-        self.tickets.iter().filter(|t| t.status == status && self.matches(t)).collect()
+        let mut tickets: Vec<&Ticket> = self.tickets.iter().filter(|t| t.status == status && self.matches(t)).collect();
+        tickets.sort_by_key(|t| std::cmp::Reverse(t.number));
+        tickets
     }
 
     /// The count beside Board in the sidebar.
@@ -348,7 +355,7 @@ impl WorkbenchServices {
         });
         let mut projects = ProjectStore::new(dir.clone());
         match projects.load() {
-            Ok(report) if !report.skipped.is_empty() => problems.push(format!("{} could not be read.", plural(report.skipped.len(), "project", "projects"))),
+            Ok(report) if !report.skipped.is_empty() => problems.push(unreadable_projects(report.skipped.len())),
             Ok(_) => {}
             Err(e) => problems.push(e),
         }
@@ -425,7 +432,12 @@ impl WorkbenchServices {
                 let mut project = self.projects.get(project)?;
                 project.board_repository = repository.clone();
                 self.projects.save(project)?;
-                Done::quiet()
+                Done::told("Board repository saved.")
+            }
+            WorkbenchAction::SetRepositoryFolder { project, repository, folder } => {
+                let project = clone_folder(&self.projects.get(project)?, repository, folder)?;
+                self.projects.save(project)?;
+                Done::told("Folder set. The repository is ready.")
             }
             WorkbenchAction::AddFound { project, found } => {
                 let mut project = self.projects.get(project)?;
@@ -451,9 +463,6 @@ impl WorkbenchServices {
             WorkbenchAction::RemoveRepository { project, repository } => {
                 let mut project = self.projects.get(project)?;
                 project.repositories.retain(|r| &r.id != repository);
-                if project.board_repository.as_ref() == Some(repository) {
-                    project.board_repository = None;
-                }
                 self.projects.save(project)?;
                 Done::told("Repository removed from the project.")
             }
@@ -555,6 +564,34 @@ impl WorkbenchServices {
     }
 }
 
+/// The startup notice for projects that were kept as they were.
+fn unreadable_projects(count: usize) -> String {
+    match count {
+        1 => "One project could not be read and was left as it is.".into(),
+        n => format!("{n} projects could not be read and were left as they are."),
+    }
+}
+
+/// Ties `folder` to the repository when it is a clone of it, by the GitHub address of its
+/// origin. Reads only the files of the folder.
+fn clone_folder(project: &Project, repository: &str, folder: &std::path::Path) -> Result<Project, String> {
+    let mut project = project.clone();
+    let Some(target) = project.repositories.iter_mut().find(|r| r.id == repository) else {
+        return Err("That repository is no longer in this project.".into());
+    };
+    let Some(github) = target.github.clone() else {
+        return Err("This repository has no GitHub address to compare the folder with.".into());
+    };
+    let Some(found) = discover(&[folder.to_path_buf()], 0).into_iter().next() else {
+        return Err("That folder is not a git repository.".into());
+    };
+    if !found.github.as_deref().is_some_and(|origin| origin.eq_ignore_ascii_case(&github)) {
+        return Err(format!("That folder is not a clone of {github}."));
+    }
+    target.path = Some(found.path);
+    Ok(project)
+}
+
 /// Adds a repository found on this PC. One that is only known by its GitHub address gets
 /// the folder instead. False when the project already has it.
 fn add_found(project: &mut Project, found: &FoundRepository) -> bool {
@@ -571,6 +608,13 @@ fn add_found(project: &mut Project, found: &FoundRepository) -> bool {
     repository.path = Some(found.path.clone());
     project.repositories.push(repository);
     true
+}
+
+/// The board repository a person typed: `owner/name` for an address, empty for none. What
+/// is not recognised stays as typed, and saving the project refuses it.
+pub fn board_address(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| github_address(text).unwrap_or_else(|| text.to_string()))
 }
 
 /// `owner/name` from an address a person typed. What is not recognised stays as typed, and
@@ -633,6 +677,7 @@ impl Store {
             WorkbenchAction::FindRepositories if self.state.workbench.repo_folders.is_empty() => self.choose_folder(cx),
             WorkbenchAction::FindRepositories => self.find_repositories(cx),
             WorkbenchAction::ChooseFolder => self.choose_folder(cx),
+            WorkbenchAction::ChooseRepositoryFolder { project, repository } => self.choose_repository_folder(project, repository, cx),
             change => {
                 let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return };
                 match w.perform(&mut self.state.workbench, &s.env, &change) {
@@ -739,6 +784,22 @@ impl Store {
                     store.workbench_action(WorkbenchAction::AddFolders(folders), cx);
                     store.find_repositories(cx);
                 });
+            }
+        })
+        .detach();
+    }
+
+    /// Asks for the folder of one repository that is not on this PC.
+    fn choose_repository_folder(&mut self, project: String, repository: String, cx: &mut Context<Self>) {
+        if self.state.stealth {
+            return self.notify_user("Turn off stealth mode before choosing folders.", true, cx);
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Use this folder".into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(folders))) = rx.await
+                && let Some(folder) = folders.into_iter().next()
+            {
+                let _ = this.update(cx, |store, cx| store.workbench_action(WorkbenchAction::SetRepositoryFolder { project, repository, folder }, cx));
             }
         })
         .detach();

@@ -127,7 +127,12 @@ impl Ticket {
             .is_some_and(|approval| approval.revision == self.revision)
     }
 
-    fn has_change_repository(&self) -> bool {
+    /// Whether `approve` would accept the ticket: a title and a repository to change.
+    pub fn can_approve(&self) -> bool {
+        !js_trim(&self.title).is_empty() && self.has_change_repository()
+    }
+
+    pub fn has_change_repository(&self) -> bool {
         self.repositories
             .iter()
             .any(|repository| repository.purpose == RepoPurpose::Change)

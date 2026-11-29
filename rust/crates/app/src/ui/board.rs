@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use copilot_core::workbench::{Project, RepoPurpose, Ticket, TicketEdit, TicketRepository, TicketStatus};
-use gpui_kit::component::input::{InputState, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::select::SelectEvent;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -14,6 +14,7 @@ use crate::model::{AppState, Page};
 use crate::theme as t;
 use crate::ui::fields::{self, Opt, SelectBox};
 use crate::ui::kit;
+use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::{Filter, WorkbenchAction, WorkbenchState, neighbours, one_line};
 
@@ -85,6 +86,11 @@ impl BoardView {
             // The repositories shown belong to the chosen project.
             cx.subscribe_in(&self.project, window, |_, _, _: &SelectEvent<Vec<Opt>>, _, cx| cx.notify()),
             fields::on_enter(&self.title, window, cx, |this, _, cx| save_ticket(this, cx)),
+            // Save changes follows what was typed.
+            cx.subscribe_in(&self.title, window, |_, _, event: &InputEvent, _, cx| redraw(event, cx)),
+            cx.subscribe_in(&self.description, window, |_, _, event: &InputEvent, _, cx| redraw(event, cx)),
+            cx.subscribe_in(&self.acceptance, window, |_, _, event: &InputEvent, _, cx| redraw(event, cx)),
+            cx.subscribe_in(&self.questions, window, |_, _, event: &InputEvent, _, cx| redraw(event, cx)),
         ]
     }
 
@@ -100,7 +106,7 @@ impl BoardView {
 
     /// Where the columns are, the sideways overflow, and the open ticket, for the off-screen
     /// checks.
-    pub fn layout(&self, cx: &App) -> serde_json::Value {
+    pub fn layout(&self, cx: &App, w: &WorkbenchState) -> serde_json::Value {
         let columns: Vec<[f32; 4]> = (0..TicketStatus::ALL.len())
             .filter_map(|i| self.columns_scroll.bounds_for_item(i))
             .map(|b| [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from))
@@ -109,8 +115,15 @@ impl BoardView {
             "columns": columns,
             "overflow": f32::from(self.columns_scroll.max_offset().x),
             "openTicket": self.form.as_ref().map(|f| f.id.clone()),
+            "openTicketNumber": self.form.as_ref().and_then(|f| w.tickets.iter().find(|t| t.id == f.id)).map(|t| t.number),
             "meetingProject": fields::select_value(&self.meeting_project, cx),
         })
+    }
+}
+
+fn redraw<V: 'static>(event: &InputEvent, cx: &mut Context<V>) {
+    if matches!(event, InputEvent::Change) {
+        cx.notify();
     }
 }
 
@@ -269,6 +282,33 @@ fn close_ticket(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
 
 // ---------- page ----------
 
+/// The frame of one column, with its heading and count.
+fn column_shell(status: TicketStatus, count: usize) -> Div {
+    div()
+        .flex_1()
+        .min_w(px(COLUMN_MIN))
+        .min_h(px(320.))
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .p(px(10.))
+        .border_1()
+        .border_color(rgb(0x3b3734))
+        .rounded(px(13.))
+        .bg(rgb(0x211f1e))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .px(px(4.))
+                .pt(px(2.))
+                .pb(px(4.))
+                .child(div().text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(t::label_small()).child(status.label()))
+                .child(div().bg(t::count_bg()).text_color(t::count_text()).rounded(px(5.)).px(px(6.)).py(px(2.)).text_size(px(11.)).child(count.to_string())),
+        )
+}
+
 pub fn board_page(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> Div {
     let w = &state.workbench;
     if let Some(ticket) = view.board.form.as_ref().and_then(|f| w.tickets.iter().find(|t| t.id == f.id)) {
@@ -277,47 +317,19 @@ pub fn board_page(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<W
     let header = div()
         .mb(px(30.))
         .flex()
-        .items_center()
+        .items_start()
         .justify_between()
         .gap(px(20.))
         .child(div().flex_1().min_w_0().child(kit::h1("Board")).child(kit::subtitle("Draft tickets from your meetings. Approve a ticket before its work starts.")))
         .when(!w.tickets.is_empty(), |d| d.child(div().w(px(200.)).flex_none().child(fields::select_el(&view.board.filter))));
     if w.tickets.is_empty() {
-        let store = view.store.clone();
-        return div().child(header).child(empty_box(
-            "▥",
-            "No tickets yet",
-            "Open a saved meeting in History and choose Create tickets. The drafts appear here.",
-            Some(kit::secondary_button("board-open-history", "Open History", None, false, Box::new(move |_, _, cx| Store::dispatch(&store, Action::OpenPage(Page::History), cx)))),
-        ));
+        return div().child(header).child(empty_board(&view.store));
     }
     let entity = cx.entity();
     let columns = TicketStatus::ALL.map(|status| {
         let tickets = w.column(status);
-        div()
-            .flex_1()
-            .min_w(px(COLUMN_MIN))
-            .min_h(px(320.))
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .p(px(10.))
-            .border_1()
-            .border_color(rgb(0x3b3734))
-            .rounded(px(13.))
-            .bg(rgb(0x211f1e))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px(px(4.))
-                    .pt(px(2.))
-                    .pb(px(4.))
-                    .child(div().text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(rgb(0x998e85)).child(status.label()))
-                    .child(div().bg(t::count_bg()).text_color(t::count_text()).rounded(px(5.)).px(px(6.)).py(px(2.)).text_size(px(10.)).child(tickets.len().to_string())),
-            )
-            .when(tickets.is_empty(), |d| d.child(div().py(px(22.)).text_size(px(11.)).text_color(rgb(0x8b7b6e)).text_center().child("No tickets")))
+        column_shell(status, tickets.len())
+            .when(tickets.is_empty(), |d| d.child(div().py(px(22.)).text_size(px(12.)).text_color(t::muted()).text_center().child("No tickets")))
             .children(tickets.into_iter().map(|ticket| card(ticket, w, &view.store, &entity)))
     });
     div().child(header).child(
@@ -338,13 +350,59 @@ pub fn board_page(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<W
     )
 }
 
+/// The four columns drawn faintly, with what to do inside them.
+fn empty_board(store: &Entity<Store>) -> Div {
+    let store = store.clone();
+    let step = |text: &'static str| div().text_size(px(12.)).line_height(relative(1.7)).text_color(t::inline_check()).child(text);
+    div().relative().child(div().flex().gap(px(12.)).opacity(0.45).children(TicketStatus::ALL.map(|status| column_shell(status, 0)))).child(
+        div().absolute().inset_0().flex().items_center().justify_center().child(
+            div()
+                .w(px(300.))
+                .p(px(24.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .bg(t::settings_card())
+                .border_1()
+                .border_color(t::line())
+                .rounded(px(12.))
+                .child(kit::h2("No tickets yet"))
+                .child(div().mt(px(12.)).mb(px(18.)).flex().flex_col().items_center().child(step("1. Open History")).child(step("2. Pick a meeting")).child(step("3. Choose Create tickets")))
+                .child(kit::primary_button("board-open-history", "Open History", None, false, Box::new(move |_, _, cx| Store::dispatch(&store, Action::OpenPage(Page::History), cx)))),
+        ),
+    )
+}
+
+/// A small label with a leading mark.
+fn mark_badge(mark: &'static str, label: &'static str, colors: (Rgba, Rgba, Rgba)) -> Div {
+    let (border, bg, text) = colors;
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(px(11.))
+        .border_1()
+        .border_color(border)
+        .bg(bg)
+        .text_color(text)
+        .rounded(px(6.))
+        .px(px(7.))
+        .py(px(3.))
+        .child(div().font_family("Segoe UI Symbol").child(mark))
+        .child(label)
+}
+
 fn approval_badge(approved: bool) -> Div {
-    let (border, bg, text, label) = if approved {
-        (t::badge_border(), t::badge_bg(), t::badge_text(), "Approved")
+    if approved {
+        mark_badge("✓", "Approved", (t::badge_border(), t::badge_bg(), t::badge_text()))
     } else {
-        (t::warning_border(), t::warning_bg(), t::warning_text(), "Needs approval")
-    };
-    div().flex_none().text_size(px(10.)).border_1().border_color(border).bg(bg).text_color(text).rounded(px(6.)).px(px(7.)).py(px(3.)).child(label)
+        mark_badge("!", "Needs approval", (t::warning_border(), t::warning_bg(), t::warning_text()))
+    }
+}
+
+fn status_badge(status: TicketStatus) -> Div {
+    div().flex_none().text_size(px(11.)).border_1().border_color(t::secondary_border()).bg(t::count_bg()).text_color(t::count_text()).rounded(px(6.)).px(px(7.)).py(px(3.)).child(status.label())
 }
 
 /// "Change: api, web" for a card, or nothing when there is none.
@@ -355,7 +413,7 @@ fn repositories_line(ticket: &Ticket, purpose: RepoPurpose, label: &str, w: &Wor
 }
 
 fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Entity<WorkspaceView>) -> Div {
-    let small = |text: String| div().mt(px(4.)).text_size(px(11.)).line_height(relative(1.35)).text_color(t::muted()).child(text);
+    let small = |text: String| div().mt(px(4.)).text_size(px(12.)).line_height(relative(1.35)).text_color(t::muted()).child(text);
     let project = w.project_of(ticket).map(|p| one_line(&p.name)).unwrap_or_else(|| "No project".into());
     let mut repositories: Vec<String> =
         [(RepoPurpose::Change, "Change"), (RepoPurpose::Reference, "Reference")].into_iter().filter_map(|(purpose, label)| repositories_line(ticket, purpose, label, w)).collect();
@@ -363,9 +421,20 @@ fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Ent
         repositories.push("No repositories".into());
     }
     let (left, right) = neighbours(ticket.status);
-    let move_to = |side: &str, label: &'static str, status: TicketStatus| {
-        kit::text_button(SharedString::from(format!("move-{side}-{}", ticket.id)), label, None, false, act(store, WorkbenchAction::MoveTicket { id: ticket.id.clone(), status })).text_size(px(11.)).px(px(5.)).py(px(4.))
+    // A ticket that still needs approval offers only that.
+    let right = right.filter(|_| ticket.approved() || ticket.status != TicketStatus::Todo);
+    let move_to = |side: &str, text: String, status: TicketStatus| {
+        kit::small_button(SharedString::from(format!("move-{side}-{}", ticket.id)), text, false, act(store, WorkbenchAction::MoveTicket { id: ticket.id.clone(), status }))
     };
+    let approve = (!ticket.approved()).then(|| {
+        if ticket.can_approve() {
+            kit::small_button(SharedString::from(format!("approve-{}", ticket.id)), "Approve", false, act(store, WorkbenchAction::ApproveTicket(ticket.id.clone()))).relative().child(probe(format!("approve{}", ticket.number)))
+        } else {
+            // Nothing to approve yet: the ticket opens, to name a repository to change.
+            let (e, id) = (entity.clone(), ticket.id.clone());
+            kit::small_button(SharedString::from(format!("review-{}", ticket.id)), "Review", false, Box::new(move |_, window, cx| e.update(cx, |v, cx| open_ticket(v, &id, window, cx))))
+        }
+    });
     let e = entity.clone();
     let id = ticket.id.clone();
     div()
@@ -380,34 +449,38 @@ fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Ent
         .child(
             div()
                 .id(SharedString::from(format!("ticket-{}", ticket.id)))
+                .relative()
                 .p(px(11.))
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(0x383330)))
                 .on_click(move |_, window, cx| e.update(cx, |v, cx| open_ticket(v, &id, window, cx)))
+                .child(probe(format!("card{}", ticket.number)))
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
                         .gap(px(6.))
-                        .child(div().text_size(px(11.)).text_color(rgb(0x9b8d80)).child(format!("#{}", ticket.number)))
+                        .child(div().text_size(px(12.)).text_color(t::muted()).child(format!("#{}", ticket.number)))
                         .child(approval_badge(ticket.approved())),
                 )
-                .child(div().mt(px(7.)).mb(px(6.)).text_size(px(13.)).line_height(relative(1.35)).font_weight(FontWeight(550.)).line_clamp(4).child(one_line(&ticket.title)))
+                .child(div().mt(px(7.)).mb(px(6.)).text_size(px(13.)).line_height(relative(1.35)).font_weight(FontWeight(550.)).line_clamp(3).child(one_line(&ticket.title)))
                 .child(small(project).text_color(t::secondary_text()).truncate())
                 .children(repositories.into_iter().map(|text| small(text).line_clamp(2)))
-                .when(!ticket.meeting_title.is_empty(), |d| d.child(small(format!("From {}", one_line(&ticket.meeting_title))).text_color(rgb(0x938477)).truncate())),
+                .when(!ticket.meeting_title.is_empty(), |d| d.child(small(format!("From {}", one_line(&ticket.meeting_title))).line_clamp(2))),
         )
         .child(
             div()
                 .flex()
-                .justify_between()
-                .px(px(6.))
-                .py(px(2.))
+                .flex_wrap()
+                .gap(px(6.))
+                .px(px(10.))
+                .py(px(9.))
                 .border_t_1()
                 .border_color(t::line())
-                .child(div().children(left.map(|s| move_to("left", "Move left", s))))
-                .child(div().children(right.map(|s| move_to("right", "Move right", s)))),
+                .children(left.map(|s| move_to("left", "← Back".to_string(), s)))
+                .children(approve)
+                .children(right.map(|s| move_to("right", format!("{} →", s.label()), s))),
         )
 }
 
@@ -533,9 +606,9 @@ fn ticket_page(view: &WorkspaceView, ticket: &Ticket, w: &WorkbenchState, cx: &m
                         .flex_1()
                         .min_w_0()
                         .child(div().text_size(px(20.)).line_height(relative(1.2)).font_weight(FontWeight::SEMIBOLD).truncate().child(format!("#{}  {}", ticket.number, one_line(&ticket.title))))
-                        .child(div().mt(px(5.)).text_size(px(11.)).text_color(t::muted()).truncate().child(format!("{} · {from}", ticket.status.label()))),
+                        .child(div().mt(px(5.)).text_size(px(12.)).text_color(t::muted()).truncate().child(from)),
                 )
-                .child(approval_badge(ticket.approved())),
+                .child(div().flex().flex_none().items_center().gap(px(8.)).child(status_badge(ticket.status)).child(approval_badge(ticket.approved()))),
         )
         .child(
             kit::settings_card()
@@ -544,7 +617,7 @@ fn ticket_page(view: &WorkspaceView, ticket: &Ticket, w: &WorkbenchState, cx: &m
                         .mb(px(17.))
                         .flex()
                         .gap(px(18.))
-                        .child(kit::field("Title", fields::input_el(&b.title)).flex_1().min_w_0())
+                        .child(kit::field("Title", fields::input_el(&b.title).relative().child(probe("ticketTitle"))).flex_1().min_w_0())
                         .child(kit::field("Project", fields::select_el(&b.project)).w(px(200.)).flex_none()),
                 )
                 .child(kit::field("Description", fields::textarea_el(&b.description, 100.)).mb(px(17.)))
@@ -557,7 +630,15 @@ fn ticket_page(view: &WorkspaceView, ticket: &Ticket, w: &WorkbenchState, cx: &m
                         .child(kit::field("Acceptance, one per line", fields::textarea_el(&b.acceptance, 90.)))
                         .child(kit::field("Open questions, one per line", fields::textarea_el(&b.questions, 90.))),
                 )
-                .child(kit::field("Repositories", div().flex().flex_col().when(rows.is_empty(), |d| d.child(kit::small_hint(empty_repositories))).children(repositories)))
+                .child(kit::field(
+                    "Repositories",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(kit::small_hint("Change: the work edits it. Reference: the work only reads it.").mb(px(6.)))
+                        .when(rows.is_empty(), |d| d.child(kit::small_hint(empty_repositories)))
+                        .children(repositories),
+                ))
                 .when(!ticket.excerpt.is_empty(), |d| {
                     d.child(
                         kit::field(
@@ -580,7 +661,8 @@ fn ticket_page(view: &WorkspaceView, ticket: &Ticket, w: &WorkbenchState, cx: &m
         )
 }
 
-/// The open ticket's action row, pinned to the bottom of the page.
+/// The open ticket's action row, pinned to the bottom of the page. The frame around it
+/// (a top border and a background of its own) is drawn by the workspace.
 pub fn ticket_actions(view: &WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> Option<Div> {
     let w = &state.workbench;
     let form = view.board.form.as_ref()?;
@@ -607,17 +689,18 @@ pub fn ticket_actions(view: &WorkspaceView, state: &AppState, cx: &mut Context<W
             .items_center()
             .gap(px(10.))
             .py(px(14.))
-            .child(kit::primary_button("ticket-save", "Save changes", None, !dirty, Box::new(move |_, _, cx| e_save.update(cx, save_ticket))))
-            .child(kit::secondary_button("ticket-approve", if approved { "Approved" } else { "Approve" }, None, approved || dirty, act(&store, WorkbenchAction::ApproveTicket(ticket.id.clone()))))
-            .child(div().flex_1().min_w_0().text_size(px(11.)).text_color(t::muted()).truncate().child(hint))
-            .child(kit::text_button("ticket-delete", "Delete", None, false, delete)),
+            .child(kit::primary_button("ticket-save", "Save changes", None, !dirty, Box::new(move |_, _, cx| e_save.update(cx, save_ticket))).relative().child(probe("ticketSave")))
+            .when(!approved, |d| d.child(kit::primary_button("ticket-approve", "Approve", None, dirty, act(&store, WorkbenchAction::ApproveTicket(ticket.id.clone())))))
+            .child(div().flex_1().min_w_0().text_size(px(12.)).text_color(t::muted()).truncate().child(hint))
+            .child(div().flex_none().ml(px(8.)).pl(px(12.)).border_l_1().border_color(t::line()).child(kit::danger_button("ticket-delete", "Delete", true, false, delete))),
     )
 }
 
 // ---------- Create tickets on a saved meeting ----------
 
-/// The controls in the row of the meeting's buttons.
-pub fn create_tickets_controls(view: &WorkspaceView, state: &AppState, meeting: &str) -> Vec<AnyElement> {
+/// "Create tickets" and the project they go to, in a row of their own below the buttons of
+/// the meeting.
+pub fn create_tickets_row(view: &WorkspaceView, state: &AppState, meeting: &str) -> Div {
     let w = &state.workbench;
     let store = view.store.clone();
     let working_here = w.working.as_ref().is_some_and(|working| working.meeting_id == meeting);
@@ -636,13 +719,19 @@ pub fn create_tickets_controls(view: &WorkspaceView, state: &AppState, meeting: 
         Box::new(move |_, _, cx| create(false, cx))
     };
     let label = if working_here { "Creating tickets…" } else { "Create tickets" };
-    let mut controls = vec![kit::secondary_button("create-tickets", label, None, blocked, click).into_any_element()];
-    if working_here {
-        controls.push(kit::text_button("stop-tickets", "Stop", None, false, act(&view.store, WorkbenchAction::CancelTickets)).into_any_element());
-    } else if !w.projects.is_empty() {
-        controls.push(div().w(px(150.)).flex_none().child(fields::select_el(&view.board.meeting_project)).into_any_element());
-    }
-    controls
+    div()
+        .mt(px(18.))
+        .pt(px(18.))
+        .border_t_1()
+        .border_color(t::line())
+        .flex()
+        .items_end()
+        .gap(px(14.))
+        .when(!working_here && !w.projects.is_empty(), |d| {
+            d.child(kit::field("Project for tickets", fields::select_el(&view.board.meeting_project)).w(px(240.)).flex_none().relative().child(probe("ticketsProject")))
+        })
+        .child(kit::primary_button("create-tickets", label, None, blocked, click).relative().child(probe("createTickets")))
+        .when(working_here, |d| d.child(kit::text_button("stop-tickets", "Stop", None, false, act(&view.store, WorkbenchAction::CancelTickets))))
 }
 
 /// What happened to the meeting's tickets, below the row.
@@ -661,15 +750,22 @@ pub fn tickets_line(view: &WorkspaceView, state: &AppState, meeting: &str) -> Op
     let store = view.store.clone();
     Some(
         div()
-            .mt(px(10.))
+            .mt(px(14.))
+            .px(px(14.))
+            .py(px(10.))
             .flex()
             .items_center()
-            .gap(px(8.))
-            .text_size(px(11.))
-            .text_color(t::muted())
-            .child(div().min_w_0().truncate().child(text))
+            .justify_between()
+            .gap(px(12.))
+            .bg(t::file_row())
+            .border_1()
+            .border_color(t::line())
+            .rounded(px(9.))
+            .text_size(px(12.))
+            .text_color(t::secondary_text())
+            .child(div().flex_1().min_w_0().child(text))
             .when(existing > 0 && !focus, |d| {
-                d.child(kit::text_button("open-board", "Open Board", None, false, Box::new(move |_, _, cx| Store::dispatch(&store, Action::OpenPage(Page::Board), cx))).text_size(px(11.)))
+                d.child(kit::secondary_button("open-board", "View on Board", None, false, Box::new(move |_, _, cx| Store::dispatch(&store, Action::OpenPage(Page::Board), cx))).px(px(11.)).py(px(6.)))
             }),
     )
 }

@@ -4,6 +4,7 @@ pub mod kit;
 pub mod markdown;
 pub mod overlay;
 pub mod pages;
+pub mod probe;
 pub mod projects;
 pub mod region;
 pub mod workspace;

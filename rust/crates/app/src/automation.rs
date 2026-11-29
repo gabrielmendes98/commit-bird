@@ -70,6 +70,18 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             }
             return;
         }
+        // scroll-main <pixels>: the page of the workspace, scrolled down by that much
+        "scroll-main" => {
+            if let Some((handle, view, _)) = cx.global::<AppWindows>().workspace.clone() {
+                let _ = handle.update(cx, |_, _, cx| {
+                    view.update(cx, |v, cx| {
+                        v.main_scroll.set_offset(point(px(0.), px(-arg.parse::<f32>().unwrap_or(0.))));
+                        cx.notify();
+                    })
+                });
+            }
+            return;
+        }
         "move" => {
             let (x, y) = arg.split_once(',').unwrap_or(("0", "0"));
             Action::MoveOverlay(x.parse().unwrap_or(0), y.parse().unwrap_or(0))
@@ -168,10 +180,13 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
         "add-folder" => WorkbenchAction::AddFolders(vec![PathBuf::from(arg)]),
         "find-repositories" => WorkbenchAction::FindRepositories,
         "add-found" => WorkbenchAction::AddFound { project: project()?, found: w.found.as_ref()?.to_vec() },
-        "board-repository" => {
+        // board-repository [owner/name or a GitHub address]
+        "board-repository" => WorkbenchAction::SetBoardRepository { project: project()?, repository: Some(arg).filter(|text| !text.trim().is_empty()) },
+        // repository-folder <path>: the folder of the first repository that is not on this PC
+        "repository-folder" => {
             let first = w.projects.first()?;
-            let repository = first.repositories.iter().find(|r| r.github.as_deref() == Some(arg.as_str())).map(|r| r.id.clone());
-            WorkbenchAction::SetBoardRepository { project: first.id.clone(), repository }
+            let missing = first.repositories.iter().find(|r| w.is_ready(r) == Some(false))?;
+            WorkbenchAction::SetRepositoryFolder { project: first.id.clone(), repository: missing.id.clone(), folder: PathBuf::from(arg) }
         }
         _ => return None,
     })
@@ -198,7 +213,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "columns": TicketStatus::ALL.iter().map(|s| w.column(*s).iter().map(|t| t.number).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "projects": w.projects.iter().map(|p| serde_json::json!({
             "name": p.name,
-            "boardRepository": p.board_repository.as_deref().and_then(|id| w.repository_name(id)),
+            "boardRepository": p.board_repository,
             "repositories": p.repositories.iter().map(|r| serde_json::json!({"name": r.name, "github": r.github, "ready": w.is_ready(r)})).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "workbenchWorking": w.working.is_some(),
@@ -247,7 +262,8 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, cx: &App) {
     if let (Some(all), serde_json::Value::Object(workbench)) = (json.as_object_mut(), workbench_json(s)) {
         all.extend(workbench);
         if let Some((_, view, _)) = windows.workspace.as_ref() {
-            all.insert("boardLayout".into(), view.read(cx).board.layout(cx));
+            all.insert("boardLayout".into(), view.read(cx).board.layout(cx, &s.workbench));
+            all.insert("probes".into(), serde_json::json!(crate::ui::probe::all()));
         }
     }
     let _ = std::fs::write(dir.join("state.json"), serde_json::to_string_pretty(&json).unwrap_or_default());

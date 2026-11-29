@@ -319,7 +319,7 @@ fn workbench() -> crate::workbench::WorkbenchState {
                 repository("checkout-api", Some("example/checkout-api"), Some("D:\\code\\checkout-api")),
                 repository("payments-sdk", Some("example/payments-sdk"), None),
             ],
-            Some("checkout-api"),
+            Some("example/checkout-board"),
         ),
         project("p2", "Support tools", vec![repository("help-center", Some("example/help-center"), Some("D:\\code\\help-center"))], None),
     ];

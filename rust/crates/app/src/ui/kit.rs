@@ -100,6 +100,33 @@ pub fn text_button(id: impl Into<ElementId>, label: impl Into<SharedString>, sho
         .when(!disabled, |el| el.hover(|s| s.text_color(white()).bg(rgba(0xffffff09))).on_click(on_click))
 }
 
+/// A small button with a border, for the footers of cards: 12 px text.
+pub fn small_button(id: impl Into<ElementId>, label: impl Into<SharedString>, disabled: bool, on_click: Click) -> Stateful<Div> {
+    base_button(id)
+        .px(px(9.))
+        .py(px(5.))
+        .rounded(px(7.))
+        .border_1()
+        .border_color(t::secondary_border())
+        .text_size(px(12.))
+        .text_color(t::secondary_text())
+        .child(label.into())
+        .when(disabled, |el| el.opacity(0.45).cursor_default())
+        .when(!disabled, |el| el.hover(|s| s.bg(t::secondary_hover())).on_click(on_click))
+}
+
+/// A text button that turns to the danger colour on hover, or always when `always`.
+pub fn danger_button(id: impl Into<ElementId>, label: impl Into<SharedString>, always: bool, disabled: bool, on_click: Click) -> Stateful<Div> {
+    base_button(id)
+        .p(px(6.))
+        .rounded(px(6.))
+        .text_size(px(12.))
+        .text_color(if always { t::danger_text() } else { t::text_button() })
+        .child(label.into())
+        .when(disabled, |el| el.opacity(0.45).cursor_default())
+        .when(!disabled, |el| el.hover(|s| s.text_color(t::danger_text()).bg(t::danger_bg())).on_click(on_click))
+}
+
 /// `window.confirm(message)`: runs `then` only after OK.
 pub fn confirm(message: impl Into<String>, then: impl Fn(&mut App) + 'static) -> Click {
     let message = message.into();

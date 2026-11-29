@@ -439,6 +439,8 @@ impl WorkspaceView {
             "Copilot is working"
         } else if state.listening {
             if state.live { "Listening to your meeting" } else { "Recording your meeting" }
+        } else if state.focus_active() {
+            "Meeting focus is on"
         } else {
             "Ready when you are"
         };
@@ -488,30 +490,26 @@ impl WorkspaceView {
                     .child(nav("nav-context", "▤", "Context library", Page::Context, Some(state.context_files.len())))
                     .when(!state.focus_active(), |d| {
                         d.child(section("WORK"))
-                            .child(nav("nav-board", "▥", "Board", Page::Board, Some(state.workbench.open_count())))
+                            .child(nav("nav-board", "▥", "Board", Page::Board, Some(state.workbench.open_count()).filter(|n| *n > 0)))
                             .child(nav("nav-projects", "◫", "Projects", Page::Projects, None))
                     })
                     .child(section("PERSONALIZE"))
                     .child(nav("nav-modes", "▦", "Modes", Page::Modes, None))
                     .child(nav("nav-settings", "⚙", "Settings", Page::Settings, None)),
             )
-            .when(state.focus_active(), |d| {
+            .when(state.session_open(), |d| {
                 d.child(
                     div()
                         .flex_none()
                         .flex()
                         .items_center()
-                        .justify_between()
-                        .gap(px(6.))
+                        .gap(px(7.))
                         .px(px(8.))
                         .py(px(10.))
                         .text_size(px(11.))
                         .text_color(t::footer_text())
-                        .child("Meeting focus is on")
-                        // The sidebar moves the window; the button must keep its own clicks.
-                        .when(!state.session_open(), |d| {
-                            d.child(kit::secondary_button("leave-focus", "Leave", None, false, self.act(Action::Workbench(WorkbenchAction::LeaveFocus))).px(px(10.)).py(px(5.)).text_size(px(11.)).occlude())
-                        }),
+                        .child(div().size(px(6.)).rounded_full().bg(t::dot_listening()))
+                        .child("Meeting focus"),
                 )
             })
             .child(
@@ -533,6 +531,36 @@ impl WorkspaceView {
                     )
                     .child(div().mt(px(8.)).text_size(px(10.)).text_color(t::footer_small()).child("Available from your system tray, too.")),
             )
+    }
+
+    /// The slim line under the title bar while Meeting focus was switched on by hand. During
+    /// a session the pages stay as they are: nothing moves when listening starts.
+    fn focus_line(&self, state: &AppState) -> Option<Div> {
+        (state.focus_active() && !state.session_open()).then(|| {
+            div()
+                .flex_none()
+                .h(px(38.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(16.))
+                .px(px(34.))
+                .bg(t::banner_bg())
+                .border_t_1()
+                .border_b_1()
+                .border_color(t::banner_border())
+                .text_size(px(12.))
+                .text_color(t::banner_text())
+                .child(div().flex_1().min_w_0().truncate().child("Meeting focus is on. Board and Projects are hidden, and their messages wait until it ends."))
+                .child(
+                    kit::secondary_button("leave-focus", "Leave", None, false, self.act(Action::Workbench(WorkbenchAction::LeaveFocus)))
+                        .px(px(12.))
+                        .py(px(4.))
+                        .text_size(px(12.))
+                        .relative()
+                        .child(crate::ui::probe::probe("leaveFocus")),
+                )
+        })
     }
 
     fn titlebar(&self, state: &AppState) -> impl IntoElement {
@@ -1150,6 +1178,7 @@ impl Render for WorkspaceView {
             window.focus(&self.focus, cx);
         }
         let state = self.store.read(cx).state.clone();
+        crate::ui::probe::clear();
         // `.transcript-body { max-height: min(60vh, 560px) }`
         let transcript_max = (f32::from(window.viewport_size().height) * 0.6).min(560.);
         let page: Div = match state.page {
@@ -1183,6 +1212,7 @@ impl Render for WorkspaceView {
                     .flex()
                     .flex_col()
                     .child(self.titlebar(&state))
+                    .children(self.focus_line(&state))
                     .child(
                         div()
                             .id("main")
@@ -1194,7 +1224,8 @@ impl Render for WorkspaceView {
                     )
                     .when(state.page == Page::Settings, |d| d.child(self.save_bar(&state)))
                     .when_some((state.page == Page::Board).then(|| board::ticket_actions(self, &state, cx)).flatten(), |d, bar| {
-                        d.child(div().flex_none().bg(t::surface()).child(div().max_w(px(1100.)).mx_auto().px(px(34.)).child(bar.border_t_1().border_color(t::line()))))
+                        // Its own background and top border, so a list that runs under it reads as scrollable.
+                        d.child(div().flex_none().bg(t::settings_card()).border_t_1().border_color(t::line()).child(div().max_w(px(1100.)).mx_auto().px(px(34.)).child(bar)))
                     })
                     .when_some((state.page == Page::Modes).then(|| pages::mode_actions(self, &state, cx)).flatten(), |d, bar| {
                         d.child(

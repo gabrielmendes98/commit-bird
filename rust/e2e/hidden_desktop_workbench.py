@@ -87,6 +87,15 @@ def main():
         open(os.path.join(git, "HEAD"), "w").write("ref: refs/heads/main\n")
         open(os.path.join(git, "config"), "w").write(f'[remote "origin"]\n\turl = {origin}\n')
 
+    # Folders for "Choose folder": one that is not a clone of the repository, and one that is.
+    # They are outside the searched folder, so the search results stay as they are.
+    elsewhere = os.path.join(work, "elsewhere")
+    for path, origin in (("payments-fork", "https://github.com/example/payments-fork.git"), ("payments-sdk", "https://octo:secret@github.com/Example/Payments-SDK.git")):
+        git = os.path.join(elsewhere, path, ".git")
+        os.makedirs(git)
+        open(os.path.join(git, "HEAD"), "w").write("ref: refs/heads/main\n")
+        open(os.path.join(git, "config"), "w").write(f'[remote "origin"]\n\turl = {origin}\n')
+
     desktop = user32.CreateDesktopW(DESKTOP, None, None, 0, 0x10000000, None)
     if not desktop or not user32.SetThreadDesktop(desktop):
         sys.exit(f"cannot create the hidden desktop: {ctypes.get_last_error()}")
@@ -181,7 +190,7 @@ def main():
         """What Windows would make of a press there: 1 the window's own, 2 a title bar."""
         h = workspace()
         post(h, 0x0200, 0, lp(x, y), 0.3)
-        at, answer = wt.POINT(x, y), ctypes.c_size_t()
+        at, answer = wt.POINT(int(x), int(y)), ctypes.c_size_t()
         user32.ClientToScreen(h, ctypes.byref(at))
         user32.SendMessageTimeoutW(h, 0x0084, 0, lp(at.x, at.y), 2, 2000, ctypes.byref(answer))
         return answer.value
@@ -226,6 +235,14 @@ def main():
     def nav_board():
         click(100, 433)
 
+    def probes():
+        return state().get("probes", {})
+
+    def middle(name):
+        """The middle of an element the app measured, in client coordinates."""
+        x, y, w, h = probes()[name]
+        return x + w / 2, y + h / 2
+
     try:
         start()
         s = state()
@@ -239,24 +256,35 @@ def main():
         step_check("repositories are found without git", "find-repositories", lambda s: s["found"] == ["checkout-api", "storefront-web"], detail=lambda s: s["found"])
         step_check("found repositories are added and Ready", "add-found", lambda s: [(r["github"], r["ready"]) for r in s["projects"][0]["repositories"]] == [("example/checkout-api", True), ("example/storefront-web", True)], detail=lambda s: s["projects"])
         step_check("a repository by address is Not on this PC", "add-repository https://github.com/example/payments-sdk", lambda s: [r["ready"] for r in s["projects"][0]["repositories"]] == [True, True, False], detail=lambda s: s["projects"])
-        step_check("the board repository is one of the project's", "board-repository example/checkout-api", lambda s: s["projects"][0]["boardRepository"] == "checkout-api", detail=lambda s: s["projects"])
+        step_check("the board repository is a repository of its own, none of the project's", "board-repository https://user:secret@github.com/example/team-board.git", lambda s: s["projects"][0]["boardRepository"] == "example/team-board", detail=lambda s: s["projects"])
+        step_check("a board repository that is not owner/name is refused", "board-repository not-a-repository", lambda s: s["notice"] and s["notice"]["error"] and s["projects"][0]["boardRepository"] == "example/team-board")
         stored = open(os.path.join(data, "projects.json"), encoding="utf8").read()
-        check("credentials of a remote are not stored", "secret" not in stored, stored)
+        check("credentials of a remote or of the board address are not stored", "secret" not in stored, stored)
 
         # ---- create tickets from a saved meeting; the assistant stays usable meanwhile
         cmd("page history")
         wait(lambda s: s["page"] == "History" and s["meetings"])
         cmd("open-first-meeting")
-        # Tall enough for the whole meeting: the buttons, then the list of projects below.
-        user32.SetWindowPos(workspace(), None, 0, 0, 1120, 1040, 0x2 | 0x4 | 0x10)
+        # The row of Create tickets is below the buttons of the meeting.
+        user32.SetWindowPos(workspace(), None, 0, 0, 1120, 780, 0x2 | 0x4 | 0x10)
+        s = wait(lambda s: "createTickets" in s.get("probes", {}) and "ticketsProject" in s["probes"], 6)
+        # The page is scrolled so the row and the list that opens below it are on the screen.
+        cmd(f"scroll-main {int(s['probes']['ticketsProject'][1]) - 380}")
         time.sleep(0.8)
         check("new tickets have no project by default", state()["boardLayout"]["meetingProject"] == "", state()["boardLayout"])
         before = snapshot(state())
-        click(660, 914)
-        click(660, 984)
-        s = wait(lambda s: s["boardLayout"]["meetingProject"], 3)
-        check("a click chooses the project", s["boardLayout"]["meetingProject"], s["boardLayout"])
-        click(560, 914)
+        # The select is the lower part of its labelled field.
+        px, py = middle("ticketsProject")
+        py = probes()["ticketsProject"][1] + probes()["ticketsProject"][3] - 19
+        # The list opens below the select; its second entry is the project.
+        for offset in (70, 45, 95, 110, 30):
+            click(px, py)
+            click(px, py + offset)
+            s = wait(lambda s: s["boardLayout"]["meetingProject"], 1.5)
+            if s["boardLayout"]["meetingProject"]:
+                break
+        check("a click chooses the project", s["boardLayout"]["meetingProject"], (s["boardLayout"], s.get("probes"), (px, py)))
+        click(*middle("createTickets"))
         s = wait(lambda s: s["workbenchWorking"], 3)
         check("a click on Create tickets starts it", s["workbenchWorking"] and snapshot(s) == before, (s["workbenchWorking"], s["notice"]))
         user32.SetWindowPos(workspace(), None, 0, 0, 1120, 780, 0x2 | 0x4 | 0x10)
@@ -288,37 +316,46 @@ def main():
         step_check("an edit drops the approval", "edit-first-ticket Renew the Apple Pay certificate", lambda s: titles(s)[0] == "Renew the Apple Pay certificate" and not s["tickets"][0]["approved"] and "approval again" in notice(s))
         step_check("going back to TODO is always allowed", "move-first-ticket TODO", lambda s: s["tickets"][0]["status"] == "TODO")
         step_check("leaving it again needs a new approval", "move-first-ticket REVIEW", lambda s: notice(s).startswith("Approve the ticket") and s["tickets"][0]["status"] == "TODO")
-        step_check("the filter shows the project's tickets", "set-filter Checkout", lambda s: s["columns"] == [[1, 2, 3], [], [], []], detail=lambda s: s["columns"])
+        step_check("the filter shows the project's tickets", "set-filter Checkout", lambda s: s["columns"] == [[3, 2, 1], [], [], []], detail=lambda s: s["columns"])
         step_check("or the ones without a project", "set-filter none", lambda s: s["columns"] == [[], [], [], []], detail=lambda s: s["columns"])
-        work_step("set-filter all", lambda s: s["columns"][0] == [1, 2, 3])
+        work_step("set-filter all", lambda s: s["columns"][0] == [3, 2, 1])
 
         # ---- the pages, with posted clicks
         nav_board()
         s = wait(lambda s: s["page"] == "Board")
         check("a click on Board in the sidebar opens it", s["page"] == "Board", s["page"])
+        user32.SetWindowPos(workspace(), None, 0, 0, 1120, 1000, 0x2 | 0x4 | 0x10)
         s = wait(lambda s: len(s["boardLayout"]["columns"]) == 4)
         columns = s["boardLayout"]["columns"]
         check("four equal columns fit without sideways overflow", len(columns) == 4 and max(c[2] for c in columns) - min(c[2] for c in columns) < 1 and s["boardLayout"]["overflow"] == 0, s["boardLayout"])
-        x, y, w, h = columns[0]
-        click(x + w / 2, y + 90)
+        check("the newest ticket is on top of a column", probes()["card3"][1] < probes()["card2"][1] < probes()["card1"][1], probes())
+        click(*middle("card1"))
         s = wait(lambda s: s["boardLayout"]["openTicket"])
-        check("a click on a card opens the ticket", s["boardLayout"]["openTicket"], s["boardLayout"])
+        check("a click on a card opens the ticket", s["boardLayout"]["openTicketNumber"] == 1, s["boardLayout"])
         work_step("approve-first-ticket", lambda s: s["tickets"][0]["approved"])
-        click(500, 211)
+        click(*middle("ticketTitle"))
         type_text("X")
-        click(310, 746)
+        click(*middle("ticketSave"))
         s = wait(lambda s: "X" in titles(s)[0], 4)
         check("typing in the title and Save changes stores it", "X" in titles(s)[0] and len(titles(s)[0]) == len("Renew the Apple Pay certificate") + 1, titles(s))
         check("... and asks for approval again", not s["tickets"][0]["approved"], s["tickets"][0])
         click(276, 108)
         s = wait(lambda s: not s["boardLayout"]["openTicket"], 4)
         check("the back arrow closes the ticket", not s["boardLayout"]["openTicket"], s["boardLayout"])
+        wait(lambda s: "approve2" in s.get("probes", {}), 4)
+        check("a card that needs approval and can have it has an Approve button, one without a repository to change has Review", not state()["tickets"][1]["approved"] and "approve2" in probes() and "approve3" not in probes(), probes())
+        click(*middle("approve2"))
+        s = wait(lambda s: s["tickets"][1]["approved"], 4)
+        check("a click on Approve approves the ticket", s["tickets"][1]["approved"], s["tickets"][1])
+        s = wait(lambda s: "approve2" not in s.get("probes", {}), 4)
+        check("... and the button is gone", "approve2" not in s.get("probes", {}), s.get("probes"))
         # Narrow: the columns keep their width and scroll sideways.
         user32.SetWindowPos(workspace(), None, 0, 0, 900, 700, 0x2 | 0x4 | 0x10)
         s = wait(lambda s: s["boardLayout"]["overflow"] > 0, 4)
         check("in a narrow window the columns scroll instead of squashing", s["boardLayout"]["overflow"] > 0 and min(c[2] for c in s["boardLayout"]["columns"]) >= 190, s["boardLayout"])
         user32.SetWindowPos(workspace(), None, 0, 0, 1120, 780, 0x2 | 0x4 | 0x10)
         wait(lambda s: s["boardLayout"]["overflow"] == 0, 4)
+        wait(lambda s: len(s["boardLayout"]["columns"]) == 4)
 
         # ---- Meeting focus by hand
         step_check("the focus command switches it on and leaves the Board", "focus", lambda s: s["focus"] and s["focusActive"] and s["page"] == "Meeting", detail=lambda s: (s["focus"], s["page"]))
@@ -330,18 +367,23 @@ def main():
         check("WORK is gone from the sidebar (Modes is in its place)", s["page"] == "Modes", s["page"])
         s = work_step("create-tickets again;project=Checkout")
         check("no ticket creation starts in focus", not s["workbenchWorking"], s["workbenchWorking"])
+        shown_before = state()["notice"]
         work_step("approve-first-ticket", lambda s: s["heldMessages"])
         s = state()
-        check("a workbench message in focus is held", s["heldMessages"] == ["Ticket approved."] and notice(s) != "Ticket approved.", (s["heldMessages"], s["notice"]))
+        check("a workbench message in focus is held", s["heldMessages"] == ["Ticket approved."] and s["notice"] == shown_before, (s["heldMessages"], s["notice"], shown_before))
         cmd("page meeting")
-        wait(lambda s: s["page"] == "Meeting")
-        check("the sidebar moves the window, the Leave button does not", (hit_test(100, 600), hit_test(172, 682)) == (2, 1), (hit_test(100, 600), hit_test(172, 682)))
+        wait(lambda s: s["page"] == "Meeting" and "leaveFocus" in s.get("probes", {}))
+        check("a slim line under the title bar offers Leave", "leaveFocus" in probes(), probes())
+        lx, ly = middle("leaveFocus")
+        check("the sidebar moves the window, the Leave button does not", (hit_test(100, 600), hit_test(lx, ly)) == (2, 1), (hit_test(100, 600), hit_test(lx, ly)))
         before = snapshot(state())
-        click(172, 682)
+        click(lx, ly)
         s = wait(lambda s: not s["focusActive"], 4)
         check("the Leave button ends it", not s["focusActive"], s["focusActive"])
         check("... and the held message is shown as one summary", notice(s) == "While Meeting focus was on: Ticket approved." and s["heldMessages"] == [], (s["notice"], s["heldMessages"]))
         check("... without touching the assistant", snapshot(s) == before, (before, snapshot(s)))
+        s = wait(lambda s: "leaveFocus" not in s.get("probes", {}), 4)
+        check("... and the slim line is gone", "leaveFocus" not in s.get("probes", {}), s.get("probes"))
         nav_board()
         s = wait(lambda s: s["page"] == "Board", 4)
         check("Board is back in the sidebar", s["page"] == "Board", s["page"])
@@ -366,6 +408,8 @@ def main():
         check("... and turns Meeting focus on, leaving the Board", s["focusActive"] and not s["focus"] and s["page"] == "Meeting", (s["focusActive"], s["page"]))
         check("... with the overlay recording", s["status"] == "Recording" and s["overlayShown"] and s["overlayText"].startswith("Listening"), (s["status"], s["overlayText"]))
         recording = snapshot(s)
+        s = wait(lambda s: "leaveFocus" not in s.get("probes", {}) and s["page"] == "Meeting", 4)
+        check("while listening there is no Leave button", s["page"] == "Meeting" and "leaveFocus" not in s.get("probes", {}), s.get("probes"))
         step_check("the shortcut does not end it while listening", "focus", lambda s: notice(s) == "Meeting focus stays on while listening." and s["listening"] and s["focusActive"] and not s["focus"])
         s = wait(lambda s: not s["workbenchWorking"], 40)
         check("the running creation finishes quietly", len(s["tickets"]) == 6 and s["heldMessages"] == ["3 tickets created from “Weekly product sync”."], (len(s["tickets"]), s["heldMessages"]))
@@ -410,8 +454,15 @@ def main():
         check("the app quits by itself", ended, "")
         kernel32.TerminateProcess(wt.HANDLE(pi.hProcess), 0)
         own(0x85)
+        # A project the app cannot use, as a newer version might have written it.
+        projects_file = os.path.join(data, "projects.json")
+        stored = json.load(open(projects_file, encoding="utf8"))
+        broken = {"id": "not-an-id", "name": "Broken", "future": [1, 2.5, None]}
+        stored["projects"].append(broken)
+        json.dump(stored, open(projects_file, "w", encoding="utf8"))
         start()
         s = wait(lambda s: "Could not register the Meeting focus" in notice(s))
+        check("at startup a project that could not be read is one notice", "One project could not be read and was left as it is." in notice(s), s["notice"])
         check("at startup a taken focus shortcut is a notice in the workspace", s["notice"] and s["notice"]["error"] and "Ctrl+Alt+Shift+F22" in notice(s) and not s["focusRegistered"], (s["notice"], s["focusRegistered"]))
         check("... never an overlay error, and the other shortcuts work", s["status"] == "Hidden" and not s["overlayShown"] and s["stealthAvailable"], (s["status"], s["overlayShown"], s["stealthAvailable"]))
         step_check("... and focus still works without it", "focus", lambda s: s["focusActive"])
@@ -426,8 +477,13 @@ def main():
         check("so does the focus shortcut", s["focusHotkey"] == "Ctrl+Alt+Shift+F22" and s["focusRegistered"], s["focusHotkey"])
         step_check("repositories are checked again", "page projects", lambda s: [r["ready"] for r in s["projects"][0]["repositories"]] == [True, True, False], detail=lambda s: s["projects"])
         step_check("a ticket is deleted", "delete-first-ticket", lambda s: [t["number"] for t in s["tickets"]] == [2, 3, 4, 5, 6], detail=lambda s: s["tickets"])
+        step_check("a folder that is not a clone of the repository is refused", f"repository-folder {os.path.join(elsewhere, 'payments-fork')}", lambda s: notice(s) == "That folder is not a clone of example/payments-sdk." and s["notice"]["error"] and [r["ready"] for r in s["projects"][0]["repositories"]] == [True, True, False], detail=lambda s: (s["notice"], s["projects"]))
+        step_check("a clone of it, found by its origin, makes it Ready", f"repository-folder {os.path.join(elsewhere, 'payments-sdk')}", lambda s: [r["ready"] for r in s["projects"][0]["repositories"]] == [True, True, True] and notice(s) == "Folder set. The repository is ready.", detail=lambda s: (s["notice"], s["projects"]))
+        check("the origin of that clone is not stored with its credentials", "secret" not in open(projects_file, encoding="utf8").read(), "")
         step_check("a project is renamed", "rename-first-project Payments", lambda s: s["projects"][0]["name"] == "Payments")
         step_check("removing it keeps its tickets", "remove-first-project", lambda s: s["projects"] == [] and len(s["tickets"]) == 5 and s["tickets"][0]["project"] is None)
+        kept = json.load(open(projects_file, encoding="utf8"))["projects"]
+        check("the project that could not be read is still in the file, unchanged", broken in kept and len(kept) == 1, kept)
         check("no workbench step touched the overlay, the busy flag or the session", not untouched, untouched[:2])
         cmd("quit")
     finally:
