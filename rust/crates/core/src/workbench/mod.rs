@@ -3,6 +3,8 @@
 //! no process is started and nothing touches the network.
 
 pub mod projects;
+pub mod pulls;
+pub mod reviews;
 pub mod sessions;
 pub mod settings;
 pub mod sharing;
@@ -13,6 +15,8 @@ pub use projects::{
     FoundRepository, Project, ProjectStore, Readiness, Repository, RepositoryAccess, discover,
     github_address,
 };
+pub use pulls::{ChangeRepository, Progress, PullOptions, PullPlace, PullRef, PullState, ticket_progress};
+pub use reviews::{Review, ReviewStore, Verdict};
 pub use settings::WorkbenchSettings;
 pub use sharing::{IgnoredIssues, issue_key};
 pub use workspaces::{

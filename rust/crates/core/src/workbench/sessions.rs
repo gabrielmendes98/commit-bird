@@ -37,29 +37,7 @@ const FOLDER_NAME_MAX: usize = 40;
 
 // ---------- the records ----------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PullState {
-    Open,
-    Closed,
-    Merged,
-}
-
-/// The pull request of one repository of a session, as last read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PullRef {
-    /// `owner/name`.
-    pub repository: String,
-    pub number: u64,
-    /// The path of its page on github.com, `owner/name/pull/12`.
-    pub url_path: String,
-    pub draft: bool,
-    pub state: PullState,
-    pub head_sha: String,
-    /// Milliseconds since the Unix epoch.
-    pub checked_at: i64,
-}
+pub use super::pulls::{PullRef, PullState};
 
 /// One worktree of a session: the working folder of one Change repository.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

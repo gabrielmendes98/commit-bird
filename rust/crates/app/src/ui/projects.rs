@@ -473,7 +473,7 @@ impl WorkbenchForm {
     }
 
     pub fn input(&self, cx: &App) -> WorkbenchSettings {
-        WorkbenchSettings { focus_hotkey: fields::input_value(&self.hotkey, cx), repo_folders: self.folders.clone(), active_workspace: None }
+        WorkbenchSettings { focus_hotkey: fields::input_value(&self.hotkey, cx), repo_folders: self.folders.clone(), active_workspace: None, sessions_folder: None }
     }
 
     /// Folders added on the Projects page are saved at once.

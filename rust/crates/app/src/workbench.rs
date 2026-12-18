@@ -837,6 +837,15 @@ impl WorkbenchServices {
     }
 }
 
+/// The settings of the form with what it does not know. The workspace is chosen elsewhere and
+/// stays. A form without the folder of the code sessions gives none, which keeps the stored
+/// one; an empty path clears it.
+fn with_stored(mut form: WorkbenchSettings, stored: &WorkbenchSettings) -> WorkbenchSettings {
+    form.active_workspace = stored.active_workspace.clone();
+    form.sessions_folder = form.sessions_folder.or_else(|| stored.sessions_folder.clone());
+    form
+}
+
 /// The startup notice for projects that were kept as they were.
 fn unreadable_projects(count: usize) -> String {
     match count {
@@ -1368,11 +1377,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     pub fn apply_workbench_settings(&mut self, new: Option<WorkbenchSettings>) -> Result<(), String> {
         let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return Ok(()) };
         w.provider = None;
-        // The form does not know the workspace: the choice stays.
-        let new = new.map(|mut n| {
-            n.active_workspace = w.settings.active_workspace.clone();
-            n
-        });
+        let new = new.map(|form| with_stored(form, &w.settings));
         let saved = match new {
             Some(new) => new.save(&w.dir, &s.env).map(|stored| w.settings = stored).map_err(|e| format!("The main settings were saved, the Board and Meeting focus settings were not. {e}")),
             None => Ok(()),

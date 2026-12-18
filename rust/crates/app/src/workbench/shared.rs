@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use copilot_core::workbench::sharing::{
     IssueContent, IssueOptions, LABEL_COPILOT, Merge, ParsedIssue, field_diffs, from_issue, is_open_for, labels_after, labels_to_create, merge, to_issue,
 };
+use copilot_core::workbench::sessions::is_session_branch;
 use copilot_core::workbench::{IgnoredIssues, NewShared, Project, RepoPurpose, Synced, Ticket, TicketRepository, TicketStatus, TicketStore};
 use copilot_platform::gh::{Cancel, Gh, GhError, IssueFields, IssueState, LabelFields, WriteRequest};
 use serde_json::Value;
@@ -132,6 +133,21 @@ pub fn read_boards(program: &std::path::Path, account: &str, boards: Vec<(String
 
 fn read_issue(g: &Gh, account: &str, repo: &str, number: u64, cancel: &Cancel) -> Result<Value, GhError> {
     g.get(account, &format!("repos/{repo}/issues/{number}"), &[], cancel).map(|r| r.json)
+}
+
+/// The branches of a ticket in an answer of `git/matching-refs/heads/ticket-<number>`:
+/// `ticket-<number>` and `ticket-<number>-<slug>`. The answer also has those of ticket 12 when
+/// it was asked about ticket 1. Names that the app would not make are left out, so nothing
+/// else from outside gets into a message.
+pub fn ticket_branches(refs: &Value, number: u64) -> Vec<String> {
+    let plain = format!("ticket-{number}");
+    refs.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.get("ref")?.as_str()?.strip_prefix("refs/heads/"))
+        .filter(|name| *name == plain || (is_session_branch(name) && name.strip_prefix(plain.as_str()).is_some_and(|rest| rest.starts_with('-'))))
+        .map(str::to_string)
+        .collect()
 }
 
 /// A write that failed. `unknown`: GitHub gave no answer, so it may have happened.
@@ -276,12 +292,11 @@ pub fn move_issue(program: &std::path::Path, account: &str, req: &MoveRequest, c
             return Ok(MoveOutcome::AssignedTo(owner.to_string()));
         }
         for repo in &req.branch_repos {
-            let branch = format!("ticket-{}", req.number);
-            match g.get(account, &format!("repos/{repo}/branches/{branch}"), &[], cancel) {
-                Ok(_) => warnings.push(format!("The branch {branch} already exists in {repo}.")),
-                Err(GhError::NoAccess) => {}
+            // Every branch whose name starts like this; an empty list when there is none.
+            match g.get(account, &format!("repos/{repo}/git/matching-refs/heads/ticket-{}", req.number), &[], cancel) {
+                Ok(found) => warnings.extend(ticket_branches(&found.json, req.number).into_iter().take(3).map(|branch| format!("The branch {branch} already exists in {repo}."))),
                 Err(GhError::Cancelled) => return Err(GhError::Cancelled.into()),
-                Err(_) => warnings.push(format!("Could not check {repo} for the branch {branch}.")),
+                Err(_) => warnings.push(format!("Could not check {repo} for a branch of this ticket.")),
             }
         }
     }

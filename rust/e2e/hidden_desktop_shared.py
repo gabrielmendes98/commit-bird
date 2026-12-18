@@ -83,7 +83,7 @@ def main():
             BOARD: repo(True, {"alice": "write", "bob": "write", "carol": "read"}),
             "acme/open": repo(False, {"alice": "write"}),
             "acme/secret": repo(True, {"carol": "write"}),
-            "acme/api": repo(True, {"alice": "write", "bob": "write"}, ("main", "ticket-1")),
+            "acme/api": repo(True, {"alice": "write", "bob": "write"}, ("main", "ticket-1-speed-up", "ticket-12-other")),
         }})
 
     def read_state():
@@ -340,7 +340,7 @@ def main():
         n = len(gh_log())
         do(f"approve {one}")
         s = do(f"move-ticket {one} IN PROGRESS", lambda s: tickets(s)[one]["status"] == "IN PROGRESS", 15)
-        ok_if("bob starts it: column, owner bob, and the branch warning (ticket-1 exists in acme/api)", lambda s: tickets(s)[one]["owner"] == "bob" and "ticket-1" in notice(s), s)
+        ok_if("bob starts it: column, owner bob, and the branch warning (ticket-1-speed-up exists in acme/api, ticket-12 is another ticket)", lambda s: tickets(s)[one]["owner"] == "bob" and "The branch ticket-1-speed-up already exists in acme/api." in notice(s) and "ticket-12" not in notice(s), s)
         issue = issue_of(BOARD, 1)
         check("on GitHub: assignee bob, one status label, still open", issue["assignees"] == ["bob"] and "copilot: in progress" in issue["labels"] and "copilot: todo" not in issue["labels"] and issue["state"] == "open", issue)
         w = writes(n)
