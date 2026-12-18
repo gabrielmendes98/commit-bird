@@ -642,9 +642,11 @@ mod tests {
         // The complete list. The GitHub CLI is started from the first file only; the others
         // are old and unrelated: `permissions.rs` opens a Windows Settings page and
         // `probe_single_instance.rs` (a manual probe, not part of the app) starts itself.
+        // `git/proc.rs` is the one place that starts git. `crates/term` (the terminal and the
+        // review runner) starts programs too and, like `crates/mock`, is not scanned here.
         assert_eq!(
             starters,
-            ["platform/examples/probe_single_instance.rs", "platform/src/gh/proc.rs", "platform/src/permissions.rs"],
+            ["platform/examples/probe_single_instance.rs", "platform/src/gh/proc.rs", "platform/src/git/proc.rs", "platform/src/permissions.rs"],
             "files that start a process"
         );
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

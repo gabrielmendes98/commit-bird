@@ -12,6 +12,7 @@
 pub mod audio;
 pub mod autostart;
 pub mod gh;
+pub mod git;
 pub mod hotkeys;
 pub mod permissions;
 pub mod screen;

@@ -3,6 +3,7 @@
 //! no process is started and nothing touches the network.
 
 pub mod projects;
+pub mod sessions;
 pub mod settings;
 pub mod sharing;
 pub mod tickets;
