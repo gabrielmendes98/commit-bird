@@ -31,6 +31,10 @@ pub struct WorkbenchSettings {
     /// Missing in older files, which means Personal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_workspace: Option<String>,
+    /// The folder for the code sessions. Missing means `Meeting Copilot/sessions` in the home
+    /// folder (see `sessions::sessions_root`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sessions_folder: Option<PathBuf>,
 }
 
 impl Default for WorkbenchSettings {
@@ -39,6 +43,7 @@ impl Default for WorkbenchSettings {
             focus_hotkey: FOCUS_HOTKEY_DEFAULT.into(),
             repo_folders: Vec::new(),
             active_workspace: None,
+            sessions_folder: None,
         }
     }
 }
@@ -121,6 +126,28 @@ fn is_accelerator(value: &str) -> bool {
     function_key || single || NAMED_KEYS.contains(&key.as_str())
 }
 
+/// The folder for the code sessions as it is stored: a full path without `..`; blank is none.
+fn checked_sessions_folder(folder: &Path) -> Result<Option<PathBuf>, String> {
+    let text = folder.to_string_lossy();
+    let text = js_trim(&text);
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if js_len(text) > FOLDER_PATH_MAX {
+        return Err(format!(
+            "A folder path must contain at most {FOLDER_PATH_MAX} characters."
+        ));
+    }
+    let path = PathBuf::from(text);
+    let up = path
+        .components()
+        .any(|part| matches!(part, std::path::Component::ParentDir));
+    if !path.is_absolute() || up {
+        return Err("The sessions folder must be a full path.".into());
+    }
+    Ok(Some(path))
+}
+
 impl WorkbenchSettings {
     /// Checks the settings against the main settings `env` and returns them as they
     /// are stored: the shortcut must parse and must not be the shortcut of another
@@ -183,10 +210,15 @@ impl WorkbenchSettings {
             Some(id) if super::is_id(id) => Some(id.to_string()),
             Some(_) => return Err("The workspace is not valid.".into()),
         };
+        let sessions_folder = match &self.sessions_folder {
+            Some(folder) => checked_sessions_folder(folder)?,
+            None => None,
+        };
         Ok(WorkbenchSettings {
             focus_hotkey,
             repo_folders,
             active_workspace,
+            sessions_folder,
         })
     }
 
@@ -221,6 +253,7 @@ mod tests {
             focus_hotkey: hotkey.into(),
             repo_folders: Vec::new(),
             active_workspace: None,
+            sessions_folder: None,
         }
     }
 
@@ -399,6 +432,7 @@ mod tests {
             focus_hotkey: " Alt+Shift+J ".into(),
             repo_folders: vec![absolute("code")],
             active_workspace: None,
+            sessions_folder: None,
         };
         let stored = wanted.save(dir.path(), &Env::new()).unwrap();
         assert_eq!(stored.focus_hotkey, "Alt+Shift+J");
@@ -437,6 +471,34 @@ mod tests {
         let mut bad = stored;
         bad.active_workspace = Some("../x".into());
         assert!(bad.save(dir.path(), &Env::new()).is_err());
+    }
+
+    #[test]
+    fn the_sessions_folder_is_optional_and_a_full_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(WORKBENCH_SETTINGS_FILE);
+        // An older file has no such field, and it is not written while it is unset.
+        fs::write(&file, r#"{"focusHotkey":"Alt+Shift+J","repoFolders":[]}"#).unwrap();
+        let mut chosen = WorkbenchSettings::load(dir.path()).unwrap();
+        assert_eq!(chosen.sessions_folder, None);
+        chosen.save(dir.path(), &Env::new()).unwrap();
+        assert!(!fs::read_to_string(&file).unwrap().contains("sessionsFolder"));
+        chosen.sessions_folder = Some(absolute("my sessions \u{e9}"));
+        chosen.save(dir.path(), &Env::new()).unwrap();
+        assert!(fs::read_to_string(&file).unwrap().contains("sessionsFolder"));
+        assert_eq!(WorkbenchSettings::load(dir.path()).unwrap(), chosen);
+        // Blank is the default place again.
+        let mut blank = chosen.clone();
+        blank.sessions_folder = Some(PathBuf::from("  "));
+        assert_eq!(blank.validate(&Env::new()).unwrap().sessions_folder, None);
+        for bad in [
+            PathBuf::from("code/sessions"),
+            absolute("a").join("..").join("b"),
+            absolute(&"x".repeat(FOLDER_PATH_MAX)),
+        ] {
+            chosen.sessions_folder = Some(bad.clone());
+            assert!(chosen.save(dir.path(), &Env::new()).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
