@@ -185,7 +185,7 @@ fn the_main_settings_refuse_the_focus_shortcut_and_the_other_way_round() {
     let dir = TempDir::new();
     let store = store_with(&dir);
     let main = |hotkey: &str| Env::from_iter([("HOTKEY".to_string(), hotkey.to_string())]);
-    let focus = |hotkey: &str| Some(WorkbenchSettings { focus_hotkey: hotkey.into(), repo_folders: Vec::new(), active_workspace: None, sessions_folder: None });
+    let focus = |hotkey: &str| Some(WorkbenchSettings { focus_hotkey: hotkey.into(), ..WorkbenchSettings::default() });
     // Only main settings: the focus shortcut in use is taken, in any spelling.
     assert_eq!(store.check_workbench_settings(None, &main("Alt+Shift+K")), Ok(None));
     for hotkey in ["Alt+Shift+M", "shift+alt+m", " Alt+Shift+M "] {
@@ -1078,11 +1078,13 @@ fn the_branches_of_a_ticket_are_its_own() {
 fn a_form_without_the_sessions_folder_keeps_the_stored_one() {
     let folder = std::env::temp_dir().join("code sessions");
     let form = |folder: Option<PathBuf>| WorkbenchSettings { sessions_folder: folder, ..WorkbenchSettings::default() };
-    let stored = WorkbenchSettings { active_workspace: Some("w".repeat(8)), ..form(Some(folder.clone())) };
+    let stored = WorkbenchSettings { active_workspace: Some(new_id()), ..form(Some(folder.clone())) };
     let saved = with_stored(form(None), &stored);
     assert_eq!((saved.sessions_folder, saved.active_workspace), (Some(folder), stored.active_workspace.clone()));
     let other = std::env::temp_dir().join("elsewhere");
     assert_eq!(with_stored(form(Some(other.clone())), &stored).sessions_folder, Some(other));
+    let chosen = WorkbenchSettings { shell: Some("cmd".into()), code_cli: Some("codex".into()), review_cli: Some("claude".into()), ..form(None) };
+    assert_eq!(with_stored(form(None), &chosen), chosen);
     // An empty path clears it when the settings are checked.
     assert_eq!(with_stored(form(Some(PathBuf::new())), &stored).validate(&Env::new()).unwrap().sessions_folder, None);
 }

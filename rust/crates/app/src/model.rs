@@ -13,6 +13,8 @@ pub enum Page {
     Context,
     Board,
     Projects,
+    Code,
+    Pulls,
     Modes,
     Settings,
 }
@@ -26,6 +28,8 @@ impl Page {
             Page::Context => "Context library",
             Page::Board => "Board",
             Page::Projects => "Projects",
+            Page::Code => "Code",
+            Page::Pulls => "Pull requests",
             Page::Modes => "Modes",
             Page::Settings => "Settings",
         }
@@ -33,7 +37,7 @@ impl Page {
 
     /// The WORK pages, which Meeting focus closes.
     pub fn is_work(self) -> bool {
-        matches!(self, Page::Board | Page::Projects)
+        matches!(self, Page::Board | Page::Projects | Page::Code | Page::Pulls)
     }
 }
 

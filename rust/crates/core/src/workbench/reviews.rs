@@ -586,6 +586,11 @@ impl ReviewStore {
         Ok(report)
     }
 
+    /// All reviews, newest first.
+    pub fn list(&self) -> Vec<Review> {
+        self.reviews.clone()
+    }
+
     /// The reviews of one ticket, newest first.
     pub fn of_ticket(&self, ticket_id: &str) -> Vec<Review> {
         self.reviews.iter().filter(|review| review.ticket_id == ticket_id).cloned().collect()

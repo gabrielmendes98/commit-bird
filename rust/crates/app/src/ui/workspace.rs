@@ -1203,6 +1203,8 @@ impl Render for WorkspaceView {
             Page::Context => pages::context_page(self, &state, cx),
             Page::Board => board::board_page(self, &state, cx),
             Page::Projects => projects::projects_page(self, &state, cx),
+            // The pages come with the new shell; until then nothing leads here.
+            Page::Code | Page::Pulls => div(),
             Page::Modes => pages::modes_page(self, &state, cx),
         };
         let _ = noop;

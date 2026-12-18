@@ -10,6 +10,8 @@ use copilot_ai::openai::OpenAiProvider;
 use copilot_ai::tickets::{RepositoryHint, TicketInput};
 use copilot_core::history::Meeting;
 use copilot_core::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
+use copilot_core::workbench::reviews::ReviewStore;
+use copilot_core::workbench::sessions::SessionStore;
 use copilot_core::workbench::{
     IgnoredIssues, DraftTicket, FoundRepository, MeetingRef, MeetingWorkspaces, PERSONAL_WORKSPACE, Project, ProjectStore, Readiness, Repository, Ticket, TicketEdit, TicketStatus, TicketStore, WorkbenchSettings, Workspace,
     WorkspaceKind, WorkspaceStore, discover, github_address,
@@ -19,6 +21,8 @@ use copilot_core::{Env, Platform};
 use gpui_kit::*;
 use tokio_util::sync::CancellationToken;
 
+pub use code::{CodeAction, CodeState};
+pub use pulls::{PullAction, PullsState};
 pub use shared::SharedState;
 use crate::controller::{Action, Store, StoreEvent};
 use crate::github::{self, GithubState, RepoRow, Work};
@@ -126,6 +130,11 @@ pub enum WorkbenchAction {
     /// Closes that confirm. Nothing was sent.
     KeepInvitation,
     CancelInvitationConfirm,
+    // ---- code sessions and pull requests ----
+    /// The Code page: sessions, worktrees and terminals.
+    Code(CodeAction),
+    /// The Pull requests page: drafts, their state and reviews.
+    Pull(PullAction),
 }
 
 /// The action of a registered shortcut that is not one of `SHORTCUT_KEYS`.
@@ -191,6 +200,8 @@ pub struct WorkbenchState {
     pub github: GithubState,
     pub shared: SharedState,
     pub people: PeopleState,
+    pub code: CodeState,
+    pub pulls: PullsState,
     /// Repository id to "its folder is on this PC"; missing while that is being checked.
     pub ready: Arc<BTreeMap<String, bool>>,
     pub filter: Filter,
@@ -445,6 +456,10 @@ pub struct WorkbenchServices {
     dir: PathBuf,
     tickets: TicketStore,
     ignored: IgnoredIssues,
+    /// The code sessions on disk. Only the store of the app changes them; a worker gets a
+    /// clone (`create_session`, `close_session`), and this one is loaded again after it.
+    sessions: SessionStore,
+    reviews: ReviewStore,
     projects: ProjectStore,
     workspaces: WorkspaceStore,
     meeting_workspaces: MeetingWorkspaces,
@@ -513,7 +528,19 @@ impl WorkbenchServices {
         }
         let mut ignored = IgnoredIssues::new(dir.clone());
         ignored.load();
-        Self { runtime: Some(runtime), dir, tickets, ignored, projects, workspaces, meeting_workspaces, settings, gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
+        let mut sessions = SessionStore::new(dir.clone());
+        match sessions.load() {
+            Ok(report) if !report.skipped.is_empty() => problems.push(format!("{} could not be read and stayed where they were.", plural(report.skipped.len(), "code session", "code sessions"))),
+            Ok(_) => {}
+            Err(e) => problems.push(format!("The code sessions could not be read. {e}")),
+        }
+        let mut reviews = ReviewStore::new(dir.clone());
+        match reviews.load() {
+            Ok(report) if !report.skipped.is_empty() => problems.push(format!("{} could not be read and stayed where they were.", plural(report.skipped.len(), "review", "reviews"))),
+            Ok(_) => {}
+            Err(e) => problems.push(format!("The reviews could not be read. {e}")),
+        }
+        Self { runtime: Some(runtime), dir, tickets, ignored, sessions, reviews, projects, workspaces, meeting_workspaces, settings, gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
     }
 
     fn runtime(&self) -> &tokio::runtime::Runtime {
@@ -529,6 +556,8 @@ impl WorkbenchServices {
         state.shared.selected.retain(|id| tickets.iter().any(|t| &t.id == id && !t.is_shared()));
         state.tickets = Arc::new(tickets.iter().filter(|t| t.workspace == active && !hidden(t)).cloned().collect());
         state.projects = Arc::new(projects.iter().filter(|p| p.workspace == active).cloned().collect());
+        state.code.sessions = Arc::new(self.sessions.list());
+        state.pulls.reviews = Arc::new(self.reviews.list());
         state.all_tickets = Arc::new(tickets);
         state.all_projects = Arc::new(projects);
         state.workspaces = Arc::new(self.workspaces.list());
@@ -838,11 +867,14 @@ impl WorkbenchServices {
 }
 
 /// The settings of the form with what it does not know. The workspace is chosen elsewhere and
-/// stays. A form without the folder of the code sessions gives none, which keeps the stored
-/// one; an empty path clears it.
+/// stays. A form without the settings of the code sessions gives none, which keeps the stored
+/// ones; an empty value clears one.
 fn with_stored(mut form: WorkbenchSettings, stored: &WorkbenchSettings) -> WorkbenchSettings {
     form.active_workspace = stored.active_workspace.clone();
     form.sessions_folder = form.sessions_folder.or_else(|| stored.sessions_folder.clone());
+    form.shell = form.shell.or_else(|| stored.shell.clone());
+    form.code_cli = form.code_cli.or_else(|| stored.code_cli.clone());
+    form.review_cli = form.review_cli.or_else(|| stored.review_cli.clone());
     form
 }
 
@@ -954,6 +986,8 @@ impl Store {
             WorkbenchAction::CreateTickets { meeting, project, again } => self.create_tickets(&meeting, project.as_deref(), again, cx),
             action if action.is_sharing(&self.state.workbench) => self.shared_action(action, cx),
             action if action.is_people() => self.people_action(action, cx),
+            WorkbenchAction::Code(action) => self.code_action(action, cx),
+            WorkbenchAction::Pull(action) => self.pull_action(action, cx),
             WorkbenchAction::GhConnect => self.gh_connect(cx),
             WorkbenchAction::OpenAddWorkspace { account } => self.gh_open_add(account, cx),
             WorkbenchAction::CloseAddWorkspace => {
@@ -1419,7 +1453,9 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     }
 }
 
+pub mod code;
 pub mod people;
+pub mod pulls;
 pub mod shared;
 
 #[cfg(test)]

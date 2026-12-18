@@ -35,6 +35,16 @@ pub struct WorkbenchSettings {
     /// folder (see `sessions::sessions_root`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions_folder: Option<PathBuf>,
+    /// The shell of new terminals, by the id the terminal part gives it. Missing means the
+    /// first one found.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
+    /// The CLI that new code sessions start: `claude` or `codex`. Missing means the first found.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code_cli: Option<String>,
+    /// The CLI preferred for reviews. The author of the code never reviews it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_cli: Option<String>,
 }
 
 impl Default for WorkbenchSettings {
@@ -44,6 +54,9 @@ impl Default for WorkbenchSettings {
             repo_folders: Vec::new(),
             active_workspace: None,
             sessions_folder: None,
+            shell: None,
+            code_cli: None,
+            review_cli: None,
         }
     }
 }
@@ -148,6 +161,28 @@ fn checked_sessions_folder(folder: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Some(path))
 }
 
+/// A CLI as it is stored; blank is none.
+fn checked_cli(name: &Option<String>) -> Result<Option<String>, String> {
+    match name.as_deref().map(js_trim) {
+        None | Some("") => Ok(None),
+        Some(name) => super::reviews::cli_id(name)
+            .map(|id| Some(id.to_string()))
+            .ok_or_else(|| "Choose Claude Code or Codex.".into()),
+    }
+}
+
+/// The id of a shell as it is stored: a short word; blank is none. Whether it is installed is
+/// looked up when a terminal starts.
+fn checked_shell(id: &Option<String>) -> Result<Option<String>, String> {
+    match id.as_deref().map(js_trim) {
+        None | Some("") => Ok(None),
+        Some(id) if id.len() <= 40 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') => {
+            Ok(Some(id.to_string()))
+        }
+        Some(_) => Err("The shell is not valid.".into()),
+    }
+}
+
 impl WorkbenchSettings {
     /// Checks the settings against the main settings `env` and returns them as they
     /// are stored: the shortcut must parse and must not be the shortcut of another
@@ -219,6 +254,9 @@ impl WorkbenchSettings {
             repo_folders,
             active_workspace,
             sessions_folder,
+            shell: checked_shell(&self.shell)?,
+            code_cli: checked_cli(&self.code_cli)?,
+            review_cli: checked_cli(&self.review_cli)?,
         })
     }
 
@@ -251,10 +289,28 @@ mod tests {
     fn settings(hotkey: &str) -> WorkbenchSettings {
         WorkbenchSettings {
             focus_hotkey: hotkey.into(),
-            repo_folders: Vec::new(),
-            active_workspace: None,
-            sessions_folder: None,
+            ..WorkbenchSettings::default()
         }
+    }
+
+    #[test]
+    fn the_shell_and_the_clis_are_checked_words() {
+        let with = |shell: &str, code: &str, review: &str| {
+            let words = [shell, code, review].map(|w| Some(w.to_string()));
+            let [shell, code_cli, review_cli] = words;
+            WorkbenchSettings { shell, code_cli, review_cli, ..WorkbenchSettings::default() }.validate(&Env::new())
+        };
+        let saved = with(" git-bash ", "Claude", "codex").unwrap();
+        assert_eq!((saved.shell.as_deref(), saved.code_cli.as_deref(), saved.review_cli.as_deref()), (Some("git-bash"), Some("claude"), Some("codex")));
+        let none = with("", " ", "").unwrap();
+        assert_eq!((none.shell, none.code_cli, none.review_cli), (None, None, None));
+        for (shell, code, review) in [("C:\\x.exe", "", ""), ("a b", "", ""), ("", "gemini", ""), ("", "", "claude --yolo")] {
+            assert!(with(shell, code, review).is_err(), "{shell} {code} {review}");
+        }
+        // A file of an older version has none of them, and none of them is written then.
+        let old: WorkbenchSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old, WorkbenchSettings::default());
+        assert!(!serde_json::to_string(&old).unwrap().contains("Cli"));
     }
 
     fn env(pairs: &[(&str, &str)]) -> Env {
@@ -432,7 +488,8 @@ mod tests {
             focus_hotkey: " Alt+Shift+J ".into(),
             repo_folders: vec![absolute("code")],
             active_workspace: None,
-            sessions_folder: None,
+            sessions_folder: None,
+            ..WorkbenchSettings::default()
         };
         let stored = wanted.save(dir.path(), &Env::new()).unwrap();
         assert_eq!(stored.focus_hotkey, "Alt+Shift+J");

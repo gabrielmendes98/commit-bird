@@ -101,6 +101,8 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             "context" => Page::Context,
             "board" => Page::Board,
             "projects" => Page::Projects,
+            "code" => Page::Code,
+            "pulls" => Page::Pulls,
             "modes" => Page::Modes,
             "settings" => Page::Settings,
             _ => Page::Meeting,
@@ -142,7 +144,7 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
         "save-all-settings" => {
             let (main, focus_hotkey) = arg.rsplit_once('|').unwrap_or((&arg, ""));
             let repo_folders = store.read(cx).state.workbench.repo_folders.clone();
-            Action::SaveAllSettings(pairs(main), WorkbenchSettings { focus_hotkey: focus_hotkey.into(), repo_folders, active_workspace: None, sessions_folder: None })
+            Action::SaveAllSettings(pairs(main), WorkbenchSettings { focus_hotkey: focus_hotkey.into(), repo_folders, ..WorkbenchSettings::default() })
         }
         "check-permissions" => Action::CheckPermissions,
         "quit" => Action::Quit,
