@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/ai", "crates/platform", "crates/mock", "crates/app"]
+members = ["crates/core", "crates/ai", "crates/platform", "crates/term", "crates/mock", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ license = "MIT"
 copilot-core = { path = "crates/core" }
 copilot-ai = { path = "crates/ai" }
 copilot-platform = { path = "crates/platform" }
+copilot-term = { path = "crates/term" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
