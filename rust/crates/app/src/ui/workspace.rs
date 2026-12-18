@@ -12,6 +12,7 @@ use crate::ui::github::{self as github_ui, GithubView};
 use crate::ui::kit::{self, noop};
 use crate::ui::markdown;
 use crate::ui::pages;
+use crate::ui::people::{self as people_ui, PeopleView};
 use crate::ui::projects::{self, ProjectsView, WorkbenchForm};
 use crate::workbench::WorkbenchAction;
 
@@ -110,6 +111,7 @@ pub struct WorkspaceView {
     pub board: BoardView,
     pub projects: ProjectsView,
     pub github: GithubView,
+    pub people: PeopleView,
     pub main_scroll: ScrollHandle,
     model_selections: std::collections::HashMap<String, String>,
     last_transcript: String,
@@ -127,6 +129,7 @@ impl WorkspaceView {
         let board = BoardView::new(&state, window, cx);
         let projects = ProjectsView::new(&state, window, cx);
         let github = GithubView::new(&state, window, cx);
+        let people = PeopleView::new(&state, window, cx);
         let mut subs = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.subscribe_in(&store, window, |this, _, event: &StoreEvent, window, cx| match event {
@@ -168,6 +171,7 @@ impl WorkspaceView {
                     board::reload(this, window, cx);
                     projects::reload(this, window, cx);
                     github_ui::reload(this, window, cx);
+                    people_ui::reload(this, window, cx);
                 }
                 StoreEvent::ProjectCreated(id) => projects::project_created(this, id, window, cx),
                 StoreEvent::WorkPageClosed => this.main_scroll.set_offset(point(px(0.), px(0.))),
@@ -255,10 +259,11 @@ impl WorkspaceView {
         subs.extend(board.subscriptions(window, cx));
         subs.extend(projects.subscriptions(window, cx));
         subs.extend(github.subscriptions(window, cx));
+        subs.extend(people.subscriptions(window, cx));
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, main_scroll: ScrollHandle::new(), model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
+        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, main_scroll: ScrollHandle::new(), model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
     /// The form's live behaviour. The fields are rebuilt after every save, so these are too.
@@ -1109,6 +1114,7 @@ impl WorkspaceView {
             )
             .child(projects::settings_section(&f.workbench, cx))
             .child(github_ui::settings_section(self, state))
+            .child(people_ui::settings_section(self, state, &cx.entity(), cx))
     }
 
     fn save_bar(&self, state: &AppState) -> impl IntoElement {

@@ -37,13 +37,20 @@ pub fn scroll_for(id: &str) -> f32 {
         "S25" => 430.,
         "S27" => 360.,
         "S28" => 3400.,
+        "S32" => 620.,
+        // People is the last section of Settings: the page stops at its end.
+        "S33" | "S34" | "S35" => 9000.,
         _ => 0.,
     }
 }
 
 /// The ticket that is open in a still.
 pub fn open_ticket_for(id: &str) -> Option<&'static str> {
-    (id == "S21").then_some("t4")
+    match id {
+        "S21" => Some("t4"),
+        "S32" => Some("t3"),
+        _ => None,
+    }
 }
 
 /// The meeting that is open in a still: id, title, notes and transcript.
@@ -268,6 +275,39 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             });
             ShotWindow::Workspace
         }
+        "S30" | "S32" => {
+            s.page = Page::Board;
+            s.workbench = shared_board(true);
+            ShotWindow::Workspace
+        }
+        "S31" => {
+            use crate::github::BoardCheck;
+            use crate::workbench::shared::PublishDialog;
+            s.page = Page::Board;
+            s.workbench = shared_board(false);
+            s.workbench.shared.selected = ["t3".to_string(), "t5".to_string()].into();
+            s.workbench.shared.publish = Some(PublishDialog {
+                ids: vec!["t3".into(), "t5".into()],
+                repo: "acme-tools/checkout-board".into(),
+                account: "alice".into(),
+                project: "Checkout".into(),
+                check: Some(BoardCheck::Private),
+                excerpt: ["t3".to_string()].into(),
+                understood: false,
+            });
+            ShotWindow::Workspace
+        }
+        "S33" | "S34" | "S35" => {
+            s.page = Page::Settings;
+            s.workbench = people(id != "S35");
+            if id == "S34" {
+                use crate::people::{InviteDialog, Seats, Team, ready_for_shot};
+                let seats = Seats::Paid { plan: "Team".into(), used: 7, seats: 10 };
+                let ready = ready_for_shot("acme-tools", "alice", "dana-lee", Team { id: 7, name: "Payments".into() }, seats);
+                s.workbench.people.dialog = Some(InviteDialog { workspace: "w1".into(), ready, understood: false });
+            }
+            ShotWindow::Workspace
+        }
         "S25" => {
             s.page = Page::History;
             s.meetings = meetings();
@@ -369,6 +409,77 @@ fn organization() -> crate::workbench::WorkbenchState {
     w.active_workspace = acme.id;
     (w.projects, w.tickets) = (Arc::new(projects.clone()), Arc::new(tickets.clone()));
     (w.all_projects, w.all_tickets) = (Arc::new(projects), Arc::new(tickets));
+    w
+}
+
+/// The organization board with shared tickets and drafts. With `conflict`, ticket 3 changed
+/// here and on GitHub; without it, it is a draft.
+fn shared_board(conflict: bool) -> crate::workbench::WorkbenchState {
+    use copilot_core::workbench::{RemoteTicket, Synced};
+    use std::sync::Arc;
+    let mut w = organization();
+    w.github.program = true;
+    let tickets: Vec<_> = w
+        .tickets
+        .iter()
+        .cloned()
+        .map(|mut t| {
+            let remote = |number: u64, owner: Option<&str>, base: Synced| RemoteTicket {
+                repository: "acme-tools/checkout-board".into(),
+                number,
+                updated_at: "2026-11-27T10:00:00Z".into(),
+                synced_revision: 1,
+                owner: owner.map(Into::into),
+                base: Some(base),
+                theirs: None,
+                gone: false,
+                hidden: false,
+            };
+            let now = t.synced();
+            t.remote = match t.number {
+                1 => Some(remote(9, Some("alice"), now)),
+                2 => Some(remote(10, Some("bob"), now)),
+                3 if conflict => {
+                    let mut shared = remote(11, None, Synced { title: "Add an alert for charges".into(), ..now.clone() });
+                    shared.theirs = Some(Synced { title: "Alert on duplicate charges within 5 minutes".into(), ..now });
+                    Some(shared)
+                }
+                4 => Some(remote(12, Some("bob"), now)),
+                _ => None,
+            };
+            t
+        })
+        .collect();
+    w.shared.activated = true;
+    w.shared.last_read.insert("acme-tools/checkout-board".into(), crate::workbench::now_ms());
+    (w.tickets, w.all_tickets) = (Arc::new(tickets.clone()), Arc::new(tickets));
+    w
+}
+
+/// The people of the organization, as an owner sees them or as a member does.
+fn people(owner: bool) -> crate::workbench::WorkbenchState {
+    use crate::github::{AccountView, Connection};
+    use crate::people::{Pending, People, Person, Place, Rows, Team, Who};
+    let mut w = organization();
+    w.github.program = true;
+    w.github.connection = Connection::Connected(vec![AccountView { login: "alice".into(), active: true, ready: Some(Ok(())) }]);
+    let person = |login: &str, manages: bool| Person { login: login.into(), role: if manages { "Owner" } else { "Member" }.into(), manages };
+    let rows = vec![person(if owner { "alice" } else { "marco-dias" }, true), person("priya-n", true), person(if owner { "marco-dias" } else { "alice" }, false), person("sam-okafor", false)];
+    let pending = vec![
+        Pending { id: 41, who: Who::Login("lena-fischer".into()), role: "Member".into(), inviter: "priya-n".into(), date: "2026-11-26T09:12:00Z".into(), expired: false },
+        Pending { id: 42, who: Who::Email("joao@acme.example".into()), role: "Member".into(), inviter: "alice".into(), date: "2026-11-27T14:30:00Z".into(), expired: false },
+    ];
+    w.people.people = Some(People {
+        place: Place::Organization("acme-tools".into()),
+        account: "alice".into(),
+        may_invite: owner,
+        people: Ok(Rows { rows, more: false }),
+        pending: owner.then_some(Ok(Rows { rows: pending, more: false })),
+        teams: Ok(Rows { rows: vec![Team { id: 7, name: "Payments".into() }, Team { id: 8, name: "Storefront".into() }], more: false }),
+        public: None,
+        org_owned: None,
+    });
+    w.people.read_at = crate::workbench::now_ms();
     w
 }
 
@@ -518,6 +629,29 @@ mod tests {
         assert!(matches!(&accounts.workbench.github.connection, crate::github::Connection::Connected(a) if a.len() == 2 && a[1].ready.as_ref().is_some_and(|r| r.is_err())));
         let add = state("S29").workbench.github.add.unwrap();
         assert_eq!(add.candidates.unwrap().owners, ["octo-labs"]);
+        // Shared tickets: shared, conflict and draft cards, then the panels of their own.
+        let shared = state("S30").workbench;
+        let find = |n: u64| shared.tickets.iter().find(|t| t.number == n).unwrap().clone();
+        assert_eq!(crate::ui::shared::where_text(&find(4)), "Shared #12 · owner bob");
+        assert_eq!((crate::ui::shared::state_marks(&find(3)), crate::ui::shared::state_marks(&find(4))), (vec!["Conflict"], vec![]));
+        assert!(find(5).remote.is_none() && find(8).remote.is_none());
+        assert_eq!(crate::workbench::shared::conflict_diffs(&find(3)).iter().map(|d| d.field).collect::<Vec<_>>(), ["Title"]);
+        assert_eq!(open_ticket_for("S32"), Some("t3"));
+        let publish = state("S31").workbench;
+        let dialog = publish.shared.publish.clone().unwrap();
+        assert!(dialog.ids.iter().all(|id| publish.tickets.iter().any(|t| &t.id == id && !t.is_shared() && t.project_id.as_deref() == Some("p1"))));
+        // People: an owner with a form, the confirm panel, and a member who cannot invite.
+        use crate::people as p;
+        let owner = state("S33").workbench.people;
+        assert!(owner.dialog.is_none() && p::only_text(owner.people.as_ref().unwrap()).is_none());
+        let panel = state("S34").workbench.people.dialog.unwrap();
+        assert_eq!(p::confirm_notes(&panel.ready)[0], "This uses one paid seat: 7 of 10 used on the Team plan.");
+        assert_eq!(p::confirm_rows(&panel.ready)[3].1, "Payments");
+        let member = state("S35").workbench.people.people.unwrap();
+        assert_eq!(p::only_text(&member).unwrap(), "Only owners of acme-tools can invite. Owners: marco-dias, priya-n.");
+        for id in ["S30", "S31", "S33", "S34", "S35"] {
+            assert!(!format!("{:?}", state(id).workbench).contains(['\u{2014}', '\u{2013}']), "{id}");
+        }
         // No em dashes in the new sample texts.
         assert!(!format!("{:?} {NOTES}", board.workbench).contains(['\u{2014}', '\u{2013}']));
     }

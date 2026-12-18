@@ -1,10 +1,14 @@
 //! The one place that starts the GitHub CLI. It accepts a [`Command`], an enum of exactly
 //! the things the app does; there is no way to give it another verb, a method, or
 //! `auth switch`, `auth refresh`, `auth login` or `auth logout`. The only writes that can
-//! be expressed are [`Write`]: create an issue, update an issue, create a label, each of
-//! one validated repository, with the JSON body on stdin.
+//! be expressed are the seven of [`Write`]: create an issue, update an issue, create a label,
+//! and, for people, send or cancel an invitation to an organization and to a repository. Each
+//! is built from validated values, with the JSON body on stdin. A delete exists only for an
+//! invitation with a numeric id and carries no body; nobody can be removed, and no role or
+//! team of an existing person can be changed.
 
 use std::io::Read;
+use std::num::NonZeroU64;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,12 +17,12 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::Token;
-use super::validate::{ApiPath, Etag, Login, Repo};
+use super::validate::{ApiPath, Etag, Login, Org, Repo};
 
 /// `CREATE_NO_WINDOW`: the CLI never opens a console window.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// The three writes that can be run. Nothing else (no delete, no comment) has a shape.
+/// The seven writes that can be run. Nothing else has a shape.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Write {
     /// `POST repos/{owner}/{name}/issues`
@@ -27,14 +31,29 @@ pub enum Write {
     UpdateIssue { repo: Repo, number: u64 },
     /// `POST repos/{owner}/{name}/labels`
     CreateLabel { repo: Repo },
+    /// `POST orgs/{org}/invitations`
+    InviteToOrg { org: Org },
+    /// `DELETE orgs/{org}/invitations/{id}`
+    CancelOrgInvitation { org: Org, id: NonZeroU64 },
+    /// `PUT repos/{owner}/{name}/collaborators/{login}`
+    InviteToRepo { repo: Repo, login: Login },
+    /// `DELETE repos/{owner}/{name}/invitations/{id}`
+    CancelRepoInvitation { repo: Repo, id: NonZeroU64 },
 }
 
 impl Write {
     fn method(&self) -> &'static str {
         match self {
+            Self::CreateIssue { .. } | Self::CreateLabel { .. } | Self::InviteToOrg { .. } => "POST",
             Self::UpdateIssue { .. } => "PATCH",
-            _ => "POST",
+            Self::InviteToRepo { .. } => "PUT",
+            Self::CancelOrgInvitation { .. } | Self::CancelRepoInvitation { .. } => "DELETE",
         }
+    }
+
+    /// Whether a JSON body goes to the child's stdin. A cancelled invitation has none.
+    fn has_body(&self) -> bool {
+        !matches!(self, Self::CancelOrgInvitation { .. } | Self::CancelRepoInvitation { .. })
     }
 
     fn path(&self) -> String {
@@ -42,6 +61,10 @@ impl Write {
             Self::CreateIssue { repo } => format!("repos/{}/issues", repo.as_str()),
             Self::UpdateIssue { repo, number } => format!("repos/{}/issues/{number}", repo.as_str()),
             Self::CreateLabel { repo } => format!("repos/{}/labels", repo.as_str()),
+            Self::InviteToOrg { org } => format!("orgs/{}/invitations", org.as_str()),
+            Self::CancelOrgInvitation { org, id } => format!("orgs/{}/invitations/{id}", org.as_str()),
+            Self::InviteToRepo { repo, login } => format!("repos/{}/collaborators/{}", repo.as_str(), login.as_str()),
+            Self::CancelRepoInvitation { repo, id } => format!("repos/{}/invitations/{id}", repo.as_str()),
         }
     }
 }
@@ -59,7 +82,7 @@ pub(super) enum Command {
     AuthToken { login: Login },
     /// `gh api --method GET -i <path>`, with the token of one account in its environment.
     Api { path: ApiPath, etag: Option<Etag> },
-    /// `gh api --method POST|PATCH --input - <path>` of a [`Write`], the body on stdin.
+    /// `gh api --method <method> [--input -] <path>` of a [`Write`], the body on stdin.
     Write { write: Write, body: Vec<u8> },
 }
 
@@ -94,7 +117,10 @@ impl Command {
             Self::Write { write, .. } => {
                 let mut args = own(&["api", "--method"]);
                 args.push(write.method().to_string());
-                args.extend(own(&["-i", "-H", "Accept: application/vnd.github+json", "--input", "-"]));
+                args.extend(own(&["-i", "-H", "Accept: application/vnd.github+json"]));
+                if write.has_body() {
+                    args.extend(own(&["--input", "-"]));
+                }
                 args.push(write.path());
                 args
             }
@@ -214,9 +240,10 @@ pub(super) fn run(
         return Err(RunError::Cancelled);
     }
     let mut process = std::process::Command::new(program);
+    let piped = matches!(command, Command::Write { write, .. } if write.has_body());
     process
         .args(command.args())
-        .stdin(if matches!(command, Command::Write { .. }) { Stdio::piped() } else { Stdio::null() })
+        .stdin(if piped { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("GH_PROMPT_DISABLED", "1")
@@ -266,9 +293,10 @@ pub(super) fn run(
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => {}
+            // It was started, so a write may have been sent: never "not installed".
             Err(_) => {
                 kill(&mut child);
-                return Err(RunError::NotInstalled);
+                return Err(RunError::TimedOut);
             }
         }
         let verdict = if cancel.is_cancelled() {
@@ -387,6 +415,83 @@ mod tests {
         assert_eq!(write(Write::CreateIssue { repo: repo() }), ["api", "--method", "POST", "-i", "-H", accept, "--input", "-", "repos/acme/board/issues"]);
         assert_eq!(write(Write::UpdateIssue { repo: repo(), number: 12 }), ["api", "--method", "PATCH", "-i", "-H", accept, "--input", "-", "repos/acme/board/issues/12"]);
         assert_eq!(write(Write::CreateLabel { repo: repo() }), ["api", "--method", "POST", "-i", "-H", accept, "--input", "-", "repos/acme/board/labels"]);
+        // People: an invitation is sent or cancelled, nothing else. A delete has no body at all.
+        let (org, id) = (Org::new("acme-tools").unwrap(), NonZeroU64::new(7).unwrap());
+        assert_eq!(write(Write::InviteToOrg { org: org.clone() }), ["api", "--method", "POST", "-i", "-H", accept, "--input", "-", "orgs/acme-tools/invitations"]);
+        assert_eq!(write(Write::CancelOrgInvitation { org, id }), ["api", "--method", "DELETE", "-i", "-H", accept, "orgs/acme-tools/invitations/7"]);
+        assert_eq!(write(Write::InviteToRepo { repo: repo(), login: Login::new("dave").unwrap() }), ["api", "--method", "PUT", "-i", "-H", accept, "--input", "-", "repos/acme/board/collaborators/dave"]);
+        assert_eq!(write(Write::CancelRepoInvitation { repo: repo(), id }), ["api", "--method", "DELETE", "-i", "-H", accept, "repos/acme/board/invitations/7"]);
+        assert_eq!(get("users/dave", None), ["api", "--method", "GET", "-i", "-H", accept, "users/dave"]);
+    }
+
+    /// Every write with the largest values it can hold. A new variant does not compile here
+    /// until it is added, and the list in the test below is what it may produce.
+    fn every() -> Vec<Write> {
+        let repo = || Repo::new(&format!("{}/{}", "o".repeat(39), "n".repeat(100))).unwrap();
+        let (org, login) = (|| Org::new(&"g".repeat(39)).unwrap(), || Login::new(&"l".repeat(64)).unwrap());
+        let id = NonZeroU64::new(u64::MAX).unwrap();
+        let all = vec![
+            Write::CreateIssue { repo: repo() },
+            Write::UpdateIssue { repo: repo(), number: u64::MAX },
+            Write::CreateLabel { repo: repo() },
+            Write::InviteToOrg { org: org() },
+            Write::CancelOrgInvitation { org: org(), id },
+            Write::InviteToRepo { repo: repo(), login: login() },
+            Write::CancelRepoInvitation { repo: repo(), id },
+        ];
+        for write in &all {
+            match write {
+                Write::CreateIssue { .. } | Write::UpdateIssue { .. } | Write::CreateLabel { .. } => {}
+                Write::InviteToOrg { .. } | Write::CancelOrgInvitation { .. } | Write::InviteToRepo { .. } | Write::CancelRepoInvitation { .. } => {}
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn the_only_methods_and_paths_of_a_write() {
+        let generic = |write: &Write| {
+            let path = write.path();
+            let words: Vec<&str> = path
+                .split('/')
+                .map(|part| match part.as_bytes()[0] {
+                    b'o' if part.len() == 39 => "{owner}",
+                    b'n' if part.len() == 100 => "{name}",
+                    b'g' if part.len() == 39 => "{org}",
+                    b'l' if part.len() == 64 => "{login}",
+                    b'0'..=b'9' => "{id}",
+                    _ => part,
+                })
+                .collect();
+            (write.method(), words.join("/"), write.has_body())
+        };
+        let shapes: Vec<(&str, String, bool)> = every().iter().map(generic).collect();
+        let shapes: Vec<(&str, &str, bool)> = shapes.iter().map(|(m, p, b)| (*m, p.as_str(), *b)).collect();
+        assert_eq!(
+            shapes,
+            [
+                ("POST", "repos/{owner}/{name}/issues", true),
+                ("PATCH", "repos/{owner}/{name}/issues/{id}", true),
+                ("POST", "repos/{owner}/{name}/labels", true),
+                ("POST", "orgs/{org}/invitations", true),
+                ("DELETE", "orgs/{org}/invitations/{id}", false),
+                ("PUT", "repos/{owner}/{name}/collaborators/{login}", true),
+                ("DELETE", "repos/{owner}/{name}/invitations/{id}", false),
+            ]
+        );
+        // Nothing can touch a membership, a member, a team, or remove a collaborator.
+        for write in every() {
+            let path = write.path();
+            assert!(!path.contains("members") && !path.contains("teams") && !path.contains(".."), "{path}");
+            if write.method() == "DELETE" {
+                let last = path.rsplit('/').next().unwrap();
+                assert!(path.contains("/invitations/") && !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()), "{path}");
+                assert!(!Command::Write { write: write.clone(), body: b"{}".to_vec() }.args().contains(&"--input".to_string()));
+            }
+            if write.method() == "PUT" {
+                assert!(path.starts_with("repos/") && path.contains("/collaborators/"), "{path}");
+            }
+        }
     }
 
     #[test]
@@ -395,10 +500,18 @@ mod tests {
         for bad in ["acme", "acme/board/issues/1/comments", "a/b/../c", "-x/y", "acme/b c", "a/b?x=1", "acme/board#1"] {
             assert!(Repo::new(bad).is_err(), "{bad}");
         }
-        for write in [Write::CreateIssue { repo: repo() }, Write::UpdateIssue { repo: repo(), number: u64::MAX }, Write::CreateLabel { repo: repo() }] {
+        for bad in ["", "acme/x", "a--b", "-a", "a-", "a b", "a.b", "a/../b", "acme/members", "a?x", "a#x", "\u{e4}"] {
+            assert!(Org::new(bad).is_err(), "{bad}");
+        }
+        for write in every() {
             let path = write.path();
             let parts: Vec<&str> = path.split('/').collect();
-            assert!(parts[0] == "repos" && parts.len() >= 4 && !path.contains("comments") && !path.contains(".."), "{path}");
+            let whole = match parts[0] {
+                "repos" => parts.len() >= 4,
+                "orgs" => parts.len() >= 3 && parts[2] == "invitations",
+                _ => false,
+            };
+            assert!(whole && !path.contains("comments") && !path.contains(".."), "{path}");
         }
     }
 }

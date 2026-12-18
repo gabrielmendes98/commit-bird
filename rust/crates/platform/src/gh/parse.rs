@@ -132,6 +132,25 @@ fn message_of(body: &str) -> String {
         .unwrap_or_default()
 }
 
+/// What GitHub says about a refused request: its message, then the messages of its first
+/// errors (a validation that failed names the reason there).
+fn refusal_of(body: &str) -> String {
+    let Ok(value) = serde_json::from_str::<Value>(body) else { return String::new() };
+    let said = |v: &Value| v.as_str().or_else(|| v.get("message").and_then(Value::as_str)).map(str::to_string);
+    let mut parts: Vec<String> = value.get("message").and_then(said).into_iter().collect();
+    parts.extend(value.get("errors").and_then(Value::as_array).into_iter().flatten().filter_map(said).take(3));
+    parts.iter().map(|p| p.trim().trim_end_matches('.')).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(". ")
+}
+
+/// Whether GitHub's headers say that the request needs `admin:org` (a lesser scope would not
+/// do) and the sign-in has none of the scopes it would take. No header (another kind of token)
+/// says nothing.
+fn lacks_admin_org(http: &Http) -> bool {
+    let scopes = |name: &str| http.header(name).map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>());
+    let (Some(accepted), Some(granted)) = (scopes("x-accepted-oauth-scopes"), scopes("x-oauth-scopes")) else { return false };
+    accepted.iter().any(|s| s == "admin:org") && !accepted.iter().any(|s| s == "read:org" || granted.contains(s))
+}
+
 fn now_seconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -154,14 +173,18 @@ pub(super) fn error_for(http: &Http, secret: &str) -> Option<GhError> {
         401 => GhError::Expired,
         429 => rate_limited(http),
         403 if limited => rate_limited(http),
-        403 if ["restrict", "saml", "sso", "single sign", "third-party", "enforce", "authorize"]
-            .iter()
-            .any(|word| lower.contains(word)) =>
+        403 if !lacks_admin_org(http)
+            && ["restrict", "saml", "sso", "single sign", "third-party", "enforce", "authorize"]
+                .iter()
+                .any(|word| lower.contains(word)) =>
         {
             GhError::Restricted { message: redact(&message, &[secret]) }
         }
+        403 | 404 if lacks_admin_org(http) => GhError::MissingScope,
         403 | 404 => GhError::NoAccess,
-        500..=599 => GhError::Unreachable,
+        // A request that GitHub gave up waiting for is no answer about it.
+        408 | 500..=599 => GhError::Unreachable,
+        400..=499 => GhError::Refused { message: redact(&refusal_of(&http.body), &[secret]) },
         _ => GhError::Unreadable,
     })
 }
@@ -258,6 +281,27 @@ mod tests {
         assert_eq!(error_for(&http(403, &[], r#"{"message":"Resource not accessible"}"#), "x"), Some(GhError::NoAccess));
         assert_eq!(error_for(&http(502, &[], ""), "x"), Some(GhError::Unreachable));
         assert_eq!(error_for(&http(301, &[], ""), "x"), Some(GhError::Unreadable));
+        // A refusal is an answer: it keeps GitHub's reason and is never "no answer".
+        let invalid = r#"{"message":"Validation Failed","errors":[{"resource":"OrganizationInvitation","message":"Invitee is already a part of this organization"},"ghp_Secret1 and more"],"status":"422"}"#;
+        let refused = error_for(&http(422, &[], invalid), "ghp_Secret1").unwrap();
+        assert_eq!(refused, GhError::Refused { message: "Validation Failed. Invitee is already a part of this organization. *** and more".into() });
+        assert!(!refused.write_unknown());
+        assert_eq!(error_for(&http(422, &[], "not json"), "x"), Some(GhError::Refused { message: String::new() }));
+        assert_eq!(error_for(&http(409, &[], r#"{"message":"Conflict"}"#), "x"), Some(GhError::Refused { message: "Conflict".into() }));
+        assert_eq!(error_for(&http(408, &[], "{}"), "x"), Some(GhError::Unreachable));
+        // A missing scope is read from the headers, not from the words.
+        fn scopes(granted: &'static str, accepted: &'static str) -> [(&'static str, &'static str); 2] {
+            [("X-OAuth-Scopes", granted), ("X-Accepted-OAuth-Scopes", accepted)]
+        }
+        for status in [403, 404] {
+            assert_eq!(error_for(&http(status, &scopes("gist, read:org, repo", "admin:org"), r#"{"message":"You must authorize this."}"#), "x"), Some(GhError::MissingScope));
+            assert_eq!(error_for(&http(status, &scopes("admin:org, repo", "admin:org"), "{}"), "x"), Some(GhError::NoAccess));
+            assert_eq!(error_for(&http(status, &scopes("read:org", "admin:org, read:org"), "{}"), "x"), Some(GhError::NoAccess));
+            assert_eq!(error_for(&http(status, &scopes("read:org", "repo"), "{}"), "x"), Some(GhError::NoAccess));
+            // A lesser scope would do: that is the read the app already explains.
+            assert_eq!(error_for(&http(status, &scopes("gist", "admin:org, read:org, repo"), "{}"), "x"), Some(GhError::NoAccess));
+            assert_eq!(error_for(&http(status, &[("X-Accepted-OAuth-Scopes", "admin:org")], "{}"), "x"), Some(GhError::NoAccess));
+        }
         let oauth = r#"{"message":"Although you appear to have the correct authorization credentials, the `acme` organization has enabled OAuth App access restrictions."}"#;
         assert!(matches!(error_for(&http(403, &[], oauth), "x"), Some(GhError::Restricted { message }) if message.contains("OAuth App access restrictions")));
         let sso = r#"{"message":"Resource protected by organization SAML enforcement. You must grant your token access."}"#;

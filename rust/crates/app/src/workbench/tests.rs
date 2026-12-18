@@ -963,3 +963,100 @@ fn sharing_actions_are_told_apart_from_local_ones() {
     assert!(!WorkbenchAction::MoveTicket { id: new_id(), status: TicketStatus::Review }.is_sharing(&w));
     assert!(!WorkbenchAction::DeleteTicket(new_id()).is_sharing(&w));
 }
+
+mod people {
+    use core::prelude::v1::test;
+
+    use copilot_core::workbench::{Project, Repository, WorkspaceKind};
+
+    use super::TempDir;
+    use crate::people::{InviteDialog, Note, People, PeopleState, Place, Rows, Seats, Team, ready_for_shot, repositories};
+    use crate::workbench::people::{can_confirm, prune};
+    use crate::workbench::{WorkbenchAction, WorkbenchServices, WorkbenchState};
+
+    fn read() -> People {
+        People { place: Place::Organization("acme".into()), account: "alice".into(), may_invite: true, people: Ok(Rows { rows: Vec::new(), more: false }), pending: Some(Ok(Rows { rows: Vec::new(), more: false })), teams: Ok(Rows { rows: Vec::new(), more: false }), public: None, org_owned: None }
+    }
+
+    fn dialog(workspace: &str, understood: bool) -> InviteDialog {
+        InviteDialog { workspace: workspace.into(), ready: ready_for_shot("acme", "alice", "dave", Team { id: 1, name: "T".into() }, Seats::Unknown), understood }
+    }
+
+    #[test]
+    fn a_panel_sends_only_with_the_tick_and_only_in_its_workspace() {
+        assert!(can_confirm(&dialog("w1", false), "w1").unwrap_err().contains("Tick"));
+        assert!(can_confirm(&dialog("w1", true), "w2").unwrap_err().contains("Nothing was sent"));
+        assert!(can_confirm(&dialog("w1", false), "w2").is_err());
+        assert_eq!(can_confirm(&dialog("w1", true), "w1"), Ok(()));
+    }
+
+    #[test]
+    fn the_repositories_to_choose_from_are_those_of_the_projects() {
+        let mut w = WorkbenchState::default();
+        let mut project = Project::new("P");
+        for (name, github) in [("a", Some("octo/lib")), ("b", Some("OCTO/LIB")), ("c", None), ("d", Some("octo/api"))] {
+            let mut r = Repository::new(name);
+            r.github = github.map(Into::into);
+            project.repositories.push(r);
+        }
+        project.board_repository = Some("octo/board".into());
+        w.projects = std::sync::Arc::new(vec![project]);
+        assert_eq!(repositories(&w), ["octo/api", "octo/board", "octo/lib"]);
+        // A chosen repository that is gone from the projects is forgotten, with what was read.
+        w.people = PeopleState { repository: "octo/lib".into(), people: Some(read()), ..Default::default() };
+        prune(&mut w);
+        assert!(w.people.people.is_some());
+        w.projects = std::sync::Arc::new(Vec::new());
+        prune(&mut w);
+        assert!(w.people.repository.is_empty() && w.people.people.is_none());
+    }
+
+    #[test]
+    fn another_workspace_keeps_nothing_of_the_people_and_panels_of_the_last_one() {
+        let dir = TempDir::new();
+        let mut w = WorkbenchServices::new(dir.0.clone());
+        let mut state = WorkbenchState::default();
+        let env = copilot_core::Env::new();
+        let add = |login: &str, kind| WorkbenchAction::AddWorkspace { kind, account: "alice".into(), login: login.into() };
+        w.perform(&mut state, &env, &add("acme", WorkspaceKind::Organization)).unwrap();
+        state.people = PeopleState { people: Some(read()), dialog: Some(dialog(&state.active_workspace, true)), note: Some(Note::info("x")), sent: 2, ..Default::default() };
+        // A change in the same workspace keeps them.
+        w.perform(&mut state, &env, &WorkbenchAction::CreateProject("P".into())).unwrap();
+        assert!(state.people.dialog.is_some() && state.people.people.is_some());
+        w.perform(&mut state, &env, &WorkbenchAction::SelectWorkspace("personal".into())).unwrap();
+        assert!(state.people.dialog.is_none() && state.people.people.is_none() && state.people.note.is_none());
+        // Nothing of it is written to the data folder.
+        for entry in std::fs::read_dir(&dir.0).unwrap().flatten() {
+            let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+            assert!(!text.contains("mayInvite") && !text.contains("invitation"), "{:?}", entry.path());
+        }
+    }
+
+    #[test]
+    fn people_actions_are_their_own_and_never_change_stored_data() {
+        use copilot_platform::gh::Permission;
+        let actions = [
+            WorkbenchAction::LoadPeople,
+            WorkbenchAction::ChoosePeopleRepository("a/b".into()),
+            WorkbenchAction::OpenInvite { who: "dave".into(), team: None, permission: Permission::Read },
+            WorkbenchAction::InviteUnderstood(true),
+            WorkbenchAction::InviteCancel,
+            WorkbenchAction::InviteConfirm,
+            WorkbenchAction::OpenCancelInvitation(1),
+            WorkbenchAction::KeepInvitation,
+            WorkbenchAction::CancelInvitationConfirm,
+        ];
+        for action in &actions {
+            assert!(action.is_people() && !action.is_sharing(&WorkbenchState::default()), "{action:?}");
+        }
+        for action in [WorkbenchAction::RefreshBoard, WorkbenchAction::GhConnect, WorkbenchAction::PublishConfirm, WorkbenchAction::ToggleFocus] {
+            assert!(!action.is_people(), "{action:?}");
+        }
+        // No busy flag, no shared runtime, no repeated write in the code of the section.
+        let code = include_str!("people.rs");
+        for banned in [".busy", "send_state", "services.runtime", "loop {", "while ", "timer("] {
+            assert!(!code.contains(banned), "{banned}");
+        }
+        assert_eq!((code.matches("people::invite(").count(), code.matches("people::cancel_invitation(").count()), (1, 1));
+    }
+}

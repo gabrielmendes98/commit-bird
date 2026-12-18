@@ -5,6 +5,7 @@ pub mod kit;
 pub mod markdown;
 pub mod overlay;
 pub mod pages;
+pub mod people;
 pub mod probe;
 pub mod projects;
 pub mod shared;

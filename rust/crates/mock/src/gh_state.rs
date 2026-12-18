@@ -1,4 +1,5 @@
-//! Stateful issues mode of `copilot-fake-gh` (on with `FAKE_GH_STATE=<json file>`); the
+//! Stateful mode of `copilot-fake-gh` (on with `FAKE_GH_STATE=<json file>`): issues here,
+//! people in `gh_people`; the
 //! format is documented in the module doc of [`crate::gh`]. Every call takes a lock file,
 //! reads the whole state, acts, writes it back through a temp file and unlocks.
 
@@ -8,36 +9,64 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-pub type Headers = Vec<(String, String)>;
-type Resp = (u64, Headers, String);
-type Query = Vec<(String, String)>;
+use crate::gh_people;
 
-/// What a stateful call ends in. `Unreachable` and `Hang` are shown by the caller after the
-/// lock is released.
+pub type Headers = Vec<(String, String)>;
+pub(crate) type Resp = (u64, Headers, String);
+pub(crate) type Query = Vec<(String, String)>;
+
+/// What a stateful call ends in. `Slow`, `Unreachable` and `Hang` are shown by the caller after
+/// the lock is released.
 pub enum Outcome {
     Resp(u64, Headers, String),
+    /// The answer, after a few seconds.
+    Slow(u64, Headers, String),
     Unreachable,
     Hang,
 }
 
 pub const ACCEPT: &str = "Accept: application/vnd.github+json";
-const ROLES: [&str; 5] = ["read", "triage", "write", "maintain", "admin"];
+pub(crate) const ROLES: [&str; 5] = ["read", "triage", "write", "maintain", "admin"];
 
-/// `(method, path)` of a write in the exact shape the app sends, else `None`.
-pub fn parse_write(args: &[String]) -> Option<(String, String)> {
+/// A write in the exact shape the app sends. A delete has no body.
+pub struct WriteCall {
+    pub method: String,
+    pub path: String,
+    pub has_body: bool,
+}
+
+impl WriteCall {
+    /// Whether the body is one the app may send: checked for the people writes.
+    pub fn body_ok(&self, body: Option<&Value>) -> bool {
+        match (self.has_body, body) {
+            (true, Some(body)) => gh_people::body_ok(&self.method, &self.path, body),
+            (has_body, _) => !has_body,
+        }
+    }
+}
+
+/// The write these arguments are, in the exact shape the app sends, else `None`.
+pub fn parse_write(args: &[String]) -> Option<WriteCall> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
-    let ["api", "--method", m, "-i", "-H", ACCEPT, "--input", "-", path] = a.as_slice() else { return None };
+    let (m, path, has_body) = match a.as_slice() {
+        ["api", "--method", m, "-i", "-H", ACCEPT, "--input", "-", path] => (*m, *path, true),
+        ["api", "--method", "DELETE", "-i", "-H", ACCEPT, path] => ("DELETE", *path, false),
+        _ => return None,
+    };
     let seg: Vec<&str> = path.split('/').collect();
-    let ok = seg.len() >= 4
-        && seg[0] == "repos"
-        && !seg[1].is_empty()
-        && !seg[2].is_empty()
-        && match (*m, &seg[3..]) {
-            ("POST", ["issues"] | ["labels"]) => true,
-            ("PATCH", ["issues", n]) => digits(n),
-            _ => false,
-        };
-    ok.then(|| (m.to_string(), path.to_string()))
+    let id = |s: &str| digits(s) && s.trim_start_matches('0').len() == s.len();
+    let login = |s: &str| !s.is_empty() && !s.starts_with('-') && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    let repo = |o: &str, n: &str| !o.is_empty() && !n.is_empty();
+    let ok = match (m, has_body, seg.as_slice()) {
+        ("POST", true, ["repos", o, n, "issues" | "labels"]) => repo(o, n),
+        ("PATCH", true, ["repos", o, n, "issues", number]) => repo(o, n) && digits(number),
+        ("POST", true, ["orgs", org, "invitations"]) => login(org),
+        ("DELETE", false, ["orgs", org, "invitations", number]) => login(org) && id(number),
+        ("PUT", true, ["repos", o, n, "collaborators", who]) => repo(o, n) && login(who),
+        ("DELETE", false, ["repos", o, n, "invitations", number]) => repo(o, n) && id(number),
+        _ => false,
+    };
+    ok.then(|| WriteCall { method: m.to_string(), path: path.to_string(), has_body })
 }
 
 fn digits(s: &str) -> bool {
@@ -119,21 +148,21 @@ pub fn stamp(clock: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", secs / 3600, secs % 3600 / 60, secs % 60)
 }
 
-fn tick(st: &mut Value) -> String {
+pub(crate) fn tick(st: &mut Value) -> String {
     let clock = st["clock"].as_i64().unwrap_or(0) + 1;
     st["clock"] = json!(clock);
     stamp(clock)
 }
 
-fn eq_ci(v: &Value, s: &str) -> bool {
+pub(crate) fn eq_ci(v: &Value, s: &str) -> bool {
     v.as_str().is_some_and(|x| x.eq_ignore_ascii_case(s))
 }
 
-fn js(status: u64, v: Value) -> Resp {
+pub(crate) fn js(status: u64, v: Value) -> Resp {
     (status, vec![], v.to_string())
 }
 
-fn msg(status: u64, m: &str) -> Resp {
+pub(crate) fn msg(status: u64, m: &str) -> Resp {
     js(status, json!({"message": m}))
 }
 
@@ -166,7 +195,7 @@ fn pct(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn parse_query(q: &str) -> Query {
+pub(crate) fn parse_query(q: &str) -> Query {
     q.split('&')
         .filter(|p| !p.is_empty())
         .map(|p| {
@@ -176,17 +205,17 @@ fn parse_query(q: &str) -> Query {
         .collect()
 }
 
-fn qget<'a>(q: &'a Query, key: &str) -> Option<&'a str> {
+pub(crate) fn qget<'a>(q: &'a Query, key: &str) -> Option<&'a str> {
     q.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
 
-fn repo_key(st: &Value, o: &str, n: &str) -> Option<String> {
+pub(crate) fn repo_key(st: &Value, o: &str, n: &str) -> Option<String> {
     let want = format!("{o}/{n}");
     st["repos"].as_object()?.keys().find(|k| k.eq_ignore_ascii_case(&want)).cloned()
 }
 
 /// 1 read .. 5 admin; `None` when the repository is private and the caller has no entry.
-fn level(repo: &Value, account: &str) -> Option<usize> {
+pub(crate) fn level(repo: &Value, account: &str) -> Option<usize> {
     match repo["permissions"][account].as_str() {
         Some(p) => Some(ROLES.iter().position(|r| *r == p).map_or(1, |i| i + 1)),
         None => (!repo["private"].as_bool().unwrap_or(false)).then_some(1),
@@ -274,7 +303,7 @@ fn apply_set(st: &mut Value, key: &str, number: i64, set: &Value, create: bool) 
     true
 }
 
-fn paginate(items: Vec<Value>, q: &Query, what: &str, mut headers: Headers) -> Resp {
+pub(crate) fn paginate(items: Vec<Value>, q: &Query, what: &str, mut headers: Headers) -> Resp {
     let num = |k: &str| qget(q, k).and_then(|v| v.parse::<usize>().ok());
     let per = num("per_page").unwrap_or(30).clamp(1, 100);
     let page = num("page").unwrap_or(1).max(1);
@@ -299,11 +328,11 @@ enum Kind {
     Patch(i64),
 }
 
-struct Ctx<'a> {
-    account: &'a str,
-    query: &'a str,
+pub(crate) struct Ctx<'a> {
+    pub(crate) account: &'a str,
+    pub(crate) query: &'a str,
     inm: Option<&'a str>,
-    body: Option<&'a Value>,
+    pub(crate) body: Option<&'a Value>,
 }
 
 fn dispatch(st: &mut Value, key: Option<String>, kind: Kind, c: &Ctx) -> Resp {
@@ -320,8 +349,10 @@ fn dispatch(st: &mut Value, key: Option<String>, kind: Kind, c: &Ctx) -> Resp {
         Kind::Repo => {
             let (owner, name) = key.split_once('/').unwrap_or((&key, ""));
             let private = st["repos"][key.as_str()]["private"].as_bool().unwrap_or(false);
+            let organization = st["orgs"].as_object().is_some_and(|o| o.keys().any(|k| k.eq_ignore_ascii_case(owner)));
+            let owner_type = if organization { "Organization" } else { "User" };
             js(200, json!({
-                "full_name": key, "name": name, "owner": {"login": owner}, "private": private,
+                "full_name": key, "name": name, "owner": {"login": owner, "type": owner_type}, "private": private,
                 "visibility": if private { "private" } else { "public" }, "role_name": ROLES[lvl - 1],
                 "permissions": {"admin": lvl >= 5, "maintain": lvl >= 4, "push": lvl >= 3, "triage": lvl >= 2, "pull": true},
                 "default_branch": "main"
@@ -470,6 +501,15 @@ fn failure(kind: &str, retry: i64) -> Outcome {
             let (s, h, b) = rate_limited(retry);
             Outcome::Resp(s, h, b)
         }
+        "scope" | "http403" | "http422" | "restricted" => {
+            let (s, h, b) = match kind {
+                "scope" => gh_people::scope_missing("gist, read:org, repo"),
+                "http422" => gh_people::already_member(),
+                "restricted" => msg(403, "Although you appear to have the correct authorization credentials, the organization has enabled OAuth App access restrictions."),
+                _ => msg(403, "Must have admin rights."),
+            };
+            Outcome::Resp(s, h, b)
+        }
         _ => {
             let (s, h, b) = msg(500, "Server Error");
             Outcome::Resp(s, h, b)
@@ -489,19 +529,18 @@ fn run(st: &mut Value, c: &Ctx, method: &str, target: &str) -> Option<Outcome> {
     }
     let path = target.split_once('?').map_or(target, |(p, _)| p);
     let seg: Vec<&str> = path.split('/').collect();
-    if seg.len() < 3 || seg[0] != "repos" {
-        return None;
-    }
     let issue_no = |n: &str| if digits(n) { n.parse::<i64>().ok() } else { None };
-    let kind = match (method, &seg[3..]) {
-        ("GET", []) => Kind::Repo,
-        ("GET", ["issues"]) => Kind::List,
-        ("GET", ["issues", n]) => Kind::One(issue_no(n)?),
-        ("GET", ["labels"]) => Kind::Labels,
-        ("GET", ["branches", rest @ ..]) if !rest.is_empty() => Kind::Branch(pct(&rest.join("/"))),
-        ("POST", ["issues"]) => Kind::Create,
-        ("POST", ["labels"]) => Kind::NewLabel,
-        ("PATCH", ["issues", n]) => Kind::Patch(issue_no(n)?),
+    let people = gh_people::owns(st, method, &seg);
+    let kind = match (method, seg.as_slice()) {
+        _ if people => None,
+        ("GET", ["repos", _, _]) => Some(Kind::Repo),
+        ("GET", ["repos", _, _, "issues"]) => Some(Kind::List),
+        ("GET", ["repos", _, _, "issues", n]) => Some(Kind::One(issue_no(n)?)),
+        ("GET", ["repos", _, _, "labels"]) => Some(Kind::Labels),
+        ("GET", ["repos", _, _, "branches", rest @ ..]) if !rest.is_empty() => Some(Kind::Branch(pct(&rest.join("/")))),
+        ("POST", ["repos", _, _, "issues"]) => Some(Kind::Create),
+        ("POST", ["repos", _, _, "labels"]) => Some(Kind::NewLabel),
+        ("PATCH", ["repos", _, _, "issues", n]) => Some(Kind::Patch(issue_no(n)?)),
         _ => return None,
     };
     let mut fault = None;
@@ -517,12 +556,20 @@ fn run(st: &mut Value, c: &Ctx, method: &str, target: &str) -> Option<Outcome> {
             break;
         }
     }
-    if let Some((kind, false)) = &fault {
+    if let Some((kind, false)) = &fault
+        && kind != "slow"
+    {
         return Some(failure(kind, retry));
     }
-    let key = repo_key(st, seg[1], seg[2]);
-    let (status, headers, body) = dispatch(st, key, kind, c);
-    if let Some((kind, _)) = fault {
+    let (status, headers, body) = match kind {
+        Some(kind) => {
+            let key = repo_key(st, seg[1], seg[2]);
+            dispatch(st, key, kind, c)
+        }
+        None => gh_people::answer(st, method, &seg, c),
+    };
+    let slow = fault.as_ref().is_some_and(|(kind, _)| kind == "slow");
+    if let Some((kind, _)) = fault.filter(|_| !slow) {
         return Some(failure(&kind, retry));
     }
     {
@@ -544,7 +591,7 @@ fn run(st: &mut Value, c: &Ctx, method: &str, target: &str) -> Option<Outcome> {
             }
         }
     }
-    Some(Outcome::Resp(status, headers, body))
+    Some(if slow { Outcome::Slow(status, headers, body) } else { Outcome::Resp(status, headers, body) })
 }
 
 /// One stateful call. `None` means the path is not a stateful route: use the scenario.

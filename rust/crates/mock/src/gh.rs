@@ -17,22 +17,35 @@
 //! token when `account` is given; the first match wins. `{TOKEN}` in a body is replaced by
 //! the caller's token, to test that errors never echo it.
 //!
-//! # Stateful issues mode (`FAKE_GH_STATE=<json file>`, see [`gh_state`])
+//! # Stateful mode (`FAKE_GH_STATE=<json file>`, see [`gh_state`])
 //! Other routes still come from the scenario; accounts and tokens too. Every call locks
 //! `<state>.lock`, reads the file, acts and writes it back (temp file + rename). Besides
 //! reads, `api --method GET -i [-H "If-None-Match: <etag>"] <path>`, it accepts only
-//! `api --method POST|PATCH -i -H "Accept: application/vnd.github+json" --input - <path>` (JSON
-//! object on stdin) for `repos/o/n/issues`, `repos/o/n/labels` and `repos/o/n/issues/N`
-//! (PATCH); anything else is refused (exit 2, `"refused": true`, no state change). The log
-//! gets `method`, `path`, `account` and, for writes, `body`. `--dump-state-example` prints a seed:
+//! `api --method POST|PATCH|PUT -i -H "Accept: application/vnd.github+json" --input - <path>`
+//! (JSON object on stdin) for `repos/o/n/issues`, `repos/o/n/labels`, `repos/o/n/issues/N`
+//! (PATCH), `orgs/o/invitations` and `repos/o/n/collaborators/LOGIN` (PUT), and the same shape
+//! without `--input -` for DELETE of `orgs/o/invitations/N` and `repos/o/n/invitations/N`. The
+//! body of an invitation must be `{invitee_id | email, role: direct_member, team_ids: [at most
+//! one]}`, of a collaborator `{permission: pull|triage|push}`. Anything else is refused (exit
+//! 2, `"refused": true`, no state change). The log gets `method`, `path`, `account` and, for
+//! writes, `body`. `--dump-state-example` prints a seed:
 //! ```text
 //! { clock: int (+1 per change; updated_at = 2026-01-01T00:00:00Z + clock s),
 //!   repos: { "o/n": { private, permissions: {login: read|triage|write|maintain|admin},
 //!       labels: [{name,color,description}], issues: [{number,title,body,state,labels:[names],
 //!       assignees:[logins],user:{login},created_at,updated_at,seq,pull_request?}],
-//!       next_number, seq (any issue change; list ETag), branches: [names] } },
+//!       next_number, seq (any issue change; list ETag), branches: [names],
+//!       invitations: [{id, login|null, role, inviter, created_at, expired?}] } },
+//!   orgs?: { "o": { members: {login: admin|member}, teams: [{id,name,slug}],
+//!       plan: {name, seats, filled_seats} | null,
+//!       invitations: [{id, login|null, email|null, role, inviter, created_at, team_ids}] } },
+//!   users?: { login: {id, type?} },  // who exists; an organization has type Organization
+//!   scopes?: { login: "gist, read:org, repo" },  // without admin:org the organization
+//!       // invitations answer 403 with the scope headers; no entry means every scope
+//!   next_invitation: id,
 //!   faults: [{method,path,account?,phase: before|after,kind: unreachable|hang|http500|
-//!       rate_limit,times}],  // first match fires, times-1; "after": the write is applied first
+//!       rate_limit|scope|http403|http422|restricted|slow,times}],  // first match fires,
+//!       // times-1; "after": the write is applied first; "slow": the true answer after 4 s
 //!   hooks: [{method:GET,path,nth,mutate:{repo,number,set:{title?,body?,state?,labels?,
 //!       assignees?}},fired}],  // after the nth matching GET, the issue changes (a race)
 //!   rate_limit?: {remaining, retry_after} }  // at 0 every call answers 403 + Retry-After
@@ -95,6 +108,7 @@ fn heartbeat(file: &str) -> i32 {
 fn reason(status: u64) -> &'static str {
     match status {
         200 => "OK",
+        204 => "No Content",
         301 => "Moved Permanently",
         201 => "Created",
         304 => "Not Modified",
@@ -241,10 +255,10 @@ fn api_allowed(args: &[String]) -> bool {
             .any(|a| matches!(a.as_str(), "-X" | "-f" | "-F" | "--input" | "--paginate"))
 }
 
-fn api(scenario: &Value, args: &[String], body: Option<Value>) -> i32 {
+fn api(scenario: &Value, args: &[String], write: bool, body: Option<Value>) -> i32 {
     // api --method GET -i -H <header> <path>
     let path_arg = args.last().cloned().unwrap_or_default();
-    if body.is_none() && !api_allowed(args) {
+    if !write && !api_allowed(args) {
         eprintln!("fake gh: refused api call");
         return 2;
     }
@@ -261,7 +275,15 @@ fn api(scenario: &Value, args: &[String], body: Option<Value>) -> i32 {
             .filter(|w| w[0] == "-H")
             .find_map(|w| w[1].to_ascii_lowercase().starts_with("if-none-match:").then(|| w[1][14..].trim()));
         match gh_state::handle(&file, account, value_of("--method").unwrap_or("GET"), &path_arg, inm, body.as_ref()) {
-            Some(gh_state::Outcome::Resp(status, headers, text)) => {
+            Some(answer @ (gh_state::Outcome::Resp(..) | gh_state::Outcome::Slow(..))) => {
+                let (status, headers, text) = match answer {
+                    gh_state::Outcome::Slow(status, headers, text) => {
+                        std::thread::sleep(Duration::from_secs(4));
+                        (status, headers, text)
+                    }
+                    gh_state::Outcome::Resp(status, headers, text) => (status, headers, text),
+                    _ => unreachable!(),
+                };
                 let message = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["message"].as_str().map(String::from));
                 return emit(status, &headers, &text, message.as_deref().unwrap_or("error"));
             }
@@ -391,17 +413,18 @@ pub fn main_exit() -> i32 {
         .unwrap_or(Value::Null);
     let strs: Vec<&str> = args.iter().map(String::as_str).collect();
     // A write needs the stateful mode, the exact command shape and a JSON object on stdin.
-    let write = env("FAKE_GH_STATE").is_some() && gh_state::parse_write(&args).is_some();
-    let (body_text, body) = if write { read_body() } else { (None, None) };
+    let call = env("FAKE_GH_STATE").and_then(|_| gh_state::parse_write(&args));
+    let (body_text, body) = if call.as_ref().is_some_and(|c| c.has_body) { read_body() } else { (None, None) };
+    let write = call.as_ref().is_some_and(|c| c.body_ok(body.as_ref()));
     let known = matches!(
         strs.as_slice(),
         ["--version"] | ["auth", "status", ..] | ["auth", "token", ..]
-    ) || (strs.first() == Some(&"api") && (api_allowed(&args) || (write && body.is_some())));
+    ) || (strs.first() == Some(&"api") && (api_allowed(&args) || write));
     let mut extra = json!({});
     if strs.first() == Some(&"api") {
         let method = args.windows(2).find(|w| w[0] == "--method").map(|w| w[1].clone());
         extra = json!({"method": method, "path": args.last(), "account": token_account(&scenario)});
-        if write {
+        if call.is_some() {
             extra["body"] = json!(body_text);
         }
     }
@@ -420,7 +443,7 @@ pub fn main_exit() -> i32 {
         }
         ["auth", "status", ..] => auth_status(&scenario, &args),
         ["auth", "token", ..] => auth_token(&scenario, &args),
-        ["api", ..] => api(&scenario, &args, body),
+        ["api", ..] => api(&scenario, &args, write, body),
         _ => {
             eprintln!("fake gh: refused command");
             2

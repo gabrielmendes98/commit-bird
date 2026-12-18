@@ -13,6 +13,7 @@
 pub mod chat;
 pub mod error;
 pub mod gh;
+mod gh_people;
 pub mod gh_state;
 pub mod log;
 pub mod replies;

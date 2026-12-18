@@ -1,6 +1,6 @@
 //! What can go wrong with the GitHub CLI, said for people. No value here ever holds a
-//! token or an Authorization header: the one free-text field (`Restricted::message`)
-//! passes through [`redact`].
+//! token or an Authorization header: the free-text fields (`Restricted::message` and
+//! `Refused::message`) pass through [`redact`].
 
 use std::fmt;
 
@@ -14,6 +14,11 @@ pub enum GhError {
     Restricted { message: String },
     /// The account cannot see it (HTTP 403 without a restriction, or 404).
     NoAccess,
+    /// HTTP 403 or 404 where GitHub's headers say that the sign-in lacks `admin:org`.
+    MissingScope,
+    /// GitHub understood the request and said no (HTTP 422 and the other 4xx): an answer, so
+    /// nothing was changed.
+    Refused { message: String },
     RateLimited { seconds: u64 },
     Unreachable,
     Unreadable,
@@ -23,7 +28,8 @@ pub enum GhError {
 
 impl GhError {
     /// For a write: GitHub gave no answer, so the change may have reached it. An answer that
-    /// refused (no access, rate limit, a restriction, an expired sign-in) means it did not.
+    /// refused (no access, a missing scope, 422, rate limit, a restriction, an expired sign-in)
+    /// means it did not.
     pub fn write_unknown(&self) -> bool {
         matches!(self, Self::Unreachable | Self::Unreadable | Self::TimedOut | Self::Cancelled)
     }
@@ -48,6 +54,14 @@ impl GhError {
             ),
             Self::NoAccess => {
                 "This account cannot see that. Check the name and your access.".into()
+            }
+            Self::MissingScope => {
+                "The gh login of this account does not have the admin:org scope that GitHub asks for here.".into()
+            }
+            Self::Refused { message } if message.is_empty() => "GitHub refused this.".into(),
+            Self::Refused { message } => {
+                let dot = if message.ends_with(['.', '!', '?']) { "" } else { "." };
+                format!("GitHub refused this: {message}{dot}")
             }
             Self::RateLimited { seconds } => {
                 format!("GitHub asks to slow down. Try again in {seconds} seconds.")
@@ -128,16 +142,25 @@ mod tests {
             GhError::Restricted { message: "SSO is required.".into() },
             GhError::Restricted { message: String::new() },
             GhError::NoAccess,
+            GhError::MissingScope,
+            GhError::Refused { message: "Validation Failed".into() },
+            GhError::Refused { message: "Already a member.".into() },
+            GhError::Refused { message: String::new() },
             GhError::RateLimited { seconds: 42 },
             GhError::Unreachable,
             GhError::Unreadable,
             GhError::TimedOut,
             GhError::Cancelled,
         ];
+        // Only an answer that never came leaves a write in doubt.
+        let unknown: Vec<&GhError> = all.iter().filter(|e| e.write_unknown()).collect();
+        assert_eq!(unknown, [&GhError::Unreachable, &GhError::Unreadable, &GhError::TimedOut, &GhError::Cancelled]);
         for error in &all {
             let text = error.to_string();
             assert!(text.len() < 200 && text.ends_with('.') && !text.contains('\n'), "{text}");
         }
+        assert_eq!(GhError::Refused { message: "Validation Failed".into() }.to_string(), "GitHub refused this: Validation Failed.");
+        assert!(GhError::MissingScope.to_string().contains("admin:org"));
         assert!(GhError::NotInstalled.to_string().contains("cli.github.com"));
         assert!(GhError::NotSignedIn.to_string().contains("gh auth login"));
         assert!(GhError::Expired.to_string().contains("gh auth login"));

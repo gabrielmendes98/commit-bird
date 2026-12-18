@@ -310,7 +310,7 @@ fn cancelling_stops_a_running_call() {
 #[test]
 fn only_reads_of_allowed_paths_reach_the_program() {
     let fake = Fake::standard();
-    for bad in ["users/alice", "graphql", "../user", "user/../x", "https://evil.com/user", "-user", "repos", "user?x=1", ""] {
+    for bad in ["users", "users/alice/repos", "users/-alice", "users/a.b", "graphql", "../user", "user/../x", "https://evil.com/user", "-user", "repos", "user?x=1", ""] {
         assert!(fake.get("alice", bad).is_err(), "{bad:?}");
     }
     assert!(fake.gh.get("alice", "user", &[("a b", "1")], &Cancel::new()).is_err());

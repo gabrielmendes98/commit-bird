@@ -1,11 +1,13 @@
-//! Reading GitHub through the user's own GitHub CLI (`gh`), read only.
+//! Reading GitHub through the user's own GitHub CLI (`gh`), and the few writes a person asks
+//! for in the app.
 //!
-//! Rules (see `docs/WORKBENCH.md`, "Step 2, part A"):
+//! Rules (see `docs/WORKBENCH.md`, "Step 2, part A", "Step 3" and "Step 4"):
 //! - `proc::run` is the only code that starts a process, and it takes a [`proc::Command`]:
-//!   `--version`, `auth status`, `auth token --user <login>`, `api --method GET` and three
-//!   writes ([`Write`]: create an issue, update an issue, create a label, each of one
-//!   validated repository, the JSON body on stdin). There is no way to pass another verb, so
-//!   nothing here can switch, refresh, log in, log out, delete or comment.
+//!   `--version`, `auth status`, `auth token --user <login>`, `api --method GET` and seven
+//!   writes ([`Write`]: create an issue, update an issue, create a label, send and cancel an
+//!   invitation to an organization or a repository), each of validated values, the JSON body
+//!   on stdin. There is no way to pass another verb, so nothing here can switch, refresh, log
+//!   in, log out, comment, remove a person, or change the role or the teams of one.
 //! - Every call is an argument vector (no shell), has no console window, no stdin, a timeout
 //!   that ends the process and its children, an output limit and can be cancelled.
 //! - A token lives in a [`Token`], reaches only the child's environment, is never printed
@@ -25,7 +27,7 @@ use serde_json::Value;
 pub use error::{GhError, redact};
 pub use proc::{CREATE_NO_WINDOW, Cancel};
 pub use proc::Write;
-pub use validate::{ApiPath, Etag, Login, Repo};
+pub use validate::{ApiPath, Email, Etag, Login, Org, Repo};
 
 use proc::{Command, Limits, RunError};
 
@@ -273,7 +275,8 @@ impl Gh {
             if let Some(error) = parse::error_for(&http, token.expose()) {
                 return Err(error);
             }
-            let json: Value = serde_json::from_str(http.body.trim()).map_err(|_| GhError::Unreadable)?;
+            // A read is only empty on 204; an empty list is `[]`, never nothing.
+            let json = body_of(&http, http.status == 204)?;
             // A next link that cannot be followed ends the list as incomplete, never as complete.
             let link = http.header("link").and_then(parse::next_link).map(ApiPath::next_page);
             match response.as_mut() {
@@ -313,7 +316,7 @@ impl Gh {
         }
         response.ok_or(GhError::Unreadable)
     }
-    /// One of the three writes, as `account`. The body is built here from typed fields and
+    /// One of the writes, as `account`. The body is built here from typed fields and
     /// goes to the CLI on stdin. An error that is not an answer of GitHub (`TimedOut`,
     /// `Unreachable`, `Unreadable`, `Cancelled`) means the write may or may not have happened:
     /// see [`GhError::write_unknown`]. Nothing here retries.
@@ -329,8 +332,17 @@ impl Gh {
         if let Some(error) = parse::error_for(&http, token.expose()) {
             return Err(error);
         }
-        let json: Value = serde_json::from_str(http.body.trim()).map_err(|_| GhError::Unreadable)?;
+        let json = body_of(&http, true)?;
         Ok(Response { status: http.status, etag: http.header("etag").map(str::to_string), json, pages: 1, truncated: false })
+    }
+}
+
+/// The JSON of a success. Where it `may_be_empty` (a write, or a read answered with 204) a
+/// success without a body is `Null`, not an answer that could not be read.
+fn body_of(http: &parse::Http, may_be_empty: bool) -> Result<Value, GhError> {
+    match http.body.trim() {
+        "" if may_be_empty => Ok(Value::Null),
+        text => serde_json::from_str(text).map_err(|_| GhError::Unreadable),
     }
 }
 
@@ -361,12 +373,42 @@ pub struct LabelFields {
     pub description: String,
 }
 
+/// Who an organization invitation is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Invitee {
+    /// The id GitHub gave for a login.
+    Id(u64),
+    Email(String),
+}
+
+/// What an invited collaborator may do. Nothing above Write can be given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
+    Read,
+    Triage,
+    Write,
+}
+
+/// The role of every organization invitation. There is no way to send another one.
+const INVITED_AS: &str = "direct_member";
+
 /// A write, with the repository as `owner/name` (checked when it is built).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WriteRequest {
     CreateIssue { repo: String, fields: IssueFields },
     UpdateIssue { repo: String, number: u64, fields: IssueFields },
     CreateLabel { repo: String, label: LabelFields },
+    /// Invites a person to an organization as a member, with at most one team.
+    InviteToOrganization { org: String, invitee: Invitee, team: Option<u64> },
+    CancelOrganizationInvitation { org: String, id: u64 },
+    /// Invites a login to a repository. On someone who already has access this would change
+    /// their permission: the caller checks that first.
+    InviteToRepository { repo: String, login: String, permission: Permission },
+    CancelRepositoryInvitation { repo: String, id: u64 },
+}
+
+fn id(number: u64) -> Result<std::num::NonZeroU64, GhError> {
+    std::num::NonZeroU64::new(number).ok_or(GhError::NoAccess)
 }
 
 impl IssueFields {
@@ -412,8 +454,33 @@ impl WriteRequest {
                 }
                 (Write::CreateLabel { repo: Repo::new(repo)? }, serde_json::json!({"name": label.name, "color": label.color, "description": label.description}))
             }
+            Self::InviteToOrganization { org, invitee, team } => {
+                let mut json = match invitee {
+                    Invitee::Id(number) => serde_json::json!({"invitee_id": id(*number)?.get()}),
+                    Invitee::Email(text) => serde_json::json!({"email": Email::new(text)?.as_str()}),
+                };
+                let teams = team.map(|t| id(t).map(|t| t.get())).transpose()?;
+                json["role"] = Value::from(INVITED_AS);
+                json["team_ids"] = Value::from(teams.into_iter().collect::<Vec<u64>>());
+                (Write::InviteToOrg { org: Org::new(org)? }, json)
+            }
+            Self::CancelOrganizationInvitation { org, id: number } => (Write::CancelOrgInvitation { org: Org::new(org)?, id: id(*number)? }, Value::Null),
+            Self::InviteToRepository { repo, login, permission } => {
+                let login = Login::new(login).map_err(|_| GhError::NoAccess)?;
+                let word = match permission {
+                    Permission::Read => "pull",
+                    Permission::Triage => "triage",
+                    Permission::Write => "push",
+                };
+                (Write::InviteToRepo { repo: Repo::new(repo)?, login }, serde_json::json!({"permission": word}))
+            }
+            Self::CancelRepositoryInvitation { repo, id: number } => (Write::CancelRepoInvitation { repo: Repo::new(repo)?, id: id(*number)? }, Value::Null),
         };
-        let body = serde_json::to_vec(&json).map_err(|_| GhError::Unreadable)?;
+        // Only a write that has a body sends one.
+        let body = match &json {
+            Value::Null => Vec::new(),
+            json => serde_json::to_vec(json).map_err(|_| GhError::Unreadable)?,
+        };
         if body.len() > proc::BODY_MAX {
             return Err(GhError::Unreadable);
         }
@@ -471,6 +538,57 @@ mod tests {
     #[test]
     fn the_window_flag_is_create_no_window() {
         assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
+    }
+
+    /// The bodies of the people writes: the fields are fixed, and nothing above a member of an
+    /// organization or Write on a repository can be expressed.
+    #[test]
+    fn the_exact_bodies_of_the_people_writes() {
+        let built = |request: WriteRequest| {
+            let (write, body) = request.build().unwrap();
+            (Command::Write { write, body: body.clone() }.args().pop().unwrap(), String::from_utf8(body).unwrap())
+        };
+        let parsed = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+        let (path, body) = built(WriteRequest::InviteToOrganization { org: "acme-tools".into(), invitee: Invitee::Id(104), team: Some(7) });
+        assert_eq!((path.as_str(), parsed(&body)), ("orgs/acme-tools/invitations", serde_json::json!({"invitee_id": 104, "role": "direct_member", "team_ids": [7]})));
+        let (_, body) = built(WriteRequest::InviteToOrganization { org: "acme-tools".into(), invitee: Invitee::Email("eve@example.com".into()), team: None });
+        assert_eq!(parsed(&body), serde_json::json!({"email": "eve@example.com", "role": "direct_member", "team_ids": []}));
+        for (permission, word) in [(Permission::Read, "pull"), (Permission::Triage, "triage"), (Permission::Write, "push")] {
+            let (path, body) = built(WriteRequest::InviteToRepository { repo: "acme/board".into(), login: "dave".into(), permission });
+            assert_eq!((path.as_str(), parsed(&body)), ("repos/acme/board/collaborators/dave", serde_json::json!({"permission": word})));
+        }
+        assert_eq!(built(WriteRequest::CancelOrganizationInvitation { org: "acme-tools".into(), id: 9 }), ("orgs/acme-tools/invitations/9".into(), String::new()));
+        assert_eq!(built(WriteRequest::CancelRepositoryInvitation { repo: "acme/board".into(), id: 9 }), ("repos/acme/board/invitations/9".into(), String::new()));
+        // Nothing that is not valid is built, so no process starts for it.
+        let org = |org: &str, invitee: Invitee, team| WriteRequest::InviteToOrganization { org: org.into(), invitee, team };
+        for bad in [
+            org("acme/../x", Invitee::Id(1), None),
+            org("", Invitee::Id(1), None),
+            org("acme", Invitee::Id(0), None),
+            org("acme", Invitee::Id(1), Some(0)),
+            org("acme", Invitee::Email("not an address".into()), None),
+            WriteRequest::CancelOrganizationInvitation { org: "acme".into(), id: 0 },
+            WriteRequest::CancelOrganizationInvitation { org: "acme/memberships".into(), id: 1 },
+            WriteRequest::InviteToRepository { repo: "acme".into(), login: "dave".into(), permission: Permission::Read },
+            WriteRequest::InviteToRepository { repo: "acme/board".into(), login: "a/b".into(), permission: Permission::Read },
+            WriteRequest::InviteToRepository { repo: "acme/board".into(), login: "..".into(), permission: Permission::Read },
+            WriteRequest::InviteToRepository { repo: "acme/board".into(), login: String::new(), permission: Permission::Read },
+            WriteRequest::CancelRepositoryInvitation { repo: "acme/board".into(), id: 0 },
+            WriteRequest::CancelRepositoryInvitation { repo: "acme/board/collaborators".into(), id: 1 },
+        ] {
+            assert_eq!(bad.build().unwrap_err(), GhError::NoAccess, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_success_without_a_body_is_a_success() {
+        let http = |body: &str| parse::Http { status: 204, headers: Vec::new(), body: body.into() };
+        assert_eq!(body_of(&http(""), true), Ok(Value::Null));
+        assert_eq!(body_of(&http("\r\n"), true), Ok(Value::Null));
+        // An empty list is `[]`: nothing at all is not a list that was read.
+        assert_eq!(body_of(&http(""), false), Err(GhError::Unreadable));
+        assert_eq!(body_of(&http("{\"a\":1}"), false), Ok(serde_json::json!({"a": 1})));
+        assert_eq!(body_of(&http("{no"), true), Err(GhError::Unreadable));
     }
 
     /// The structural guard: no code of the app and its libraries starts a process except
@@ -533,17 +651,53 @@ mod tests {
         let proc = code_of(&std::fs::read_to_string(src.join("gh").join("proc.rs")).unwrap());
         assert_eq!(proc.matches("process::Command::new(").count(), 1);
         assert_eq!(proc.matches(".spawn()").count(), 1);
-        // No verb that changes an account, no other method, no delete, no comment, no form field.
-        for word in ["\"switch\"", "\"refresh\"", "\"login\"", "\"logout\"", "\"setup-git\"", "\"PUT\"", "\"DELETE\"", "\"-f\"", "\"-F\"", "\"-X\"", "--paginate", "comments", "reactions"] {
+        // No verb that changes an account, no comment, no form field, and no word of the paths
+        // that could change a member, a role, a team or the owners of something.
+        for word in [
+            "\"switch\"", "\"refresh\"", "\"login\"", "\"logout\"", "\"setup-git\"", "\"-f\"", "\"-F\"", "\"-X\"", "--paginate", "comments", "reactions", "memberships", "members", "teams", "outside_collaborators",
+            "admin", "maintain", "billing", "owners", "transfer", "graphql",
+        ] {
             assert!(!proc.contains(word), "proc.rs spells {word}");
         }
-        // The writes: exactly one POST spelling (create issue, create label), one PATCH (update
-        // issue), the body only from stdin, and the three paths.
-        assert_eq!(proc.matches("\"POST\"").count(), 1);
-        assert_eq!(proc.matches("\"PATCH\"").count(), 1);
+        // The writes: exactly one spelling of each method (POST: create issue, create label,
+        // invite; PATCH: update issue; PUT: the repository invitation; DELETE: the two
+        // invitations), the body only from stdin, and the seven paths.
+        for method in ["\"POST\"", "\"PATCH\"", "\"PUT\"", "\"DELETE\""] {
+            assert_eq!(proc.matches(method).count(), 1, "{method}");
+        }
         assert_eq!(proc.matches("\"--input\"").count(), 1);
-        assert_eq!(proc.matches("repos/{}/").count(), 3);
+        assert_eq!(proc.matches("format!(\"repos/{}/").count(), 5);
+        assert_eq!(proc.matches("format!(\"orgs/{}/").count(), 2);
+        assert_eq!(proc.matches("repos/").count() + proc.matches("orgs/").count(), 7);
         assert_eq!(proc.matches("/issues\"").count() + proc.matches("/issues/{number}\"").count() + proc.matches("/labels\"").count(), 3);
+        assert_eq!((proc.matches("/collaborators/{}\"").count(), proc.matches("collaborators").count()), (1, 1));
+        assert_eq!((proc.matches("/invitations\"").count(), proc.matches("/invitations/{id}\"").count(), proc.matches("invitations").count()), (1, 2, 3));
+        // DELETE is only the method of the two cancelled invitations, which hold a number.
+        assert!(proc.contains("Self::CancelOrgInvitation { .. } | Self::CancelRepoInvitation { .. } => \"DELETE\""));
+        assert!(proc.contains("CancelOrgInvitation { org: Org, id: NonZeroU64 }") && proc.contains("CancelRepoInvitation { repo: Repo, id: NonZeroU64 }"));
+        assert!(proc.contains("Self::InviteToRepo { .. } => \"PUT\""));
+        // The bodies: one role, three permissions, and no word for anything above them.
+        let module = code_of(&std::fs::read_to_string(src.join("gh").join("mod.rs")).unwrap());
+        assert_eq!(module.matches("\"direct_member\"").count(), 1);
+        assert_eq!((module.matches("json[\"role\"]").count(), module.matches("\"role\"").count(), module.matches("INVITED_AS").count()), (1, 1, 2));
+        assert_eq!(module.matches("\"permission\"").count(), 1);
+        for word in ["\"pull\"", "\"triage\"", "\"push\""] {
+            assert_eq!(module.matches(word).count(), 1, "{word}");
+        }
+        for word in ["\"admin\"", "\"maintain\"", "\"billing_manager\"", "\"reinstate\"", "\"owner\"", "memberships"] {
+            assert!(!module.contains(word), "mod.rs spells {word}");
+        }
+        // The people writes are built in one file of the app and nowhere else.
+        let builders: Vec<String> = files
+            .iter()
+            .filter(|file| {
+                let code = code_of(&std::fs::read_to_string(file).unwrap());
+                ["InviteToOrganization {", "InviteToRepository {", "CancelOrganizationInvitation {", "CancelRepositoryInvitation {"].iter().any(|word| code.contains(word))
+            })
+            .map(|file| file.strip_prefix(&crates).unwrap().to_string_lossy().replace('\\', "/").trim_start_matches("./").to_string())
+            .filter(|name| name != "platform/src/gh/mod.rs")
+            .collect();
+        assert_eq!(builders, ["app/src/people.rs"], "files that build a people write");
         // The read method is fixed to GET.
         assert!(proc.contains("\"--method\",
                     \"GET\""));

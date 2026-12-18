@@ -6,6 +6,7 @@ mod automation;
 mod controller;
 mod github;
 mod model;
+mod people;
 mod services;
 mod shortcuts;
 mod shots;

@@ -1,4 +1,5 @@
-//! The GitHub side of the workbench (`docs/WORKBENCH.md`, step 2 part B). Read only: it uses
+//! The GitHub side of the workbench (`docs/WORKBENCH.md`, step 2 part B). This file only reads
+//! (the writes are in `workbench/shared.rs` and `people.rs`): it uses
 //! the `gh` login of the person and stores no token. Every call here runs on the
 //! workbench's own runtime, only after the person asked for it, and can be cancelled.
 //!
@@ -31,7 +32,7 @@ pub fn locate_here() -> Option<PathBuf> {
 }
 
 /// `text` as one line of plain text of at most `max` characters.
-fn bounded_to(text: &str, max: usize) -> String {
+pub(crate) fn bounded_to(text: &str, max: usize) -> String {
     let one: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let one = one.split_whitespace().collect::<Vec<_>>().join(" ");
     if one.chars().count() <= max { one } else { format!("{}…", one.chars().take(max.saturating_sub(1)).collect::<String>().trim_end()) }
@@ -115,6 +116,12 @@ pub enum Work {
     Write,
     /// The read of a board repository before a publish.
     Check,
+    /// Reading the people of a place.
+    People,
+    /// The reads before the confirm panel of an invitation.
+    PeopleCheck,
+    /// An invitation the person confirmed, or a cancelled one.
+    Invite,
 }
 
 impl Work {
@@ -127,6 +134,9 @@ impl Work {
             Self::Board => "board",
             Self::Write => "write",
             Self::Check => "check",
+            Self::People => "people",
+            Self::PeopleCheck => "peopleCheck",
+            Self::Invite => "invite",
         }
     }
 }
@@ -142,6 +152,8 @@ pub enum Spot {
     Board,
     /// The same for the periodic read: shown in the toolbar, never as a message.
     BoardAuto,
+    /// The People section of Settings.
+    People,
 }
 
 impl Spot {
@@ -152,6 +164,7 @@ impl Spot {
             Self::Repositories => "repositories",
             Self::Refresh => "refresh",
             Self::Board | Self::BoardAuto => "board",
+            Self::People => "people",
         }
     }
 }

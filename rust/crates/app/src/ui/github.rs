@@ -1,6 +1,7 @@
 //! Workspaces and GitHub in the pages: the switcher on Board and Projects, "Add workspace",
 //! the GitHub section of Settings, "Add from GitHub", and the workspace of a saved meeting.
-//! Everything GitHub says is shown as plain text. Nothing here writes to GitHub.
+//! Everything GitHub says is shown as plain text. Nothing here writes to GitHub (the People
+//! section is `ui::people`).
 use std::collections::BTreeSet;
 
 use copilot_core::workbench::{Repository, Workspace, WorkspaceKind};
@@ -152,11 +153,11 @@ fn inline_error(state: &AppState, spot: Spot) -> Option<Div> {
     state.workbench.github.errors.get(&spot).map(|text| div().mt(px(10.)).text_size(px(12.)).line_height(relative(1.5)).text_color(t::danger_text()).child(text.clone()))
 }
 
-fn blocked(state: &AppState) -> bool {
+pub(crate) fn blocked(state: &AppState) -> bool {
     state.workbench.github.work.is_some() || state.focus_active()
 }
 
-fn tag(text: &str) -> Div {
+pub(crate) fn tag(text: &str) -> Div {
     div().flex_none().text_size(px(11.)).border_1().border_color(t::secondary_border()).bg(t::count_bg()).text_color(t::count_text()).rounded(px(6.)).px(px(7.)).py(px(3.)).child(text.to_string())
 }
 
@@ -235,7 +236,7 @@ fn add_panel(view: &WorkspaceView, state: &AppState) -> Option<Div> {
         kit::settings_card()
             .mt(px(18.))
             .mb(px(0.))
-            .child(kit::settings_heading_tight("Add workspace", Some("Choose where projects and tickets live. Meeting Copilot reads your GitHub accounts from the GitHub CLI. It never signs you in, switches accounts or changes anything on GitHub.")))
+            .child(kit::settings_heading_tight("Add workspace", Some("Choose where projects and tickets live. Meeting Copilot reads your GitHub accounts from the GitHub CLI. Adding one never signs you in, switches accounts or changes anything on GitHub.")))
             .when(panel.accounts.len() > 1, |d| d.child(kit::field("GitHub account", fields::select_el(&view.github.add_account)).w(px(300.)).mb(px(8.))))
             .when(!panel.account.is_empty() && panel.accounts.len() == 1, |d| d.child(div().mb(px(4.)).text_size(px(12.)).text_color(t::secondary_text()).child(format!("Account: {}", panel.account))))
             .when(panel.loading, |d| d.child(div().text_size(px(12.)).text_color(t::muted()).child("Reading from GitHub…")))
@@ -281,7 +282,7 @@ pub fn settings_section(view: &WorkspaceView, state: &AppState) -> Div {
     kit::settings_card()
         .child(kit::settings_heading(
             "GitHub",
-            Some("Meeting Copilot only reads from GitHub, using your gh login, and stores no token. The only thing kept is the login of each workspace you use."),
+            Some("Meeting Copilot uses your gh login and stores no token. It reads when you ask, and changes something on GitHub only when you press a button that says so. The only thing kept is the login of each workspace you use."),
         ))
         .child(
             div()

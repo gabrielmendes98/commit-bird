@@ -23,6 +23,7 @@ pub use shared::SharedState;
 use crate::controller::{Action, Store, StoreEvent};
 use crate::github::{self, GithubState, RepoRow, Work};
 use crate::model::{AppState, Page};
+use crate::people::PeopleState;
 use crate::shortcuts;
 
 /// The name the Meeting focus shortcut is registered under. It is not one of
@@ -108,6 +109,23 @@ pub enum WorkbenchAction {
     RemoveHidden,
     /// Copies the link of the issue; no browser is started.
     CopyIssueLink(String),
+    // ---- people and invitations (the People section of Settings) ----
+    /// "Load people" or Refresh: reads the people of the active workspace.
+    LoadPeople,
+    /// The repository whose people are shown, in the workspace of an owner. Reads nothing.
+    ChoosePeopleRepository(String),
+    /// The Invite button: checks what was typed (reads only), then opens the confirm panel.
+    OpenInvite { who: String, team: Option<u64>, permission: copilot_platform::gh::Permission },
+    InviteUnderstood(bool),
+    /// Closes the confirm panel. Nothing was sent.
+    InviteCancel,
+    /// The confirm button of the panel: sends the invitation that was checked.
+    InviteConfirm,
+    /// Opens the confirm of a pending invitation, by its id.
+    OpenCancelInvitation(u64),
+    /// Closes that confirm. Nothing was sent.
+    KeepInvitation,
+    CancelInvitationConfirm,
 }
 
 /// The action of a registered shortcut that is not one of `SHORTCUT_KEYS`.
@@ -172,6 +190,7 @@ pub struct WorkbenchState {
     pub meeting_workspaces: Arc<BTreeMap<String, String>>,
     pub github: GithubState,
     pub shared: SharedState,
+    pub people: PeopleState,
     /// Repository id to "its folder is on this PC"; missing while that is being checked.
     pub ready: Arc<BTreeMap<String, bool>>,
     pub filter: Filter,
@@ -518,8 +537,12 @@ impl WorkbenchServices {
             state.filter = Filter::All;
             state.github.list = None;
             state.github.board.clear();
+            // Another workspace has other people and another account: nothing is kept.
+            state.people = PeopleState::default();
+            state.github.errors.remove(&github::Spot::People);
         }
         state.active_workspace = active;
+        people::prune(state);
         state.github.program = self.gh_program.is_some();
         if state.github.list.as_ref().is_some_and(|l| state.project(&l.project).is_none()) {
             state.github.list = None;
@@ -921,6 +944,7 @@ impl Store {
             _ if self.services.is_none() || self.workbench.is_none() => self.notify_user("This action is not available in preview mode.", true, cx),
             WorkbenchAction::CreateTickets { meeting, project, again } => self.create_tickets(&meeting, project.as_deref(), again, cx),
             action if action.is_sharing(&self.state.workbench) => self.shared_action(action, cx),
+            action if action.is_people() => self.people_action(action, cx),
             WorkbenchAction::GhConnect => self.gh_connect(cx),
             WorkbenchAction::OpenAddWorkspace { account } => self.gh_open_add(account, cx),
             WorkbenchAction::CloseAddWorkspace => {
@@ -1043,7 +1067,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         .detach();
     }
 
-    // ---------- GitHub (read only, only after the person asked) ----------
+    // ---------- GitHub (only after the person asked) ----------
 
     /// Stops the running call of the GitHub CLI, if any.
     fn cancel_github(&mut self) {
@@ -1133,7 +1157,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
             github::Spot::Settings => g.connection = if stopped { github::Connection::Unchecked } else { github::Connection::Problem(error.clone()) },
             github::Spot::AddWorkspace => g.add.iter_mut().for_each(|panel| panel.loading = false),
             github::Spot::Repositories => g.list.iter_mut().for_each(|panel| panel.loading = false),
-            github::Spot::Refresh | github::Spot::Board | github::Spot::BoardAuto => {}
+            github::Spot::Refresh | github::Spot::Board | github::Spot::BoardAuto | github::Spot::People => {}
         }
         if stopped {
             return self.workbench_message(Message::info("The GitHub request was stopped."), cx);
@@ -1390,6 +1414,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     }
 }
 
+pub mod people;
 pub mod shared;
 
 #[cfg(test)]

@@ -118,7 +118,7 @@ pub fn toolbar(view: &WorkspaceView, state: &AppState) -> Option<Div> {
 }
 
 /// One tick box with its label.
-fn tick(id: impl Into<ElementId>, on: bool, label: impl Into<SharedString>, click: kit::Click) -> Stateful<Div> {
+pub(crate) fn tick(id: impl Into<ElementId>, on: bool, label: impl Into<SharedString>, click: kit::Click) -> Stateful<Div> {
     div().id(id).flex().items_center().gap(px(8.)).cursor_pointer().on_click(click).child(kit::checkbox_square(on, 14.)).child(div().text_size(px(12.)).child(label.into()))
 }
 

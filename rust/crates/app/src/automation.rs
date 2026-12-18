@@ -70,6 +70,13 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             }
             return;
         }
+        // type-invite <text>: what a person would type in the invite form
+        "type-invite" => {
+            if let Some((handle, view, _)) = cx.global::<AppWindows>().workspace.clone() {
+                let _ = handle.update(cx, |_, window, cx| view.update(cx, |v, cx| v.people.type_who(arg, window, cx)));
+            }
+            return;
+        }
         // scroll-main <pixels>: the page of the workspace, scrolled down by that much
         "scroll-main" => {
             if let Some((handle, view, _)) = cx.global::<AppWindows>().workspace.clone() {
@@ -252,6 +259,32 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
         }
         "remove-hidden" => WorkbenchAction::RemoveHidden,
         "copy-link" => WorkbenchAction::CopyIssueLink(by_number(w, &arg)?.id.clone()),
+        // ---- people and invitations (the active workspace) ----
+        "load-people" => WorkbenchAction::LoadPeople,
+        // people-repository <owner/name>: of the projects of an owner's workspace
+        "people-repository" => WorkbenchAction::ChoosePeopleRepository(arg),
+        // invite <login or e-mail>[;team=<name>][;permission=read|triage|write]: checks, then opens the confirm panel
+        "invite" => {
+            let mut parts = arg.split(';');
+            let who = parts.next().unwrap_or("").to_string();
+            let rest: Vec<(&str, &str)> = parts.filter_map(|part| part.split_once('=')).collect();
+            let value = |key: &str| rest.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
+            let teams = || w.people.people.iter().flat_map(|p| p.teams.iter()).flat_map(|t| t.rows.iter());
+            // A team that is not in the list is asked for by an id that is not one.
+            let team = value("team").map(|name| teams().find(|t| t.name == name).map_or(u64::MAX, |t| t.id));
+            let permission = value("permission").map_or(Some(copilot_platform::gh::Permission::Read), crate::people::permission_named)?;
+            WorkbenchAction::OpenInvite { who, team, permission }
+        }
+        "invite-understood" => WorkbenchAction::InviteUnderstood(arg != "off"),
+        "invite-cancel" => WorkbenchAction::InviteCancel,
+        "invite-confirm" => WorkbenchAction::InviteConfirm,
+        // cancel-invitation <login, e-mail or id>: opens its confirm
+        "cancel-invitation" => {
+            let id = w.people.people.as_ref()?.pending.as_ref()?.as_ref().ok()?.rows.iter().find(|i| i.who.text().eq_ignore_ascii_case(&arg)).map(|i| i.id).or(arg.parse().ok())?;
+            WorkbenchAction::OpenCancelInvitation(id)
+        }
+        "cancel-invitation-keep" => WorkbenchAction::KeepInvitation,
+        "cancel-invitation-confirm" => WorkbenchAction::CancelInvitationConfirm,
         _ => return None,
     })
 }
@@ -291,6 +324,43 @@ fn shared_json(w: &WorkbenchState) -> serde_json::Value {
             })
         }).collect::<Vec<_>>(),
         "localDrafts": w.all_tickets.iter().filter(|t| !t.is_shared()).map(|t| serde_json::json!({"number": t.number, "where": crate::ui::shared::where_text(t)})).collect::<Vec<_>>(),
+    })
+}
+
+/// The People section as it is shown. It never holds a token.
+fn people_json(w: &WorkbenchState) -> serde_json::Value {
+    use crate::people as p;
+    let s = &w.people;
+    let here = p::place(w);
+    let read = s.people.as_ref().filter(|r| here.as_ref().is_some_and(|(place, account)| r.place == *place && r.account == *account));
+    let pending_problem = read.and_then(|r| r.pending.as_ref().and_then(|x| x.as_ref().err()).map(|e| p::invitation_note(&r.place, &r.account, e)));
+    let scope = s.note.as_ref().is_some_and(|n| n.scope) || pending_problem.as_ref().is_some_and(|n| n.scope);
+    serde_json::json!({
+        "place": here.as_ref().map(|(place, _)| place.name().to_string()),
+        "account": here.as_ref().map(|(_, account)| account.clone()),
+        "personalLine": w.is_personal().then_some(p::PERSONAL_TEXT),
+        "repository": s.repository,
+        "repositories": p::repositories(w),
+        "loaded": read.is_some(),
+        "stale": s.stale,
+        "mayInvite": read.is_some_and(|r| r.may_invite),
+        "only": read.and_then(p::only_text),
+        "members": read.and_then(|r| r.people.as_ref().ok()).map(|r| r.rows.iter().map(|m| serde_json::json!({"login": m.login, "role": m.role})).collect::<Vec<_>>()),
+        "membersError": read.and_then(|r| r.people.as_ref().err()).map(crate::github::error_text),
+        "more": read.and_then(|r| r.people.as_ref().ok()).and_then(|r| p::more_text(r, if here.as_ref().is_some_and(|(x, _)| x.is_organization()) { "members" } else { "collaborators" })),
+        "pending": read.and_then(|r| r.pending.as_ref()).and_then(|x| x.as_ref().ok()).map(|r| r.rows.iter().map(|i| serde_json::json!({"id": i.id, "who": i.who.text(), "line": p::pending_line(i)})).collect::<Vec<_>>()),
+        "pendingError": pending_problem.map(|n| n.text),
+        "teams": read.and_then(|r| r.teams.as_ref().ok()).map(|t| t.rows.iter().map(|t| t.name.clone()).collect::<Vec<_>>()),
+        "error": w.github.errors.get(&crate::github::Spot::People),
+        "note": s.note.as_ref().map(|n| serde_json::json!({"text": n.text, "error": n.error})),
+        "command": scope.then_some(p::SCOPE_COMMAND),
+        "confirm": s.dialog.as_ref().map(|d| serde_json::json!({
+            "rows": p::confirm_rows(&d.ready).into_iter().map(|(label, value)| (label.to_string(), value)).collect::<std::collections::BTreeMap<_, _>>(),
+            "notes": p::confirm_notes(&d.ready),
+            "tick": p::TICK_TEXT,
+            "understood": d.understood,
+        })),
+        "cancel": s.cancel.as_ref().map(p::cancel_text),
     })
 }
 
@@ -377,6 +447,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "meetingWorkspaces": &*w.meeting_workspaces,
         "github": github_json(w),
         "shared": shared_json(w),
+        "people": people_json(w),
         "workbenchWorking": w.working.is_some(),
         "ticketWorkspaces": w.all_tickets.iter().map(|t| serde_json::json!({"number": t.number, "workspace": t.workspace})).collect::<Vec<_>>(),
         "heldMessages": w.held.iter().map(|m| m.text.clone()).collect::<Vec<_>>(),
