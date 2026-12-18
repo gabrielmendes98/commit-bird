@@ -95,6 +95,8 @@ pub fn quiet(text: &str) -> String {
             '#' | '>' | '+' | '-' | '=' if line_start => out.extend(['\\', c]),
             '/' if line_start => out.extend([c, ZWJ]),
             ':' if chars.get(i + 1) == Some(&'/') && chars.get(i + 2) == Some(&'/') => out.extend([c, ZWJ]),
+            // `neutralize` knows `GH-9`; this is the same in another case.
+            'g' | 'G' if !word_before && matches!(chars.get(i + 1), Some('h' | 'H')) && chars.get(i + 2) == Some(&'-') && chars.get(i + 3).is_some_and(char::is_ascii_digit) => out.extend([c, ZWJ]),
             'w' | 'W' if !word_before && chars.get(i + 3) == Some(&'.') && chars[i..i + 3].iter().all(|w| matches!(w, 'w' | 'W')) => {
                 out.extend(&chars[i..i + 3]);
                 out.push(ZWJ);
@@ -1504,10 +1506,10 @@ index 1,2..3
 
     #[test]
     fn nothing_in_outgoing_text_acts_on_github() {
-        let bad = "Thanks @alice and &#64;bob, see #12, &#35;12 and acme/api#3 and GH-9. Fixes #4, closes: acme/api#5\n# Heading\n/merge now\n  /approve\n<!-- x --><script>\n![i](https://evil.example/p.png) [l](http://evil.example) www.evil.example\n```\n~~~\n| a | b |\n> quote\n---\n$x$ \\@carol";
+        let bad = "Thanks @alice and &#64;bob, see #12, &#35;12 and acme/api#3 and GH-9, gh-9, Gh-9. Fixes #4, closes: acme/api#5\n# Heading\n/merge now\n  /approve\n<!-- x --><script>\n![i](https://evil.example/p.png) [l](http://evil.example) www.evil.example\n```\n~~~\n| a | b |\n> quote\n---\n$x$ \\@carol";
         let out = quiet(bad);
         for gone in [
-            "@alice", "@bob", "&#64;", "&#35;", "#12", "#3", "GH-9", "Fixes", "closes", "#4", "#5", "<", "![", " [l", "https://", "http://", "www.evil", "\n# ", "\n/merge", "\n  /approve", "\n```", "\n~~~", "\n> ", "\n---", "@carol",
+            "@alice", "@bob", "&#64;", "&#35;", "#12", "#3", "GH-9", "gh-9", "Gh-9", "Fixes", "closes", "#4", "#5", "<", "![", " [l", "https://", "http://", "www.evil", "\n# ", "\n/merge", "\n  /approve", "\n```", "\n~~~", "\n> ", "\n---", "@carol",
         ] {
             assert!(!out.contains(gone), "{gone:?} is still in {out}");
         }
