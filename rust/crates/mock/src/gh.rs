@@ -23,19 +23,29 @@
 //! reads, `api --method GET -i [-H "If-None-Match: <etag>"] <path>`, it accepts only
 //! `api --method POST|PATCH|PUT -i -H "Accept: application/vnd.github+json" --input - <path>`
 //! (JSON object on stdin) for `repos/o/n/issues`, `repos/o/n/labels`, `repos/o/n/issues/N`
-//! (PATCH), `orgs/o/invitations` and `repos/o/n/collaborators/LOGIN` (PUT), and the same shape
+//! (PATCH), `orgs/o/invitations`, `repos/o/n/collaborators/LOGIN` (PUT), `repos/o/n/pulls` and
+//! `repos/o/n/pulls/N/reviews`, and the same shape
 //! without `--input -` for DELETE of `orgs/o/invitations/N` and `repos/o/n/invitations/N`. The
 //! body of an invitation must be `{invitee_id | email, role: direct_member, team_ids: [at most
-//! one]}`, of a collaborator `{permission: pull|triage|push}`. Anything else is refused (exit
-//! 2, `"refused": true`, no state change). The log gets `method`, `path`, `account` and, for
-//! writes, `body`. `--dump-state-example` prints a seed:
+//! one]}`, of a collaborator `{permission: pull|triage|push}`, of a pull request `{title, body,
+//! head: ticket-<number>[-<slug>], base, draft: true}`, of a review `{body, event: COMMENT,
+//! commit_id}`. A PATCH of an issue that is a pull request is refused as well. Anything else is
+//! refused (exit 2, `"refused": true`, no state change). The log gets `method`, `path`, `account`
+//! and, for writes, `body`. `--dump-state-example` prints a seed:
 //! ```text
 //! { clock: int (+1 per change; updated_at = 2026-01-01T00:00:00Z + clock s),
 //!   repos: { "o/n": { private, permissions: {login: read|triage|write|maintain|admin},
 //!       labels: [{name,color,description}], issues: [{number,title,body,state,labels:[names],
 //!       assignees:[logins],user:{login},created_at,updated_at,seq,pull_request?}],
 //!       next_number, seq (any issue change; list ETag), branches: [names],
-//!       invitations: [{id, login|null, role, inviter, created_at, expired?}] } },
+//!       invitations: [{id, login|null, role, inviter, created_at, expired?}],
+//!       heads?: {branch: sha},  // pushed branches; one that is only in `branches` has a
+//!       git?: "<bare repository>",  // made-up commit; with `git` they are read from there
+//!       no_drafts?: true,  // opening one answers 422, as in a plan without drafts
+//!       pulls?: [{number,title,body,draft,state,merged_at,head,head_sha,shas,base,user,
+//!           created_at,updated_at,reviews:[{id,user:{login},body,state,commit_id}]}],
+//!       files?: {branch: [{filename,status,additions,deletions,patch?,previous_filename?}]},
+//!       checks?: {sha: {check_runs: [{name,status,conclusion}], statuses: [{context,state}]}} } },
 //!   orgs?: { "o": { members: {login: admin|member}, teams: [{id,name,slug}],
 //!       plan: {name, seats, filled_seats} | null,
 //!       invitations: [{id, login|null, email|null, role, inviter, created_at, team_ids}] } },
@@ -47,7 +57,9 @@
 //!       rate_limit|scope|http403|http422|restricted|slow,times}],  // first match fires,
 //!       // times-1; "after": the write is applied first; "slow": the true answer after 4 s
 //!   hooks: [{method:GET,path,nth,mutate:{repo,number,set:{title?,body?,state?,labels?,
-//!       assignees?}},fired}],  // after the nth matching GET, the issue changes (a race)
+//!       assignees?}},fired}],  // after the nth matching GET, the issue changes (a race);
+//!       // with `pull: number` instead of `number` the pull request does:
+//!       // set {merged: true | state, draft?, head_sha?, title?, body?}
 //!   rate_limit?: {remaining, retry_after} }  // at 0 every call answers 403 + Retry-After
 //! ```
 //! Without an entry a public repository reads as `read`, a private one answers 404. `read`
@@ -415,7 +427,7 @@ pub fn main_exit() -> i32 {
     // A write needs the stateful mode, the exact command shape and a JSON object on stdin.
     let call = env("FAKE_GH_STATE").and_then(|_| gh_state::parse_write(&args));
     let (body_text, body) = if call.as_ref().is_some_and(|c| c.has_body) { read_body() } else { (None, None) };
-    let write = call.as_ref().is_some_and(|c| c.body_ok(body.as_ref()));
+    let write = call.as_ref().is_some_and(|c| c.body_ok(body.as_ref()) && !env("FAKE_GH_STATE").is_some_and(|file| c.changes_a_pull(&file)));
     let known = matches!(
         strs.as_slice(),
         ["--version"] | ["auth", "status", ..] | ["auth", "token", ..]

@@ -11,9 +11,11 @@
 //! `x-mock-status`, `x-mock-delay-ms`, and for chat `x-mock-finish` and `x-mock-refusal`.
 
 pub mod chat;
+pub mod cli;
 pub mod error;
 pub mod gh;
 mod gh_people;
+pub mod gh_pulls;
 pub mod gh_state;
 pub mod log;
 pub mod replies;

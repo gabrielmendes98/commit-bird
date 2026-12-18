@@ -1,11 +1,12 @@
 //! The one place that starts the GitHub CLI. It accepts a [`Command`], an enum of exactly
 //! the things the app does; there is no way to give it another verb, a method, or
 //! `auth switch`, `auth refresh`, `auth login` or `auth logout`. The only writes that can
-//! be expressed are the seven of [`Write`]: create an issue, update an issue, create a label,
-//! and, for people, send or cancel an invitation to an organization and to a repository. Each
-//! is built from validated values, with the JSON body on stdin. A delete exists only for an
-//! invitation with a numeric id and carries no body; nobody can be removed, and no role or
-//! team of an existing person can be changed.
+//! be expressed are the nine of [`Write`]: create an issue, update an issue, create a label,
+//! for people, send or cancel an invitation to an organization and to a repository, and for code,
+//! open a pull request and leave a review on one. Each is built from validated values, with the
+//! JSON body on stdin. A delete exists only for an invitation with a numeric id and carries no
+//! body; nobody can be removed, and no role or team of an existing person can be changed. A pull
+//! request cannot be merged, closed, edited, approved, marked as ready or deleted.
 
 use std::io::Read;
 use std::num::NonZeroU64;
@@ -22,7 +23,7 @@ use super::validate::{ApiPath, Etag, Login, Org, Repo};
 /// `CREATE_NO_WINDOW`: the CLI never opens a console window.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// The seven writes that can be run. Nothing else has a shape.
+/// The nine writes that can be run. Nothing else has a shape.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Write {
     /// `POST repos/{owner}/{name}/issues`
@@ -39,12 +40,16 @@ pub enum Write {
     InviteToRepo { repo: Repo, login: Login },
     /// `DELETE repos/{owner}/{name}/invitations/{id}`
     CancelRepoInvitation { repo: Repo, id: NonZeroU64 },
+    /// `POST repos/{owner}/{name}/pulls`: always a draft (see `WriteRequest::build`).
+    CreatePull { repo: Repo },
+    /// `POST repos/{owner}/{name}/pulls/{number}/reviews`: always a comment.
+    ReviewPull { repo: Repo, number: NonZeroU64 },
 }
 
 impl Write {
     fn method(&self) -> &'static str {
         match self {
-            Self::CreateIssue { .. } | Self::CreateLabel { .. } | Self::InviteToOrg { .. } => "POST",
+            Self::CreateIssue { .. } | Self::CreateLabel { .. } | Self::InviteToOrg { .. } | Self::CreatePull { .. } | Self::ReviewPull { .. } => "POST",
             Self::UpdateIssue { .. } => "PATCH",
             Self::InviteToRepo { .. } => "PUT",
             Self::CancelOrgInvitation { .. } | Self::CancelRepoInvitation { .. } => "DELETE",
@@ -65,6 +70,8 @@ impl Write {
             Self::CancelOrgInvitation { org, id } => format!("orgs/{}/invitations/{id}", org.as_str()),
             Self::InviteToRepo { repo, login } => format!("repos/{}/collaborators/{}", repo.as_str(), login.as_str()),
             Self::CancelRepoInvitation { repo, id } => format!("repos/{}/invitations/{id}", repo.as_str()),
+            Self::CreatePull { repo } => format!("repos/{}/pulls", repo.as_str()),
+            Self::ReviewPull { repo, number } => format!("repos/{}/pulls/{number}/reviews", repo.as_str()),
         }
     }
 }
@@ -421,6 +428,9 @@ mod tests {
         assert_eq!(write(Write::CancelOrgInvitation { org, id }), ["api", "--method", "DELETE", "-i", "-H", accept, "orgs/acme-tools/invitations/7"]);
         assert_eq!(write(Write::InviteToRepo { repo: repo(), login: Login::new("dave").unwrap() }), ["api", "--method", "PUT", "-i", "-H", accept, "--input", "-", "repos/acme/board/collaborators/dave"]);
         assert_eq!(write(Write::CancelRepoInvitation { repo: repo(), id }), ["api", "--method", "DELETE", "-i", "-H", accept, "repos/acme/board/invitations/7"]);
+        // Pull requests: one is opened, and a review is left on one. Nothing else.
+        assert_eq!(write(Write::CreatePull { repo: repo() }), ["api", "--method", "POST", "-i", "-H", accept, "--input", "-", "repos/acme/board/pulls"]);
+        assert_eq!(write(Write::ReviewPull { repo: repo(), number: id }), ["api", "--method", "POST", "-i", "-H", accept, "--input", "-", "repos/acme/board/pulls/7/reviews"]);
         assert_eq!(get("users/dave", None), ["api", "--method", "GET", "-i", "-H", accept, "users/dave"]);
     }
 
@@ -438,11 +448,14 @@ mod tests {
             Write::CancelOrgInvitation { org: org(), id },
             Write::InviteToRepo { repo: repo(), login: login() },
             Write::CancelRepoInvitation { repo: repo(), id },
+            Write::CreatePull { repo: repo() },
+            Write::ReviewPull { repo: repo(), number: id },
         ];
         for write in &all {
             match write {
                 Write::CreateIssue { .. } | Write::UpdateIssue { .. } | Write::CreateLabel { .. } => {}
                 Write::InviteToOrg { .. } | Write::CancelOrgInvitation { .. } | Write::InviteToRepo { .. } | Write::CancelRepoInvitation { .. } => {}
+                Write::CreatePull { .. } | Write::ReviewPull { .. } => {}
             }
         }
         all
@@ -477,6 +490,8 @@ mod tests {
                 ("DELETE", "orgs/{org}/invitations/{id}", false),
                 ("PUT", "repos/{owner}/{name}/collaborators/{login}", true),
                 ("DELETE", "repos/{owner}/{name}/invitations/{id}", false),
+                ("POST", "repos/{owner}/{name}/pulls", true),
+                ("POST", "repos/{owner}/{name}/pulls/{id}/reviews", true),
             ]
         );
         // Nothing can touch a membership, a member, a team, or remove a collaborator.
@@ -490,6 +505,14 @@ mod tests {
             }
             if write.method() == "PUT" {
                 assert!(path.starts_with("repos/") && path.contains("/collaborators/"), "{path}");
+            }
+            // A pull request is opened or reviewed: no other method, and nothing below either path
+            // (the merge, the files, the branch update and the event of a review all are).
+            if path.contains("/pulls") {
+                assert_eq!(write.method(), "POST", "{path}");
+                let below = path.split_once("/pulls").unwrap().1;
+                let reviewed = below.strip_prefix('/').and_then(|rest| rest.strip_suffix("/reviews")).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+                assert!(below.is_empty() || reviewed, "{path}");
             }
         }
     }

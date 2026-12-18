@@ -1,13 +1,20 @@
 //! Reading GitHub through the user's own GitHub CLI (`gh`), and the few writes a person asks
 //! for in the app.
 //!
-//! Rules (see `docs/WORKBENCH.md`, "Step 2, part A", "Step 3" and "Step 4"):
+//! Rules (see `docs/WORKBENCH.md`, "Step 2, part A", "Step 3" and "Step 4", and
+//! `docs/PULL_REQUESTS.md`):
 //! - `proc::run` is the only code that starts a process, and it takes a [`proc::Command`]:
-//!   `--version`, `auth status`, `auth token --user <login>`, `api --method GET` and seven
+//!   `--version`, `auth status`, `auth token --user <login>`, `api --method GET` and nine
 //!   writes ([`Write`]: create an issue, update an issue, create a label, send and cancel an
-//!   invitation to an organization or a repository), each of validated values, the JSON body
-//!   on stdin. There is no way to pass another verb, so nothing here can switch, refresh, log
-//!   in, log out, comment, remove a person, or change the role or the teams of one.
+//!   invitation to an organization or a repository, open a pull request, review one), each of
+//!   validated values, the JSON body on stdin. There is no way to pass another verb, so nothing
+//!   here can switch, refresh, log in, log out, remove a person, or change the role or the teams
+//!   of one.
+//! - A pull request is always opened as a draft, and a review is always a comment: the two
+//!   words are constants in `WriteRequest::build`, and no field of a request can change them.
+//!   Nothing can merge, approve, close, edit, mark as ready or delete a pull request. (GitHub
+//!   counts a pull request as an issue, so `UpdateIssue` must only get the number of an issue
+//!   that was read as one: `sharing::from_issue` refuses a pull request.)
 //! - Every call is an argument vector (no shell), has no console window, no stdin, a timeout
 //!   that ends the process and its children, an output limit and can be cancelled.
 //! - A token lives in a [`Token`], reaches only the child's environment, is never printed
@@ -16,6 +23,7 @@
 mod error;
 mod parse;
 mod proc;
+mod reads;
 mod validate;
 
 use std::ffi::OsString;
@@ -27,7 +35,8 @@ use serde_json::Value;
 pub use error::{GhError, redact};
 pub use proc::{CREATE_NO_WINDOW, Cancel};
 pub use proc::Write;
-pub use validate::{ApiPath, Email, Etag, Login, Org, Repo};
+pub use reads::PullRead;
+pub use validate::{ApiPath, BaseBranch, Email, Etag, Login, Org, Repo, Sha, TicketBranch};
 
 use proc::{Command, Limits, RunError};
 
@@ -392,6 +401,13 @@ pub enum Permission {
 /// The role of every organization invitation. There is no way to send another one.
 const INVITED_AS: &str = "direct_member";
 
+/// What every review does. There is no way to send another word.
+const REVIEW_EVENT: &str = "COMMENT";
+/// GitHub's limit for the title of a pull request (characters).
+const PULL_TITLE_MAX: usize = 256;
+/// Most text in the body of a pull request or a review (bytes).
+const PULL_TEXT_MAX: usize = 64_000;
+
 /// A write, with the repository as `owner/name` (checked when it is built).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WriteRequest {
@@ -405,6 +421,12 @@ pub enum WriteRequest {
     /// their permission: the caller checks that first.
     InviteToRepository { repo: String, login: String, permission: Permission },
     CancelRepositoryInvitation { repo: String, id: u64 },
+    /// Opens a pull request, always as a draft, from a branch that the app made (`ticket-12-..`)
+    /// in the same repository. Where GitHub has no drafts it refuses, and so does the app.
+    CreatePullRequest { repo: String, title: String, body: String, head: String, base: String },
+    /// Leaves one review on a pull request, always as a comment, about the commit that was
+    /// reviewed.
+    ReviewPullRequest { repo: String, number: u64, commit: String, body: String },
 }
 
 fn id(number: u64) -> Result<std::num::NonZeroU64, GhError> {
@@ -475,6 +497,23 @@ impl WriteRequest {
                 (Write::InviteToRepo { repo: Repo::new(repo)?, login }, serde_json::json!({"permission": word}))
             }
             Self::CancelRepositoryInvitation { repo, id: number } => (Write::CancelRepoInvitation { repo: Repo::new(repo)?, id: id(*number)? }, Value::Null),
+            Self::CreatePullRequest { repo, title, body, head, base } => {
+                let (head, base) = (TicketBranch::new(head)?, BaseBranch::new(base)?);
+                let title_ok = !title.trim().is_empty() && title.chars().count() <= PULL_TITLE_MAX && !title.chars().any(char::is_control);
+                if !title_ok || body.len() > PULL_TEXT_MAX || head.as_str() == base.as_str() {
+                    return Err(GhError::NoAccess);
+                }
+                let json = serde_json::json!({"title": title, "body": body, "head": head.as_str(), "base": base.as_str(), "draft": true});
+                (Write::CreatePull { repo: Repo::new(repo)? }, json)
+            }
+            Self::ReviewPullRequest { repo, number, commit, body } => {
+                // Without a text GitHub would refuse it; without the event it would stay pending.
+                if body.trim().is_empty() || body.len() > PULL_TEXT_MAX {
+                    return Err(GhError::NoAccess);
+                }
+                let json = serde_json::json!({"commit_id": Sha::new(commit)?.as_str(), "body": body, "event": REVIEW_EVENT});
+                (Write::ReviewPull { repo: Repo::new(repo)?, number: id(*number)? }, json)
+            }
         };
         // Only a write that has a body sends one.
         let body = match &json {
@@ -660,15 +699,15 @@ mod tests {
             assert!(!proc.contains(word), "proc.rs spells {word}");
         }
         // The writes: exactly one spelling of each method (POST: create issue, create label,
-        // invite; PATCH: update issue; PUT: the repository invitation; DELETE: the two
-        // invitations), the body only from stdin, and the seven paths.
+        // invite, open and review a pull request; PATCH: update issue; PUT: the repository
+        // invitation; DELETE: the two invitations), the body only from stdin, and the nine paths.
         for method in ["\"POST\"", "\"PATCH\"", "\"PUT\"", "\"DELETE\""] {
             assert_eq!(proc.matches(method).count(), 1, "{method}");
         }
         assert_eq!(proc.matches("\"--input\"").count(), 1);
-        assert_eq!(proc.matches("format!(\"repos/{}/").count(), 5);
+        assert_eq!(proc.matches("format!(\"repos/{}/").count(), 7);
         assert_eq!(proc.matches("format!(\"orgs/{}/").count(), 2);
-        assert_eq!(proc.matches("repos/").count() + proc.matches("orgs/").count(), 7);
+        assert_eq!(proc.matches("repos/").count() + proc.matches("orgs/").count(), 9);
         assert_eq!(proc.matches("/issues\"").count() + proc.matches("/issues/{number}\"").count() + proc.matches("/labels\"").count(), 3);
         assert_eq!((proc.matches("/collaborators/{}\"").count(), proc.matches("collaborators").count()), (1, 1));
         assert_eq!((proc.matches("/invitations\"").count(), proc.matches("/invitations/{id}\"").count(), proc.matches("invitations").count()), (1, 2, 3));
@@ -701,5 +740,150 @@ mod tests {
         // The read method is fixed to GET.
         assert!(proc.contains("\"--method\",
                     \"GET\""));
+    }
+
+    /// The bodies of the two pull request writes: a draft and a comment whatever is asked for.
+    #[test]
+    fn the_exact_bodies_of_the_pull_request_writes() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let built = |request: &WriteRequest| {
+            let (write, body) = request.build()?;
+            Ok::<_, GhError>((write, serde_json::from_slice::<Value>(&body).unwrap()))
+        };
+        let open = |title: &str, body: &str, head: &str, base: &str| WriteRequest::CreatePullRequest { repo: "acme/api".into(), title: title.into(), body: body.into(), head: head.into(), base: base.into() };
+        let (write, body) = built(&open("Fix it", "Text", "ticket-12-fix", "main")).unwrap();
+        assert_eq!(write, Write::CreatePull { repo: Repo::new("acme/api").unwrap() });
+        assert_eq!(body, serde_json::json!({"title": "Fix it", "body": "Text", "head": "ticket-12-fix", "base": "main", "draft": true}));
+        let review = |number: u64, commit: &str, body: &str| WriteRequest::ReviewPullRequest { repo: "acme/api".into(), number, commit: commit.into(), body: body.into() };
+        let (write, body) = built(&review(7, sha, "Looks odd")).unwrap();
+        assert_eq!(write, Write::ReviewPull { repo: Repo::new("acme/api").unwrap(), number: std::num::NonZeroU64::new(7).unwrap() });
+        assert_eq!(body, serde_json::json!({"commit_id": sha, "body": "Looks odd", "event": "COMMENT"}));
+        // Text that looks like fields stays text: it is one JSON string.
+        let forged = "\", \"event\": \"APPROVE\", \"draft\": false, \"x\": \"";
+        let (_, body) = built(&review(7, sha, forged)).unwrap();
+        assert_eq!((body.as_object().unwrap().len(), &body["event"], &body["body"]), (3, &Value::from("COMMENT"), &Value::from(forged)));
+        let (_, body) = built(&open(forged, forged, "ticket-12", "main")).unwrap();
+        assert_eq!((body.as_object().unwrap().len(), &body["draft"], &body["title"]), (5, &Value::from(true), &Value::from(forged)));
+        // The longest text still fits into a body, also when every byte is escaped.
+        assert!(built(&open(&"\"".repeat(PULL_TITLE_MAX), &"\n".repeat(PULL_TEXT_MAX), &format!("ticket-1-{}", "a".repeat(111)), &"b".repeat(200))).is_ok());
+        assert!(built(&review(7, sha, &"\"".repeat(PULL_TEXT_MAX))).is_ok());
+        // Nothing that is not valid is built, so no process starts for it; and it is not an
+        // error that says the write may have happened.
+        for bad in [
+            open("", "x", "ticket-12", "main"),
+            open("  ", "x", "ticket-12", "main"),
+            open("a\nb", "x", "ticket-12", "main"),
+            open(&"t".repeat(PULL_TITLE_MAX + 1), "x", "ticket-12", "main"),
+            open("t", &"x".repeat(PULL_TEXT_MAX + 1), "ticket-12", "main"),
+            open("t", "x", "main", "develop"),
+            open("t", "x", "feature/login", "main"),
+            open("t", "x", "mallory:ticket-12", "main"),
+            open("t", "x", "ticket-12", "ticket-12"),
+            open("t", "x", "ticket-12", ""),
+            open("t", "x", "ticket-12", "acme:main"),
+            WriteRequest::CreatePullRequest { repo: "acme/api/pulls/7/merge".into(), title: "t".into(), body: String::new(), head: "ticket-1".into(), base: "main".into() },
+            review(0, sha, "x"),
+            review(7, "main", "x"),
+            review(7, "", "x"),
+            review(7, sha, " \n"),
+            review(7, sha, &"x".repeat(PULL_TEXT_MAX + 1)),
+            WriteRequest::ReviewPullRequest { repo: "acme".into(), number: 7, commit: sha.into(), body: "x".into() },
+        ] {
+            let error = built(&bad).unwrap_err();
+            assert_eq!(error, GhError::NoAccess, "{bad:?}");
+            assert!(!error.write_unknown());
+        }
+    }
+
+    /// The code of a file before its test module, without comment lines. (A single field or
+    /// function can be for tests only as well; the code after that one still counts.)
+    fn code_before_tests(path: &Path) -> String {
+        let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+        text.split("#[cfg(test)]\nmod ").next().unwrap().lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The structural guard of the pull request writes: the two fixed words are spelled once and
+    /// as constants, and no word that could merge, approve, close, edit, mark as ready or delete a
+    /// pull request is in the code that talks to GitHub.
+    #[test]
+    fn a_pull_request_is_only_opened_as_a_draft_and_commented_on() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let gh = crates.join("platform").join("src").join("gh");
+        let (proc, module) = (code_before_tests(&gh.join("proc.rs")), code_before_tests(&gh.join("mod.rs")));
+        // The two paths, and no other spelling of either word.
+        assert_eq!((proc.matches("/pulls\"").count(), proc.matches("/pulls/{number}/reviews\"").count()), (1, 1));
+        assert_eq!((proc.matches("pulls").count(), proc.matches("reviews").count()), (2, 1));
+        assert!(proc.contains("CreatePull { repo: Repo }") && proc.contains("ReviewPull { repo: Repo, number: NonZeroU64 }"));
+        assert!(proc.contains("Self::CreatePull { .. } | Self::ReviewPull { .. } => \"POST\""));
+        // A body is made in one place, and there the draft and the event are fixed.
+        assert_eq!(module.matches("Command::Write {").count(), 1);
+        assert_eq!((module.matches("draft").count(), module.matches("\"draft\": true").count()), (1, 1));
+        assert_eq!((module.matches("\"event\"").count(), module.matches("\"event\": REVIEW_EVENT").count()), (1, 1));
+        assert_eq!((module.matches("REVIEW_EVENT").count(), module.matches("const REVIEW_EVENT: &str = \"COMMENT\";").count()), (2, 1));
+        assert_eq!(module.matches("\"commit_id\": Sha::new(commit)?").count(), 1);
+        assert_eq!(module.matches("TicketBranch::new(head)?").count(), 1);
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(&gh).unwrap().flatten() {
+            files.push((entry.file_name().into_string().unwrap(), code_before_tests(&entry.path())));
+        }
+        files.sort();
+        assert_eq!(files.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["error.rs", "mod.rs", "parse.rs", "proc.rs", "reads.rs", "validate.rs"]);
+        for (name, code) in &files {
+            let lower = code.to_ascii_lowercase();
+            for word in [
+                "merge", "\"approve", "approve_", "request_changes", "dismiss", "maintainer_can_modify", "head_repo", "ready_for_review", "readyforreview", "requested_reviewers", "update-branch", "\"comments\"", "/comments",
+                "/events", "git/refs", "graphql",
+            ] {
+                assert!(!lower.contains(word), "{name} spells {word}");
+            }
+        }
+        // The reads only make paths: no process, no body, no method.
+        let reads = &files.iter().find(|(name, _)| name == "reads.rs").unwrap().1;
+        for word in ["Command", "Write", "\"POST\"", "\"PATCH\"", "\"PUT\"", "\"DELETE\"", "--method"] {
+            assert!(!reads.contains(word), "reads.rs spells {word}");
+        }
+        assert_eq!(reads.matches("self.get_if(").count(), 1);
+    }
+
+    /// Where the writes that could touch a pull request are built. The app does not open or
+    /// review pull requests yet: the file that will is added to the first list then, and stays
+    /// the only one. `UpdateIssue` stays where an issue is read (and a pull request refused)
+    /// right before it is written.
+    #[test]
+    fn only_named_files_build_the_writes_near_a_pull_request() {
+        fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    rust_files(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut files = Vec::new();
+        for krate in ["core", "ai", "platform", "app", "term"] {
+            for folder in ["src", "examples", "tests"] {
+                rust_files(&crates.join(krate).join(folder), &mut files);
+            }
+        }
+        let builders = |words: &[&str]| -> Vec<String> {
+            let mut names: Vec<String> = files
+                .iter()
+                .filter(|file| {
+                    let code = code_before_tests(file);
+                    words.iter().any(|word| code.contains(word))
+                })
+                .map(|file| file.strip_prefix(&crates).unwrap().to_string_lossy().replace('\\', "/"))
+                .filter(|name| name != "platform/src/gh/mod.rs")
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(builders(&["CreatePullRequest {", "ReviewPullRequest {"]), Vec::<String>::new(), "files that open or review a pull request");
+        assert_eq!(builders(&["UpdateIssue {"]), ["app/src/workbench/shared.rs", "platform/src/gh/proc.rs"], "files that update an issue");
+        // And no file anywhere has the words of an approval or of a change request.
+        assert_eq!(builders(&["\"APPROVE\"", "\"REQUEST_CHANGES\"", "enablePullRequestAutoMerge", "markPullRequestReadyForReview"]), Vec::<String>::new());
     }
 }

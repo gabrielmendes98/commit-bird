@@ -162,8 +162,8 @@ impl Email {
     }
 }
 
-/// One GitHub repository `owner/name`: the only place a write of issues, labels and
-/// collaborators can go. Owner: letters, digits and single `-` (1 to 39); name: letters,
+/// One GitHub repository `owner/name`: the only place a write of issues, labels, collaborators
+/// and pull requests can go. Owner: letters, digits and single `-` (1 to 39); name: letters,
 /// digits, `.`, `_`, `-` (1 to 100), not `.` or `..`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Repo(String);
@@ -178,6 +178,73 @@ impl Repo {
             && !name.contains("..")
             && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
         if owner_ok(owner) && name_ok { Ok(Self(full.to_string())) } else { Err(GhError::NoAccess) }
+    }
+
+    pub fn owner(&self) -> &str {
+        self.0.split('/').next().unwrap_or("")
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The branch a pull request comes from: one that the app made, `ticket-<number>` with an
+/// optional `-<slug>` of lower-case letters, digits and `-`, at most 120 characters. It holds no
+/// `:`, so it cannot name a branch of another repository or a fork, and never `main`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TicketBranch(String);
+
+impl TicketBranch {
+    pub fn new(name: &str) -> Result<Self, GhError> {
+        let ok = name.len() <= 120
+            && name.strip_prefix("ticket-").is_some_and(|rest| {
+                let (number, slug) = rest.split_once('-').map_or((rest, None), |(number, slug)| (number, Some(slug)));
+                (1..=18).contains(&number.len())
+                    && !number.starts_with('0')
+                    && number.bytes().all(|b| b.is_ascii_digit())
+                    && slug.is_none_or(|slug| !slug.is_empty() && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+            });
+        if ok { Ok(Self(name.to_string())) } else { Err(GhError::NoAccess) }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The branch a pull request goes to, by git's rules for a branch name
+/// (git-scm.com/docs/git-check-ref-format). It only ever goes into a JSON body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BaseBranch(String);
+
+impl BaseBranch {
+    pub fn new(name: &str) -> Result<Self, GhError> {
+        let ok = !name.is_empty()
+            && name.len() <= 200
+            && name != "@"
+            && !name.starts_with(['-', '/'])
+            && !name.ends_with(['/', '.'])
+            && !name.contains("..")
+            && !name.contains("//")
+            && !name.contains("@{")
+            && !name.split('/').any(|part| part.starts_with('.') || part.ends_with(".lock"))
+            && !name.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\'));
+        if ok { Ok(Self(name.to_string())) } else { Err(GhError::NoAccess) }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A full commit id: 40 (or, for SHA-256 repositories, 64) lower-case hex digits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sha(String);
+
+impl Sha {
+    pub fn new(text: &str) -> Result<Self, GhError> {
+        if copilot_core::workbench::pulls::is_sha(text) { Ok(Self(text.to_string())) } else { Err(GhError::NoAccess) }
     }
 
     pub fn as_str(&self) -> &str {
@@ -291,6 +358,29 @@ mod tests {
         assert!(Etag::new("W/\"i-acme-1\"").is_some());
         for bad in ["", "a b", "a\nb", "a\"; rm", &"x".repeat(200)] {
             assert!(Etag::new(bad).is_none(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn branches_and_commits_of_a_pull_request() {
+        for ok in ["ticket-1", "ticket-12-fix-the-login", "ticket-12-a", "ticket-7-2", "ticket-9-a--b"] {
+            assert!(TicketBranch::new(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "", "main", "master", "ticket", "ticket-", "ticket-0", "ticket-x", "ticket-1-", "ticket-01", "Ticket-1", "ticket-1-A", "ticket-1-a_b", "ticket-1/x", "ticket-1-a b", "evil:ticket-1", "ticket-1:main",
+            "refs/heads/ticket-1", "ticket-1-a\n", "ticket-1-\u{e4}", "ticket-1..2", "-ticket-1", &format!("ticket-1-{}", "a".repeat(120)), &format!("ticket-{}", "9".repeat(19)),
+        ] {
+            assert!(TicketBranch::new(bad).is_err(), "{bad:?}");
+        }
+        for ok in ["main", "master", "release/1.x", "feature/\u{e4}", "v2+rc"] {
+            assert!(BaseBranch::new(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "-x", "/x", "x/", "a..b", "a//b", "a b", "a:b", "a~1", "a^", "a?", "a*", "a[", "a\\b", "@", "a@{1}", "x.lock", ".x", "a/.x", "x.", "a\nb", &"x".repeat(201)] {
+            assert!(BaseBranch::new(bad).is_err(), "{bad:?}");
+        }
+        assert!(Sha::new(&"0a".repeat(20)).is_ok() && Sha::new(&"f".repeat(64)).is_ok());
+        for bad in ["", "abc1234", &"A".repeat(40), &"g".repeat(40), &"a".repeat(41), "HEAD", "main"] {
+            assert!(Sha::new(bad).is_err(), "{bad:?}");
         }
     }
 }

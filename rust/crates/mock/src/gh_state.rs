@@ -1,5 +1,5 @@
 //! Stateful mode of `copilot-fake-gh` (on with `FAKE_GH_STATE=<json file>`): issues here,
-//! people in `gh_people`; the
+//! people in `gh_people`, pull requests in `gh_pulls`; the
 //! format is documented in the module doc of [`crate::gh`]. Every call takes a lock file,
 //! reads the whole state, acts, writes it back through a temp file and unlocks.
 
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::gh_people;
+use crate::{gh_people, gh_pulls};
 
 pub type Headers = Vec<(String, String)>;
 pub(crate) type Resp = (u64, Headers, String);
@@ -36,12 +36,20 @@ pub struct WriteCall {
 }
 
 impl WriteCall {
-    /// Whether the body is one the app may send: checked for the people writes.
+    /// Whether the body is one the app may send: checked for the writes about people and pull
+    /// requests.
     pub fn body_ok(&self, body: Option<&Value>) -> bool {
         match (self.has_body, body) {
-            (true, Some(body)) => gh_people::body_ok(&self.method, &self.path, body),
+            (true, Some(body)) => gh_people::body_ok(&self.method, &self.path, body) && gh_pulls::body_ok(&self.method, &self.path, body),
             (has_body, _) => !has_body,
         }
+    }
+
+    /// Whether this updates an issue that is a pull request in the state file. The app has no
+    /// write that changes a pull request, so this one is refused too.
+    pub fn changes_a_pull(&self, state_file: &str) -> bool {
+        let state = std::fs::read_to_string(state_file).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).unwrap_or(Value::Null);
+        self.method == "PATCH" && gh_pulls::is_pull(&state, &self.path)
     }
 }
 
@@ -64,6 +72,8 @@ pub fn parse_write(args: &[String]) -> Option<WriteCall> {
         ("DELETE", false, ["orgs", org, "invitations", number]) => login(org) && id(number),
         ("PUT", true, ["repos", o, n, "collaborators", who]) => repo(o, n) && login(who),
         ("DELETE", false, ["repos", o, n, "invitations", number]) => repo(o, n) && id(number),
+        ("POST", true, ["repos", o, n, "pulls"]) => repo(o, n),
+        ("POST", true, ["repos", o, n, "pulls", number, "reviews"]) => repo(o, n) && id(number),
         _ => false,
     };
     ok.then(|| WriteCall { method: m.to_string(), path: path.to_string(), has_body })
@@ -331,7 +341,7 @@ enum Kind {
 pub(crate) struct Ctx<'a> {
     pub(crate) account: &'a str,
     pub(crate) query: &'a str,
-    inm: Option<&'a str>,
+    pub(crate) inm: Option<&'a str>,
     pub(crate) body: Option<&'a Value>,
 }
 
@@ -395,10 +405,9 @@ fn dispatch(st: &mut Value, key: Option<String>, kind: Kind, c: &Ctx) -> Resp {
             paginate(labels, &q, "labels", vec![])
         }
         Kind::Branch(name) => {
-            if st["repos"][key.as_str()]["branches"].as_array().is_some_and(|b| b.iter().any(|x| x == name.as_str())) {
-                js(200, json!({"name": name}))
-            } else {
-                not_found()
+            match gh_pulls::head_of(&st["repos"][key.as_str()], &key, &name) {
+                Some(sha) => js(200, json!({"name": name, "commit": {"sha": sha}})),
+                None => not_found(),
             }
         }
         Kind::Create => {
@@ -531,8 +540,9 @@ fn run(st: &mut Value, c: &Ctx, method: &str, target: &str) -> Option<Outcome> {
     let seg: Vec<&str> = path.split('/').collect();
     let issue_no = |n: &str| if digits(n) { n.parse::<i64>().ok() } else { None };
     let people = gh_people::owns(st, method, &seg);
+    let pulls = gh_pulls::owns(method, &seg);
     let kind = match (method, seg.as_slice()) {
-        _ if people => None,
+        _ if people || pulls => None,
         ("GET", ["repos", _, _]) => Some(Kind::Repo),
         ("GET", ["repos", _, _, "issues"]) => Some(Kind::List),
         ("GET", ["repos", _, _, "issues", n]) => Some(Kind::One(issue_no(n)?)),
@@ -566,6 +576,7 @@ fn run(st: &mut Value, c: &Ctx, method: &str, target: &str) -> Option<Outcome> {
             let key = repo_key(st, seg[1], seg[2]);
             dispatch(st, key, kind, c)
         }
+        None if pulls => gh_pulls::answer(st, method, &seg, c),
         None => gh_people::answer(st, method, &seg, c),
     };
     let slow = fault.as_ref().is_some_and(|(kind, _)| kind == "slow");
@@ -586,8 +597,12 @@ fn run(st: &mut Value, c: &Ctx, method: &str, target: &str) -> Option<Outcome> {
         }
         for m in fire {
             let key = m["repo"].as_str().and_then(|r| r.split_once('/')).and_then(|(o, n)| repo_key(st, o, n));
-            if let (Some(key), Some(number)) = (key, m["number"].as_i64()) {
-                apply_set(st, &key, number, &m["set"], true);
+            match (key, m["number"].as_i64(), m["pull"].as_i64()) {
+                (Some(key), _, Some(pull)) => gh_pulls::mutate(st, &key, pull, &m["set"]),
+                (Some(key), Some(number), None) => {
+                    apply_set(st, &key, number, &m["set"], true);
+                }
+                _ => {}
             }
         }
     }
