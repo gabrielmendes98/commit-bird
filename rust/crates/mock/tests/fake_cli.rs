@@ -123,6 +123,20 @@ fn a_headless_answer_has_the_form_of_the_named_cli() {
 }
 
 #[test]
+fn a_finding_names_the_repository_as_the_task_does() {
+    let fake = Fake::new("codex", scenarios::review_findings());
+    std::fs::create_dir(fake.cwd.join("diffs")).unwrap();
+    std::fs::write(fake.cwd.join("diffs").join("acme-my_api.patch"), "diff --git a/x.rs b/x.rs\n--- a/x.rs\n+++ b/x.rs\n@@ -0,0 +1 @@\n+x\n").unwrap();
+    let named = || {
+        let answer: Value = serde_json::from_slice(&fake.run(&["exec", "x"]).stdout).unwrap();
+        (answer["findings"][0]["repository"].as_str().unwrap().to_string(), answer["findings"][0]["path"].as_str().unwrap().to_string())
+    };
+    assert_eq!(named(), ("acme-my_api".to_string(), "x.rs".to_string()));
+    std::fs::write(fake.cwd.join("REVIEW.md"), "## Repositories\n\n- \"web\": no changes\n- \"acme/my_api\": `diffs/acme-my_api.patch`\n").unwrap();
+    assert_eq!(named().0, "acme/my_api");
+}
+
+#[test]
 fn a_failed_answer_looks_like_a_failed_answer() {
     // Claude Code keeps `subtype: success` when the API failed; only `is_error` says it.
     let claude = Fake::new("claude", scenarios::failed());

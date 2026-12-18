@@ -174,7 +174,7 @@ fn a_ticket_goes_from_two_branches_to_done() {
     let answer = world.cli("reviewer", "codex", "review", &["exec", "--sandbox", "read-only", "--skip-git-repo-check", "Read REVIEW.md and answer."], "");
     let review = Review::new(&ticket.id, reviewer, Some("claude"), &input.scope, parse_review(&answer, &input.scope).unwrap());
     assert_eq!((review.verdict, review.findings.len(), review.findings[0].path.as_str()), (Verdict::NeedsChanges, 1, "login.txt"));
-    // The envelope of `claude -p --output-format json` is not an answer: its text has to be taken out first.
+    // The events of `codex exec --json` are not an answer: the text has to be taken out first.
     let envelope = world.cli("reviewer", "codex", "review", &["exec", "--json", "x"], "");
     assert!(parse_review(&envelope, &input.scope).is_err());
 

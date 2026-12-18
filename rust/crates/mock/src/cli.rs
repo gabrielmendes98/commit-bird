@@ -39,8 +39,9 @@
 //!   {child: file}                  // starts a child that rewrites the file every 50 ms for a
 //!                                  // minute, to test that ending the CLI ends its children
 //!   {answer: text, error?: true}   // the final message, in the output format of the CLI
-//!   {review: json}                 // the same, with this JSON as the text; `{repository}` and
-//!                                  // `{path}` in it are those of the first `diffs/*.patch`
+//!   {review: json}                 // the same, with this JSON as the text; `{path}` in it is the
+//!                                  // first path of the first `diffs/*.patch`, `{repository}` the
+//!                                  // name that REVIEW.md gives that patch (else its file name)
 //!   {exit: code}
 //! ```
 //! Files stay inside the working folder: an absolute path or one with `..` is an error (exit 4).
@@ -162,14 +163,15 @@ impl Run {
             self.write_file(&path, &content)?;
             let dir = if folder.is_empty() { self.cwd.clone() } else { self.inside(&folder)? };
             for args in [vec!["add", "--", file.as_str()], vec!["commit", "--quiet", "-m", message.as_str()]] {
-                // Nothing of the person is used: no global or system settings, no hooks, no signing.
+                // Nothing of the person is used: no home folder, no global or system settings, no
+                // hooks, no signing.
                 let none = dir.join(".git").join("no-such-file");
                 let done = Command::new("git")
                     .args(["-c", "core.hooksPath=no-such-folder", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
                     .args(&args)
                     .current_dir(&dir)
                     .env("GIT_CONFIG_NOSYSTEM", "1")
-                    .env("GIT_CONFIG_GLOBAL", none)
+                    .envs(["GIT_CONFIG_GLOBAL", "HOME", "USERPROFILE", "XDG_CONFIG_HOME"].map(|name| (name, &none)))
                     .env("GIT_TERMINAL_PROMPT", "0")
                     .envs([("GIT_AUTHOR_NAME", "Fake CLI"), ("GIT_AUTHOR_EMAIL", "fake@example.invalid"), ("GIT_COMMITTER_NAME", "Fake CLI"), ("GIT_COMMITTER_EMAIL", "fake@example.invalid")])
                     .stdin(Stdio::null())
@@ -264,7 +266,11 @@ impl Run {
         let Some(first) = patches.first() else { return (String::new(), String::new()) };
         let text = String::from_utf8_lossy(&std::fs::read(first).unwrap_or_default()).into_owned();
         let path = text.lines().find_map(|l| l.strip_prefix("+++ b/")).unwrap_or("").trim_end().to_string();
-        (first.file_stem().unwrap_or_default().to_string_lossy().into_owned(), path)
+        // `- "name": `diffs/file.patch``, as the app lists it.
+        let file = format!("`diffs/{}`", first.file_name().unwrap_or_default().to_string_lossy());
+        let task = std::fs::read_to_string(self.cwd.join("REVIEW.md")).unwrap_or_default();
+        let named = task.lines().find_map(|l| l.strip_prefix("- ")?.split_once(&file)).and_then(|(name, _)| serde_json::from_str(name.trim_end().strip_suffix(':')?).ok());
+        (named.unwrap_or_else(|| first.file_stem().unwrap_or_default().to_string_lossy().into_owned()), path)
     }
 }
 
