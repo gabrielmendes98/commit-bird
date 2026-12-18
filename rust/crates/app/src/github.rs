@@ -55,6 +55,13 @@ pub fn error_text(error: &GhError) -> String {
     }
 }
 
+/// The error of a write that got no answer. Without "Try again": a second issue or a second
+/// invitation could be the result.
+pub fn unanswered_text(error: &GhError) -> String {
+    let text = error_text(error);
+    text.strip_suffix(" Try again.").map(str::to_string).unwrap_or(text)
+}
+
 // ---------- what the pages show ----------
 
 /// One account of the CLI. `ready` is `None` until it was checked.

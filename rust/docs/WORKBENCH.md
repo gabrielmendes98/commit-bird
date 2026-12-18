@@ -1,11 +1,11 @@
 # Workbench: from meeting to pull request
 
-Status: step 1 (Meeting focus, projects, local ticket board), step 2 (GitHub workspaces: part A library, part B in the app) and step 3 (the shared board through GitHub Issues, the first writes to GitHub). Plan: issues 1 to 8 of the repository.
+Status: step 1 (Meeting focus, projects, local ticket board), step 2 (GitHub workspaces: part A library, part B in the app), step 3 (the shared board through GitHub Issues, the first writes to GitHub) and step 4 (the people of a workspace and invitations). Plan: issues 1 to 8 of the repository.
 
 Rules for every part:
 - The live meeting assistant is the core. Workbench code never sets `AppState::busy`, never calls `Store::send_state`, and never runs on the shared tokio runtime of `Services` (it has its own).
 - Workbench data lives in its own files under the data folder. The meeting format and the settings tables of the original app do not change.
-- Tickets are local drafts until a person publishes them (step 3). Nothing changes a git working copy. Since step 2, part B the app reads from GitHub through the `gh` login of the person; since step 3 it writes issues of the board repository only, right after an action of the person (see "Step 3").
+- Tickets are local drafts until a person publishes them (step 3). Nothing changes a git working copy. Since step 2, part B the app reads from GitHub through the `gh` login of the person; since step 3 it writes issues and labels of the board repository, and since step 4 it sends and cancels invitations to an organization or a repository. Each write comes right after an action of the person, and there is no other one (see "Step 3" and "Step 4").
 
 ## copilot-core `workbench`
 
@@ -130,13 +130,13 @@ Status: built and tested against the fake. Not checked against the real `gh` or 
 - `TicketStore`: `link`, `update_remote`, `apply_remote`, `after_move`, `after_save`, `unlink`, `add_shared`. `IgnoredIssues` (`ignored-issues.json`): issues a person stopped sharing or deleted the ticket of are not read in again.
 
 ### gh (platform)
-The guard of part A is extended, not loosened. `gh/proc.rs` takes `Command`: `--version`, `auth status`, `auth token --user`, `api --method GET` (with an optional `If-None-Match`) and `Write`, an enum of exactly three writes, each of one validated `Repo`, with the JSON body only on stdin (`--input -`):
+The guard of part A is extended, not loosened. `gh/proc.rs` takes `Command`: `--version`, `auth status`, `auth token --user`, `api --method GET` (with an optional `If-None-Match`) and `Write`, an enum of exactly seven writes: the three of this step, each of one validated `Repo`, and the four of step 4 (listed there). A JSON body goes only on stdin (`--input -`). The three of this step:
 
 - `gh api --method POST -i -H "Accept: application/vnd.github+json" --input - repos/{owner}/{name}/issues` (create an issue)
 - `gh api --method PATCH -i -H "Accept: application/vnd.github+json" --input - repos/{owner}/{name}/issues/{number}` (update title, body, state, labels, assignees)
 - `gh api --method POST -i -H "Accept: application/vnd.github+json" --input - repos/{owner}/{name}/labels` (create a label)
 
-There is no delete, no comment, no other method or path. The body is built from typed fields (`IssueFields`, `LabelFields`), assignees checked as logins. `GH_TOKEN` only in the child's environment. The test `the_exact_argument_shapes` lists every vector; the source scan fails on any other method, `-f`, `-F`, `-X`, `comments`, and counts the spellings. `GhError::write_unknown()` says a write got no answer and may have happened. `Gh::get_if` sends the ETag (validated) and returns status 304 for "not changed".
+There is no comment, no other method or path, and the only deletes are the two of step 4: one pending invitation by its number, without a body. The body is built from typed fields (`IssueFields`, `LabelFields`), assignees checked as logins. `GH_TOKEN` only in the child's environment. The test `the_exact_argument_shapes` lists every vector; the source scan fails on `-f`, `-F`, `-X`, `comments` and the words listed in step 4, and counts the spellings of every method and path. `GhError::write_unknown()` says a write got no answer and may have happened. `Gh::get_if` sends the ETag (validated) and returns status 304 for "not changed".
 
 ### App (`workbench/shared.rs`, `ui/shared.rs`)
 - **Board toolbar** (GitHub workspaces): Refresh, "Last read …", "Publish N selected", the error of the last call, the honest line "Read the 300 most recently changed issues. More exist." and, when access to a board ended, "N shared tickets are hidden …" with a button that removes them here. Cards: "Only on this PC" for a draft, "Shared #12 · owner bob" for a shared ticket, marks for Conflict, "Not saved to GitHub", "Not visible on GitHub"; drafts have Select and Publish.
@@ -154,3 +154,44 @@ There is no delete, no comment, no other method or path. The body is built from 
 
 ### Not done in step 3
 No check against the real `gh` or GitHub. No stills S30 to S32. Edits to the readable body of an issue on GitHub are not read (only the marker, the title, state, labels and assignee). No comment, no delete, no re-import of an issue that was stopped. Meeting focus starting while a write runs was reasoned about (writes have no cancel) but not measured by a script. Ticket numbers differ between PCs; the issue number is the shared one. No pagination of the label list beyond 100 labels.
+
+## Step 4: people and invitations
+
+Status: built and tested against the fake. Not checked against the real `gh` or GitHub: no real invitation was ever sent.
+
+### Rules
+- Nothing is read until the person presses "Load people", Refresh or Invite. Never at start-up, when Settings opens, from a timer or from an AI answer. What was read stays in memory: nothing about people is written to the data folder, and another workspace or repository forgets it, with any open panel.
+- A write happens only from an open confirm panel, with what that panel shows and nothing else. An invitation also needs the tick "I understand that GitHub sends this invitation now". The panel closes as the write starts, so a second press finds nothing to send.
+- Only an owner of the organization, or somebody with admin access to the repository, gets the form. Others see who can invite.
+- Somebody who has access or an invitation already is refused in words. What cannot be ruled out (a list that was refused, or is longer than what was read) is refused too. For an organization with a long member list GitHub is asked about the one person.
+- On somebody who has access, a repository invitation would change their permission. So it is checked again right before it is sent, and the id behind the login must be the one that was confirmed. An organization invitation is not checked again: GitHub refuses one for a member, and its reason is shown.
+- Nobody can be removed, and there is no action that changes the role, team or permission of an existing person (one race of a moment remains, see "Not done in step 4"). An organization invitation always has the role Member and at most one team; a repository invitation has Read, Triage or Write.
+- A write without an answer is said as one that may have reached GitHub, never repeated, and the next read says what the list shows.
+- Meeting focus: no read or write starts (the message is held), a running read is cancelled, also the check right before a repository invitation, and a write that started finishes; its message is held and the list is marked as old instead of being read.
+
+### gh (platform)
+Four more variants of `Write`, each from validated values (`Org`, `Repo`, `Login`, a number above 0):
+
+- `gh api --method POST -i -H "Accept: application/vnd.github+json" --input - orgs/{org}/invitations`, body `{"invitee_id": id, "role": "direct_member", "team_ids": [at most one]}` or the same with `"email"` in place of `"invitee_id"`
+- `gh api --method DELETE -i -H "Accept: application/vnd.github+json" orgs/{org}/invitations/{id}`, no body
+- `gh api --method PUT -i -H "Accept: application/vnd.github+json" --input - repos/{owner}/{name}/collaborators/{login}`, body `{"permission": "pull" | "triage" | "push"}`
+- `gh api --method DELETE -i -H "Accept: application/vnd.github+json" repos/{owner}/{name}/invitations/{id}`, no body
+
+Reads may also ask for `users/{login}` (one person, nothing below it). The source scan fails when `proc.rs` spells `members`, `memberships`, `teams`, `outside_collaborators`, `admin`, `maintain`, `billing`, `owners`, `transfer` or `graphql`, checks that DELETE belongs only to the two invitations with a number, and that only `people.rs` of the app builds one of these writes. New errors: `MissingScope` (403 or 404 where GitHub's headers say that the sign-in lacks `admin:org`) and `Refused { message }` (422 and the other 4xx, with GitHub's reason, redacted and bounded). Both are answers, so nothing is in doubt after them. A success without a body is a success for a write, and for a read only with 204.
+
+### App (`people.rs`, `workbench/people.rs`, `ui/people.rs`)
+- **Settings, People** (last section): Personal says "People are per GitHub workspace. Personal stays on this PC." Otherwise the workspace line, "Load people" (then Refresh) and the time of the last read. In the workspace of an owner a select names the repository, from the repositories and board repositories of its projects.
+- **Lists**: members (Owner, Member) or collaborators with their role, and the pending invitations with role, who invited, when, and whether they expired. At most 3 pages of 100 per list, with the line "More ... exist than the N read here." A list that was refused shows the reason in its place.
+- **Invite**: a login or, for an organization, an e-mail address; a team or a permission. "Invite" reads the people again, then the login (unknown, or not a person's account: refused), then the plan.
+- **Confirm panel**: organization, invited person, role, team and account, or repository, invited person, permission, visibility and account. For an organization it says what the plan says about seats ("This uses one paid seat: 7 of 10 used on the Team plan.", all in use, the Free plan, or that the plan could not be read; numbers are never guessed). An e-mail address cannot be compared with the members, and the panel says so. For a repository it says that GitHub may add a member of the organization directly, or that a personal account's repository may give write access whatever was chosen.
+- **Cancel invitation**: a confirm of its own that names the one invitation.
+- **Missing scope**: organization invitations need `admin:org`. The note says so and shows `gh auth refresh -h github.com -s admin:org` with a Copy button. The app never runs it. When GitHub refuses without saying why, the same is given as the usual reason.
+
+### Automation and the fake
+`COPILOT_AUTOMATION` commands: `load-people`, `people-repository <owner/name>`, `type-invite <text>`, `invite <login or e-mail>[;team=<name>][;permission=read|triage|write]`, `invite-understood on|off`, `invite-cancel`, `invite-confirm`, `cancel-invitation <login, e-mail or id>`, `cancel-invitation-keep`, `cancel-invitation-confirm`. `state.json` adds `people` (no token). The fake keeps organizations (members, teams, plan, invitations), users, scopes and the collaborators and invitations of a repository. It checks the body of these writes and refuses another role, a permission above Write or a field more. New faults: a missing scope, 403, 422, a restriction, and a true answer after 4 seconds.
+
+### Tests
+Unit tests: `people::tests` (texts, seats, refusals, what cannot be ruled out, answers), `workbench::tests::people` (tick and workspace, choices, nothing stored), `gh::proc`, `gh::mod`, `gh::parse` and `gh::validate` (shapes, bodies, scope, addresses), `crates/mock/tests/gh_people.rs` (the fake and `Gh` through it). `e2e/hidden_desktop_people.py` runs the app on the hidden desktop against the fake and the mock: the first invitation and the first cancel by posted clicks, the rest by automation commands. It compares every write of the run with the exact arguments and body it expects, in order, and also starts Meeting focus during a slow read, a slow write and the check right before a repository invitation.
+
+### Not done in step 4
+No check against the real `gh` or GitHub, so the plan, the scope headers and the answers are as GitHub documents them, not as measured. Somebody who gets access between the last read and the repository invitation itself (one call) still has their permission replaced: GitHub offers no conditional write there. The message after it says that this permission replaced the other one. The Copy button of the scope command is drawn but not pressed by the script, because it would change the clipboard of the person at the PC. The selects for team, permission and repository are not operated with the mouse by the script. There is no page to remove a person or to change a role, a team or a permission. An invitation cannot be changed, only cancelled and sent anew. No GitHub Enterprise.

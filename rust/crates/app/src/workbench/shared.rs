@@ -584,10 +584,11 @@ impl WorkbenchAction {
 }
 
 fn describe_failure(what: &str, fail: &WriteFail) -> String {
-    let said = crate::github::error_text(&fail.error);
     if fail.unknown {
+        let said = crate::github::unanswered_text(&fail.error);
         format!("{what} did not get an answer, so it may have reached GitHub. {said} Refresh reads the board before anything is made again.")
     } else {
+        let said = crate::github::error_text(&fail.error);
         format!("{what} did not happen. {said}")
     }
 }

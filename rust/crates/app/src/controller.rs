@@ -359,7 +359,7 @@ impl Store {
             }
             Action::CopyText(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
-                self.notify_user("Transcript copied.", false, cx);
+                self.notify_user("Copied.", false, cx);
             }
             Action::CopyReply => {
                 cx.write_to_clipboard(ClipboardItem::new_string(self.state.latest_reply.clone()));

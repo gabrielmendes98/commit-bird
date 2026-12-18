@@ -18,7 +18,7 @@ use copilot_core::workbench::{OrganizationRole, RepositoryRole, Workspace, Works
 use copilot_platform::gh::{Cancel, Email, Gh, GhError, Invitee, Login, Permission, Repo, WriteRequest};
 use serde_json::Value;
 
-use crate::github::{bounded_to, error_text, gh, org_role_text, role_text, visibility_text};
+use crate::github::{bounded_to, error_text, gh, org_role_text, role_text, unanswered_text, visibility_text};
 use crate::workbench::WorkbenchState;
 
 /// Adds the scope that organization invitations need. The app never runs it: it is shown and
@@ -756,7 +756,7 @@ pub fn cancel_invitation(program: &Path, dialog: &CancelDialog, stop: &Cancel) -
 pub fn outcome_note(what: &str, place: &Place, account: &str, who: &Who, outcome: &Outcome) -> Note {
     match outcome {
         Outcome::Invited => Note::info(format!("GitHub sent the invitation to {} for {}.", who.text(), place.name())),
-        Outcome::Added => Note::info(format!("GitHub added {} to {} directly, without an invitation.", who.text(), place.name())),
+        Outcome::Added => Note::info(format!("GitHub added {} to {} directly, without an invitation. If they were given access at the same moment, this permission replaced it.", who.text(), place.name())),
         Outcome::Cancelled => Note::info(format!("The invitation of {} to {} was cancelled.", who.text(), place.name())),
         Outcome::Refused(note) => Note { text: format!("{what} was not sent. {}", note.text), ..note.clone() },
         Outcome::NotSent(GhError::Cancelled) => Note::error(format!("{what} was not sent, because Meeting focus started first.")),
@@ -765,7 +765,7 @@ pub fn outcome_note(what: &str, place: &Place, account: &str, who: &Who, outcome
             let note = invitation_note(place, account, error);
             Note { text: format!("{what} did not happen. {}", note.text), ..note }
         }
-        Outcome::Unknown(error) => Note::error(format!("{what} did not get an answer, so it may have reached GitHub. {} Look at the list before you decide what to do.", error_text(error))),
+        Outcome::Unknown(error) => Note::error(format!("{what} did not get an answer, so it may have reached GitHub. {} Look at the list before you decide what to do.", unanswered_text(error))),
     }
 }
 
@@ -984,6 +984,7 @@ mod tests {
             assert_eq!(failed(error.clone()), Outcome::Unknown(error.clone()));
             let note = outcome_note(what, &acme(), "alice", &login("dave"), &Outcome::Unknown(error));
             assert!(note.error && note.text.contains("may have reached GitHub"));
+            assert!(!note.text.contains("Try again"), "{}", note.text);
         }
         for error in [GhError::NoAccess, GhError::MissingScope, GhError::RateLimited { seconds: 5 }, GhError::Refused { message: "no".into() }, GhError::Expired] {
             assert_eq!(failed(error.clone()), Outcome::Denied(error.clone()));
@@ -993,6 +994,8 @@ mod tests {
         let stopped = outcome_note(what, &acme(), "alice", &login("dave"), &Outcome::NotSent(GhError::Cancelled));
         assert!(stopped.text.contains("was not sent, because Meeting focus started first"));
         assert!(outcome_note(what, &acme(), "alice", &login("dave"), &Outcome::Added).text.contains("directly, without an invitation"));
+        // Access that came between the last read and the write was replaced: that is said.
+        assert!(outcome_note(what, &acme(), "alice", &login("dave"), &Outcome::Added).text.contains("this permission replaced it"));
         let read = people(acme(), true);
         assert!(unknown_text(&read, &login("dave")).contains("shows an invitation of dave"));
         assert!(unknown_text(&read, &login("carol")).contains("carol has access"));
