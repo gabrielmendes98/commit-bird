@@ -174,11 +174,38 @@ impl RenderOnce for TextField {
     }
 }
 
+/// Over a text area: a text that overflows keeps every turn of the wheel, also at its end, so that
+/// the dialog around it would stand still. Here those turns go to the dialog.
+fn wheel_goes_on(input: Entity<TextareaState>) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                if !phase.capture() || !hitbox.should_handle_scroll(window) {
+                    return;
+                }
+                let by = event.delta.pixel_delta(window.line_height()).y;
+                let text = input.read(cx);
+                let last = (text.content_height_f64() as f32 - f32::from(text.input_bounds().size.height)).max(0.);
+                let at = -f32::from(text.scroll_offset().y);
+                let ends = if by > px(0.) { at <= 0.5 } else { at >= last - 0.5 };
+                if by != px(0.) && ends && super::scroll_dialog(by, window, cx) {
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
+    .top_0()
+    .left_0()
+}
+
 /// Several lines of text.
 ///
 /// `kit::text_area(&self.notes, 120.).label("Notes")`
 pub fn text_area(input: &Entity<TextareaState>, height: f32) -> TextArea {
-    TextArea { input: input.clone(), height, label: None, help: None, error: None, mono: false, disabled: false, look: Look::Rest, probe: None }
+    TextArea { input: input.clone(), height, label: None, help: None, error: None, mono: false, disabled: false, in_dialog: false, look: Look::Rest, probe: None }
 }
 
 #[derive(IntoElement)]
@@ -190,6 +217,7 @@ pub struct TextArea {
     error: Option<SharedString>,
     mono: bool,
     disabled: bool,
+    in_dialog: bool,
     look: Look,
     probe: Option<String>,
 }
@@ -210,6 +238,11 @@ impl TextArea {
     /// Commands and code.
     pub fn mono(mut self) -> Self {
         self.mono = true;
+        self
+    }
+    /// It lies in a dialog: the wheel moves the dialog when the text is at its end.
+    pub fn in_dialog(mut self) -> Self {
+        self.in_dialog = true;
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -237,6 +270,7 @@ impl RenderOnce for TextArea {
             .line_height(px(20.))
             .when(self.mono, |d| d.font_family(t::MONO))
             .child(Textarea::new(&self.input).appearance(false).disabled(self.disabled).p(px(0.)).text_size(px(14.)).text_color(t::text()).h(px(self.height - 6.)))
+            .when(self.in_dialog, |d| d.child(wheel_goes_on(self.input.clone())))
             .when_some(self.probe, |d, name| d.child(probe(name)));
         Labelled { label: self.label, help: self.help, error: self.error, control: control.into_any_element() }
     }

@@ -716,6 +716,18 @@ pub fn close_dialog(key: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// Moves what lies in the dialog on top, as the wheel does. Says whether there was one that moved.
+pub(super) fn scroll_dialog(by: Pixels, window: &mut Window, cx: &mut App) -> bool {
+    let Some(scroll) = cx.try_global::<Layers>().and_then(|l| l.dialogs.last()).map(|d| d.scroll.clone()) else { return false };
+    let at = scroll.offset();
+    let to = (at.y + by).clamp(-scroll.max_offset().y, px(0.));
+    if to != at.y {
+        scroll.set_offset(point(at.x, to));
+        window.refresh();
+    }
+    to != at.y
+}
+
 pub fn dialog_is_open(cx: &App) -> bool {
     cx.try_global::<Layers>().is_some_and(|l| !l.dialogs.is_empty())
 }

@@ -9,6 +9,7 @@ use gpui_kit::*;
 use super::PullsView;
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, DiffRows, DiffScroll, Tone, icons};
+use crate::ui::probe::probe;
 
 /// The keys of the two buttons above the lines.
 pub(super) const BEFORE: &str = "P";
@@ -268,9 +269,13 @@ fn head(view: &Entity<PullsView>, f: &FilesView, file: &FileDiff) -> Div {
     let go = |forward: bool| {
         let (id, icon, label, key) = if forward { ("fileNext", icons::DOWN, "Next file", NEXT) } else { ("fileBefore", icons::UP, "Previous file", BEFORE) };
         let view = view.clone();
-        kit::icon_button(id, icon, label).size(24., 16.).shortcut(key).disabled(f.beside(forward).is_none()).probe(id).on_click(move |_, _, cx| {
+        kit::icon_button(id, icon, label).size(24., 16.).shortcut(key).disabled(f.beside(forward).is_none()).probe(id).on_click(move |_, window, cx| {
             view.update(cx, |p, cx| {
                 p.files.step(forward);
+                // At the end the button can no longer be pressed, and would keep the keys of the page.
+                if p.files.beside(forward).is_none() {
+                    window.blur(cx);
+                }
                 cx.notify();
             })
         })
@@ -304,6 +309,8 @@ fn head(view: &Entity<PullsView>, f: &FilesView, file: &FileDiff) -> Div {
         .child(div().flex_1().cut().type_small().text_color(t::muted()).children(from))
         .child(counts(file.additions, file.deletions))
         .when(f.order.len() > 1, |d| d.child(div().flex_none().flex().child(go(false)).child(go(true))))
+        .relative()
+        .child(probe(format!("shown-{}", file.path)))
 }
 
 #[cfg(test)]

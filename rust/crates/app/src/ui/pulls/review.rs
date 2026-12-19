@@ -6,12 +6,13 @@ use gpui_kit::*;
 
 use super::open::{Subject, plain};
 use super::{Opened, Part, PullsView, act, age, plural, send};
-use crate::controller::Store;
+use crate::controller::{Action, Store};
 use crate::model::AppState;
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, Tone, icons};
 use crate::workbench::pulls::{PullSpot, PullWork};
-use crate::workbench::{PullAction, PullsState, WorkbenchState, now_ms, one_line};
+use crate::workbench::code::CodeAction;
+use crate::workbench::{PullAction, PullsState, WorkbenchAction, WorkbenchState, now_ms, one_line};
 
 /// Who reviews this ticket, or why nobody can.
 fn reviewer(s: &PullsState, about: &Subject) -> Result<&'static str, String> {
@@ -140,27 +141,28 @@ fn entry(view: &Entity<PullsView>, store: &Entity<Store>, w: &WorkbenchState, ab
             .flex()
             .flex_col()
             .child(div().mb(px(4.)).type_small().text_color(t::muted()).child(plural(findings.len(), "finding", "findings")))
-            .child(div().mx(px(-8.)).flex().flex_col().gap(px(2.)).children(findings.into_iter().enumerate().map(|(i, finding)| found(view, store, w, about, (n, i), finding, several)))),
+            .child(div().mx(px(-8.)).flex().flex_col().children(findings.into_iter().enumerate().map(|(i, finding)| found(view, store, w, about, (n, i), finding, several)))),
     };
     let card = kit::barred(if stale { Tone::Plain } else { verdict })
         .child(top)
         .when(stale, |d| d.child(div().mt(px(8.)).child(kit::help("The code changed after this review. What it says may not be true any more."))))
         .when(!review.summary.trim().is_empty(), |d| d.child(plain(&review.summary).mt(px(8.)).type_body().text_color(t::text())))
         .child(found)
-        .child(actions(store, s, about, review, stale, posted.is_some()))
-        .child(div().mt(px(12.)).child(kit::small(basis(review, several))));
-    message(("review", n), cli_label(&review.reviewer)).time(age(review.created_at)).body(beside(card)).probe(format!("review{n}"))
+        .child(actions(store, w, about, review, stale, posted.is_some()));
+    message(("review", n), cli_label(&review.reviewer)).time(basis(review, several)).body(beside(card)).probe(format!("review{n}"))
 }
 
-/// What the review is about, and that it decides nothing.
+/// When it was, which commit it is about, and who wrote that.
 fn basis(review: &Review, several: bool) -> String {
     let short = |sha: &str| sha.get(..7).unwrap_or(sha).to_string();
     let commits: Vec<String> = review.heads.iter().map(|(name, sha)| if several { format!("{name} at {}", short(sha)) } else { short(sha) }).collect();
-    let wrote = review.author.as_deref().map(|author| format!(" {} wrote the code.", cli_label(author))).unwrap_or_default();
-    format!("Reviewed: {}.{wrote} This is the opinion of an AI tool, not an approval.", commits.join(", "))
+    let wrote = review.author.as_deref().map(|author| format!("code by {}", cli_label(author)));
+    [Some(age(review.created_at)), Some(commits.join(", ")).filter(|text| !text.is_empty()), wrote].into_iter().flatten().collect::<Vec<_>>().join("  ·  ")
 }
 
-fn actions(store: &Entity<Store>, s: &PullsState, about: &Subject, review: &Review, stale: bool, posted: bool) -> Div {
+/// What can be done with it. Delete stands apart, at the other end.
+fn actions(store: &Entity<Store>, w: &WorkbenchState, about: &Subject, review: &Review, stale: bool, posted: bool) -> Div {
+    let s = &w.pulls;
     let post = about.pull.as_ref().filter(|_| review.heads.iter().any(|(name, _)| *name == about.name)).map(|pull| {
         let why = match (posted, stale) {
             (true, _) => Some("This review is on the pull request already."),
@@ -172,7 +174,23 @@ fn actions(store: &Entity<Store>, s: &PullsState, about: &Subject, review: &Revi
     });
     let (to, id) = (store.clone(), review.id.clone());
     let delete = kit::confirm("Delete this review? It leaves this PC. A comment that was posted stays on GitHub.", move |cx| send(&to, PullAction::DeleteReview(id.clone()), cx));
-    div().mt(px(16.)).flex().items_center().gap(px(8.)).children(post).child(kit::button(SharedString::from(format!("delete-{}", review.id)), "Delete").raised().probe("reviewDelete").on_click(delete))
+    // Where the change is made: the session of the ticket, or the plan of one.
+    let code = w.tickets.iter().any(|ticket| ticket.id == about.ticket).then(|| {
+        let (store, ticket) = (store.clone(), about.ticket.clone());
+        kit::button(SharedString::from(format!("code-{}", review.id)), "Open in Code").raised().probe("reviewCode").on_click(move |_, _, cx| {
+            Store::dispatch(&store, Action::Workbench(WorkbenchAction::Code(CodeAction::Choose(ticket.clone()))), cx)
+        })
+    });
+    div()
+        .mt(px(16.))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(8.))
+        .children(post)
+        .children(code)
+        .child(kit::small("This is the opinion of an AI tool, not an approval.").flex_1().min_w(px(280.)).ml(px(4.)))
+        .child(kit::button(SharedString::from(format!("delete-{}", review.id)), "Delete").quiet_danger().probe("reviewDelete").on_click(delete))
 }
 
 fn severity_tag(severity: Severity) -> Div {
@@ -209,17 +227,28 @@ fn found(view: &Entity<PullsView>, store: &Entity<Store>, w: &WorkbenchState, ab
                 send(&store, open, cx);
             }
         })
-        .child(div().flex_none().w(px(78.)).pt(px(1.)).flex().child(severity_tag(finding.severity)))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
-                .child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&finding.title)))
-                .child(div().cut().type_code().text_color(t::link()).child(place))
-                .when(!finding.detail.trim().is_empty(), |d| d.child(plain(&finding.detail).mt(px(2.)).type_label().text_color(t::help()))),
+                .gap(px(4.))
+                .child(
+                    // The place goes under the title when it does not fit beside it.
+                    div().flex().gap(px(8.)).child(severity_tag(finding.severity).flex_none()).child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_x(px(8.))
+                            .child(div().min_w_0().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&finding.title)))
+                            .child(kit::place(place).max_w_full()),
+                    ),
+                )
+                .when(!finding.detail.trim().is_empty(), |d| d.child(plain(&finding.detail).type_label().text_color(t::help()))),
         )
 }
 
@@ -246,7 +275,7 @@ pub(super) fn dialog(view: &Entity<PullsView>, state: &AppState, window: &mut Wi
             .child(kit::avatar(d.account.clone(), 24.))
             .child(div().flex_none().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(d.account.clone()))
             .child(div().flex_1().cut().child(place));
-        let text = kit::text_area(&p.post, 280.).label("Comment").help("Exactly this text is posted. Change it as you like.").error(error).disabled(d.sending).probe("postText");
+        let text = kit::text_area(&p.post, 280.).label("Comment").help("Exactly this text is posted. Change it as you like.").error(error).disabled(d.sending).in_dialog().probe("postText");
         let focus = p.post.read(cx).focus_handle(cx);
         kit::dialog(format!("Post to pull request #{number}"))
             .sentence("It is a comment for everyone who can see the pull request. It never approves it.")
@@ -271,10 +300,10 @@ mod tests {
     }
 
     #[test]
-    fn a_review_says_what_it_is_about_and_that_it_is_no_approval() {
+    fn a_review_says_when_it_was_and_what_it_is_about() {
         let review = crate::shots::shot("S44").0.workbench.pulls.reviews[0].clone();
         let said = basis(&review, false);
-        assert!(said.starts_with("Reviewed: ") && said.contains("wrote the code.") && said.ends_with("not an approval."), "{said}");
+        assert_eq!(said, format!("12 min ago  ·  {}  ·  code by Claude Code", &review.heads[0].1[..7]));
         assert!(basis(&review, true).contains(&format!("{} at ", review.heads[0].0)));
     }
 }
