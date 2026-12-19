@@ -80,7 +80,7 @@ enum Top {
 
 /// No answer can come: there is no key for the agent. Then the composer says what is missing.
 fn waits(state: &AppState) -> bool {
-    !state.has_agent_key && !state.configuration_error.is_empty()
+    !state.agent_ready && !state.configuration_error.is_empty()
 }
 
 fn top(state: &AppState) -> Option<Top> {
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn without_a_key_the_app_says_so_in_one_place_and_does_what_it_can() {
         // Without the key of the agent the composer waits, and it can still listen.
-        let mut s = AppState { configuration_error: "Add your API keys.".into(), has_agent_key: false, ..base_state() };
+        let mut s = AppState { configuration_error: "Add your API keys.".into(), agent_ready: false, ..base_state() };
         assert!(waits(&s) && top(&s).is_none());
         assert_eq!(listens(&s), ["in the header"]);
         (s.listening, s.session_started_at) = (true, Some(std::time::Instant::now()));
@@ -321,7 +321,7 @@ mod tests {
         assert!(!waits(&s) && matches!(top(&s), Some(Top::Setup(_))));
         assert_eq!(listens(&s), ["in the header"]);
         // Without both there is one place that says it.
-        (s.has_stt_key, s.has_agent_key) = (false, false);
+        (s.has_stt_key, s.agent_ready) = (false, false);
         assert!(waits(&s) && top(&s).is_none() && listens(&s).is_empty());
     }
 

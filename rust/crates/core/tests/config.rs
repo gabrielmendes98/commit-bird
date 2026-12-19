@@ -78,6 +78,33 @@ fn both_providers_use_agent_api_key_and_their_own_model_defaults() {
     }
 }
 
+/// Only in the Rust app.
+#[test]
+fn codex_needs_no_key_and_never_gets_a_paid_tier() {
+    let base = env(&[("AGENT_PROVIDER", " Codex ")]);
+    let config = read_agent_config(&base).unwrap();
+    assert_eq!(
+        (config.provider.as_str(), config.model.as_str()),
+        ("codex", "")
+    );
+    assert_eq!(missing_agent_keys(&base).unwrap(), keys(&[]));
+    for (model, used) in [
+        ("cli-default", ""),
+        ("gpt-6.2-sol-fast", ""),
+        ("gpt-6.2-sol-ultrafast", ""),
+        (" ", ""),
+        ("gpt-6.2-sol", "gpt-6.2-sol"),
+    ] {
+        let config = read_agent_config(&env(&[("AGENT_PROVIDER", "codex"), ("AGENT_MODEL", model)])).unwrap();
+        assert_eq!((config.model.as_str(), config.service_tier), (used, None), "{model}");
+    }
+    // Speech keeps its own provider and key.
+    assert_eq!(
+        missing_keys(&env(&[("AGENT_PROVIDER", "codex"), ("STT_PROVIDER", "groq")])).unwrap(),
+        keys(&["STT_PROVIDER_API_KEY"])
+    );
+}
+
 #[test]
 fn removed_and_unknown_providers_are_rejected() {
     for provider in ["openai-compatible", "typo"] {

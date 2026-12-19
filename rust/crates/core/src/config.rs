@@ -49,13 +49,19 @@ pub fn groq_base_url(env: &Env) -> String {
 pub enum AgentProviderKind {
     OpenAi,
     Cursor,
+    /// Only in the Rust app: the Codex CLI with its own sign-in, without a key.
+    Codex,
 }
+
+/// `AGENT_MODEL` for "the model Codex uses by itself".
+pub const CODEX_DEFAULT_MODEL: &str = "cli-default";
 
 impl AgentProviderKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::OpenAi => "openai",
             Self::Cursor => "cursor",
+            Self::Codex => "codex",
         }
     }
 }
@@ -67,6 +73,7 @@ impl AgentProviderKind {
 pub struct AgentConfig {
     pub provider: AgentProviderKind,
     pub api_key: String,
+    /// Empty for the model Codex uses by itself.
     pub model: String,
     /// Paid processing tier of "GPT-6.2 Sol · Fast" and "· Ultrafast".
     pub service_tier: Option<ServiceTier>,
@@ -122,6 +129,7 @@ pub fn read_agent_config(env: &Env) -> Result<AgentConfig, String> {
     let (provider, default_model) = match provider.as_str() {
         "cursor" => (AgentProviderKind::Cursor, "composer-2.5"),
         "openai" => (AgentProviderKind::OpenAi, "gpt-4.1-mini"),
+        "codex" => (AgentProviderKind::Codex, CODEX_DEFAULT_MODEL),
         _ => {
             return Err(format!(
                 "Unknown AGENT_PROVIDER \"{provider}\". Choose openai or cursor."
@@ -134,10 +142,16 @@ pub fn read_agent_config(env: &Env) -> Result<AgentConfig, String> {
         (AgentProviderKind::OpenAi, "gpt-6.2-sol-ultrafast") => Some(ServiceTier::Ultrafast),
         _ => None,
     };
+    let model = match provider {
+        // The names of the paid tiers are ours, Codex does not know them.
+        AgentProviderKind::Codex if [CODEX_DEFAULT_MODEL, "gpt-6.2-sol-fast", "gpt-6.2-sol-ultrafast"].contains(&model) => "",
+        _ if service_tier.is_some() => "gpt-6.2-sol",
+        _ => model,
+    };
     Ok(AgentConfig {
         provider,
         api_key,
-        model: if service_tier.is_some() { "gpt-6.2-sol" } else { model }.to_string(),
+        model: model.to_string(),
         service_tier,
         base_url: openai_base_url(env),
     })
@@ -146,7 +160,7 @@ pub fn read_agent_config(env: &Env) -> Result<AgentConfig, String> {
 /// `missingAgentKeys`.
 pub fn missing_agent_keys(env: &Env) -> Result<Vec<String>, String> {
     let config = read_agent_config(env)?;
-    Ok(if config.api_key.is_empty() {
+    Ok(if config.api_key.is_empty() && config.provider != AgentProviderKind::Codex {
         vec!["AGENT_API_KEY".into()]
     } else {
         Vec::new()

@@ -10,7 +10,9 @@ use crate::model::AppState;
 use crate::ui::fields::{self, Opt, SelectBox};
 use crate::ui::kit::{self, Tone, icons};
 use crate::ui::workspace::WorkspaceView;
-use crate::workbench::code::{CliKind, CodeState};
+use crate::controller::Action;
+use crate::workbench::WorkbenchAction;
+use crate::workbench::code::{CliKind, CodeAction, CodeState};
 
 pub struct CodeForm {
     pub folder: Entity<InputState>,
@@ -87,7 +89,7 @@ fn cli_row(kind: CliKind, state: &AppState) -> Div {
     let found = state.workbench.code.clis.iter().find(|c| c.kind == kind);
     let (says, tag) = match found.map(|c| c.path.as_ref()) {
         Some(Some(path)) => (format!("Found at {}", path.display()), Some(kit::icon_tag(icons::CHECK, "Found", Tone::Good))),
-        Some(None) => ("Not on this PC. To install it, run this in a terminal and start the app again:".into(), Some(kit::icon_tag(icons::WARNING, "Not found", Tone::Warn))),
+        Some(None) => ("Not on this PC. To install it, run this in a terminal, then check again:".into(), Some(kit::icon_tag(icons::WARNING, "Not found", Tone::Warn))),
         None if state.focus_active() => ("The app looks for it when Meeting focus ends.".into(), None),
         None => ("Looking for it on this PC.".into(), None),
     };
@@ -95,6 +97,13 @@ fn cli_row(kind: CliKind, state: &AppState) -> Div {
     let row = kit::person_row(kit::avatar(kind.label(), 32.).icon(icons::CODE), kind.label(), says).children(tag);
     let command = missing.then(|| div().pb(px(16.)).pl(px(44.)).child(kit::code_line(SharedString::from(format!("copy-{}", kind.id())), install_command(kind))));
     kit::listed(div().child(row).children(command))
+}
+
+/// Some of the CLIs, and a button to look for them again: one can be installed meanwhile.
+pub(super) fn tools(view: &WorkspaceView, state: &AppState, kinds: &[CliKind]) -> Div {
+    let look = CodeAction::FindPrograms;
+    let again = kit::button("check-programs", "Check again").raised().disabled(state.focus_active()).probe("checkPrograms").on_click(view.act(Action::Workbench(WorkbenchAction::Code(look))));
+    div().child(div().children(kinds.iter().map(|kind| cli_row(*kind, state)))).child(div().mt(px(12.)).flex().child(again))
 }
 
 pub(super) fn section(view: &WorkspaceView, state: &AppState) -> Div {
@@ -115,7 +124,7 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState) -> Div {
                 .child(kit::settings_row("CLI for new sessions", "Writes the plan and the code. You can change it for each session.").control(kit::select(&f.code_cli).probe("codeCliSelect")).width(super::CONTROL))
                 .child(kit::settings_row("CLI for reviews", "A CLI never reviews its own code. When this one wrote it, the other one reads it.").control(kit::select(&f.review_cli).probe("reviewCliSelect")).width(super::CONTROL).last()),
         )
-        .child(super::part("CLIs on this PC").child(div().children(CliKind::ALL.into_iter().map(|kind| cli_row(kind, state)))))
+        .child(super::part("CLIs on this PC").child(tools(view, state, &CliKind::ALL)))
 }
 
 fn choose_folder(view: WeakEntity<WorkspaceView>, cx: &mut App) {

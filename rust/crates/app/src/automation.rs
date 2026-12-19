@@ -341,6 +341,7 @@ fn code_action(cmd: &str, arg: &str, w: &WorkbenchState) -> Option<CodeAction> {
         "code-cli" => CodeAction::SetCli(CliKind::named(arg)?),
         "code-excerpt" => CodeAction::SetExcerpt(arg != "off"),
         "code-recheck" => CodeAction::Recheck,
+        "find-programs" => CodeAction::FindPrograms,
         // code-start [plan]
         "code-start" => CodeAction::Start { plan_only: arg == "plan" },
         "code-cancel" => CodeAction::CancelStart,
@@ -670,6 +671,7 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         "notice": s.notice.as_ref().map(|n| serde_json::json!({"text": n.text, "error": n.error, "link": n.link.map(|p| format!("{p:?}"))})),
         "settings": s.settings,
         "hasAgentKey": s.has_agent_key,
+        "agentReady": s.agent_ready,
         "hasSttKey": s.has_stt_key,
         "stealthAvailable": s.stealth_available,
         "permissionStatus": s.permission_status,

@@ -50,6 +50,8 @@ pub enum CodeAction {
     SetExcerpt(bool),
     /// Looks at the repositories again.
     Recheck,
+    /// Looks for the CLIs and shells of this PC again.
+    FindPrograms,
     /// Makes the folders, opens the CLI in them and moves the ticket to IN PROGRESS.
     Start { plan_only: bool },
     /// Stops a check or a start.
@@ -1231,6 +1233,7 @@ impl Store {
             CodeAction::Choose(_)
                 | CodeAction::ApproveAndOpen(_)
                 | CodeAction::Recheck
+                | CodeAction::FindPrograms
                 | CodeAction::Start { .. }
                 | CodeAction::OpenShell(_)
                 | CodeAction::OpenCli { .. }
@@ -1272,6 +1275,13 @@ impl Store {
                 Ok(())
             }
             CodeAction::Recheck => self.check_plan(cx),
+            CodeAction::FindPrograms => {
+                // The page says that it looks, until it knows.
+                let code = &mut self.state.workbench.code;
+                (code.clis, code.shells) = (Vec::new(), Vec::new());
+                self.find_programs(cx);
+                Ok(())
+            }
             CodeAction::Start { plan_only } => self.start_session(plan_only, cx),
             CodeAction::CancelStart => {
                 if let Some(w) = self.workbench.as_mut() {
@@ -1358,7 +1368,8 @@ impl Store {
         self.recheck_old_plan(cx);
     }
 
-    /// Looks once for the CLIs and shells of this PC; every check of a plan looks again.
+    /// Looks for the CLIs and shells of this PC when they are not known yet; every check of a plan
+    /// looks again.
     fn find_programs(&mut self, cx: &mut Context<Self>) {
         let Some(w) = self.workbench.as_ref().filter(|_| self.state.workbench.code.shells.is_empty() && !self.state.focus_active()) else { return };
         let search = w.runtime().spawn_blocking(w.code.find);

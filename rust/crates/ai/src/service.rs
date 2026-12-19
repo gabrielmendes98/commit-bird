@@ -5,7 +5,8 @@
 use std::sync::{Arc, Mutex};
 
 use futures_util::FutureExt;
-use futures_util::future::{BoxFuture, Shared};
+pub use futures_util::future::BoxFuture;
+use futures_util::future::Shared;
 use tokio_util::sync::CancellationToken;
 
 use crate::openai::{ABORTED_MESSAGE, OpenAiProvider};

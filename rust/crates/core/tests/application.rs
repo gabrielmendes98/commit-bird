@@ -385,6 +385,9 @@ fn public_settings_fill_defaults_and_normalize_providers() {
     assert_eq!(&public.values["HOTKEY"], "Alt+K");
     assert_eq!(&public.values["SCREENSHOT_HOTKEY"], "Alt+Shift+Space");
     assert_eq!(public.values.len(), SETTING_DEFAULTS.len());
+    let mut codex = env.clone();
+    codex.insert("AGENT_PROVIDER".into(), "codex".into());
+    assert_eq!(&public_settings(&codex).values["AGENT_MODEL"], "cli-default");
     assert_eq!(public.shortcut_defaults.len(), SHORTCUT_KEYS.len());
     assert_eq!(
         public.shortcut_defaults.get("HOTKEY"),

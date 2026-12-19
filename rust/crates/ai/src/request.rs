@@ -29,6 +29,11 @@ impl ImageInput {
             mime: "image/png".into(),
         }
     }
+
+    /// The bytes of the image, `None` when they are not base64.
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        base64::engine::general_purpose::STANDARD.decode(&self.base64).ok()
+    }
 }
 
 /// Provider-independent input (`src/providers/types.ts`). Cancellation is passed to the

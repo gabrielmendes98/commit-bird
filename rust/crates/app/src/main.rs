@@ -4,6 +4,7 @@
 mod assets;
 mod automation;
 mod clipboard;
+mod codex;
 mod controller;
 mod github;
 mod library;

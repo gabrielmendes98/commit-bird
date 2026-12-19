@@ -228,6 +228,7 @@ impl Store {
         self.state.settings = public.values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         self.state.shortcut_defaults = public.shortcut_defaults.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         self.state.has_agent_key = public.has_agent_key;
+        self.state.agent_ready = copilot_core::config::missing_agent_keys(&s.env).is_ok_and(|missing| missing.is_empty());
         self.state.has_stt_key = public.has_transcription_key;
         self.state.configuration_error = s.configuration_error();
         self.state.live = copilot_core::config::read_transcription_config(&s.env).map(|c| c.mode != copilot_core::config::TranscriptionMode::Clip).unwrap_or(true);
@@ -862,6 +863,8 @@ impl Store {
     pub fn end_on_quit(&mut self) {
         self.save_on_quit();
         self.end_terminals();
+        // Some milliseconds each. The files of a question must not outlive the app.
+        crate::codex::end_all(Duration::from_secs(2));
     }
 
     /// `before-quit`: keep a transcript that was never archived.
