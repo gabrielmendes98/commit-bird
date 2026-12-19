@@ -74,7 +74,7 @@ Weights: 400 and 600 only. Segoe UI has no 500; it is drawn as Semibold and look
 | `WEIGHT_ATTENTION` | 600 | a row that is unread or waits for the person, a warning inside a text |
 | `WEIGHT_NAME` | 600 | names of pages, sections, cards, fields and people |
 | `WEIGHT_BUTTON` | 600 | the word on a button |
-| `WEIGHT_TAG` | 600 | tags and counts |
+| `WEIGHT_TAG` | 600 | tags and counts; tags on cards of the Board are regular, so that the title leads |
 
 ## Window
 
@@ -118,7 +118,7 @@ Home (our mark), a short separator, one button per workspace (Personal first), t
 Icon and title of the page, a thin divider, one muted line that says what the page is for, then the tools of the page at the right as icon buttons (text buttons only for the main action).
 
 ### Settings
-A full window view over everything: a navigation column at the left (grouped, with a search field), one section at a time at the right, at most 660 px wide, and a round close button with "Esc". Sections: AI agent, Transcription, Meeting and overlay, Shortcuts, Overlay shortcuts, Stealth, Desktop, then GitHub, Members, Code and reviews. Esc and the close button go back to the page that was open. With edits, a bar slides in at the bottom: "You have unsaved changes", Reset, Save settings. While a session is open the bar says why saving waits, and the session panel with Pause and End is below the navigation. The bar is as wide as the form. "Reset" fills the form again with what is stored. An empty field in Code and reviews clears the stored value; the app never installs a CLI, it shows the command as text.
+A full window view over everything: a navigation column at the left (grouped, with a search field), one section at a time at the right, at most 660 px wide, and a round close button with "Esc". Sections: AI agent, Transcription, Meeting and overlay, Shortcuts, Overlay shortcuts, Stealth, Desktop, then GitHub, Members, Code and reviews. Esc and the close button go back to the page that was open. With edits, a bar slides in at the bottom: "You have unsaved changes", Reset, Save settings. While a session is open the bar says why saving waits, and the session panel with Pause and End is below the navigation. The bar is as wide as the form. "Reset" fills the form again with what is stored. A saved key is drawn as dots with the tag "Saved", the field itself stays empty. A shortcut field has a pencil, and a button for the default keys where they differ. An empty field in Code and reviews clears the stored value; the app never installs a CLI, it shows the command as text.
 
 A shortcut is recorded, not typed (`kit::shortcut_field`, `recorder.rs`): a click or Enter on its keys, then the new ones. Esc keeps the old ones, Backspace turns the shortcut off (not the one of stealth mode), and keys without Ctrl, Alt or Win are not taken. A small button brings the default back. Keys that another action has are named under the field at once. While it records, the system-wide shortcuts of the app are off and the ones in the window run nothing. They come back on every way out: keys taken, Esc, another field, section or page, a press beside it, the window closed or hidden, stealth, Meeting focus, a session, any other action. While a session runs nothing can be recorded. The keys that ended it count as held until they are up, so they run nothing either.
 
