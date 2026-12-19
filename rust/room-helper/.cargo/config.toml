@@ -1,0 +1,6 @@
+# The prebuilt WebRTC is made for the static C runtime. Without this the program does not link.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

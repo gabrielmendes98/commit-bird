@@ -1,0 +1,67 @@
+# Voice rooms
+
+A room is a call between the people of a team, with a transcript that knows who spoke. The calls run
+on [LiveKit](https://livekit.com) and on the team's own LiveKit project or server. The project of this
+app has no server of its own and nothing goes through one.
+
+## How it is built
+
+| Part | What it does |
+| --- | --- |
+| `rust/room-helper` → `copilot-room.exe` | The call: microphone, speakers, echo cancellation, encryption, the LiveKit library. A cargo workspace of its own. |
+| `rust/crates/rooms` | What the app and the helper share: the messages on the helper's stdin and stdout, the tokens, guest passes, and the client that starts the helper. No WebRTC in it. |
+
+The calls are in a program of their own for three reasons. The library is large (its prebuilt WebRTC is
+a download of 114 MB). It links the C runtime in, which the app does not. And it can end its process on
+some network errors ([rust-sdks#1309](https://github.com/livekit/rust-sdks/issues/1309)): then the room
+is gone and the app goes on.
+
+The helper gets the address, the token for one room and the passphrase as the first message on its
+stdin. They are in no argument, no environment variable and no file. It never gets the key of the room
+server. It is ended by Windows when the app ends, also when the app crashes.
+
+## Building the helper
+
+```powershell
+Set-Location rust\room-helper
+cargo build --release
+```
+
+Start it from inside `rust\room-helper`: Cargo reads `.cargo\config.toml` from the folder it runs in, and
+this one links the C runtime in, as the library wants it.
+
+The headers of the library have long paths, and Windows takes 260 characters. The build folder can have
+at most 68 (`D:\code\meeting-copilot\rust\room-helper\target` is fine). With a longer one the build stops
+with `cannot open include file`. Then set a shorter folder first: `$env:CARGO_TARGET_DIR = "C:\room"`.
+
+## The gate
+
+Before anything was built on them, the calls had to pass six criteria. `python e2e/rooms_gate.py` runs
+them again. Microphones and speakers are WAV files with made-up voices, the server is
+`livekit-server 1.14.1 --dev` on the same PC. Results of 2026-12-19, Windows 10, MSVC:
+
+| | Criterion | Result |
+| --- | --- | --- |
+| 1 | The helper builds and leaves the app alone | **Met.** Clean build 290 s with the download, 29.4 MB, build folder 2.0 GB. It imports 17 libraries of Windows and none of the C runtime (the same check finds 10 in the app). `cargo tree -p meeting-copilot`: 4,320 lines, none with WebRTC or LiveKit. All 902 unit tests of the app's workspace pass. |
+| 2 | Two hear each other, every person is a stream of their own | **Met, with a soft start.** Three people talk at once. Over seven runs a stream is 0.85 to 1.00 like what that person's helper sent, and at most 0.46 like another one (1 is the same; loudness over 5 s). The plan names no number; the limit of 0.9 in the script is our own, and the third person missed it in two of the seven runs (0.847 and 0.864). With one speaker it is 0.98 to 1.00 like the recording. Microphone to speakers: 43 to 51 ms, without a network between them. |
+| 3 | Echo at least 15 dB lower | **Not always met, so rooms ask for headphones.** While only the others speak: 37 to 52 dB lower. While both speak, for five pairs of voices: 36, 28, 22, 15 and 9 dB. The pair with nearly the same pitch misses it. |
+| 4 | Data both ways, tokens that open one room | **Met.** 50 of 50 messages in order. A token that was changed, is too old or is signed with another secret is refused (401). With a good one nobody can list, make or close rooms, or put somebody out (401). Tokens of two rooms never meet. |
+| 5 | End-to-end encryption | **Met.** With the same passphrase two people hear each other. Without it, or with another one, somebody hears and reads nothing, is not heard, and everybody is told. |
+| 6 | Hard endings | **Met.** The helper is killed: the app is told after 2 ms, the others see it after 21 s. The server is killed: "reconnecting" at once, the end after 60 s. No server: the end after 18 s. Leaving without a network: 13 to 16 ms. The same in every run. |
+
+What the numbers do not say:
+
+- The low streams begin softly. In the two runs that were compared second by second, a good one and a low
+  one, the first second of the third person arrives 26 dB quieter than it was sent. After two seconds
+  each second is 0.94 to 1.00 like the original. The first word of somebody who just came can be lost.
+- Nothing here used a real microphone, real speakers or a network between two PCs. That is for a person.
+- The voices are made-up syllables. Echo cancellation was made for speech.
+- While others speak, the echo cancellation also cuts into the own voice, with headphones too: 2 to 13 of
+  100 loud moments were more than 20 dB quieter, and up to 26 in the first seconds. Without echo
+  cancellation it was none. A switch that turns it off for people with headphones would help.
+- LiveKit takes the room from the token. "Refused by another room" is therefore proven as: a token whose
+  room was changed is refused, and tokens of two rooms never meet.
+
+Two things of the library are handled in the helper, because it does not do so itself. It would play
+somebody who is not encrypted in an encrypted call, and the noise of somebody who is in a call without a
+passphrase. The helper hears neither and says so.
