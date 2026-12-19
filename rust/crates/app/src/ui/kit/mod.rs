@@ -23,6 +23,7 @@ use crate::ui::probe::probe;
 mod bars;
 mod button;
 mod choice;
+mod diff;
 mod display;
 mod field;
 pub mod gallery;
@@ -33,10 +34,12 @@ mod rows;
 mod scroll;
 mod select;
 mod settings;
+mod tabs;
 
 pub use bars::*;
 pub use button::*;
 pub use choice::*;
+pub use diff::*;
 pub use display::*;
 pub use field::*;
 pub use icons::icon;
@@ -46,6 +49,7 @@ pub use rows::*;
 pub use scroll::*;
 pub use select::*;
 pub use settings::*;
+pub use tabs::*;
 
 /// What a press does.
 pub type Click = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
