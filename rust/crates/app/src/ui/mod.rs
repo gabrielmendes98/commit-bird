@@ -12,6 +12,7 @@ pub mod pages;
 pub mod people;
 pub mod probe;
 pub mod projects;
+pub mod pulls;
 pub mod region;
 pub mod repositories;
 pub mod settings;
