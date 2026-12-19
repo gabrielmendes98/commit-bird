@@ -86,8 +86,10 @@ pub(super) fn page(view: &Entity<PullsView>, opened: &Opened, state: &AppState, 
         }
     };
     let error = s.errors.get(&PullSpot::Details).map(|text| kit::banner(Tone::Bad, text.clone()));
+    // An answer that could not be read is said on every part, not only where the reviews are.
+    let review = s.errors.get(&PullSpot::Review).map(|text| kit::banner(Tone::Bad, text.clone()).title("The review did not work"));
     let uncommitted = s.changes.as_ref().filter(|_| about.pull.is_none()).and_then(|c| c.read.as_ref()).and_then(|read| uncommitted_text(read.uncommitted)).map(|text| kit::banner(Tone::Warn, text).title("Not everything is committed"));
-    let banners: Vec<kit::Banner> = [error, uncommitted, step_banner(&store, w, &about.ticket)].into_iter().flatten().collect();
+    let banners: Vec<kit::Banner> = [error, review, uncommitted, step_banner(&store, w, &about.ticket)].into_iter().flatten().collect();
     let above = banners.len();
     let body = div()
         .flex()

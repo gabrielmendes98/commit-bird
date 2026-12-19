@@ -92,7 +92,9 @@ pub fn begin_frame(v: &WorkspaceView, state: &AppState, window: &mut Window, cx:
         return;
     }
     let view = shown(v, window, cx);
-    let at = v.main_scroll.offset();
+    // Every page scrolls with the same handle, and the Code page shows changes of its own: what is
+    // open is only followed while this page is shown.
+    let at = (state.page == Page::Pulls).then(|| v.main_scroll.offset());
     if let Some(to) = view.update(cx, |p, cx| p.follow(&state.workbench, at, window, cx)) {
         v.main_scroll.set_offset(to);
     }
@@ -121,10 +123,25 @@ impl PullsView {
         Self { store, opened: None, part: Part::default(), files: FilesView::default(), jump: None, list_at: Point::default(), create: None, post, ticking: false, _post: typed }
     }
 
-    /// Takes over what changed in the state. Returns where the page has to be scrolled to, when
-    /// something else is shown now.
-    fn follow(&mut self, w: &WorkbenchState, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Option<Point<Pixels>> {
+    /// Takes over what changed in the state. `at` is where the page is scrolled to, while it is the
+    /// one that is shown. Returns where it has to be scrolled to, when something else is open now.
+    fn follow(&mut self, w: &WorkbenchState, at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) -> Option<Point<Pixels>> {
         let s = &w.pulls;
+        let scroll = at.and_then(|at| self.follow_opened(s, at));
+        create::follow(self, s.create.as_ref(), window, cx);
+        if let Some(dialog) = &s.post
+            && typed(&fields::textarea_value(&self.post, cx)) != dialog.text
+        {
+            self.post.update(cx, |input, cx| input.set_value(dialog.text.clone(), window, cx));
+        }
+        if s.review_run.is_some() && !self.ticking {
+            self.count_time(cx);
+        }
+        scroll
+    }
+
+    /// The pull request or the changes that are open, and their files.
+    fn follow_opened(&mut self, s: &PullsState, at: Point<Pixels>) -> Option<Point<Pixels>> {
         let opened = match (&s.open, &s.changes) {
             (Some((repository, number)), _) => Some(Opened::Pull(repository.clone(), *number)),
             (None, Some(changes)) => Some(Opened::Changes(changes.ticket.clone(), changes.repository.clone())),
@@ -155,15 +172,6 @@ impl PullsView {
             let (_, path, line) = self.jump.take().expect("checked above");
             self.part = Part::Files;
             self.files.show(&path, line);
-        }
-        create::follow(self, s.create.as_ref(), window, cx);
-        if let Some(dialog) = &s.post
-            && typed(&fields::textarea_value(&self.post, cx)) != dialog.text
-        {
-            self.post.update(cx, |input, cx| input.set_value(dialog.text.clone(), window, cx));
-        }
-        if s.review_run.is_some() && !self.ticking {
-            self.count_time(cx);
         }
         scroll
     }

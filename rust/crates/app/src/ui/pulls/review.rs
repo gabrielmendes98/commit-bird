@@ -57,9 +57,8 @@ pub(super) fn body(view: &Entity<PullsView>, store: &Entity<Store>, w: &Workbenc
     let s = &w.pulls;
     let reviews: Vec<&Review> = s.reviews.iter().filter(|r| r.ticket_id == about.ticket).collect();
     let run = s.review_run.as_ref().filter(|run| run.ticket == about.ticket);
-    let error = s.errors.get(&PullSpot::Review).map(|text| kit::banner(Tone::Bad, text.clone()).title("The review did not work"));
     let post = s.errors.get(&PullSpot::Post).filter(|_| s.post.is_none()).map(|text| kit::banner(Tone::Bad, text.clone()));
-    let body = div().flex().flex_col().gap(px(16.)).children(error).children(post);
+    let body = div().flex().flex_col().gap(px(16.)).children(post);
     if reviews.is_empty() && run.is_none() {
         let sentence = match reviewer(s, about) {
             Ok(name) => format!("{name} reads the changes in a folder of its own and says what it finds. It changes nothing, and nothing is posted before you say so."),

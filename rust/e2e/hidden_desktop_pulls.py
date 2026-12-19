@@ -799,8 +799,21 @@ def main():
         s = press("createShow", lambda s: not s["pulls"]["create"] and s["page"] == "Pulls")
         ok_if("from another page the dialog leads to the list", lambda s: not s["pulls"]["create"] and s["page"] == "Pulls", s)
 
-        # ---- one pull request: its parts, a review, its findings, the post
+        # ---- the list is where it was after something was opened and closed
         press("pullsRefresh", lambda s: len(s["pulls"]["list"]) == 6)
+        cmd("scroll-main 150")
+        time.sleep(0.8)
+        places = state()["probes"]
+        row = max((name for name in places if name.startswith("pull-")), key=lambda name: places[name][1])
+        there = places[row][1]
+        press(row, lambda s: s["pulls"]["open"])
+        press("pullBack", lambda s: not s["pulls"]["open"])
+        s = wait(lambda s: row in s["probes"] and abs(s["probes"][row][1] - there) <= 2, 5)
+        ok_if("Back returns to the same place of the list", lambda s: abs(s["probes"][row][1] - there) <= 2, s, (row, there, s["probes"].get(row)))
+        cmd("scroll-main 0")
+        time.sleep(0.5)
+
+        # ---- one pull request: its parts, a review, its findings, the post
         number = pulls_of("api", 6)[0]["number"]
         s = press(f"pull-api-{number}", lambda s: s["pulls"]["details"])
         ok_if("a press on a post opens it", lambda s: s["pulls"]["open"] and s["pulls"]["details"], s)
