@@ -345,6 +345,16 @@ def main():
             time.sleep(pause)
         settle()
 
+    def click_fixed(name):
+        """A click on something that does not scroll with the page: the bar at its foot, the way out."""
+        x, y, w, h = probes().get(name) or (0, 0, 0, 0)
+        check(f"{name} is in the window", w and h, sorted(probes()))
+        point = (int(y + h / 2) & 0xFFFF) << 16 | (int(x + w / 2) & 0xFFFF)
+        for message, keys, pause in ((0x0200, 0, 0.15), (0x0201, 1, 0.1), (0x0202, 0, 0.1)):
+            user32.PostMessageW(window(), message, keys, point)
+            time.sleep(pause)
+        settle()
+
     def press(name, pred=None, timeout=12):
         click(name)
         return wait(lambda s: idle(s) and (pred(s) if pred else True), timeout)
@@ -779,19 +789,25 @@ def main():
 
         # ================= Code and reviews, and the bar for what is not saved
         before = workbench_file()
+        do("focus", lambda s: s["focusActive"])
         click("settings:code")
-        wait(lambda s: "sessionsFolder" in s["probes"])
+        s = wait(lambda s: "sessionsFolder" in s["probes"])
+        ok_if("during Meeting focus the section opens and looks for no CLI", lambda s: "sessionsFolder" in s["probes"] and not s["code"]["clis"], s)
+        do("focus", lambda s: not s["focusActive"])
+        s = wait(lambda s: s["code"]["clis"])
+        ok_if("... and looks for both when it ends, without a press", lambda s: len(s["code"]["clis"]) == 2 and s["page"] == "Settings", s, s["code"]["clis"])
         click("sessionsFolder")
         type_text("C:" + chr(92) + "mc")
         check("what was typed shows the bar", {"saveSettings", "resetSettings"} <= set(probes()), sorted(probes()))
         check("... and is not stored before Save", workbench_file() == before, workbench_file())
-        click("resetSettings")
+        click_fixed("resetSettings")
         check("Reset takes the bar away and stores nothing", "saveSettings" not in probes() and workbench_file() == before, (sorted(probes()), workbench_file()))
         click("sessionsFolder")
         type_text("C:" + chr(92) + "mc")
         click("reviewCliSelect")
         click("selectOption2")
-        press("saveSettings", lambda s: "Settings saved" in notice(s))
+        click_fixed("saveSettings")
+        wait(lambda s: "sessionsFolder" in workbench_file())
         check("Save stores the folder and the CLI, and nothing else changes", workbench_file() == {**before, "sessionsFolder": "C:" + chr(92) + "mc", "reviewCli": "codex"}, (workbench_file(), notice(state())))
         check("... and the bar is gone, in the same section", "saveSettings" not in probes() and "sessionsFolder" in probes(), sorted(probes()))
         click("sessionsFolder")
@@ -799,9 +815,10 @@ def main():
         key(0x08, 5)
         click("reviewCliSelect")
         click("selectOption0")
-        press("saveSettings", lambda s: "sessionsFolder" not in workbench_file())
+        click_fixed("saveSettings")
+        wait(lambda s: "sessionsFolder" not in workbench_file())
         check("an empty field and the first choice clear them again", workbench_file() == before, workbench_file())
-        click("settingsClose")
+        click_fixed("settingsClose")
         s = wait(lambda s: s["page"] != "Settings")
         ok_if("the round button leaves Settings", lambda s: s["page"] != "Settings", s)
 

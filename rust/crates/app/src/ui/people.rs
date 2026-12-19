@@ -241,14 +241,16 @@ fn people_list(read: &People) -> Div {
         Ok(rows) if rows.rows.is_empty() => group(all, Some(0)).child(line("Nobody is listed.", t::muted())),
         Ok(rows) => div()
             .children(by_role(&rows.rows).into_iter().map(|(role, people)| {
-                group(&role_group(role, organization), Some(people.len())).children(people.into_iter().map(|p| kit::listed(kit::person_row(kit::avatar(p.login.clone(), 32.), p.login.clone(), "").child(kit::tag(p.role.clone(), Tone::Plain)))))
+                group(&role_group(role, organization), Some(people.len())).children(people.into_iter().map(|p| kit::listed(kit::person_row(kit::avatar(p.login.clone(), 32.), p.login.clone(), ""))))
             }))
             .children(people::more_text(rows, if organization { "members" } else { "collaborators" }).map(|text| line(text, t::yellow()))),
     }
 }
 
-/// "3 days ago", and how long something in the future takes: "in 4 days".
+/// "3 days ago", and how long something in the future takes: "in 4 days". What is past counts
+/// whole days, what is to come the nearest one: 3 days and 23 hours are "in 4 days".
 fn days(seconds: i64) -> String {
+    let seconds = if seconds <= -86_400 { seconds - 43_200 } else { seconds };
     let (n, word) = match seconds.abs() {
         0..=3_599 => return if seconds >= 0 { "just now".into() } else { "within the hour".into() },
         s @ 3_600..=86_399 => (s / 3_600, "hour"),
@@ -357,7 +359,7 @@ mod tests {
 
     #[test]
     fn dates_are_said_in_words() {
-        for (seconds, words) in [(0, "just now"), (3_600, "1 hour ago"), (7_300, "2 hours ago"), (DAY, "1 day ago"), (3 * DAY + 5, "3 days ago"), (-60, "within the hour"), (-DAY, "in 1 day"), (-4 * DAY - 9, "in 4 days")] {
+        for (seconds, words) in [(0, "just now"), (3_600, "1 hour ago"), (7_300, "2 hours ago"), (DAY, "1 day ago"), (3 * DAY + 5, "3 days ago"), (-60, "within the hour"), (-DAY, "in 1 day"), (-4 * DAY - 9, "in 4 days"), (60 - 4 * DAY, "in 4 days"), (3_600 - DAY, "in 23 hours"), (60 - 7 * DAY, "in 7 days")] {
             assert_eq!(days(seconds), words, "{seconds}");
         }
         let now = 1_767_225_600_000; // 2026-01-01

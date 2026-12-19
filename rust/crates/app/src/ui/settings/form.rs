@@ -178,10 +178,6 @@ impl WorkspaceView {
     pub(in crate::ui) fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.settings.place.section = section;
         self.main_scroll.set_offset(point(px(0.), px(0.)));
-        if section == Section::Code {
-            // Looks for the shells and CLIs once, in the background.
-            self.store.update(cx, |store, cx| store.code_opened(cx));
-        }
         cx.notify();
     }
 }

@@ -293,7 +293,11 @@ impl Render for WorkspaceView {
         code::begin_frame(cx);
         t::lend_fields(cx);
         self.shell.follow(state.page);
-        self.settings.place.follow(state.page);
+        if self.settings.place.follow(state.page, state.focus_active()) {
+            // Looks for them once, in the background.
+            let store = self.store.clone();
+            cx.defer(move |cx| store.update(cx, |store, cx| store.code_opened(cx)));
+        }
         self.follow_reveal(state.page, window, cx);
         shell::add_workspace_dialog(self, &state, window, cx);
         let shown = if state.page == Page::Settings {

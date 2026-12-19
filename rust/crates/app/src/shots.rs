@@ -666,6 +666,10 @@ mod tests {
         assert!(history.page == Page::History && history.meetings.iter().any(|m| m.id == meeting));
         assert!(history.workbench.meeting_count(meeting) > 0);
         // The GitHub stills: which workspace is active, roles as text, accounts, the panel.
+        use crate::ui::settings::Section;
+        assert_eq!([section_for("P08"), section_for("P09"), section_for("S28"), section_for("S33"), section_for("SET:code")], [Section::Agent, Section::Shortcuts, Section::Github, Section::People, Section::Code].map(Some));
+        assert!(section_for("S20").is_none() && section_for("SET:nothing").is_none());
+
         let org = state("S26");
         assert!(org.page == Page::Board && !org.workbench.is_personal());
         assert_eq!(crate::github::workspace_line(&org.workbench.active()), "Organization acme-tools, as alice");

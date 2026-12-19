@@ -134,11 +134,13 @@ pub struct Navigation {
     back: Page,
     search: Entity<InputState>,
     scroll: ScrollHandle,
+    /// The section with the CLIs is on the screen, outside Meeting focus.
+    shows_programs: bool,
 }
 
 impl Navigation {
     fn new(window: &mut Window, cx: &mut App) -> Self {
-        Self { section: Section::default(), back: Page::Meeting, search: fields::new_input("", "Search", false, window, cx), scroll: ScrollHandle::new() }
+        Self { section: Section::default(), back: Page::Meeting, search: fields::new_input("", "Search", false, window, cx), scroll: ScrollHandle::new(), shows_programs: false }
     }
 
     fn subscriptions(&self, window: &mut Window, cx: &mut Context<WorkspaceView>) -> Vec<Subscription> {
@@ -157,11 +159,15 @@ impl Navigation {
         ]
     }
 
-    /// Notes the page that is open, for the way back.
-    pub fn follow(&mut self, page: Page) {
+    /// Notes the page that is open, for the way back. True when the shells and CLIs come on the
+    /// screen: by opening Settings or the section, or because Meeting focus ended.
+    pub fn follow(&mut self, page: Page, focus: bool) -> bool {
         if page != Page::Settings {
             self.back = page;
         }
+        let shows = page == Page::Settings && self.section == Section::Code && !focus;
+        let before = std::mem::replace(&mut self.shows_programs, shows);
+        shows && !before
     }
 }
 

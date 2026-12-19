@@ -176,7 +176,7 @@ pub(super) fn command(id: &'static str, text: &'static str, probe: &'static str,
 
 /// An account of `gh`: whether it works, and the workspaces that use it.
 fn account_card(account: &AccountView, view: &WorkspaceView, state: &AppState) -> Div {
-    let ok = matches!(account.ready, Some(Ok(())));
+    let fails = matches!(account.ready, Some(Err(_)));
     let used: Vec<String> = state.workbench.workspaces.iter().filter(|w| w.account.as_deref() == Some(account.login.as_str())).map(|w| w.login.clone().unwrap_or_else(|| w.name.clone())).collect();
     let tag = match &account.ready {
         Some(Ok(())) => kit::icon_tag(icons::CHECK, "Ready", Tone::Good),
@@ -194,11 +194,11 @@ fn account_card(account: &AccountView, view: &WorkspaceView, state: &AppState) -
     };
     let add = kit::button(SharedString::from(format!("add-workspace-{}", account.login)), "Add workspace")
         .raised()
-        .disabled(blocked(state) || !ok)
+        .disabled(blocked(state) || fails)
         .on_click(act(&view.store, WorkbenchAction::OpenAddWorkspace { account: Some(account.login.clone()) }));
     let head = kit::person_row(kit::avatar(account.login.clone(), 40.), account.login.clone(), if account.active { "Active in gh" } else { "Signed in to gh" }).py(px(16.)).child(tag);
     let body = div()
-        .when(matches!(account.ready, Some(Err(_))), |d| d.child(kit::listed(part("What to do", github::ready_text(&account.ready), t::red_text()))))
+        .when(fails, |d| d.child(kit::listed(part("What to do", github::ready_text(&account.ready), t::red_text()))))
         .child(
             div()
                 .flex()
