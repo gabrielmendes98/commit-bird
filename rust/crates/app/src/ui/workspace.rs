@@ -269,9 +269,8 @@ impl WorkspaceView {
             Page::Modes => pages::modes(self, state, cx),
             Page::Board => board::board(self, state, window, cx),
             Page::Projects => projects::projects(self, state, cx),
-            // Builders of these pages put their own frame here.
             Page::Code => code::page(self, state, window, cx),
-            Page::Pulls => Frame::new(header, div()),
+            Page::Pulls => crate::ui::pulls::page(self, state, window, cx),
         }
     }
 }
@@ -302,6 +301,7 @@ impl Render for WorkspaceView {
         self.follow_reveal(state.page, window, cx);
         shell::add_workspace_dialog(self, &state, window, cx);
         code::questions(self, &state, window, cx);
+        crate::ui::pulls::begin_frame(self, &state, window, cx);
         let shown = if state.page == Page::Settings {
             self.settings_window(&state, window, cx)
         } else {

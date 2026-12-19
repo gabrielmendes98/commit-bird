@@ -473,12 +473,17 @@ pub fn running_text(count: usize) -> String {
 pub fn quit_lines(count: usize, meeting: bool) -> Vec<String> {
     let mut lines = vec![running_text(count)];
     if count > 0 {
-        lines.push("Quitting ends what runs in them, also windows that were opened from them. The folders and the commits stay.".into());
+        let them = it_or_them(count);
+        lines.push(format!("Quitting ends what runs in {them}, also windows that were opened from {them}. The folders and the commits stay."));
     }
     if meeting {
         lines.push("The meeting ends too. What was said so far is saved.".into());
     }
     lines
+}
+
+fn it_or_them(terminals: usize) -> &'static str {
+    if terminals == 1 { "it" } else { "them" }
 }
 
 /// The question before a tab with a running program is closed.
@@ -489,7 +494,8 @@ pub fn close_tab_text(tab: &Tab) -> String {
 /// What the question before a session is closed says about its terminals; `None` when no program
 /// runs in them.
 pub fn close_running_text(question: &CloseQuestion) -> Option<String> {
-    (question.running > 0).then(|| format!("{} Closing the session ends what runs in them, also windows that were opened from them.", running_text(question.running)))
+    let them = it_or_them(question.running);
+    (question.running > 0).then(|| format!("{} Closing the session ends what runs in {them}, also windows that were opened from {them}.", running_text(question.running)))
 }
 
 /// The problems of a ticket, each with its fix.

@@ -36,8 +36,9 @@ pub(super) fn setup(view: &WorkspaceView, state: &AppState, ticket: &Ticket, set
         .child(div().flex().flex_col().gap(px(4.)).child(kit::title(format!("#{} {}", ticket.number, ticket.title))).child(kit::help(sentence)))
         .children(failed(view, setup))
         .children(setup.problems.iter().enumerate().map(|(n, p)| problem(view, &ticket.id, n, p, cx)))
-        .children(setup.plan.as_deref().map(|plan| plan_card(plan, setup)))
+        // What the person chooses comes first: in a small window the rest is below the fold.
         .child(choices(view, c, setup, ticket))
+        .children(setup.plan.as_deref().map(|plan| plan_card(plan, setup)))
         .children(missing(c))
 }
 
@@ -64,7 +65,8 @@ fn problem(view: &WorkspaceView, ticket: &str, n: usize, problem: &SetupProblem,
                 entity.update(cx, |v, cx| board::open_ticket(v, &id, window, cx));
             }))
         }
-        Fix::None => None,
+        // The person does it outside the app, like deleting a folder.
+        Fix::None => Some(fix("Check again").on_click(view.act(code(CodeAction::Recheck)))),
     };
     let banner = kit::banner(Tone::Warn, problem.text.clone());
     match button {

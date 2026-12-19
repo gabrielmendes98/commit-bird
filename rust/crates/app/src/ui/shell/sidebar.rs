@@ -165,7 +165,7 @@ impl RenderOnce for WorkspaceHead {
 fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
     let mut rows = vec![kit::category("Work").into_any_element(), nav(view, state, "nav-board", Page::Board, icons::BOARD).count(state.workbench.open_count()).into_any_element()];
     if let Some(waiting) = places::pull_requests(state) {
-        rows.push(kit::row("nav-pulls", "Pull requests").icon(icons::PULL_REQUEST).badge(waiting).into_any_element());
+        rows.push(nav(view, state, "nav-pulls", Page::Pulls, icons::PULL_REQUEST).badge(waiting).into_any_element());
     }
     rows.push(nav(view, state, "nav-projects", Page::Projects, icons::PROJECTS).into_any_element());
     let sessions = places::code_sessions(state);

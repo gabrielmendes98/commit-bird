@@ -251,6 +251,7 @@ A row is laid out once (`grid.rs`) and found again when it moved. Frames and blo
 | `changes.rs` | The column with the commits and files of every repository, and the dialog with the changes of a file. Under 1100 px it takes turns with the terminal |
 | `questions.rs` | The dialogs before a terminal, a session or the app ends. Called for every page, because Quit asks everywhere |
 
+- A session has all the width of the window (`Frame::full_width`), so a terminal gets more columns.
 - Nothing on the page moves by itself while a terminal is open: no spinner, no running clock, no text field. Each would build the whole window again.
 - A tab keeps its view while it lives. The view of a tab that comes to the page gets the keyboard after that picture was made, not during it: a focus that moves while a picture is made is not told to the view.
 - Tabs follow the title of a program at most twice a second. A program that changes its title all the time builds the page that often, and cmd does so for every line of a `for` loop (19 builds in ten seconds). Output without a new title builds nothing.

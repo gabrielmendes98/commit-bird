@@ -133,7 +133,7 @@ fn repository(view: &WorkspaceView, session: &CodeSession, n: usize, tree: &Tree
                     cx.notify();
                 })
             };
-            d.child(div().flex().child(kit::button(("code-all-files", n), format!("Show {hidden} more")).link().on_click(all)))
+            d.child(div().flex().child(kit::button(("code-all-files", n), format!("Show {hidden} more")).link().probe(format!("codeAllFiles{n}")).on_click(all)))
         })
         .when(all && tree.more_files > 0, |d| d.child(kit::small(format!("{} more are not listed.", tree.more_files))))
         .when(open > 0, |d| {

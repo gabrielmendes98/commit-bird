@@ -251,6 +251,24 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.workbench.pulls.changes = Some(crate::workbench::pulls::LocalChanges { ticket: SAMPLE_TICKET.into(), repository: "checkout-api".into(), branch: "ticket-1-checkout-retry".into(), read: Some(read) });
             ShotWindow::Workspace
         }
+        // The questions before a session is closed, and before the app quits.
+        "S41C" => {
+            use copilot_platform::git::{TreeCheck, TreeState};
+            s.page = Page::Code;
+            s.workbench = code_session();
+            let code = &mut s.workbench.code;
+            let check = |at: usize, state| TreeCheck { repository_id: code.sessions[0].worktrees[at].repository_id.clone(), name: code.sessions[0].worktrees[at].name.clone(), path: code.sessions[0].worktrees[at].path.clone(), state };
+            let ignored = [".env", "target/", "logs/retry.log"].map(str::to_string).to_vec();
+            let trees = vec![check(0, TreeState::Removable { ignored }), check(1, TreeState::Stays { reason: SAMPLE_STAYS.into() })];
+            code.close = Some(crate::workbench::code::CloseQuestion { session: "s1".into(), trees, running: 1, checking: false, closing: false });
+            ShotWindow::Workspace
+        }
+        "S41Q" => {
+            s.page = Page::Code;
+            s.workbench = code_session();
+            s.workbench.code.quit = Some(1);
+            ShotWindow::Workspace
+        }
         "S41L" => {
             s.page = Page::Code;
             s.workbench = code_session();
@@ -462,6 +480,11 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.overlay = OverlayState { status: Status::Recording, text: "Listening… Press Ctrl+Shift+\\ to end the session.".into(), label: None };
             ShotWindow::Overlay { transcript_open: true }
         }
+        "S42" | "S43" | "S44" => {
+            s.page = Page::Pulls;
+            s.workbench = pulls(id);
+            ShotWindow::Workspace
+        }
         _ => ShotWindow::Workspace,
     };
     (s, window)
@@ -627,9 +650,243 @@ fn code_setup() -> crate::workbench::WorkbenchState {
     w
 }
 
-/// Two projects and eight tickets, for the stills of the WORK pages.
+/// Pull requests of the organization workspace for S42 to S44: five that exist, work that has
+/// none yet, and one that is open with its files, what people said and an Auto-review.
+fn pulls(id: &str) -> crate::workbench::WorkbenchState {
+    use crate::workbench::pulls::{PullRow, PullView, TicketPulls};
+    use copilot_core::workbench::pulls::{Checks, Progress, PullDetails, PullRef, PullReview, PullState, ReviewState, parse_diff};
+    use copilot_core::workbench::reviews::{Finding, Review, Severity, Verdict};
+    use copilot_core::workbench::sessions::{CodeSession, SessionTree, session_branch};
+    use std::sync::Arc;
+    const MINUTE: i64 = 60_000;
+    const HOUR: i64 = 60 * MINUTE;
+    const HEAD: &str = "8f3c1d27a94be06512cd7f8390ab41e6c5d2f7b8";
+    let now = crate::workbench::now_ms() as i64;
+    let mut w = organization();
+    // Named as the app names them.
+    let branches: BTreeMap<u64, String> = w.tickets.iter().map(|t| (t.number, session_branch(t))).collect();
+    let checks = |passed, failed, running| Checks { passed, failed, running, incomplete: false };
+    let pull = |name: &str, number, draft, state| PullRef::new(&format!("acme-tools/{name}"), number, draft, state, HEAD, now - 2 * MINUTE).unwrap();
+    let rows: Vec<PullRow> = [
+        (7, pull("help-center", 58, false, PullState::Open), "Explain refunds in the help center", checks(2, 0, 0), "Approved", 26 * HOUR),
+        (4, pull("checkout-api", 214, true, PullState::Open), "Reuse one idempotency key for every payment retry", checks(6, 0, 2), "Commented", 3 * HOUR),
+        (3, pull("checkout-api", 211, false, PullState::Open), "Add an alert for duplicate charges", checks(7, 1, 0), "Changes requested", 29 * HOUR),
+        (2, pull("checkout-api", 206, false, PullState::Merged), "Pause the 2.4 rollout from the release page", checks(8, 0, 0), "Approved", 75 * HOUR),
+        (1, pull("storefront-web", 341, false, PullState::Merged), "Show the retry state on the order page", checks(5, 0, 0), "Approved", 98 * HOUR),
+    ]
+    .into_iter()
+    .map(|(number, pull, title, checks, review, age)| PullRow {
+        ticket: format!("t{number}"),
+        ticket_number: number,
+        ticket_title: title.into(),
+        name: pull.repository.split('/').nth(1).unwrap().into(),
+        title: title.into(),
+        branch: branches[&number].clone(),
+        checks: Some(checks),
+        review: Some(review),
+        opened_at: Some(now - age),
+        problem: None,
+        pull,
+    })
+    .collect();
+    let session = |number: u64, name: &str, pull: Option<PullRef>| CodeSession {
+        id: format!("s{number}"),
+        ticket_id: format!("t{number}"),
+        ticket_number: number,
+        workspace: "w1".into(),
+        folder: format!("D:\\code\\sessions\\{number}").into(),
+        created_at: now - number as i64 * HOUR,
+        updated_at: now - MINUTE,
+        worktrees: vec![SessionTree {
+            repository_id: name.into(),
+            name: name.into(),
+            github: Some(format!("acme-tools/{name}")),
+            original: format!("D:\\code\\{name}").into(),
+            path: format!("D:\\code\\sessions\\{number}\\{name}").into(),
+            branch: branches[&number].clone(),
+            base_branch: "main".into(),
+            base_commit: HEAD.into(),
+            no_change: false,
+            pull,
+        }],
+        author_cli: Some("claude".into()),
+        shell: None,
+        closed: false,
+        ticket_file_hash: None,
+    };
+    w.code.sessions = Arc::new(rows.iter().map(|row| session(row.ticket_number, &row.name, Some(row.pull.clone()))).chain([session(5, "checkout-api", None)]).collect());
+    let s = &mut w.pulls;
+    let waits = |note: &str| TicketPulls { progress: Progress::Working, notes: vec![note.into()], offer: None, moving: false };
+    s.tickets.insert("t4".into(), waits("checkout-api: pull request #214 is still a draft."));
+    s.tickets.insert("t5".into(), waits("checkout-api: 3 commits, and no pull request yet."));
+    s.reviewer.insert("t4".into(), Ok("codex"));
+    s.read_at = Some((now - 2 * MINUTE) as u64);
+    s.reviews = Arc::new(vec![Review {
+        id: "r1".into(),
+        ticket_id: "t4".into(),
+        reviewer: "codex".into(),
+        author: Some("claude".into()),
+        heads: vec![("checkout-api".into(), HEAD.into())],
+        verdict: Verdict::NeedsChanges,
+        summary: "The same key now goes out with every attempt, which fixes the double charge. One case is still open: a payment that is charged a second time on purpose gets the key of the first one.".into(),
+        findings: vec![
+            Finding {
+                repository: "checkout-api".into(),
+                path: "services/payments/idempotency.ts".into(),
+                line: Some(5),
+                severity: Severity::High,
+                title: "A second charge of the same payment is never made".into(),
+                detail: "The key only has the id of the payment in it. When support charges it again after a refund, the gateway answers with the first charge and nothing is booked.".into(),
+            },
+            Finding {
+                repository: "checkout-api".into(),
+                path: "services/payments/retry.ts".into(),
+                line: Some(28),
+                severity: Severity::Medium,
+                title: "Errors that are not a timeout are logged as a failed attempt".into(),
+                detail: "A declined card then looks like a problem of the gateway in the payment log.".into(),
+            },
+            Finding {
+                repository: "checkout-api".into(),
+                path: "services/payments/retry.test.ts".into(),
+                line: Some(12),
+                severity: Severity::Low,
+                title: "No test covers the longest wait".into(),
+                detail: String::new(),
+            },
+        ],
+        created_at: now - 12 * MINUTE,
+        posted: vec![],
+    }]);
+    if id != "S42" {
+        let diff = parse_diff(PATCH.as_bytes());
+        let row = rows[1].clone();
+        let sum = |count: fn(&copilot_core::workbench::pulls::FileDiff) -> u64| diff.files.iter().map(count).sum();
+        s.open = Some((row.pull.repository.clone(), row.pull.number));
+        s.details = Some(Arc::new(PullView {
+            details: PullDetails {
+                title: row.title.clone(),
+                author: "alice".into(),
+                branch: row.branch.clone(),
+                base: "main".into(),
+                additions: sum(|f| f.additions),
+                deletions: sum(|f| f.deletions),
+                changed_files: diff.files.len() as u64,
+                commits: 3,
+                checks: checks(6, 0, 2),
+                pull: row.pull,
+            },
+            body: "The retry sent a second charge when the gateway timed out after the first one succeeded.\n\nEvery attempt of a payment now sends the same key. The payment log has it too.".into(),
+            opened_at: row.opened_at,
+            diff: Arc::new(diff),
+            reviews: Arc::new(vec![PullReview { author: "priya-n".into(), state: ReviewState::Commented, commit: HEAD.into(), body: "Nice and small. Can you say in the docs how long the gateway keeps a key?".into() }]),
+            read_at: now - 2 * MINUTE,
+        }));
+    }
+    if id == "S44" {
+        s.last_review = Some("r1".into());
+    }
+    s.list = Arc::new(rows);
+    w
+}
+
+/// The changes of the pull request in S43.
+const PATCH: &str = r#"diff --git a/docs/payments.md b/docs/payments.md
+index 35b1c37..8b75113 100644
+--- a/docs/payments.md
++++ b/docs/payments.md
+@@ -1,4 +1,4 @@
+ # Payments
+ 
+-A payment is tried three times.
+-The wait grows with every attempt.
++A payment is tried three times, with the same idempotency key.
++The wait doubles with every attempt, up to five seconds.
+diff --git a/package.json b/package.json
+index d836a43..31e1574 100644
+--- a/package.json
++++ b/package.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "checkout-api",
+-  "version": "2.4.0",
++  "version": "2.4.1",
+   "private": true
+ }
+diff --git a/services/payments/idempotency.ts b/services/payments/idempotency.ts
+new file mode 100644
+index 0000000..28c1153
+--- /dev/null
++++ b/services/payments/idempotency.ts
+@@ -0,0 +1,6 @@
++import { createHash } from "node:crypto";
++
++/** The key of a payment: the same for every attempt, on every server. */
++export function idempotencyKey(paymentId: string) {
++  return createHash("sha256").update(`charge:${paymentId}`).digest("hex");
++}
+diff --git a/services/payments/retry.test.ts b/services/payments/retry.test.ts
+index cb144ae..488390a 100644
+--- a/services/payments/retry.test.ts
++++ b/services/payments/retry.test.ts
+@@ -5,3 +5,10 @@ test("stops after three attempts", async () => {
+   await expect(chargeWithRetry(charge)).rejects.toThrow("timed out");
+   expect(gateway.charge).toHaveBeenCalledTimes(3);
+ });
++
++test("sends one key with every attempt", async () => {
++  gateway.charge.mockRejectedValueOnce(timeout()).mockResolvedValue(charged);
++  await chargeWithRetry(charge);
++  const keys = gateway.charge.mock.calls.map(([, options]) => options.idempotencyKey);
++  expect(new Set(keys).size).toBe(1);
++});
+diff --git a/services/payments/retry.ts b/services/payments/retry.ts
+index 1dc8e0d..dec6839 100644
+--- a/services/payments/retry.ts
++++ b/services/payments/retry.ts
+@@ -1,8 +1,10 @@
+ import { gateway } from "../gateway";
+ import { log } from "../log";
++import { idempotencyKey } from "./idempotency";
+ 
+ const MAX_ATTEMPTS = 3;
+ const FIRST_WAIT_MS = 400;
++const LONGEST_WAIT_MS = 5_000;
+ 
+ export interface Charge {
+   paymentId: string;
+@@ -10,16 +12,21 @@ export interface Charge {
+   currency: string;
+ }
+ 
+-/** Charges a payment, and tries again when the gateway does not answer. */
++/**
++ * Charges a payment, and tries again when the gateway does not answer. Every attempt sends the
++ * same key, so that the gateway charges once, also when its first answer got lost.
++ */
+ export async function chargeWithRetry(charge: Charge) {
++  const key = idempotencyKey(charge.paymentId);
+   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+     try {
+-      const result = await gateway.charge(charge);
+-      log.info("payment charged", { paymentId: charge.paymentId, attempt });
++      const result = await gateway.charge(charge, { idempotencyKey: key });
++      log.info("payment charged", { paymentId: charge.paymentId, attempt, key });
+       return result;
+     } catch (error) {
++      log.warn("payment attempt failed", { paymentId: charge.paymentId, attempt, key });
+       if (!isTimeout(error) || attempt === MAX_ATTEMPTS) throw error;
+-      await wait(FIRST_WAIT_MS * attempt);
++      await wait(Math.min(FIRST_WAIT_MS * 2 ** attempt, LONGEST_WAIT_MS));
+     }
+   }
+   throw new Error("unreachable");
+"#;
+
 /// The ticket of the samples of the Code page.
 pub const SAMPLE_TICKET: &str = "t1";
+
+const SAMPLE_STAYS: &str = "2 files are not committed.";
 
 const SAMPLE_PATCH: &str = "diff --git a/src/payments/retry.rs b/src/payments/retry.rs\nindex 3f1c2aa..91b7d04 100644\n--- a/src/payments/retry.rs\n+++ b/src/payments/retry.rs\n@@ -1,9 +1,12 @@\n use std::time::Duration;\n \n-use crate::gateway::{Charge, Gateway};\n+use crate::gateway::{Charge, Declined, Gateway};\n+\n+/// A card that was declined is not asked again.\n+const MAX_ATTEMPTS: u32 = 4;\n \n pub struct Retry {\n     first_wait: Duration,\n }\n \n impl Retry {\n@@ -54,12 +57,18 @@ impl Retry {\n     pub async fn charge(&self, gateway: &Gateway, charge: &Charge) -> Result<(), Declined> {\n-        loop {\n-            if gateway.charge(charge).await.is_ok() {\n-                return Ok(());\n+        for attempt in 0.. {\n+            match gateway.charge(charge).await {\n+                Ok(()) => return Ok(()),\n+                Err(declined) if declined.is_final() => return Err(declined),\n+                Err(_) if attempt >= MAX_ATTEMPTS => return Err(Declined::GaveUp(attempt)),\n+                Err(_) => {}\n             }\n-            sleep(self.first_wait).await;\n+            let wait = self.first_wait * 2u32.pow(attempt);\n+            tracing::info!(attempt, ?wait, order = %charge.order, \"the card was declined, so the charge waits before it is sent again with the same key\");\n+            sleep(wait).await;\n         }\n+        unreachable!()\n     }\n }\n";
 
@@ -725,6 +982,7 @@ fn code_session() -> crate::workbench::WorkbenchState {
     w
 }
 
+/// Two projects and eight tickets, for the stills of the WORK pages.
 fn workbench() -> crate::workbench::WorkbenchState {
     use copilot_core::workbench::{Approval, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus};
     use std::sync::Arc;
@@ -903,5 +1161,29 @@ mod tests {
         assert!(code.current().is_some_and(|s| code.tabs_of(&s.id).len() == 2) && code.tabs.iter().any(|t| t.program));
         // No em dashes in the new sample texts.
         assert!(!format!("{:?} {NOTES}", board.workbench).contains(['\u{2014}', '\u{2013}']));
+    }
+    #[test]
+    fn the_pull_request_stills_show_what_the_shot_list_asks_for() {
+        let state = |id: &str| shot(id).0;
+        let list = state("S42");
+        let s = &list.workbench.pulls;
+        assert!(list.page == Page::Pulls && s.open.is_none() && s.list.len() == 5);
+        // Every pull request belongs to a ticket of the board that changes that repository.
+        for row in s.list.iter() {
+            let ticket = list.workbench.tickets.iter().find(|t| t.id == row.ticket).unwrap();
+            assert!(copilot_core::workbench::sessions::is_session_branch(&row.branch), "{}", row.branch);
+            assert!(ticket.number == row.ticket_number && ticket.repositories.iter().any(|r| r.repository_id == row.name), "{}", row.title);
+        }
+        let files = state("S43").workbench.pulls;
+        let view = files.details.unwrap();
+        assert_eq!((view.diff.files.len(), view.diff.cut, files.last_review), (5, false, None));
+        assert!(view.diff.files.iter().any(|f| f.path == "services/payments/retry.ts" && f.additions > 5 && f.deletions > 0));
+        let review = state("S44").workbench.pulls;
+        assert_eq!(review.last_review.as_deref(), Some("r1"));
+        // Each finding is about a file of the pull request.
+        assert!(review.reviews[0].findings.iter().all(|finding| view.diff.files.iter().any(|f| f.path == finding.path)));
+        for id in ["S42", "S43", "S44"] {
+            assert!(!format!("{:?}", state(id).workbench).contains(['\u{2014}', '\u{2013}']), "{id}");
+        }
     }
 }
