@@ -61,7 +61,7 @@ Measured on public screens of the current app (dark theme). All sizes are logica
 | Offline, off | #9d9ea5 |
 | Code | fill #5865f2 at 8%, border #373845 |
 
-Sizes: rows 32 high with a step of 33 and 8 px at the sides, radius 8. Rail button 44, radius 12, pill 3 wide and 40, 20 or 8 high. Buttons 32 (small) and 40, radius 8. Inputs 40, radius 8. Switch 48 x 24 with a plain round of 16; off, its track is a grey lighter than the surface. The edge of a switch, checkbox or radio that is off is #7f808a, 3:1 on every surface. Dialog 480 wide, 24 of padding, radius 12, two footer buttons of equal width. Settings content 660 wide. Message: picture 40 at 16 from the edge, text at 72, 16/22. People row 42, picture 32. Table row 61. Unsaved bar 54. Badge 16, round. Radii 4, 8, 12, 16. Spacing 4, 6, 8, 12, 16, 20, 24, 32, 40.
+Sizes: rows 32 high with a step of 33 and 8 px at the sides, radius 8. Rail button 44, radius 12, pill 4 wide with round right corners and 40, 20 or 8 high. Buttons 32 (small) and 40, radius 8. Inputs 40, radius 8. Switch 48 x 24 with a plain round of 16; off, its track is a grey lighter than the surface. The edge of a switch, checkbox or radio that is off is #7f808a, 3:1 on every surface. Dialog 480 wide, 24 of padding, radius 12, two footer buttons of equal width. Settings content 660 wide. Message: picture 40 at 16 from the edge, text at 72, 16/22. People row 42, picture 32. Table row 61. Unsaved bar 54. Badge 16, round. Radii 4, 8, 12, 16. Spacing 4, 6, 8, 12, 16, 20, 24, 32, 40.
 
 Type: Segoe UI. 24/30 and 20/24 semibold for titles, 16/20 semibold for section titles and names, 16/22 for messages and rows, 14/18 for help text, navigation and buttons, 12/16 for time, tags and category headers. Code: Consolas 14/18.
 
@@ -98,7 +98,7 @@ Weights: 400 and 600 only. Segoe UI has no 500; it is drawn as Semibold and look
 - The sidebar keeps its own scroll. The session and user panels never scroll away: they are one floating box, 8 px from the edges, that covers the foot of the rail and of the sidebar.
 
 ### Rail
-Home (our mark), a short separator, one button per workspace (Personal first), then Add workspace. A button is 44 px with 8 px between them: initials on a colour made from the name, the selected one in the brand colour. A pill at the left edge is long for the selected one, short for one with something waiting, medium on hover. A red count at the lower right is the number of tickets that need an approval. Tooltip at the right: the name and "Organization, as alice". While listening, Home carries a small live mark.
+Home (our mark), a short separator, one button per workspace (Personal first), then Add workspace. A button is 44 px with 8 px between them: initials on a colour made from the name, the same one on every page and while it is open. The first one is the app icon as a whole tile. A pill at the left edge is long for the selected one, short for one with something waiting, medium on hover. A red count at the lower right is the number of tickets that need an approval. Tooltip at the right: the name and "Organization, as alice". While listening, Home carries a small live mark.
 
 ### Sidebar, Home
 - Header: a button that looks like a search field, "Find a meeting", that opens Saved meetings with the cursor in its search.

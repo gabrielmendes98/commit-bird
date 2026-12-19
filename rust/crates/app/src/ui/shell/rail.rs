@@ -14,7 +14,7 @@ use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::WorkbenchAction;
 
-pub(super) fn rail(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
+pub(super) fn rail(view: &WorkspaceView, state: &AppState, place: Place, window: &Window) -> Div {
     let focus = state.focus_active();
     let w = &state.workbench;
     let active = w.active();
@@ -27,9 +27,9 @@ pub(super) fn rail(view: &WorkspaceView, state: &AppState, place: Place) -> Div 
         } else if state.session_open() {
             tip = tip.line("The session is paused");
         }
-        let face = img(crate::assets::app_icon()).size(px(30.));
+        let face = img(crate::assets::app_tile(window.scale_factor())).size(t::RAIL_BUTTON).rounded(t::RADIUS_12);
         rail_button("rail-home", face, tip, move |_, cx| Store::dispatch(&store, Action::OpenPage(page), cx))
-            .color(if here { t::brand() } else { t::rail_button() })
+            .color(t::transparent())
             .pill(if here { Pill::Long } else { Pill::None })
             .probe("railHome")
             .when(state.session_open(), |b| b.mark(kit::status_dot(if state.listening { Status::Live } else { Status::Quiet }, 14., t::chrome())))
@@ -41,7 +41,8 @@ pub(super) fn rail(view: &WorkspaceView, state: &AppState, place: Place) -> Div 
         let name = name_of(&workspace);
         let face = div().type_heading().text_color(t::on_fill()).child(kit::initials(&name));
         rail_button(SharedString::from(format!("rail-{}", workspace.id)), face, tip_of(&workspace, count), move |_, cx| places::go_to(&store, &id, cx))
-            .color(if here { t::brand() } else { t::picture(&name) })
+            // Its own colour also while it is open: the mark at the left says which one that is.
+            .color(t::picture(&name))
             .pill(if here { Pill::Long } else if count > 0 { Pill::Short } else { Pill::None })
             .probe(format!("rail:{}", workspace.id))
             .when(count > 0, |b| b.mark(kit::badge(count)))
@@ -189,7 +190,7 @@ impl RenderOnce for RailButton {
             Pill::Short => 8.,
             Pill::None => 0.,
         };
-        let pill = div().absolute().left_0().w(px(3.)).h(px(height)).top(px((44. - height) / 2.)).rounded_r(px(3.)).bg(t::strong());
+        let pill = div().absolute().left_0().w(px(4.)).h(px(height)).top(px((44. - height) / 2.)).rounded_r(px(4.)).bg(t::strong());
         div()
             .group(group.clone())
             .relative()
