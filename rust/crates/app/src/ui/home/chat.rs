@@ -182,8 +182,12 @@ pub enum Of {
 /// Messages on a page.
 pub struct Chat {
     of: Of,
+    earlier: bool,
     store: Entity<Store>,
     list: ListState,
+    // The standalone transcript is bottom-aligned. Its split counterpart starts
+    // at the top and has its own reading position, but shares all message rows.
+    split_list: Option<ListState>,
     rows: Vec<Entity<MessageView>>,
     /// The transcript the messages were made from.
     heard: String,
@@ -217,7 +221,12 @@ impl Chat {
         // Speech grows from the bar upwards, as a channel does; an answer is read from its start.
         let list = ListState::new(0, if of == Of::Transcript { ListAlignment::Bottom } else { ListAlignment::Top }, px(200.));
         list.set_follow_mode(FollowMode::Tail);
-        Self { of, store: store.clone(), list, rows: Vec::new(), heard: String::new(), asked: None, width: px(0.), moved: Rc::default() }
+        let split_list = (of == Of::Transcript).then(|| {
+            let pane = ListState::new(0, ListAlignment::Top, px(200.));
+            pane.set_follow_mode(FollowMode::Tail);
+            pane
+        });
+        Self { of, earlier: false, split_list, store: store.clone(), list, rows: Vec::new(), heard: String::new(), asked: None, width: px(0.), moved: Rc::default() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -247,6 +256,7 @@ impl Chat {
         if front > 0 {
             self.rows.drain(..front);
             self.list.splice(0..front, 0);
+            if let Some(pane) = &self.split_list { pane.splice(0..front, 0); }
             changed = true;
         }
         let (old, new) = (keep..self.rows.len() - tail, keep..next.len() - tail);
@@ -260,6 +270,7 @@ impl Chat {
                 })
                 .collect();
             self.list.splice(old.clone(), added.len());
+            if let Some(pane) = &self.split_list { pane.splice(old.clone(), added.len()); }
             self.rows.splice(old, added);
             changed = true;
         }
@@ -279,9 +290,13 @@ impl Chat {
                 cx.notify();
             });
             self.list.remeasure_items(ix..ix + 1);
+            if let Some(pane) = &self.split_list { pane.remeasure_items(ix..ix + 1); }
             changed = true;
         }
         if changed {
+            if self.rows.is_empty() || (keep == 0 && tail == 0) {
+                self.earlier = false;
+            }
             self.mark_modes(cx);
             cx.notify();
         }
@@ -334,33 +349,108 @@ fn beginning(at: Option<i64>) -> Div {
         .child(probe::probe("transcriptStart"))
 }
 
+/// Only include a question immediately before the latest reply. A screenshot,
+/// pending request or error can appear without its own question.
+fn turn_start(len: usize, before: Option<Kind>) -> usize {
+    len.saturating_sub(if before == Some(Kind::Asked) { 2 } else { 1 })
+}
+
+impl Chat {
+    fn speaker(&self, cx: &mut Context<Self>) -> AnyElement {
+        let len = self.rows.len();
+        let last = self.rows.last().expect("only rendered with messages");
+        let before = len.checked_sub(2).map(|i| self.rows[i].read(cx).line.kind);
+        let start = turn_start(len, before);
+        let row = last.read(cx);
+        let line = &row.line;
+        let mut column = div().flex().flex_col().gap(px(20.)).w_full().max_w(px(790.)).px(px(36.)).py(px(24.)).flex_none();
+        if start > 0 {
+            let chat = cx.entity();
+            let label = if self.earlier { "Hide earlier conversation" } else { "Earlier conversation" };
+            column = column.child(div().border_b_1().border_color(t::divider()).pb(px(10.)).child(
+                kit::button("earlier", label).quiet().icon(icons::DOWN).probe("earlierConversation").on_click(move |_, _, cx| {
+                    chat.update(cx, |this, cx| {
+                        this.earlier = !this.earlier;
+                        cx.notify();
+                    });
+                })
+            ));
+            if self.earlier {
+                column = column.children(self.rows[..start].iter().cloned());
+            }
+        }
+        if start + 1 < len {
+            column = column.child(div().type_body().text_color(t::help()).text_center().child(self.rows[start].read(cx).line.text.clone()));
+        }
+        if matches!(line.kind, Kind::Answered | Kind::Answering) {
+            let body = markdown::speaker_answer(&line.text, &|code| row.act(Action::CopyText(code)));
+            column = column.child(div().flex().items_center().justify_center().gap(px(9.)).type_heading().text_color(t::brand())
+                .child(img(crate::assets::kite_bird()).size(px(30.))).child("Copilot"))
+                .child(body);
+            if line.current {
+                column = column.child(row.reply_actions(last.entity_id().as_u64()).justify_center());
+            }
+        } else {
+            column = column.child(last.clone());
+        }
+        div().id(("speaker-scroll", self.rows[start].entity_id().as_u64())).size_full().overflow_y_scroll()
+            .child(div().w_full().min_h_full().flex().flex_col().items_center().justify_center().child(column))
+            .child(probe::probe("speakerFocus")).into_any_element()
+    }
+}
+
 impl Render for Chat {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let width = window.viewport_size().width;
+        let state = &self.store.read(cx).state;
+        if self.of == Of::Conversation && !self.rows.is_empty()
+            && state.workbench.settings.meeting_layout == copilot_core::workbench::settings::MeetingLayout::SpeakerFocus
+        {
+            return self.speaker(cx);
+        }
+        let split = super::layout::split(state);
+        let viewport = window.viewport_size().width;
+        let width = match super::layout::widths(viewport) {
+            (right, Some(left)) if split => if self.of == Of::Transcript { left } else { right },
+            _ => viewport - t::RAIL - t::SIDEBAR - px(1.),
+        };
+        let pane = if split { self.split_list.as_ref().unwrap_or(&self.list) } else { &self.list };
         if self.width != width {
             self.width = width;
+            if !self.rows.is_empty() {
+                self.list.remeasure_items(0..self.rows.len());
+                if let Some(split) = &self.split_list { split.remeasure_items(0..self.rows.len()); }
+            }
             self.rows.iter().for_each(|row| row.read(cx).height.set(None));
         }
         let (chat, moved, of) = (cx.entity(), self.moved.clone(), self.of);
-        let rows = list(self.list.clone(), move |ix, _, cx| {
+        let rows = list(pane.clone(), move |ix, _, cx| {
             let Some(row) = chat.read(cx).rows.get(ix).cloned() else { return div().into_any_element() };
             let more = row.read(cx).line.kind == Kind::HeardMore;
             // It belongs to the first message, so the list has as many rows as there are messages.
-            let start = (ix == 0 && of == Of::Transcript).then(|| beginning(row.read(cx).line.at));
+            let start = (ix == 0 && of == Of::Transcript && !split).then(|| beginning(row.read(cx).line.at));
             // Paragraphs are 8 apart, with the 2 that every message has above and below its words.
-            div().w_full().children(start).child(div().w_full().pt(px(if more { 4. } else { 8. })).child(MessageView::place(row, &moved, cx))).into_any_element()
+            let next_turn = ix > 0 && row.read(cx).line.kind == Kind::Asked;
+            let content = div().w_full().children(start)
+                .when(next_turn, |d| d.child(div().mx(t::PAGE_PAD).mt(px(12.)).border_t_1().border_color(t::divider())))
+                .child(div().w_full().pt(px(if more { 4. } else if of == Of::Conversation { 16. } else { 8. }))
+                    .child(MessageView::place(row, &moved, cx)));
+            div().w_full().flex().justify_center().child(content.when(of == Of::Conversation, |d| d.max_w(px(850.)))).into_any_element()
         });
         let name = if self.of == Of::Conversation { "conversation" } else { "heard" };
-        let behind = !self.list.is_following_tail() && !self.rows.is_empty();
+        let behind = !pane.is_following_tail() && !self.rows.is_empty();
         div()
             .size_full()
             .relative()
             .child(rows.size_full().pt(px(4.)).pb(px(24.)))
-            .child(kit::scrollbar(name.into(), &self.list))
+            .child(kit::scrollbar(name.into(), pane))
             .when(behind, |d| {
-                let jump = kit::button((name, 1_usize), "Jump to the newest").raised().icon(icons::DOWN).on_click(cx.listener(|this, _, _, cx| this.to_the_end(cx)));
+                let target = pane.clone();
+                let jump = kit::button((name, 1_usize), "Jump to the newest").raised().icon(icons::DOWN).on_click(cx.listener(move |_, _, _, cx| {
+                    target.set_follow_mode(FollowMode::Tail);
+                    cx.notify();
+                }));
                 d.child(div().absolute().bottom(px(8.)).left_0().right_0().flex().justify_center().child(kit::floating_panel().occlude().child(jump)))
-            })
+            }).into_any_element()
     }
 }
 
@@ -407,6 +497,14 @@ impl MessageView {
         div().relative().w_full().child(message).child(canvas(note, |_, _, _, _| {}).absolute().top_0().left_0().size_full()).into_any_element()
     }
 
+    fn reply_actions(&self, key: u64) -> Div {
+        div().pb(px(4.)).flex().flex_wrap().gap(px(8.))
+            .child(kit::button(("copy-reply", key), "Copy response").quiet().icon(icons::COPY).probe("copyReply").on_click(self.act(Action::CopyReply)))
+            .when_some(self.line.improve, |d, can| {
+                d.child(kit::button(("improve-solution", key), "Improve solution").quiet().icon(icons::IMPROVE).disabled(!can).on_click(self.act(Action::ImproveSolution)))
+            })
+    }
+
     fn act(&self, action: Action) -> kit::Click {
         super::act(&self.store, action)
     }
@@ -422,7 +520,7 @@ fn head(name: &'static str, beside: impl IntoIterator<Item = SharedString>) -> D
         .flex()
         .gap(px(8.))
         .whitespace_nowrap()
-        .child(div().type_body().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(name))
+        .child(div().type_body().font_weight(t::WEIGHT_NAME).text_color(if name == "Copilot" { t::brand() } else { t::strong() }).child(name))
         .children(beside.into_iter().map(|text| kit::small(text).mt(px(5.))))
 }
 
@@ -463,17 +561,7 @@ impl Render for MessageView {
                 .when(line.current, |m| {
                     // Always in view under the newest answer: one press, and Tab reaches them. They
                     // are quieter than the answer, and their icons begin where its words begin.
-                    m.body(
-                        div()
-                            .ml(px(-8.))
-                            .pb(px(4.))
-                            .flex()
-                            .gap(px(8.))
-                            .child(kit::button(("copy-reply", key), "Copy response").quiet().icon(icons::COPY).probe("copyReply").on_click(self.act(Action::CopyReply)))
-                            .when_some(line.improve, |d, can| {
-                                d.child(kit::button(("improve-solution", key), "Improve solution").quiet().icon(icons::IMPROVE).disabled(!can).on_click(self.act(Action::ImproveSolution)))
-                            }),
-                    )
+                    m.body(self.reply_actions(key).ml(px(-8.)))
                 })
                 .into_any_element(),
         };
@@ -489,6 +577,13 @@ mod tests {
     use super::{Change, Kind, Line, change, conversation, paragraphs};
     use crate::model::{AppState, OverlayState, Status, Turn};
     use crate::shots::base_state;
+
+    #[test]
+    fn speaker_keeps_only_the_question_for_the_latest_turn() {
+        assert_eq!(super::turn_start(1, None), 0);
+        assert_eq!(super::turn_start(4, Some(Kind::Asked)), 2);
+        assert_eq!(super::turn_start(3, Some(Kind::Answered)), 2);
+    }
 
     #[test]
     fn a_paragraph_has_the_time_it_was_heard_and_the_text_none() {

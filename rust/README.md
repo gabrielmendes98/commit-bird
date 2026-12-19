@@ -39,6 +39,10 @@ Configuration comes from a `.env` file in the working directory or next to the e
 
 Open **Settings → Desktop → Theme**, choose **White**, **Original** or **Dark**, then select **Save settings**. Dark is the default. The workspace, overlay, terminal and Kite icons update together. See the [Kite brand guide](../brand/kite/index.html) for the logo and downloadable artwork.
 
+### Meeting layouts
+
+Once a meeting starts or a question appears, use the layout menu in the Meeting header. **Conversation** shows the full thread by default. **Live split** places the transcript beside it or uses tabs in a narrow window. **Speaker focus** enlarges the latest answer and keeps earlier turns within reach. The app remembers your choice. Switching layouts keeps your draft and any answer in progress. See [screenshots of the three layouts](../docs/active-meeting-layouts.md).
+
 ### Listening
 
 On **Meeting**, choose **System audio**, **Microphone**, or **System audio + mic** below **Start listening**. This choice applies to one meeting and stays in effect when you pause and resume from the sidebar. End the meeting to return to the saved default in **Settings → Transcription**.

@@ -326,6 +326,36 @@ def main():
         check("Tab reaches the button under the newest answer", tab_to("copyReply"), sorted(state()["probes"]))
         check("Tab reaches the copy button of an older message", tab_to("copyMessage"), sorted(state()["probes"]))
 
+        # ---- the same two turns and unsent draft through every meeting layout
+        cmd("type-workspace Keep this draft")
+        before = wait(lambda s: s["question"] == "Keep this draft")
+        check("Conversation is the default", before["meetingLayout"] == "conversation", before["meetingLayout"])
+        press("meetingLayout")
+        key(0x1B)
+        check("Escape dismisses the layout picker", "layoutSplit" not in state()["probes"])
+        for choice, value in [("layoutSplit", "liveSplit"), ("layoutSpeaker", "speakerFocus"), ("layoutConversation", "conversation")]:
+            press("meetingLayout")
+            press(choice)
+            s = wait(lambda s: s["meetingLayout"] == value and "copyReply" in s["probes"])
+            check(value + " keeps the draft, both turns and audio choice",
+                  s["meetingLayout"] == value and s["question"] == before["question"] and s["conversation"] == before["conversation"]
+                  and s["meetingAudio"] == before["meetingAudio"] and not s["listening"] and not s["busy"], sorted(s["probes"]))
+            if value == "liveSplit":
+                resize(940, 620)
+                press("splitTranscript")
+                s = wait(lambda s: "copyReply" not in s["probes"])
+                check("compact split switches to transcript", "splitChat" in s["probes"] and "copyReply" not in s["probes"])
+                press("splitChat")
+                resize(1280, 800)
+                s = wait(lambda s: "wideSplit" in s["probes"] and "splitChat" not in s["probes"])
+                check("wide split returns with both panes", "wideSplit" in s["probes"] and s["chat"]["messages"] == 4, sorted(s["probes"]))
+            if value == "speakerFocus":
+                press("earlierConversation")
+                s = wait(lambda s: "copyMessage" in s["probes"])
+                check("earlier conversation expands", "copyMessage" in s["probes"])
+                press("earlierConversation")
+        cmd("type-workspace ")
+
         # ---- saved meetings: one field that searches, one that says what it asks
         cmd("page history")
         s = wait(lambda s: "meeting0" in s["probes"], 6)
