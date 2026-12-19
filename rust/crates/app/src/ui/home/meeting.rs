@@ -143,6 +143,9 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     }
     if messages || state.session_open() {
         header = header.tool(super::layout::picker(view, state));
+        if let Some(after) = super::after::tool(view, state).filter(|_| messages || super::layout::split(state)) {
+            header = header.tool(after);
+        }
     }
     let header = header.tool(edit_mode).tool(new_chat_button(state, cx));
 
@@ -385,7 +388,7 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool) -> Div {
                 .shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture));
             d.child(div().mt(px(24.)).child(if primary { button.primary() } else { button.raised() }))
         })
-        .when(state.has_stt_key || open, |d| d.child(div().mt(px(8.)).child(audio_control(view, state))))
+        .when(state.has_stt_key || open, |d| d.child(div().mt(px(8.)).child(audio_control(view, state))).children(super::after::line(view, state)))
 }
 
 /// What the question goes with at the left, the field, the mode and "Ask AI" at the right. Where

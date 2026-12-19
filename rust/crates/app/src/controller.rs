@@ -859,25 +859,9 @@ impl Store {
         if transcript.is_empty() {
             return;
         }
-        let meeting = match self.svc().history.add(started, &transcript) {
-            Ok(m) => m,
-            Err(e) => return self.notify_user(e, true, cx),
-        };
-        self.history_changed(cx);
-        let Ok(provider) = self.svc().provider() else { return };
-        let language = self.svc().output_language();
-        let job = self.svc().runtime.spawn(async move { copilot_ai::notes::meeting_notes(provider.as_ref(), &meeting.transcript, &language).await.map(|n| (meeting, n)) });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok((meeting, notes))) = job.await {
-                let _ = this.update(cx, |store, cx| {
-                    if !notes.is_empty() {
-                        let _ = store.svc().history.edit(&meeting.id, &meeting.title, &notes);
-                    }
-                    store.history_changed(cx);
-                });
-            }
-        })
-        .detach();
+        if let Err(e) = self.save_meeting(started, &transcript, cx) {
+            self.notify_user(e, true, cx);
+        }
     }
 
     /// The last step of the app, also when Windows shuts down: the open meeting first, then the
@@ -1506,7 +1490,7 @@ impl Store {
         cx.notify();
     }
 
-    fn history_changed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn history_changed(&mut self, cx: &mut Context<Self>) {
         self.read_recent_meetings();
         cx.emit(StoreEvent::HistoryChanged);
         cx.notify();

@@ -2,7 +2,7 @@
 //! (`workbench-settings.json`): the system-wide shortcut for Meeting focus and the
 //! folders searched for repositories.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -71,6 +71,10 @@ pub struct WorkbenchSettings {
     /// The CLI preferred for reviews. The author of the code never reviews it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review_cli: Option<String>,
+    /// The project that gets draft tickets by itself when a meeting ends, by workspace
+    /// (`personal` or an id). No entry means no automatic tickets.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub auto_tickets: BTreeMap<String, String>,
 }
 
 impl Default for WorkbenchSettings {
@@ -85,6 +89,7 @@ impl Default for WorkbenchSettings {
             shell: None,
             code_cli: None,
             review_cli: None,
+            auto_tickets: BTreeMap::new(),
         }
     }
 }
@@ -211,6 +216,13 @@ fn checked_shell(id: &Option<String>) -> Result<Option<String>, String> {
     }
 }
 
+/// The entries that can mean something. A broken one is left out: it must not stop other
+/// settings from being saved.
+fn known_auto_tickets(entries: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let known = |workspace: &str| workspace == super::PERSONAL_WORKSPACE || super::is_id(workspace);
+    entries.iter().filter(|(workspace, project)| known(workspace) && super::is_id(project)).map(|(w, p)| (w.clone(), p.clone())).collect()
+}
+
 impl WorkbenchSettings {
     /// Checks the settings against the main settings `env` and returns them as they
     /// are stored: the shortcut must parse and must not be the shortcut of another
@@ -287,6 +299,7 @@ impl WorkbenchSettings {
             shell: checked_shell(&self.shell)?,
             code_cli: checked_cli(&self.code_cli)?,
             review_cli: checked_cli(&self.review_cli)?,
+            auto_tickets: known_auto_tickets(&self.auto_tickets),
         })
     }
 
@@ -315,6 +328,19 @@ impl WorkbenchSettings {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn automatic_tickets_are_off_in_old_files_and_broken_entries_are_dropped() {
+        let old: WorkbenchSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.auto_tickets.is_empty() && !serde_json::to_string(&old).unwrap().contains("autoTickets"));
+        let dir = tempfile::tempdir().unwrap();
+        let (workspace, project) = (crate::workbench::new_id(), crate::workbench::new_id());
+        let entry = |w: &str, p: &str| (w.to_string(), p.to_string());
+        let settings = WorkbenchSettings { auto_tickets: [entry("personal", &project), entry(&workspace, &project), entry("../x", &project), entry("other", "no id")].into(), ..Default::default() };
+        settings.save(dir.path(), &Env::new()).unwrap();
+        let kept = WorkbenchSettings::load(dir.path()).unwrap().auto_tickets;
+        assert_eq!(kept, [entry("personal", &project), entry(&workspace, &project)].into());
+    }
 
     #[test]
     fn meeting_layout_survives_validation_and_unknown_values_use_conversation() {

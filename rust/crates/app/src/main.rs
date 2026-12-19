@@ -9,6 +9,7 @@ mod codex;
 mod controller;
 mod github;
 mod library;
+mod meetings;
 mod model;
 mod people;
 mod recorder;

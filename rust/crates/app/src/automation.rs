@@ -212,6 +212,8 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
             project: arg.split(';').find_map(|part| part.strip_prefix("project=")).and_then(named),
             again: arg.split(';').any(|part| part == "again"),
         },
+        // auto-tickets <project name>, or nothing for none
+        "auto-tickets" => WorkbenchAction::SetAutoTickets(if arg.is_empty() { None } else { Some(named(&arg)?) }),
         "cancel-tickets" => WorkbenchAction::CancelTickets,
         "approve-first-ticket" => WorkbenchAction::ApproveTicket(ticket()?),
         "move-first-ticket" => WorkbenchAction::MoveTicket { id: ticket()?, status: TicketStatus::ALL.into_iter().find(|s| s.label().eq_ignore_ascii_case(&arg))? },
@@ -631,6 +633,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "people": people_json(w),
         "pulls": crate::workbench::pulls::pulls_json(w),
         "workbenchWorking": w.working.is_some(),
+        "autoTickets": w.auto_project().map(|p| p.name.clone()),
         "ticketWorkspaces": w.all_tickets.iter().map(|t| serde_json::json!({"number": t.number, "workspace": t.workspace})).collect::<Vec<_>>(),
         "heldMessages": w.held.iter().map(|m| m.text.clone()).collect::<Vec<_>>(),
         "repoFolders": w.repo_folders,
