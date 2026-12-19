@@ -17,7 +17,7 @@ const SESSION: Pixels = px(57.);
 
 /// How much of the foot the box covers, for the lists that scroll under it.
 pub(super) fn height(state: &AppState) -> Pixels {
-    t::USER_PANEL + if state.session_open() { SESSION } else { px(0.) }
+    t::USER_PANEL + super::room::height(state) + if state.session_open() { SESSION } else { px(0.) }
 }
 
 pub(super) fn panels(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
@@ -34,6 +34,7 @@ pub(super) fn panels(view: &WorkspaceView, state: &AppState, place: Place) -> Di
         .border_1()
         .border_color(t::border_panel())
         .occlude()
+        .children(super::room::panel(view, state))
         .when(state.session_open(), |d| d.child(session(view, state)))
         .child(user(view, state, place))
 }
@@ -121,6 +122,8 @@ fn user(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
         (Status::Working, "Copilot is working")
     } else if state.listening {
         (Status::Live, "In a meeting")
+    } else if w.room.active().is_some() {
+        (Status::Live, "In a room")
     } else if state.focus_active() {
         (Status::Quiet, "Meeting focus is on")
     } else {

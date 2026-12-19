@@ -1133,7 +1133,7 @@ fn long_meeting(title: &str) -> Meeting {
 fn chosen(dir: &TempDir, s: &mut WorkbenchState) -> (WorkbenchServices, String) {
     let (mut w, _) = board(dir, s, &["One"]);
     let project = s.projects[0].id.clone();
-    w.set_auto_project(s, &env(), Some(&project)).unwrap();
+    w.set_auto_project(s, &env(), None, Some(&project)).unwrap();
     assert_eq!(s.auto_project().map(|p| p.id.clone()), Some(project.clone()));
     (w, project)
 }
@@ -1144,22 +1144,22 @@ fn a_meeting_asks_for_tickets_only_with_a_project_and_enough_words() {
     let mut s = WorkbenchState::default();
     let (mut w, _) = board(&dir, &mut s, &["One"]);
     let long = long_meeting("Weekly sync");
-    assert_eq!(w.plan_auto(&mut s, &long), Ok(None), "nothing is chosen at first");
+    assert_eq!(w.plan_auto(&mut s, &long, None), Ok(None), "nothing is chosen at first");
     let project = s.projects[0].id.clone();
-    w.set_auto_project(&mut s, &env(), Some(&project)).unwrap();
-    assert!(w.plan_auto(&mut s, &long).unwrap().is_some());
-    assert_eq!(w.plan_auto(&mut s, &meeting()), Ok(None), "a few words hold no work");
+    w.set_auto_project(&mut s, &env(), None, Some(&project)).unwrap();
+    assert!(w.plan_auto(&mut s, &long, None).unwrap().is_some());
+    assert_eq!(w.plan_auto(&mut s, &meeting(), None), Ok(None), "a few words hold no work");
     // The choice is kept, and a settings form does not know it.
     let mut again = WorkbenchState::default();
     let mut other = services(&dir, &mut again);
     assert_eq!(again.auto_project().map(|p| p.id.clone()), Some(project.clone()));
     assert_eq!(with_stored(WorkbenchSettings::default(), &again.settings).auto_tickets, again.settings.auto_tickets);
     // Without the project, and after taking the choice back, there is nothing to do.
-    assert!(other.set_auto_project(&mut again, &env(), Some(&new_id())).is_err());
-    other.set_auto_project(&mut again, &env(), None).unwrap();
+    assert!(other.set_auto_project(&mut again, &env(), None, Some(&new_id())).is_err());
+    other.set_auto_project(&mut again, &env(), None, None).unwrap();
     assert!(again.auto_project().is_none());
     w.perform(&mut s, &env(), &WorkbenchAction::RemoveProject(project)).unwrap();
-    assert_eq!(w.plan_auto(&mut s, &long), Ok(None));
+    assert_eq!(w.plan_auto(&mut s, &long, None), Ok(None));
 }
 
 #[test]
@@ -1170,7 +1170,7 @@ fn automatic_tickets_wait_for_focus_and_for_each_other() {
     let (first, second, gone) = (long_meeting("First"), long_meeting("Second"), long_meeting("Gone"));
     let find = |id: &str| [&first, &second].into_iter().find(|m| m.id == id).cloned();
     for m in [&gone, &first, &second] {
-        let plan = w.plan_auto(&mut s, m).unwrap().unwrap();
+        let plan = w.plan_auto(&mut s, m, None).unwrap().unwrap();
         w.auto.push_back(plan);
     }
     s.last_project = Some(None);
@@ -1203,7 +1203,7 @@ fn automatic_tickets_are_never_made_twice_and_say_once_why_they_failed() {
     let m = long_meeting("Weekly sync");
     let find = |id: &str| (id == m.id).then(|| m.clone());
     let wait = |w: &mut WorkbenchServices, s: &mut WorkbenchState| {
-        let plan = w.plan_auto(s, &m).unwrap().unwrap();
+        let plan = w.plan_auto(s, &m, None).unwrap().unwrap();
         w.auto.push_back(plan);
     };
     // Without a key.
@@ -1222,7 +1222,7 @@ fn automatic_tickets_are_never_made_twice_and_say_once_why_they_failed() {
     assert_eq!(s.meeting_count(&m.id), 1);
     // The project was removed before its turn.
     let other = long_meeting("Other");
-    let plan = w.plan_auto(&mut s, &other).unwrap().unwrap();
+    let plan = w.plan_auto(&mut s, &other, None).unwrap().unwrap();
     w.auto.push_back(plan);
     w.perform(&mut s, &env(), &WorkbenchAction::RemoveProject(project)).unwrap();
     let failed = w.next_auto(&mut s, false, &env(), |_| Some(other.clone())).unwrap().err().unwrap();
@@ -1237,12 +1237,12 @@ fn a_meeting_with_automatic_tickets_goes_to_the_workspace_of_the_project() {
     let id = add_org(&mut w, &mut s, "acme", "alice");
     select(&mut w, &mut s, &id);
     let m = long_meeting("Weekly sync");
-    assert_eq!(w.plan_auto(&mut s, &m), Ok(None), "each workspace has its own choice");
-    assert!(w.set_auto_project(&mut s, &env(), Some(&personal)).is_err());
+    assert_eq!(w.plan_auto(&mut s, &m, None), Ok(None), "each workspace has its own choice");
+    assert!(w.set_auto_project(&mut s, &env(), None, Some(&personal)).is_err());
     w.perform(&mut s, &env(), &WorkbenchAction::CreateProject("Shop".into())).unwrap();
     let project = s.projects[0].id.clone();
-    w.set_auto_project(&mut s, &env(), Some(&project)).unwrap();
-    let plan = w.plan_auto(&mut s, &m).unwrap().unwrap();
+    w.set_auto_project(&mut s, &env(), None, Some(&project)).unwrap();
+    let plan = w.plan_auto(&mut s, &m, None).unwrap().unwrap();
     assert_eq!(s.meeting_workspace(&m.id), id);
     // Another workspace is open when its turn comes.
     select(&mut w, &mut s, "personal");
@@ -1253,6 +1253,18 @@ fn a_meeting_with_automatic_tickets_goes_to_the_workspace_of_the_project() {
     assert_eq!((made.workspace.as_str(), made.project_id.as_deref()), (id.as_str(), Some(project.as_str())));
     // A meeting without automatic tickets stays in Personal, as before.
     assert_eq!(s.meeting_workspace(&new_id()), "personal");
+    // A room has a workspace of its own, whichever one is open: its project, and no other, counts.
+    let (room, personal_room) = (long_meeting("In a room"), long_meeting("In a personal room"));
+    assert_eq!(w.plan_auto(&mut s, &room, Some(&id)).unwrap().unwrap().project, project);
+    assert_eq!(s.meeting_workspace(&room.id), id);
+    assert!(w.set_auto_project(&mut s, &env(), Some(&id), Some(&personal)).is_err());
+    w.set_auto_project(&mut s, &env(), Some(&id), None).unwrap();
+    assert_eq!(w.plan_auto(&mut s, &long_meeting("Later"), Some(&id)), Ok(None));
+    assert_eq!(w.plan_auto(&mut s, &personal_room, Some("personal")).unwrap().unwrap().project, personal, "the other workspace keeps its choice");
+    // Without tickets the meeting still goes to the workspace of the room.
+    let quiet = long_meeting("Quiet");
+    w.belongs_to(&mut s, &quiet.id, Some(&id)).unwrap();
+    assert_eq!(s.meeting_workspace(&quiet.id), id);
 }
 
 #[test]

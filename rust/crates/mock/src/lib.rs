@@ -21,6 +21,7 @@ pub mod gh_pulls;
 pub mod gh_state;
 pub mod log;
 pub mod replies;
+pub mod room;
 pub mod script;
 pub mod transcription;
 pub mod wav;

@@ -11,6 +11,7 @@ pub mod prompts;
 pub mod request;
 pub mod service;
 pub mod socket;
+pub mod speakers;
 pub mod stt;
 pub mod tickets;
 

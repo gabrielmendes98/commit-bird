@@ -32,6 +32,7 @@ use crate::controller::{Action, Store, StoreEvent};
 use crate::github::{self, GithubState, RepoRow, Work};
 use crate::model::{AppState, Page};
 use crate::people::PeopleState;
+use crate::rooms::{RoomAction, RoomState, RoomWork};
 use crate::shortcuts;
 
 /// The name the Meeting focus shortcut is registered under. It is not one of
@@ -143,6 +144,8 @@ pub enum WorkbenchAction {
     Pull(PullAction),
     /// The agent in a remote meeting.
     Agent(AgentAction),
+    /// The voice room of a project.
+    Room(RoomAction),
     /// Stores a key of the workbench in the Credential Manager.
     SaveKey { key: &'static str, value: Secret },
 }
@@ -217,6 +220,7 @@ pub struct WorkbenchState {
     pub code: CodeState,
     pub pulls: PullsState,
     pub agent: AgentState,
+    pub room: RoomState,
     /// Repository id to "its folder is on this PC"; missing while that is being checked.
     pub ready: Arc<BTreeMap<String, bool>>,
     pub filter: Filter,
@@ -488,6 +492,8 @@ pub struct WorkbenchServices {
     settings: WorkbenchSettings,
     /// The agent in a remote meeting (`agents.rs`).
     pub(crate) agent: AgentWork,
+    /// The room this PC is in (`rooms.rs`).
+    pub(crate) room: RoomWork,
     /// Meetings that wait for their tickets (`auto.rs`).
     auto: std::collections::VecDeque<auto::AutoTickets>,
     /// The GitHub CLI; `None` switches GitHub off. Set by `Store::start_workbench`.
@@ -574,7 +580,7 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(format!("The reviews could not be read. {e}")),
         }
-        Self { runtime: Some(runtime), agent, dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, extras, settings, auto: Default::default(), gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
+        Self { runtime: Some(runtime), agent, room: RoomWork::new(), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, extras, settings, auto: Default::default(), gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
     }
 
     pub(crate) fn runtime(&self) -> &tokio::runtime::Runtime {
@@ -584,6 +590,12 @@ impl WorkbenchServices {
     /// A run with a data folder of its own, as the tests have it.
     pub(crate) fn isolated(&self) -> bool {
         self.code.isolated
+    }
+
+    /// What there is of the agents and the rooms, which have their keys together.
+    pub(crate) fn publish_keys(&self, state: &mut WorkbenchState) {
+        self.agent.publish(state);
+        self.room.publish(&self.agent.keys, state);
     }
 
     /// Copies the stores into the state the pages render.
@@ -601,7 +613,7 @@ impl WorkbenchServices {
         state.all_projects = Arc::new(projects);
         state.workspaces = Arc::new(self.workspaces.list());
         state.meeting_extras = Arc::new(self.extras.entries().clone());
-        self.agent.publish(state);
+        self.publish_keys(state);
         state.meeting_workspaces = Arc::new(self.meeting_workspaces.entries().map(|(m, w)| (m.to_string(), w.to_string())).collect());
         if state.active_workspace != active {
             state.filter = Filter::All;
@@ -927,6 +939,7 @@ fn with_stored(mut form: WorkbenchSettings, stored: &WorkbenchSettings) -> Workb
     form.meeting_layout = stored.meeting_layout;
     form.auto_tickets = stored.auto_tickets.clone();
     form.agent = form.agent.or_else(|| stored.agent.clone());
+    form.rooms = form.rooms.or_else(|| stored.rooms.clone());
     form.appearance = form.appearance.or(stored.appearance);
     form.sessions_folder = form.sessions_folder.or_else(|| stored.sessions_folder.clone());
     form.shell = form.shell.or_else(|| stored.shell.clone());
@@ -1050,6 +1063,7 @@ impl Store {
             WorkbenchAction::Code(action) => self.code_action(action, cx),
             WorkbenchAction::Pull(action) => self.pull_action(action, cx),
             WorkbenchAction::Agent(action) => self.agent_action(action, cx),
+            WorkbenchAction::Room(action) => self.room_action(action, cx),
             WorkbenchAction::SaveKey { key, value } => self.save_workbench_key(key, &value, cx),
             WorkbenchAction::GhConnect => self.gh_connect(cx),
             WorkbenchAction::OpenAddWorkspace { account } => self.gh_open_add(account, cx),

@@ -18,6 +18,8 @@ pub(crate) struct Ended {
     pub started: i64,
     pub transcript: String,
     pub extras: MeetingExtras,
+    /// The workspace it was held in, when that is known: the one of a room.
+    pub workspace: Option<String>,
 }
 
 impl Store {
@@ -32,8 +34,11 @@ impl Store {
         if let Some(Err(e)) = self.workbench.as_mut().map(|w| w.keep_extras(&mut self.state.workbench, &meeting.id, Some(ended.extras))) {
             self.workbench_message(Message::error(format!("The names in {} could not be saved. {e}", quoted(&meeting.title))), cx);
         }
+        if let Some(Err(e)) = self.workbench.as_mut().map(|w| w.belongs_to(&mut self.state.workbench, &meeting.id, ended.workspace.as_deref())) {
+            self.workbench_message(Message::error(format!("{} stayed in the Personal workspace. {e}", quoted(&meeting.title))), cx);
+        }
         self.history_changed(cx);
-        let tickets = self.plan_auto_tickets(&meeting, cx);
+        let tickets = self.plan_auto_tickets(&meeting, ended.workspace.as_deref(), cx);
         let Some(s) = self.services.as_mut() else { return Ok(meeting) };
         let Ok(provider) = s.provider() else {
             self.queue_auto_tickets(tickets, cx);
@@ -99,6 +104,6 @@ impl Store {
 
     fn save_import(&mut self, file: ImportedTranscript, cx: &mut Context<Self>) -> Result<Meeting, String> {
         let extras = MeetingExtras { source: Source::Import, speakers: file.speakers };
-        self.save_meeting(Ended { past: Some((file.title, file.ended_at)), started: file.started_at, transcript: file.transcript, extras }, cx)
+        self.save_meeting(Ended { past: Some((file.title, file.ended_at)), started: file.started_at, transcript: file.transcript, extras, workspace: None }, cx)
     }
 }

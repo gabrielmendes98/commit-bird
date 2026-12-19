@@ -10,7 +10,7 @@ const TRANSCRIPT_MIN: usize = 400;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AutoTickets {
     meeting: String,
-    project: String,
+    pub(super) project: String,
 }
 
 impl WorkbenchState {
@@ -21,9 +21,13 @@ impl WorkbenchState {
 
     /// The project of the active workspace that gets the tickets of the next meetings.
     pub fn auto_project(&self) -> Option<&Project> {
-        let workspace = self.active().id;
-        let id = self.settings.auto_tickets.get(&workspace)?;
-        self.projects_in(&workspace).into_iter().find(|p| p.id == *id)
+        self.auto_project_in(&self.active().id)
+    }
+
+    /// The same of any workspace: a room stays in its own while another one is shown.
+    pub fn auto_project_in(&self, workspace: &str) -> Option<&Project> {
+        let id = self.settings.auto_tickets.get(workspace)?;
+        self.projects_in(workspace).into_iter().find(|p| p.id == *id)
     }
 }
 
@@ -38,8 +42,18 @@ impl WorkbenchServices {
         Ok(())
     }
 
-    pub(super) fn set_auto_project(&mut self, state: &mut WorkbenchState, env: &Env, project: Option<&str>) -> Result<(), String> {
-        let workspace = self.active_id();
+    /// Puts a saved meeting into a workspace. `None` leaves it where it is.
+    pub(crate) fn belongs_to(&mut self, state: &mut WorkbenchState, meeting: &str, workspace: Option<&str>) -> Result<(), String> {
+        if let Some(workspace) = workspace.filter(|w| self.meeting_workspaces.workspace_of(meeting) != *w) {
+            self.meeting_workspaces.set(meeting, workspace, &self.workspaces)?;
+            self.publish(state);
+        }
+        Ok(())
+    }
+
+    /// `workspace`: the one whose project it is, or the one that is shown.
+    pub(super) fn set_auto_project(&mut self, state: &mut WorkbenchState, env: &Env, workspace: Option<&str>, project: Option<&str>) -> Result<(), String> {
+        let workspace = workspace.map_or_else(|| self.active_id(), str::to_string);
         if let Some(id) = project
             && self.projects.get(id)?.workspace != workspace
         {
@@ -55,13 +69,12 @@ impl WorkbenchServices {
 
     /// What the end of this meeting asks for. The meeting goes to the workspace of the project,
     /// because its tickets can only go to a project of its own workspace.
-    pub(super) fn plan_auto(&mut self, state: &mut WorkbenchState, meeting: &Meeting) -> Result<Option<AutoTickets>, String> {
-        let Some(project) = state.auto_project().filter(|_| meeting.transcript.trim().chars().count() >= TRANSCRIPT_MIN) else { return Ok(None) };
+    /// `workspace`: where the meeting was held, when that is not simply the one that is shown.
+    pub(super) fn plan_auto(&mut self, state: &mut WorkbenchState, meeting: &Meeting, workspace: Option<&str>) -> Result<Option<AutoTickets>, String> {
+        let chosen = workspace.map_or_else(|| state.auto_project(), |w| state.auto_project_in(w));
+        let Some(project) = chosen.filter(|_| meeting.transcript.trim().chars().count() >= TRANSCRIPT_MIN) else { return Ok(None) };
         let (project, workspace) = (project.id.clone(), project.workspace.clone());
-        if self.meeting_workspaces.workspace_of(&meeting.id) != workspace {
-            self.meeting_workspaces.set(&meeting.id, &workspace, &self.workspaces)?;
-            self.publish(state);
-        }
+        self.belongs_to(state, &meeting.id, Some(&workspace))?;
         Ok(Some(AutoTickets { meeting: meeting.id.clone(), project }))
     }
 
@@ -96,16 +109,20 @@ impl WorkbenchServices {
 
 impl Store {
     pub(crate) fn set_auto_project(&mut self, project: Option<&str>, cx: &mut Context<Self>) {
+        self.set_auto_project_in(None, project, cx);
+    }
+
+    pub(crate) fn set_auto_project_in(&mut self, workspace: Option<&str>, project: Option<&str>, cx: &mut Context<Self>) {
         let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return };
-        if let Err(e) = w.set_auto_project(&mut self.state.workbench, &s.env, project) {
+        if let Err(e) = w.set_auto_project(&mut self.state.workbench, &s.env, workspace, project) {
             self.notify_user(e, true, cx);
         }
         cx.emit(StoreEvent::WorkbenchChanged);
     }
 
     /// Called when a meeting was saved, before its notes.
-    pub(crate) fn plan_auto_tickets(&mut self, meeting: &Meeting, cx: &mut Context<Self>) -> Option<AutoTickets> {
-        match self.workbench.as_mut()?.plan_auto(&mut self.state.workbench, meeting) {
+    pub(crate) fn plan_auto_tickets(&mut self, meeting: &Meeting, workspace: Option<&str>, cx: &mut Context<Self>) -> Option<AutoTickets> {
+        match self.workbench.as_mut()?.plan_auto(&mut self.state.workbench, meeting, workspace) {
             Ok(plan) => plan,
             Err(e) => {
                 self.workbench_message(Message::error(format!("Could not create tickets from {}. {e}", quoted(&meeting.title))), cx);

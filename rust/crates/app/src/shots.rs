@@ -289,6 +289,38 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.page = if id == "AGENT-HEARD" { Page::Transcript } else { Page::Meeting };
             ShotWindow::Workspace
         }
+        // A voice room: the board beside it, its notes, its end, the list of rooms, and the dialogs.
+        "ROOM" | "ROOM-NOTES" | "ROOM-END" | "ROOM-NONE" | "ROOM-CONSENT" | "ROOM-GUEST" | "ROOM-PASS" | "ROOM-SETUP" => {
+            use crate::rooms::{RoomForm, RoomStatus, RoomView};
+            s = shot("S20").0;
+            let project = s.workbench.projects.first().map(|p| p.id.clone()).unwrap_or_default();
+            let room = &mut s.workbench.room;
+            (room.helper, room.has_secret, room.has_passphrase) = (true, true, true);
+            let lines = [
+                ("bob", "Good morning. The login page is broken since the release of Monday."),
+                ("alice", "I will repair it before Friday, and I tell support today."),
+                ("guest.1f", "We see it on our side too, about ten mails since yesterday."),
+            ];
+            let people = [("alice", "alice"), ("bob", "bob"), ("priya-n", "priya-n"), ("guest.1f", "Guest · Nina Weber")];
+            let mut call = RoomView::example("Checkout", &people, "bob", (id != "ROOM").then_some("alice"), if id == "ROOM" { &[] } else { &lines });
+            call.project = Some(project.clone());
+            if id == "ROOM-END" {
+                (call.status, call.notes) = (RoomStatus::Over(crate::rooms::ENDED.into()), None);
+                call.people.clear();
+            }
+            room.call = (id != "ROOM-NONE" && id != "ROOM-SETUP").then_some(call);
+            room.form = match id {
+                "ROOM-CONSENT" => Some(RoomForm::Notes),
+                "ROOM-GUEST" => Some(RoomForm::Guest(project)),
+                "ROOM-PASS" => Some(RoomForm::Pass),
+                "ROOM-SETUP" => Some(RoomForm::Setup),
+                _ => None,
+            };
+            if id == "ROOM-NOTES" {
+                s.page = Page::Transcript;
+            }
+            ShotWindow::Workspace
+        }
         // P and a number: a page of the shot list that has no other state here.
         "P02" => {
             s = shot("S02").0;

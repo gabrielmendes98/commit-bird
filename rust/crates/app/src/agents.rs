@@ -24,7 +24,7 @@ use crate::workbench::{Message, WorkbenchState, quoted};
 /// The end of the name of every agent.
 const APP: &str = "Meeting Copilot";
 pub const CONSENT: &str = "Transcribing a meeting can need the consent of the people in it. Tell them before you start.";
-const NO_CONSENT: &str = "Confirm that the people in this meeting know that it is being transcribed.";
+pub(crate) const NO_CONSENT: &str = "Confirm that the people in this meeting know that it is being transcribed.";
 
 #[derive(Clone, Debug)]
 pub enum AgentAction {
@@ -136,7 +136,8 @@ impl WorkbenchState {
 /// What is kept beside the state: the list of runs, the keys, and the client of the run.
 pub struct AgentWork {
     runs: AgentRuns,
-    keys: WorkbenchKeys,
+    /// All keys of the workbench, those of the rooms too.
+    pub(crate) keys: WorkbenchKeys,
     client: Option<Arc<dyn MeetingAgent>>,
 }
 
@@ -216,12 +217,19 @@ impl Store {
 
     /// Stores a key of the workbench. An empty one changes nothing, as in the rest of Settings.
     pub(crate) fn save_workbench_key(&mut self, key: &'static str, value: &Secret, cx: &mut Context<Self>) {
-        let (Some(s), Some(w)) = (self.services.as_ref(), self.workbench.as_mut()) else { return };
-        if value.0.trim().is_empty() {
-            return;
+        if !value.0.trim().is_empty() {
+            self.set_workbench_key(key, &value.0, cx);
         }
-        let saved = w.agent.keys.set(s.settings.secrets.as_ref(), key, &value.0);
-        w.agent.publish(&mut self.state.workbench);
+    }
+
+    pub(crate) fn remove_workbench_key(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        self.set_workbench_key(key, "", cx);
+    }
+
+    fn set_workbench_key(&mut self, key: &'static str, value: &str, cx: &mut Context<Self>) {
+        let (Some(s), Some(w)) = (self.services.as_ref(), self.workbench.as_mut()) else { return };
+        let saved = w.agent.keys.set(s.settings.secrets.as_ref(), key, value);
+        w.publish_keys(&mut self.state.workbench);
         if let Err(e) = saved {
             self.notify_user(e, true, cx);
         }
@@ -232,7 +240,7 @@ impl Store {
     pub(crate) fn load_workbench_keys(&mut self) {
         if let (Some(s), Some(w)) = (self.services.as_ref(), self.workbench.as_mut()) {
             w.agent.keys = WorkbenchKeys::load(s.settings.secrets.as_ref(), &s.env);
-            w.agent.publish(&mut self.state.workbench);
+            w.publish_keys(&mut self.state.workbench);
         }
     }
 
@@ -425,7 +433,7 @@ impl Store {
             // A run of before ended at some time that nobody saw here: it is at least as long as its words.
             let past = (!here).then(|| (meeting_title(run.started_at), run.started_at + 60_000 * (transcript.split_whitespace().count() as i64 / 130 + 1)));
             let extras = MeetingExtras { source: Source::Agent, speakers };
-            match self.save_meeting(Ended { past, started: run.started_at, transcript, extras }, cx) {
+            match self.save_meeting(Ended { past, started: run.started_at, transcript, extras, workspace: None }, cx) {
                 Ok(meeting) => {
                     let title = quoted(&meeting.title);
                     let message = match status {
@@ -521,12 +529,12 @@ mod tests {
     #[test]
     fn the_agent_says_whose_notes_it_takes() {
         let settings = AgentSettings::default();
-        assert_eq!(default_name(&settings, Some("Pedro")), "Notes for Pedro · Meeting Copilot");
+        assert_eq!(default_name(&settings, Some("Nina")), "Notes for Nina · Meeting Copilot");
         assert_eq!(default_name(&settings, None), "Notes · Meeting Copilot");
-        assert_eq!(notice("Notes for Pedro · Meeting Copilot"), "Notes for Pedro: this meeting is being transcribed with Meeting Copilot.");
+        assert_eq!(notice("Notes for Nina · Meeting Copilot"), "Notes for Nina: this meeting is being transcribed with Meeting Copilot.");
         assert_eq!(notice("Minutes"), "Minutes: this meeting is being transcribed with Meeting Copilot.");
         let own = AgentSettings { name: Some("Minutes".into()), ..settings };
-        assert_eq!(default_name(&own, Some("Pedro")), "Minutes");
+        assert_eq!(default_name(&own, Some("Nina")), "Minutes");
         assert_eq!(person(true), None);
         for text in [CONSENT, NO_CONSENT, &notice("Notes")] {
             assert!(!text.to_lowercase().contains("undetect") && !text.contains('—'));

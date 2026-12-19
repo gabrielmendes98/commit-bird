@@ -21,6 +21,7 @@ mod layout;
 mod meeting;
 mod meetings;
 mod modes;
+pub mod room;
 mod said;
 mod tickets;
 mod transcript;
@@ -50,6 +51,8 @@ pub struct PageState {
     pub tickets_project: fields::SelectBox,
     /// The dialog that sends an agent to a meeting.
     pub agent: agent::AgentFields,
+    /// The dialogs of the voice rooms.
+    pub room: room::RoomFields,
     /// Title and notes as they are saved.
     pub meeting_saved: (String, String),
     /// The notes are in their field, not shown as text.
@@ -102,6 +105,7 @@ impl PageState {
             said: Said::default(),
             tickets_project: fields::new_select(vec![], "", window, cx),
             agent: agent::AgentFields::new(window, cx),
+            room: room::RoomFields::new(window, cx),
             meeting_saved: Default::default(),
             notes_open: false,
             history_answer: None,

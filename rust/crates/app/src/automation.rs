@@ -12,6 +12,7 @@ use copilot_core::workbench::keys::Secret;
 use crate::agents::AgentAction;
 use crate::controller::{Action, AskTarget, Store, StoreEvent};
 use crate::model::{AppState, Page};
+use crate::rooms::RoomAction;
 use crate::windows::AppWindows;
 use crate::workbench::code::{CliKind, CodeAction, Fix};
 use crate::workbench::{Filter, WorkbenchAction, WorkbenchState};
@@ -231,6 +232,12 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
         "agent-send" => WorkbenchAction::Agent(AgentAction::Send { link: Secret(arg), name: "Notes for Sam · Meeting Copilot".into(), project: w.auto_project().map(|p| p.id.clone()), consent: true }),
         "agent-back" => WorkbenchAction::Agent(AgentAction::CallBack),
         "agent-fetch" => WorkbenchAction::Agent(AgentAction::Fetch(w.agent.left.first()?.id.clone())),
+        // room-pass <pass>: what "Join with a pass" does. A script cannot read the clipboard, so it
+        // makes its own. room-notes: what the dialog does without its tick.
+        "room-pass" => WorkbenchAction::Room(RoomAction::JoinPass(Secret(arg))),
+        "room-notes" => WorkbenchAction::Room(RoomAction::StartNotes { consent: false, project: None }),
+        "room-join" => WorkbenchAction::Room(RoomAction::Join(project()?)),
+        "room-leave" => WorkbenchAction::Room(RoomAction::Leave),
         "cancel-tickets" => WorkbenchAction::CancelTickets,
         "approve-first-ticket" => WorkbenchAction::ApproveTicket(ticket()?),
         "move-first-ticket" => WorkbenchAction::MoveTicket { id: ticket()?, status: TicketStatus::ALL.into_iter().find(|s| s.label().eq_ignore_ascii_case(&arg))? },
@@ -659,11 +666,37 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
             "run": w.agent.run.as_ref().map(|r| serde_json::json!({ "place": r.place, "words": r.words(), "over": r.over, "trouble": r.trouble, "transcript": r.transcript, "speakers": r.speakers.iter().map(|s| s.name.clone()).collect::<Vec<_>>() })),
             "left": w.agent.left.iter().map(|r| r.meeting_id.is_some()).collect::<Vec<_>>(),
         },
+        "room": room_json(w),
         "autoTickets": w.auto_project().map(|p| p.name.clone()),
         "ticketWorkspaces": w.all_tickets.iter().map(|t| serde_json::json!({"number": t.number, "workspace": t.workspace})).collect::<Vec<_>>(),
         "heldMessages": w.held.iter().map(|m| m.text.clone()).collect::<Vec<_>>(),
         "repoFolders": w.repo_folders,
         "found": w.found.as_ref().map(|found| found.iter().map(|f| f.name.clone()).collect::<Vec<_>>()),
+    })
+}
+
+/// The voice room. Nothing of its server, its keys or a pass is in it.
+fn room_json(w: &WorkbenchState) -> serde_json::Value {
+    serde_json::json!({
+        "helper": w.room.helper,
+        "server": w.has_room_server(),
+        "passphrase": w.room.has_passphrase,
+        "form": w.room.form.as_ref().map(|f| format!("{f:?}").split('(').next().unwrap_or_default().to_string()),
+        "problem": w.room.problem,
+        "call": w.room.call.as_ref().map(|c| serde_json::json!({
+            "title": c.title,
+            "words": c.words(),
+            "over": c.over(),
+            "me": c.me,
+            "people": c.people.iter().map(|p| serde_json::json!({ "identity": p.identity, "name": p.name, "login": p.is_login(), "speaking": p.speaking, "muted": p.muted, "unreadable": p.unreadable })).collect::<Vec<_>>(),
+            "muted": c.muted,
+            "deafened": c.deafened,
+            "encrypted": c.encrypted,
+            "trouble": c.trouble,
+            "notes": c.notes_words(),
+            "transcript": c.transcript,
+            "speakers": c.speakers.iter().map(|s| serde_json::json!({ "name": s.name, "login": s.login })).collect::<Vec<_>>(),
+        })),
     })
 }
 

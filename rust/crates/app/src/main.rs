@@ -14,6 +14,7 @@ mod meetings;
 mod model;
 mod people;
 mod recorder;
+mod rooms;
 mod services;
 mod shortcuts;
 mod shots;

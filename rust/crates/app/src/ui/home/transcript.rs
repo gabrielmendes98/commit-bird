@@ -15,7 +15,9 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
     let chat = &view.page_state.heard;
     let empty = chat.read(cx).is_empty();
     let words = if empty {
-        let sentence = if state.workbench.agent.active().is_some() {
+        let sentence = if state.workbench.room.call.as_ref().is_some_and(|call| call.notes.is_some()) {
+            "What the people in the room say appears here, with their names."
+        } else if state.workbench.agent.active().is_some() {
             "What the agent hears appears here. With most speech models that is when the meeting is over."
         } else if state.live {
             "Start listening from Meeting. Recognized speech will appear here and stay until the next meeting starts."
@@ -26,14 +28,15 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
     } else {
         chat.clone().into_any_element()
     };
-    let agent = state.agent_heard();
-    let what = agent.map_or(Action::CopyTranscript, |run| Action::CopyText(run.transcript.clone()));
+    let other = state.heard_elsewhere();
+    let what = other.as_ref().map_or(Action::CopyTranscript, |heard| Action::CopyText(heard.transcript.clone()));
     let copy = kit::icon_button("copy-transcript", icons::COPY, "Copy transcript").disabled(empty).probe("copyTranscript").on_click(view.act(what));
     let (sign, ink, line) = match (state.listening, state.live) {
         (true, true) => (icons::AUDIO, t::green_text(), "Listening. New words appear here."),
         (true, false) => (icons::RECORD, t::green_text(), "Recording. The words appear when you pause or stop."),
         _ if state.session_open() => (icons::PAUSE, t::yellow(), "Listening is paused."),
-        _ if agent.is_some_and(|run| !run.over) => (icons::AGENT, t::help(), "These are the words the agent hears."),
+        _ if other.as_ref().is_some_and(|heard| heard.room && !heard.over) => (icons::AUDIO, t::green_text(), "These are the words said in the room. Everybody in it sees them."),
+        _ if other.as_ref().is_some_and(|heard| !heard.over) => (icons::AGENT, t::help(), "These are the words the agent hears."),
         _ => (icons::LISTEN, t::muted(), "Listening starts on the Meeting page."),
     };
     let bar = kit::composer()

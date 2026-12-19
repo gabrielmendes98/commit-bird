@@ -80,6 +80,44 @@ pub struct WorkbenchSettings {
     /// Who sends agents to remote meetings. `None` in a form keeps the stored ones.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentSettings>,
+    /// The team's room server. `None` in a form keeps the stored one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rooms: Option<RoomSettings>,
+}
+
+/// "Rooms". The secret and the passphrase are not here (`keys.rs`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RoomSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The public half of the key of the room server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
+    /// What others read in a room of the Personal workspace, which has no GitHub login.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Letters in the name of a person in a room.
+pub const ROOM_NAME_MAX: usize = 40;
+
+impl RoomSettings {
+    fn checked(&self) -> Result<Self, String> {
+        let text = |value: &Option<String>| value.as_deref().map(single_line).filter(|v| !v.is_empty());
+        let address = text(&self.address).map(|a| a.trim_end_matches('/').to_string());
+        // A room server has both kinds of address, and the same rules count for both.
+        let web = |a: &str| a.strip_prefix("wss://").map(|rest| format!("https://{rest}")).or_else(|| a.strip_prefix("ws://").map(|rest| format!("http://{rest}")));
+        if address.as_deref().is_some_and(|a| !service_address(&web(a).unwrap_or_else(|| a.into()))) {
+            return Err("The address of the room server has to begin with wss://, or be on this PC.".into());
+        }
+        let key_id = text(&self.key_id);
+        if key_id.as_deref().is_some_and(|id| id.len() > 100 || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))) {
+            return Err("The API key of the room server is one short word, like APIa1b2c3.".into());
+        }
+        let name = text(&self.name).and_then(|n| super::meetings::speaker_name(&n)).map(|n| n.chars().take(ROOM_NAME_MAX).collect());
+        Ok(Self { address, key_id, name })
+    }
 }
 
 /// "Meeting agent". The key is not here (`keys.rs`).
@@ -151,6 +189,7 @@ impl Default for WorkbenchSettings {
             review_cli: None,
             auto_tickets: BTreeMap::new(),
             agent: None,
+            rooms: None,
         }
     }
 }
@@ -362,6 +401,7 @@ impl WorkbenchSettings {
             review_cli: checked_cli(&self.review_cli)?,
             auto_tickets: known_auto_tickets(&self.auto_tickets),
             agent: self.agent.as_ref().map(AgentSettings::checked).transpose()?.filter(|a| *a != AgentSettings::default()),
+            rooms: self.rooms.as_ref().map(RoomSettings::checked).transpose()?.filter(|r| *r != RoomSettings::default()),
         })
     }
 
@@ -408,6 +448,25 @@ mod tests {
         for wrong in [AgentSettings { address: Some("http://a.com".into()), ..agent.clone() }, AgentSettings { model: Some("no model".into()), ..agent }] {
             assert!(WorkbenchSettings { agent: Some(wrong), ..Default::default() }.save(dir.path(), &Env::new()).is_err());
         }
+    }
+
+    #[test]
+    fn the_room_server_is_encrypted_or_on_this_pc() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = |rooms: RoomSettings| WorkbenchSettings { rooms: Some(rooms), ..Default::default() }.save(dir.path(), &Env::new()).map(|s| s.rooms);
+        let rooms = RoomSettings { address: Some(" wss://team.livekit.cloud/ ".into()), key_id: Some(" APIa1b2c3 ".into()), name: Some("Nina:\nthe ".to_string() + &"x".repeat(80)) };
+        let saved = save(rooms.clone()).unwrap().unwrap();
+        assert_eq!((saved.address.as_deref(), saved.key_id.as_deref()), (Some("wss://team.livekit.cloud"), Some("APIa1b2c3")));
+        assert!(saved.name.as_deref().is_some_and(|n| n.starts_with("Nina the xx") && n.chars().count() == ROOM_NAME_MAX));
+        assert_eq!(WorkbenchSettings::load(dir.path()).unwrap().rooms, Some(saved));
+        for good in ["ws://127.0.0.1:7880", "https://rooms.example:8443", "ws://localhost"] {
+            assert!(save(RoomSettings { address: Some(good.into()), ..Default::default() }).is_ok(), "{good}");
+        }
+        for bad in ["ws://rooms.example", "http://rooms.example", "team.livekit.cloud", "wss://", "ws://127.0.0.1.example", "wss://a@b.example", "file:///c"] {
+            assert!(save(RoomSettings { address: Some(bad.into()), ..Default::default() }).is_err(), "{bad}");
+        }
+        assert!(save(RoomSettings { key_id: Some("two words".into()), ..rooms }).is_err());
+        assert_eq!(save(RoomSettings { address: Some(" ".into()), ..Default::default() }).unwrap(), None, "nothing typed is nothing stored");
     }
 
     #[test]
@@ -654,7 +713,7 @@ mod tests {
             focus_hotkey: " Alt+Shift+J ".into(),
             repo_folders: vec![absolute("code")],
             active_workspace: None,
-            sessions_folder: None,
+            sessions_folder: None,
             ..WorkbenchSettings::default()
         };
         let stored = wanted.save(dir.path(), &Env::new()).unwrap();

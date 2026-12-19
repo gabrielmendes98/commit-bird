@@ -20,7 +20,13 @@ path = "src/fake_gh.rs"
 name = "copilot-fake-cli"
 path = "src/fake_cli.rs"
 
+[[bin]]
+name = "copilot-fake-room"
+path = "src/fake_room.rs"
+
 [dependencies]
+# Small, and the fake has to speak exactly what the helper speaks.
+copilot-rooms.workspace = true
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { workspace = true, features = ["signal"] }
 serde.workspace = true
@@ -32,7 +38,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 base64.workspace = true
 sha1_smol = "1"
 
-# The app's own crates belong here only: the fakes are started many times and have to be small.
+# The other crates of the app belong here only: the fakes are started many times and have to be small.
 [dev-dependencies]
 copilot-ai.workspace = true
 # Declared directly (not inherited) so the tests do not pull in a TLS stack.

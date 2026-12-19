@@ -169,6 +169,11 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
         rows.push(nav(view, state, "nav-pulls", Page::Pulls, icons::PULL_REQUEST).badge(waiting).into_any_element());
     }
     rows.push(nav(view, state, "nav-projects", Page::Projects, icons::PROJECTS).into_any_element());
+    let rooms = super::room::rows(view, state);
+    if !rooms.is_empty() {
+        rows.push(space());
+        rows.extend(rooms);
+    }
     let sessions = places::code_sessions(state);
     if !sessions.is_empty() {
         rows.push(space());

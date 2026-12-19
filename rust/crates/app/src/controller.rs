@@ -683,6 +683,9 @@ impl Store {
         if self.listening() {
             return self.stop_listening(false, cx);
         }
+        if self.state.workbench.room.active().is_some() {
+            return self.notify_user(crate::rooms::IN_A_ROOM, true, cx);
+        }
         let source = self.state.audio_source();
         let s = self.svc();
         let check = (|| -> Result<_, String> {
@@ -882,6 +885,7 @@ impl Store {
     /// terminals with everything that runs in them.
     pub fn end_on_quit(&mut self) {
         self.save_on_quit();
+        self.save_room_on_quit();
         self.end_terminals();
         // Some milliseconds each. The files of a question must not outlive the app.
         crate::codex::end_all(Duration::from_secs(2));

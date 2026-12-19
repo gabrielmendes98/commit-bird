@@ -5,7 +5,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::Sha256;
+use sha2::{Digest as _, Sha256};
 
 /// How long a token of a member can be used to join. Who is in the room stays.
 pub const MEMBER_SECONDS: u64 = 10 * 60;
@@ -15,6 +15,14 @@ pub const PASS_START: &str = "copilot-pass-";
 /// The identity of a guest starts with this. No GitHub login can: it has a dot.
 pub const GUEST_START: &str = "guest.";
 const PASS_MAX: usize = 8_000;
+
+/// The room of a project. The server learns neither the workspace nor the repository from it, and
+/// everybody who has the same two gets the same room: upper and lower case are one at GitHub.
+pub fn room_name(workspace: &str, project: &str) -> String {
+    // The length keeps "a", "b/c" apart from "a/b", "c".
+    let of = Sha256::digest(format!("{}:{workspace}/{project}", workspace.len()).to_lowercase());
+    format!("copilot-{}", of.iter().take(16).map(|b| format!("{b:02x}")).collect::<String>())
+}
 
 /// The key of the team's room server.
 #[derive(Clone)]
@@ -71,6 +79,9 @@ pub struct Pass {
     pub token: String,
     #[serde(rename = "p", skip_serializing_if = "Option::is_none")]
     pub passphrase: Option<String>,
+    /// What the room is called where the pass was made, only for the eye.
+    #[serde(rename = "n", default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 impl std::fmt::Debug for Pass {
@@ -136,7 +147,7 @@ mod tests {
     }
 
     fn claims(token: &str) -> Value {
-        Pass { address: String::new(), token: token.into(), passphrase: None }.claims().unwrap()
+        Pass { address: String::new(), token: token.into(), passphrase: None, title: None }.claims().unwrap()
     }
 
     #[test]
@@ -145,6 +156,14 @@ mod tests {
         let hex = |text: &str| URL_SAFE_NO_PAD.decode(text).unwrap().iter().map(|b| format!("{b:02x}")).collect::<String>();
         assert_eq!(hex(&sign(&"\u{b}".repeat(20), "Hi There")), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
         assert_eq!(hex(&sign("Jefe", "what do ya want for nothing?")), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    }
+
+    #[test]
+    fn the_same_project_is_the_same_room_on_every_pc() {
+        let room = room_name("Octo", "octo/Shop");
+        assert_eq!(room, room_name("octo", "Octo/shop"));
+        assert!(room.len() == 40 && !room.contains("octo") && !room.contains("shop"));
+        assert!(room != room_name("octo", "octo/shop-2") && room_name("a", "b/c") != room_name("a/b", "c"));
     }
 
     #[test]
@@ -167,7 +186,7 @@ mod tests {
     #[test]
     fn a_pass_is_read_again_until_it_expires() {
         let token = token(&key(), "room-1", "guest.7", "Guest", 1_000, GUEST_SECONDS);
-        let pass = Pass { address: "wss://rooms.example".into(), token, passphrase: Some("s3cret".into()) };
+        let pass = Pass { address: "wss://rooms.example".into(), token, passphrase: Some("s3cret".into()), title: Some("Checkout".into()) };
         let text = pass.text();
         assert!(text.starts_with(PASS_START) && !text.contains("s3cret") && !format!("{pass:?}").contains("s3cret"));
         assert_eq!(Pass::read(&format!(" {text}\n"), 4_599).as_ref(), Ok(&pass));

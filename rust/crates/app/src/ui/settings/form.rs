@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::meeting_agent::AgentForm;
 use super::agent::{agent_models, model_options};
 use super::code::CodeForm;
+use super::rooms::RoomsForm;
 use super::shortcuts::Shortcut;
 use super::{Navigation, Section};
 use crate::controller::{Action, Store};
@@ -41,6 +42,7 @@ pub struct SettingsForm {
     pub workbench: WorkbenchForm,
     pub code: CodeForm,
     pub agent: AgentForm,
+    pub rooms: RoomsForm,
     /// The provider whose models the Model list shows.
     pub model_provider: String,
     /// The main settings as the form showed them when it was filled: what is different now is
@@ -71,7 +73,7 @@ impl WorkspaceView {
         for select in [&f.model, &f.stt_provider, &f.audio_source, &f.meeting_language, &f.output_language, &f.display, &f.code.shell, &f.code.code_cli, &f.code.review_cli, &f.agent.service] {
             subs.push(cx.subscribe_in(select, window, |_, _, _: &fields::Picked, _, cx| cx.notify()));
         }
-        let inputs = [&f.custom_model, &f.agent_key, &f.stt_key, &f.opacity].into_iter().chain([&f.code.folder, &f.agent.key, &f.agent.address, &f.agent.name, &f.agent.model]);
+        let inputs = [&f.custom_model, &f.agent_key, &f.stt_key, &f.opacity].into_iter().chain([&f.code.folder, &f.agent.key, &f.agent.address, &f.agent.name, &f.agent.model]).chain(f.rooms.inputs());
         for input in inputs {
             // The bar at the foot follows what is typed.
             subs.push(cx.subscribe_in(input, window, |_, _, event: &InputEvent, _, cx| {
@@ -103,8 +105,9 @@ impl WorkspaceView {
         }
         let input = self.settings_input(cx);
         let workbench = self.settings.workbench_input(state, cx);
-        // First the key: what is saved fills the form again, and that empties its field.
-        if let Some(key) = super::meeting_agent::save_key(self, cx) {
+        // First the keys: what is saved fills the form again, and that empties their fields.
+        let keys: Vec<Action> = super::meeting_agent::save_key(self, cx).into_iter().chain(self.settings.rooms.typed_keys(cx)).collect();
+        for key in keys {
             Store::dispatch(&self.store, key, cx);
         }
         Store::dispatch(&self.store, Action::SaveAllSettings(input, workbench), cx);
@@ -157,6 +160,7 @@ impl WorkspaceView {
             workbench: WorkbenchForm::new(state),
             code: CodeForm::new(state, window, cx),
             agent: AgentForm::new(state, window, cx),
+            rooms: RoomsForm::new(state, window, cx),
             model_provider: provider,
             filled: Vec::new(),
             place: Navigation::new(window, cx),
@@ -192,7 +196,7 @@ impl WorkspaceView {
         let stored = &state.workbench;
         let code = [workbench.shell.is_some(), workbench.code_cli.is_some(), workbench.review_cli.is_some(), workbench.sessions_folder.is_some()].contains(&true);
         f.appearance != stored.settings.appearance.unwrap_or_default()
-            || code || workbench.agent.is_some() || !f.agent.typed_key(cx).0.trim().is_empty() || workbench.focus_hotkey != stored.focus_hotkey || workbench.repo_folders != stored.repo_folders || f.input(cx) != f.filled
+            || code || workbench.rooms.is_some() || !f.rooms.typed_keys(cx).is_empty() || workbench.agent.is_some() ||!f.agent.typed_key(cx).0.trim().is_empty() || workbench.focus_hotkey != stored.focus_hotkey || workbench.repo_folders != stored.repo_folders || f.input(cx) != f.filled
     }
 
     /// Opens a section at its top.
@@ -212,6 +216,7 @@ impl SettingsForm {
         input.focus_hotkey = self.shortcuts.iter().find(|s| s.key == FOCUS_HOTKEY).map(Shortcut::stored).unwrap_or_default();
         self.code.fill(&mut input, &state.workbench.settings, cx);
         input.agent = self.agent.changed(state.workbench.settings.agent.as_ref(), cx);
+        input.rooms = self.rooms.changed(state.workbench.settings.rooms.as_ref(), cx);
         input
     }
 

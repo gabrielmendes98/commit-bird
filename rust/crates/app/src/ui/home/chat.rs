@@ -252,12 +252,12 @@ pub fn follow(chat: &Entity<Chat>, seen: bool, cx: &mut App) {
     let (next, mode) = match this.of {
         Of::Conversation => (conversation(state, this.asked.as_deref()), state.active_mode().map(|mode| SharedString::from(mode.title.clone()))),
         Of::Transcript => {
-            let agent = state.agent_heard();
-            let heard = agent.map_or(&state.transcript, |run| &run.transcript);
+            let other = state.heard_elsewhere();
+            let heard = other.as_ref().map_or(&state.transcript, |other| other.transcript);
             if this.heard == *heard {
                 return;
             }
-            let lines = agent.map_or_else(|| transcript(heard, &state.heard_at), |run| named(heard, &run.speakers));
+            let lines = other.as_ref().map_or_else(|| transcript(heard, &state.heard_at), |other| named(heard, other.speakers));
             let heard = heard.clone();
             chat.update(cx, |chat, _| chat.heard = heard);
             (lines, None)
