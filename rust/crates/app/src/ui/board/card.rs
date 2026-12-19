@@ -35,25 +35,32 @@ pub(super) fn project_chip(name: &str) -> Div {
     kit::chip(if name.chars().count() > 24 { format!("{}…", name.chars().take(23).collect::<String>()) } else { name })
 }
 
-/// The repositories of a card in one line: "checkout-api, reads payments-sdk".
-fn repositories_line(ticket: &Ticket, w: &WorkbenchState) -> String {
+/// The repositories of a card: the first one, how many more there are, and all of them in words:
+/// "Changes checkout-api. Reads payments-sdk."
+fn repositories_of(ticket: &Ticket, w: &WorkbenchState) -> Option<(String, usize, String)> {
     let names = |purpose: RepoPurpose| {
         let names: Vec<String> =
             ticket.repositories.iter().filter(|r| r.purpose == purpose).map(|r| w.repository_name(&r.repository_id).map(one_line).unwrap_or_else(|| "removed repository".into())).collect();
-        names.join(", ")
+        names
     };
     let (change, reference) = (names(RepoPurpose::Change), names(RepoPurpose::Reference));
-    match (change.is_empty(), reference.is_empty()) {
-        (true, true) => "No repositories".into(),
-        (false, true) => change,
-        (true, false) => format!("Reads {reference}"),
-        (false, false) => format!("{change}, reads {reference}"),
-    }
+    let first = change.first().or(reference.first())?.clone();
+    let words = [("Changes", &change), ("Reads", &reference)].into_iter().filter(|(_, names)| !names.is_empty()).map(|(verb, names)| format!("{verb} {}.", names.join(", ")));
+    Some((first, change.len() + reference.len() - 1, words.collect::<Vec<_>>().join(" ")))
 }
 
 /// A small icon and a line beside it.
 fn line(name: IconName, text: String) -> Div {
     div().flex().items_center().gap(px(6.)).type_small().text_color(t::muted()).child(kit::icon(name, 14.).flex_none()).child(div().flex_1().cut().child(text))
+}
+
+/// "checkout-api +1", with all of them in the tooltip.
+fn repositories_line(ticket: &Ticket, w: &WorkbenchState) -> AnyElement {
+    let Some((first, more, all)) = repositories_of(ticket, w) else { return line(icons::PROJECTS, "No repositories".into()).into_any_element() };
+    let id = SharedString::from(format!("card-repositories-{}", ticket.id));
+    let name = div().min_w_0().cut().child(first);
+    let words = div().id(id.clone()).flex().items_center().gap(px(6.)).type_small().text_color(t::muted()).child(kit::icon(icons::PROJECTS, 14.).flex_none()).child(name);
+    kit::with_tip(words.when(more > 0, |d| d.child(div().flex_none().child(format!("+{more}")))), id, all).into_any_element()
 }
 
 fn card_id(ticket: &Ticket) -> ElementId {
@@ -137,7 +144,7 @@ pub(super) fn card(ticket: &Ticket, first: bool, w: &WorkbenchState, store: &Ent
                 .flex()
                 .flex_col()
                 .gap(px(4.))
-                .child(line(icons::PROJECTS, repositories_line(ticket, w)))
+                .child(repositories_line(ticket, w))
                 .when(!ticket.meeting_title.is_empty(), |d| d.child(line(icons::MEETING, one_line(&ticket.meeting_title))))
                 .children(place.map(|(icon, text)| line(icon, text))),
         )
@@ -246,11 +253,11 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
-    fn the_repositories_of_a_card_are_one_line() {
+    fn a_card_names_one_repository_and_counts_the_others() {
         let w = crate::shots::shot("S20").0.workbench;
-        let line = |n: u64| repositories_line(w.tickets.iter().find(|t| t.number == n).unwrap(), &w);
-        assert_eq!(line(4), "checkout-api, reads payments-sdk");
-        assert_eq!(line(5), "checkout-api");
-        assert_eq!(line(8), "No repositories");
+        let of = |n: u64| repositories_of(w.tickets.iter().find(|t| t.number == n).unwrap(), &w);
+        assert_eq!(of(4), Some(("checkout-api".into(), 1, "Changes checkout-api. Reads payments-sdk.".into())));
+        assert_eq!(of(5), Some(("checkout-api".into(), 0, "Changes checkout-api.".into())));
+        assert_eq!(of(8), None);
     }
 }
