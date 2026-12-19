@@ -266,6 +266,17 @@ def main():
         a.click("roomDismiss")
         a.wait(lambda s: call(s) is None)
 
+        # ---- the other way round: no room while this PC listens
+        joins = len(log("join"))
+        a.cmd("capture")
+        a.wait(lambda s: s["session"])
+        a.cmd("room-join")
+        s = a.wait(lambda s: "listening session" in a.notice(s))
+        check("joining is refused in words while this PC listens", "listening session" in a.notice(s) and call(s) is None and len(log("join")) == joins, (a.notice(s), call(s)))
+        a.cmd("end")
+        s = a.wait(lambda s: not s["session"] and not s["listening"] and not s["busy"], 15)
+        check("... and possible again after it", not s["session"], s["session"])
+
         # ---- as a guest with a pass
         good, token = guest_pass("room-of-acme", "Guest · Nina")
         old, _ = guest_pass("room-of-acme", "Guest · Nina", seconds=-5)

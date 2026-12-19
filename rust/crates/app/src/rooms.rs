@@ -487,6 +487,16 @@ fn shared_name(state: &WorkbenchState, project: &str) -> Option<String> {
     Some(room_name(workspace.login.as_deref().unwrap_or(&workspace.id), project.board_repository.as_deref().unwrap_or(&project.id)))
 }
 
+/// A pass for one person, with an identity that nobody had before.
+fn guest_pass(state: &WorkbenchState, project: &str, guest: &str, address: String, key: &RoomKey, passphrase: Option<String>, now: u64) -> Option<Pass> {
+    let room = shared_name(state, project)?;
+    let title = state.all_projects.iter().find(|p| p.id == project).map(|p| one_line(&p.name));
+    let random = copilot_core::workbench::new_id().replace('-', "");
+    let identity = format!("{GUEST_START}{}", &random[..12.min(random.len())]);
+    let token = token(key, &room, &identity, &format!("{GUEST} · {guest}"), now, GUEST_SECONDS);
+    Some(Pass { address, token, passphrase, title })
+}
+
 impl Store {
     pub(crate) fn room_action(&mut self, action: RoomAction, cx: &mut Context<Self>) {
         let room = &mut self.state.workbench.room;
@@ -688,13 +698,8 @@ impl Store {
         if guest.is_empty() {
             return Err("Say who the pass is for. The others see this name in the room.".into());
         }
-        let w = &self.state.workbench;
-        let title = w.all_projects.iter().find(|p| p.id == project).map(|p| one_line(&p.name));
-        let name = shared_name(w, project).ok_or("This project was removed.")?;
-        let random = copilot_core::workbench::new_id().replace('-', "");
-        let identity = format!("{GUEST_START}{}", &random[..12.min(random.len())]);
-        let token = token(&key, &name, &identity, &format!("{GUEST} · {guest}"), seconds(), GUEST_SECONDS);
-        crate::clipboard::copy(Pass { address, token, passphrase, title }.text(), cx);
+        let pass = guest_pass(&self.state.workbench, project, &guest, address, &key, passphrase, seconds()).ok_or("This project was removed.")?;
+        crate::clipboard::copy(pass.text(), cx);
         self.workbench_message(Message::info(format!("The pass for {guest} is on the clipboard. It can be used for 1 hour. Send it only to them.")), cx);
         Ok(())
     }
@@ -937,6 +942,50 @@ mod tests {
         view.take_notes("zoe", true, now);
         work.happened(&mut view, says("ana", ON), now);
         assert_eq!((told(&room), view.notes_words().as_deref(), work.taking.is_none()), (vec!["StopHearing".to_string()], Some("Notes are on · by ana"), true));
+    }
+
+    /// The workbench of one PC: a workspace of GitHub with one project. The ids are made on each PC.
+    fn pc(number: u32, login: &str, board: Option<&str>) -> (WorkbenchState, String) {
+        use copilot_core::workbench::{Project, Workspace, WorkspaceKind};
+        let workspace = Workspace { id: format!("workspace-{number}"), kind: WorkspaceKind::Organization, name: login.into(), account: Some(format!("person-{number}")), login: Some(login.into()) };
+        let mut project = Project::new("Checkout");
+        (project.id, project.workspace, project.board_repository) = (format!("project-{number}"), workspace.id.clone(), board.map(Into::into));
+        let id = project.id.clone();
+        (WorkbenchState { workspaces: Arc::new(vec![workspace]), all_projects: Arc::new(vec![project]), ..WorkbenchState::default() }, id)
+    }
+
+    #[test]
+    fn a_team_meets_in_one_room_whatever_the_ids_on_each_pc_are() {
+        let name = |number, login, board| {
+            let (state, project) = pc(number, login, board);
+            shared_name(&state, &project).unwrap()
+        };
+        assert_eq!(name(1, "acme", Some("acme/board")), name(2, "Acme", Some("acme/board")));
+        assert_ne!(name(1, "acme", Some("acme/board")), name(2, "acme", Some("acme/other")));
+        assert_ne!(name(1, "acme", Some("acme/board")), name(2, "globex", Some("acme/board")));
+        // Without a board repository nothing is shared, so colleagues do not meet.
+        assert_ne!(name(1, "acme", None), name(2, "acme", None));
+        assert!(shared_name(&pc(1, "acme", None).0, "gone").is_none());
+    }
+
+    #[test]
+    fn a_guest_pass_opens_the_room_of_its_project_for_one_hour() {
+        let (state, project) = pc(1, "acme", Some("acme/board"));
+        let key = RoomKey { id: "APInobody".into(), secret: "secret-of-nobody".into() };
+        let make = || guest_pass(&state, &project, "Nina", "wss://rooms.example".into(), &key, Some("words".into()), 1_000).unwrap();
+        let text = make().text();
+        assert!(text.starts_with("copilot-pass-") && !text.contains("secret-of-nobody"));
+        let read = Pass::read(&text, 1_000 + GUEST_SECONDS - 1).unwrap();
+        assert_eq!((read.room(), read.title.as_deref(), read.passphrase.as_deref()), (shared_name(&state, &project), Some("Checkout"), Some("words")));
+        assert!(Pass::read(&text, 1_000 + GUEST_SECONDS + 1).is_err(), "it is over after an hour");
+        assert_eq!(GUEST_SECONDS, 3_600);
+        let claims = |pass: Pass| -> serde_json::Value {
+            use base64::Engine as _;
+            serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(pass.token.split('.').nth(1).unwrap()).unwrap()).unwrap()
+        };
+        let (one, two) = (claims(read), claims(make()));
+        assert!(one["sub"].as_str().unwrap().starts_with(GUEST_START) && one["sub"] != two["sub"], "every pass is another person");
+        assert_eq!(one["name"], "Guest · Nina");
     }
 
     #[test]
