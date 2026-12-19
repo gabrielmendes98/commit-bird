@@ -267,7 +267,7 @@ impl WorkspaceView {
             Page::Board => board::board(self, state, window, cx),
             Page::Projects => projects::projects(self, state, cx),
             // Builders of these pages put their own frame here.
-            Page::Code => Frame::new(header, code::trial::body(window, cx).unwrap_or_else(div)),
+            Page::Code => code::page(self, state, window, cx),
             Page::Pulls => Frame::new(header, div()),
         }
     }
