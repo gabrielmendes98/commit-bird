@@ -18,3 +18,16 @@ pub fn name_tag(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Stat
     let (id, name) = (id.into(), name.into());
     with_tip(tag_box(Tone::Plain).flex_shrink(1.).min_w_0().child(div().min_w_0().cut().child(name.clone())).id(id.clone()), id, name)
 }
+
+/// The dot before one of several sentences, in line with 16 px text.
+pub fn bullet() -> Div {
+    div().flex_none().size(px(16.)).flex().items_center().justify_center().child(div().size(px(5.)).rounded_full().bg(t::help()))
+}
+
+/// Words with some of them marked, by their places in the text. The mark is the one of a warning.
+///
+/// `kit::marked("Alert on duplicate charges", vec![0..8])`
+pub fn marked(text: impl Into<SharedString>, marks: Vec<std::ops::Range<usize>>) -> StyledText {
+    let style = HighlightStyle { background_color: Some(t::tag(t::yellow()).into()), color: Some(t::strong().into()), ..Default::default() };
+    StyledText::new(text).with_highlights(marks.into_iter().map(move |place| (place, style)))
+}

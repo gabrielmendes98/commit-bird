@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 use copilot_core::workbench::pulls::PullState;
 use copilot_core::workbench::{Project, RepoPurpose, Ticket, TicketEdit, TicketRepository, TicketStatus};
-use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -18,7 +17,6 @@ use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::fields;
 use crate::ui::kit::{self, MenuEntry, Tone, icons};
 use crate::ui::probe::probe;
-use crate::ui::shared;
 use crate::ui::shell::{Frame, Header};
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::code::CodeAction;
@@ -311,12 +309,17 @@ pub(super) fn page(view: &WorkspaceView, ticket: &Ticket, state: &AppState, wind
     let dirty = is_dirty(&view.board, w, cx);
     let wide = room_for_details(window);
     let details = details(view, ticket, form, state, cx);
-    let body = div()
-        .flex()
-        .flex_col()
-        .children(notices(view, ticket, state))
-        .children(conflict::panel(ticket, &view.store))
-        .child(if view.board.editing { editor(&view.board, ticket) } else { post(ticket, &cx.entity()) })
+    let news: Vec<Div> = notices(view, ticket, state).into_iter().chain(conflict::panel(ticket, &view.store)).collect();
+    let news = (!news.is_empty()).then(|| div().flex().flex_col().gap(px(8.)).children(news));
+    let body = div().flex().flex_col().gap(px(20.));
+    let body = if view.board.editing {
+        body.children(news).child(editor(&view.board, ticket))
+    } else {
+        // What the ticket is about comes first, then what is wrong with it.
+        let between = news.unwrap_or_else(kit::divider);
+        div().child(title(ticket, &cx.entity())).child(body.mt(px(12.)).child(between).child(post(ticket, &cx.entity())))
+    };
+    let body = body
         // Without a column at the right the details follow the text.
         .when(!wide, |d| d.child(kit::divider().my(px(24.))));
     let (body, column) = if wide {
@@ -348,7 +351,7 @@ fn header(view: &WorkspaceView, ticket: &Ticket, dirty: bool, cx: &mut Context<W
             }
         })
     };
-    Header::new(icons::BOARD, format!("Ticket #{}", ticket.number), shared::where_text(ticket))
+    Header::new(icons::BOARD, format!("Ticket #{}", ticket.number), "")
         .back(kit::icon_button("ticket-back", icons::BACK, "Back to the Board").probe("ticketBack").on_click(back))
         .tool(
             kit::icon_button("ticket-edit", icons::EDIT, if editing { "Show as text" } else { "Edit" })
@@ -382,7 +385,7 @@ fn notices(view: &WorkspaceView, ticket: &Ticket, state: &AppState) -> Option<Di
             .action(kit::button("shared-save", "Save to GitHub").primary().disabled(held).probe("sharedSave").on_click(act(store, WorkbenchAction::SaveShared(ticket.id.clone()))))
     });
     let all: Vec<kit::Banner> = gone.into_iter().chain(taken).chain(unsaved).collect();
-    (!all.is_empty()).then(|| div().mb(px(16.)).flex().flex_col().gap(px(8.)).children(all))
+    (!all.is_empty()).then(|| div().flex().flex_col().gap(px(8.)).children(all))
 }
 
 // ---------- the text ----------
@@ -403,11 +406,15 @@ fn editable(id: &'static str, part: Part, entity: &Entity<WorkspaceView>, el: im
         .child(el)
 }
 
-/// The ticket as a post: title, tags, who wrote it, and the text.
-fn post(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Div {
+/// What the ticket is called, over the whole page.
+fn title(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Stateful<Div> {
     let title = one_line(&ticket.title);
-    let head = editable("ticket-title", Part::Title, entity, div().type_display().text_color(if title.is_empty() { t::muted() } else { t::strong() }).child(if title.is_empty() { "No title yet".to_string() } else { title }))
-        .child(probe("ticketTitle"));
+    editable("ticket-title", Part::Title, entity, div().type_display().text_color(if title.is_empty() { t::muted() } else { t::strong() }).child(if title.is_empty() { "No title yet".to_string() } else { title }))
+        .child(probe("ticketTitle"))
+}
+
+/// The ticket as a post: who wrote it, and the text.
+fn post(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Div {
     // A ticket that was made on GitHub by somebody else has no meeting here.
     let (picture, name, from) = match ticket.remote.as_ref().filter(|_| ticket.meeting_id.is_none()) {
         Some(remote) => (icons::GITHUB, "GitHub", format!("Read from {}", remote.repository)),
@@ -421,12 +428,13 @@ fn post(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Div {
     let empty = ticket.description.trim().is_empty();
     let text = div().type_body().text_color(if empty { t::muted() } else { t::text() }).child(if empty { "No description yet. Press here to write one.".to_string() } else { ticket.description.trim().to_string() });
     let section = |title: &'static str, el: AnyElement| div().flex().flex_col().gap(px(8.)).child(kit::section_title(title)).child(el);
-    let list = |icon: IconName, ink: Rgba, items: &[String]| {
+    let list = |sign: fn() -> Div, items: &[String]| {
         div().flex().flex_col().gap(px(6.)).children(items.iter().map(|text| {
-            div().flex().items_start().gap(px(8.)).child(kit::icon(icon.clone(), 16.).flex_none().mt(px(3.)).text_color(ink)).child(div().flex_1().min_w_0().type_body().text_color(t::text()).child(text.clone()))
+            div().flex().items_start().gap(px(8.)).child(sign().mt(px(3.))).child(div().flex_1().min_w_0().type_body().text_color(t::text()).child(text.clone()))
         }))
     };
-    div().child(head).child(kit::divider().mt(px(16.)).mb(px(20.))).child(
+    let question = || div().flex_none().child(kit::icon(icons::INFO, 16.).text_color(t::yellow()));
+    div().child(
         div()
             .flex()
             .gap(px(16.))
@@ -448,10 +456,10 @@ fn post(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Div {
                     )
                     .child(editable("ticket-description", Part::Description, entity, text))
                     .when(!ticket.acceptance.is_empty(), |d| {
-                        d.child(editable("ticket-acceptance", Part::Acceptance, entity, section("Done when", list(icons::CHECK, t::green_text(), &ticket.acceptance).into_any_element())).mt(px(12.)))
+                        d.child(editable("ticket-acceptance", Part::Acceptance, entity, section("Done when", list(kit::bullet, &ticket.acceptance).into_any_element())).mt(px(12.)))
                     })
                     .when(!ticket.questions.is_empty(), |d| {
-                        d.child(editable("ticket-questions", Part::Questions, entity, section("Open questions", list(icons::INFO, t::yellow(), &ticket.questions).into_any_element())).mt(px(12.)))
+                        d.child(editable("ticket-questions", Part::Questions, entity, section("Open questions", list(question, &ticket.questions).into_any_element())).mt(px(12.)))
                     })
                     .when(!ticket.excerpt.trim().is_empty(), |d| d.child(div().mt(px(16.)).child(section("What was said", quote(&ticket.excerpt).into_any_element())))),
             ),
@@ -648,28 +656,16 @@ fn foot(view: &WorkspaceView, ticket: &Ticket, state: &AppState, dirty: bool, cx
     }
     let w = &state.workbench;
     let store = &view.store;
-    let delete = {
-        let (store, id) = (store.clone(), ticket.id.clone());
-        let message = if ticket.is_shared() { format!("Delete ticket #{} here? The issue stays on GitHub and is not read in again.", ticket.number) } else { format!("Delete ticket #{}? This cannot be undone.", ticket.number) };
-        kit::confirm(message, move |cx| send(&store, WorkbenchAction::DeleteTicket(id.clone()), cx))
-    };
     let step = next_step(ticket, w);
     let (hint, main) = main_button(&step, ticket, w, store, &cx.entity());
     let beside = matches!(step, Step::CreatePull | Step::OpenPull(..) | Step::Review | Step::Move(_)).then(|| kit::button("ticket-code", "Open in Code").raised().large().on_click(act(store, WorkbenchAction::Code(CodeAction::Choose(ticket.id.clone())))));
     let (of_menu, menu_store, menu_step) = (ticket.clone(), store.clone(), step.clone());
     let held = held(state);
     kit::composer()
-        .child(
-            div()
-                .flex_none()
-                .flex()
-                .gap(px(4.))
-                .child(kit::icon_button("ticket-more", icons::MORE, "More").probe("ticketMore").menu(move |_, cx| {
-                    let w = menu_store.read(cx).state.workbench.clone();
-                    more(&of_menu, &menu_step, &w, held, &menu_store)
-                }))
-                .child(kit::icon_button("ticket-delete", icons::DELETE, "Delete").danger().probe("ticketDelete").on_click(delete)),
-        )
+        .child(kit::icon_button("ticket-more", icons::MORE, "More").probe("ticketMore").menu(move |_, cx| {
+            let w = menu_store.read(cx).state.workbench.clone();
+            more(&of_menu, &menu_step, &w, held, &menu_store)
+        }))
         .child(kit::help(hint).flex_1().line_clamp(2).text_ellipsis())
         .children(beside)
         .children(main.map(|button| button.large().probe("ticketNext")))
@@ -680,7 +676,7 @@ fn main_button(step: &Step, ticket: &Ticket, w: &WorkbenchState, store: &Entity<
     let id = || ticket.id.clone();
     let button = |key: &'static str, label: &str, action: WorkbenchAction| Some(kit::button(key, label.to_string()).primary().on_click(act(store, action)));
     match step {
-        Step::Settle => ("Choose which version to keep first.".into(), None),
+        Step::Settle => ("Choose a version to continue.".into(), None),
         Step::Missing(need) => {
             let (need, entity) = (*need, entity.clone());
             let hint = match need {
@@ -759,6 +755,13 @@ fn more(ticket: &Ticket, step: &Step, w: &WorkbenchState, held: bool, store: &En
         entries.push(kit::menu_row("Copy the link").icon(icons::COPY).on_pick(send_on(WorkbenchAction::CopyIssueLink(id()))).into());
         entries.push(kit::menu_row("Stop sharing").icon(icons::CLOSE).danger().probe("sharedStop").on_pick(move |window, cx| stop(&ClickEvent::default(), window, cx)).into());
     }
+    let message = if ticket.is_shared() { format!("Delete ticket #{} here? The issue stays on GitHub and is not read in again.", ticket.number) } else { format!("Delete ticket #{}? This cannot be undone.", ticket.number) };
+    let (store, deleted) = (store.clone(), id());
+    let delete = Rc::new(kit::confirm(message, move |cx| send(&store, WorkbenchAction::DeleteTicket(deleted.clone()), cx)));
+    if !ticket.is_shared() {
+        entries.push(kit::menu_separator());
+    }
+    entries.push(kit::menu_row("Delete ticket").icon(icons::DELETE).danger().probe("ticketDelete").on_pick(move |window, cx| delete(&ClickEvent::default(), window, cx)).into());
     entries
 }
 
