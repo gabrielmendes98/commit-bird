@@ -473,12 +473,16 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
     let b = &view.board;
     let store = &view.store;
     let (of_menu, menu_store) = (ticket.clone(), store.clone());
-    let status = kit::button("ticket-status", column_name(ticket.status)).probe("ticketStatus").menu(move |_, _| move_rows(&of_menu, &menu_store));
+    let status = kit::pick("ticket-status", column_name(ticket.status)).probe("ticketStatus").menu(move |_, _| move_rows(&of_menu, &menu_store));
     let owner = owner_of(ticket, 20.).map(|(picture, name)| fact("Owner", div().flex().items_center().gap(px(8.)).child(picture).child(div().cut().text_color(t::text()).child(name))));
     let project = fields::select_value(&b.project, cx);
     let rows = repository_rows(form, &project, w);
     let nothing = if project == NO_PROJECT { "Choose a project to name the repositories this ticket changes." } else { "This project has no repositories yet. Add them in Projects." };
-    let repositories = rows.iter().map(|(id, name, about)| repository_row(id, name, about, form.purposes.get(id).copied(), &cx.entity()));
+    let repositories = rows.iter().map(|(id, name, about)| {
+        // Two of the same name: only the address tells them apart.
+        let twin = rows.iter().filter(|(_, other, _)| other == name).count() > 1;
+        repository_row(id, name, if twin { about } else { name }, about, form.purposes.get(id).copied(), &cx.entity())
+    });
     let place = match ticket.remote.as_ref() {
         Some(remote) => group(
             "On GitHub",
@@ -518,20 +522,51 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
         .flex()
         .flex_col()
         .gap(px(20.))
-        .child(div().flex().flex_col().gap(px(4.)).child(fact("Status", status)).child(fact("Approval", approval_tag(ticket.approved()))).children(owner))
-        .child(kit::select(&b.project).label("Project").probe("ticketProject"))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(kit::side_row("Status", status))
+                .child(kit::side_row("Project", project_field(&b.project, cx)))
+                .child(div().child(fact("Approval", approval_tag(ticket.approved()))).children(owner)),
+        )
         .child(group(
             "Repositories",
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(px(8.))
                 .when(rows.is_empty(), |d| d.child(kit::help(nothing)))
                 .children(repositories)
-                .when(!rows.is_empty(), |d| d.child(kit::small("The work edits the ones to change. It only reads a reference.").mt(px(4.)))),
+                .when(!rows.is_empty(), |d| d.child(kit::small("The work edits the ones to change. It only reads a reference."))),
         ))
         .child(place)
         .children(meeting)
+}
+
+/// The project, chosen like the status. What is chosen is stored with the other changes.
+fn project_field(state: &fields::SelectBox, cx: &App) -> kit::Pick {
+    let now = state.read(cx);
+    let name = now.value.as_ref().and_then(|v| now.options.iter().find(|o| o.value == *v)).map(|o| o.label.clone()).unwrap_or_default();
+    let state = state.clone();
+    kit::pick("ticket-project", name.clone()).tip(name).probe("ticketProject").menu(move |_, cx| {
+        let now = state.read(cx);
+        let row = |(n, option): (usize, &fields::Opt)| {
+            let (state, value) = (state.clone(), option.value.clone());
+            kit::menu_row(option.label.clone())
+                .checked(now.value.as_ref() == Some(&option.value))
+                .probe(format!("selectOption{n}"))
+                .on_pick(move |_, cx| {
+                    state.update(cx, |s, cx| {
+                        s.set(None, &value, cx);
+                        cx.emit(fields::Picked(value.clone()));
+                    })
+                })
+                .into()
+        };
+        now.options.iter().enumerate().map(row).collect()
+    })
 }
 
 /// What a ticket does with a repository.
@@ -543,7 +578,8 @@ fn purpose_name(purpose: Option<RepoPurpose>) -> &'static str {
     }
 }
 
-fn repository_row(id: &str, name: &str, about: &str, now: Option<RepoPurpose>, entity: &Entity<WorkspaceView>) -> Div {
+/// One line: what it is called, and what the ticket does with it. The tooltip has the address.
+fn repository_row(id: &str, name: &str, shown: &str, about: &str, now: Option<RepoPurpose>, entity: &Entity<WorkspaceView>) -> Div {
     let (entity, repository) = (entity.clone(), id.to_string());
     let choices = move |_: &mut Window, _: &mut App| -> Vec<MenuEntry> {
         [None, Some(RepoPurpose::Change), Some(RepoPurpose::Reference)]
@@ -567,19 +603,10 @@ fn repository_row(id: &str, name: &str, about: &str, now: Option<RepoPurpose>, e
             })
             .collect()
     };
-    div()
-        .min_h(px(40.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(div().cut().type_label().text_color(if now.is_some() { t::text() } else { t::muted() }).child(name.to_string()))
-                .child(kit::small(about.to_string()).cut()),
-        )
-        .child(div().flex_none().w(px(116.)).child(kit::button(SharedString::from(format!("repo-purpose-{id}")), purpose_name(now)).full().probe(format!("purpose{name}")).menu(choices)))
+    let tip = SharedString::from(format!("repo-name-{id}"));
+    let words = div().id(tip.clone()).child(div().cut().text_color(if now.is_some() { t::text() } else { t::muted() }).child(shown.to_string()));
+    let words = kit::with_tip(words, tip, kit::Tip::new(name.to_string()).line(about.to_string()).side(kit::Side::Left));
+    kit::side_row(words, kit::pick(SharedString::from(format!("repo-purpose-{id}")), purpose_name(now)).probe(format!("purpose{name}")).menu(choices))
 }
 
 // ---------- the foot ----------
