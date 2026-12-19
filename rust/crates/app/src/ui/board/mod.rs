@@ -408,17 +408,8 @@ fn empty_board(view: &WorkspaceView, state: &AppState) -> Div {
             kit::button("board-open-projects", "Open Projects").on_click(go(Page::Projects)),
         )
     };
-    div()
-        .flex_1()
-        .pb(px(40.))
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .child(div().mb(px(16.)).size(px(64.)).rounded_full().bg(t::hover()).flex().items_center().justify_center().child(kit::icon(icons::BOARD, 32.).text_color(t::help())))
-        .child(div().type_display().text_color(t::strong()).text_center().child("No tickets yet"))
-        .child(div().mt(px(8.)).max_w(px(440.)).type_body().text_color(t::help()).text_center().child(text))
-        .child(div().mt(px(20.)).flex().gap(px(16.)).child(second.large()).child(kit::button("board-open-history", "Open Saved meetings").primary().large().on_click(go(Page::History))))
+    let open = kit::button("board-open-history", "Open Saved meetings").primary().on_click(go(Page::History));
+    kit::empty_page(icons::BOARD, "No tickets yet", text, vec![second, open])
 }
 
 /// The bar at the foot while drafts are selected: what Publish would take.

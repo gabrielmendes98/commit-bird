@@ -362,8 +362,12 @@ def main():
         s = wait(lambda s: s["boardLayout"]["openTicket"])
         check("a click on a card opens the ticket", s["boardLayout"]["openTicketNumber"] == 1, s["boardLayout"])
         work_step("approve-first-ticket", lambda s: s["tickets"][0]["approved"])
+        check("nothing to save while nothing was changed", "ticketSave" not in probes(), probes())
+        # The title is text to read until it is pressed; then it is a field with the keyboard in it.
         click(*middle("ticketTitle"))
         type_text("X")
+        s = wait(lambda s: "ticketSave" in s.get("probes", {}), 4)
+        check("a change of the title offers Save changes", "ticketSave" in s.get("probes", {}), s.get("probes"))
         click(*middle("ticketSave"))
         s = wait(lambda s: "X" in titles(s)[0], 4)
         check("typing in the title and Save changes stores it", "X" in titles(s)[0] and len(titles(s)[0]) == len("Renew the Apple Pay certificate") + 1, titles(s))
@@ -378,13 +382,15 @@ def main():
         check("a click on Approve approves the ticket", s["tickets"][1]["approved"], s["tickets"][1])
         s = wait(lambda s: "approve2" not in s.get("probes", {}), 4)
         check("... and the button is gone", "approve2" not in s.get("probes", {}), s.get("probes"))
-        # Narrow: the columns keep their width and scroll sideways.
+        # Narrow: the columns keep their width and wrap, the finished work below the others.
         resize(940, 620)
-        s = wait(lambda s: s["boardLayout"]["overflow"] > 0, 4)
-        check("in a narrow window the columns scroll instead of squashing", s["boardLayout"]["overflow"] > 0 and min(c[2] for c in s["boardLayout"]["columns"]) >= 190, s["boardLayout"])
+        s = wait(lambda s: len(s["boardLayout"]["columns"]) == 4 and s["boardLayout"]["columns"][3][1] > s["boardLayout"]["columns"][0][1], 4)
+        columns = s["boardLayout"]["columns"]
+        check("in a narrow window the columns wrap instead of squashing", len(columns) == 4 and min(c[2] for c in columns) >= 190 and max(c[2] for c in columns[:3]) - min(c[2] for c in columns[:3]) < 1 and columns[3][1] >= max(c[1] + c[3] for c in columns[:3]), s["boardLayout"])
+        check("... and nothing is beside the page or scrolls sideways", s["boardLayout"]["overflow"] == 0 and max(c[0] + c[2] for c in columns) <= 940, s["boardLayout"])
         resize(1280, 800)
-        wait(lambda s: s["boardLayout"]["overflow"] == 0, 4)
-        wait(lambda s: len(s["boardLayout"]["columns"]) == 4)
+        s = wait(lambda s: len(s["boardLayout"]["columns"]) == 4 and len({c[1] for c in s["boardLayout"]["columns"]}) == 1, 4)
+        check("with room again the four columns are side by side", len({c[1] for c in s["boardLayout"]["columns"]}) == 1 and s["boardLayout"]["overflow"] == 0, s["boardLayout"])
 
         # ---- Meeting focus by hand
         work_places = [middle(name) for name in ("rail:personal", "nav-board", "nav-projects")]

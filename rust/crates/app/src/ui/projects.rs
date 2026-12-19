@@ -1,4 +1,6 @@
-//! The Projects page, and the workbench section of the settings page.
+//! The Projects page, and the workbench section of the settings page. A project is a card like an
+//! app among the integrations of a server: its picture and name in a band, and below it, while it
+//! is open, its repositories, what adds more of them, and the repository its board is shared in.
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -9,35 +11,47 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
+use crate::github::{BoardCheck, board_text};
 use crate::model::{AppState, Page};
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::fields;
+use crate::ui::kit::{self, MenuEntry, Tone, icons};
 use crate::ui::repositories;
-use crate::ui::kit::{self, Tone, icons};
 use crate::ui::shell::{Frame, page_header};
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::{WorkbenchAction, WorkbenchState, board_address, one_line};
 
+/// Which card is open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Open {
     /// The first project, if there is one.
     First,
-    New,
     Project(String),
+    /// The person closed the one that was open.
+    Closed,
+}
+
+/// What the dialog with the name is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Naming {
+    New,
+    Rename(String),
 }
 
 pub struct ProjectsView {
     open: Open,
+    naming: Option<Naming>,
     name: Entity<InputState>,
     address: Entity<InputState>,
     /// The GitHub repository of the shared board, as typed.
     board: Entity<InputState>,
     /// What `board` showed when it was last filled from the stored project.
     board_loaded: Option<String>,
+    /// The dialog with the repositories found on this PC is open.
+    finding: bool,
     /// Search results ticked to be added, by folder.
     picked: BTreeSet<PathBuf>,
     found_scroll: ScrollHandle,
-    list_scroll: ScrollHandle,
 }
 
 impl ProjectsView {
@@ -45,32 +59,33 @@ impl ProjectsView {
         let first = state.workbench.projects.first();
         Self {
             open: Open::First,
-            name: fields::new_input(&first.map(|p| one_line(&p.name)).unwrap_or_default(), "Project name", false, window, cx),
+            naming: None,
+            name: fields::new_input("", "Project name", false, window, cx),
             address: fields::new_input("", "owner/name or a GitHub address", false, window, cx),
             board: fields::new_input(first.and_then(|p| p.board_repository.as_deref()).unwrap_or(""), "owner/name", false, window, cx),
             board_loaded: first.and_then(|p| p.board_repository.clone()),
+            finding: false,
             picked: BTreeSet::new(),
             found_scroll: ScrollHandle::new(),
-            list_scroll: ScrollHandle::new(),
         }
     }
 
     pub fn subscriptions(&self, window: &mut Window, cx: &mut Context<WorkspaceView>) -> Vec<Subscription> {
+        // Add, Save and the button of the dialog follow what is typed.
+        let redraw = |input: &Entity<InputState>, window: &mut Window, cx: &mut Context<WorkspaceView>| {
+            cx.subscribe_in(input, window, |_, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+        };
         vec![
-            fields::on_enter(&self.board, window, cx, |this, _, cx| save_board(this, cx)),
-            // Rename and Save appear only when something changed.
-            cx.subscribe_in(&self.name, window, |_, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
-            cx.subscribe_in(&self.board, window, |_, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
+            redraw(&self.name, window, cx),
+            redraw(&self.address, window, cx),
+            redraw(&self.board, window, cx),
             fields::on_enter(&self.name, window, cx, |this, _, cx| save_name(this, cx)),
             fields::on_enter(&self.address, window, cx, |this, _, cx| add_address(this, cx)),
+            fields::on_enter(&self.board, window, cx, |this, _, cx| save_board(this, cx)),
         ]
     }
 }
@@ -86,7 +101,7 @@ fn act(store: &Entity<Store>, action: WorkbenchAction) -> kit::Click {
 
 fn shown<'a>(open: &Open, w: &'a WorkbenchState) -> Option<&'a Project> {
     match open {
-        Open::New => None,
+        Open::Closed => None,
         Open::First => w.projects.first(),
         Open::Project(id) => w.project(id).or(w.projects.first()),
     }
@@ -99,13 +114,7 @@ fn current(v: &WorkspaceView, cx: &App) -> Option<Project> {
 fn open(v: &mut WorkspaceView, next: Open, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     v.projects.open = next;
     v.projects.picked.clear();
-    let project = current(v, cx);
-    let p = &v.projects;
-    p.name.update(cx, |i, cx| i.set_value(project.as_ref().map(|p| one_line(&p.name)).unwrap_or_default(), window, cx));
-    p.address.update(cx, |i, cx| i.set_value("", window, cx));
-    if p.open == Open::New {
-        p.name.update(cx, |i, cx| i.focus(window, cx));
-    }
+    v.projects.address.update(cx, |i, cx| i.set_value("", window, cx));
     fill_board(v, true, window, cx);
     cx.notify();
 }
@@ -135,6 +144,14 @@ fn save_board(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
 /// Follows a change of the stored projects.
 pub fn reload(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     let w = v.store.read(cx).state.workbench.clone();
+    // Renamed, or gone: the dialog is done. A refused name stays to be corrected.
+    let named = match &v.projects.naming {
+        Some(Naming::Rename(id)) => w.project(id).is_none_or(|p| p.name == fields::input_value(&v.projects.name, cx).trim()),
+        _ => false,
+    };
+    if named {
+        v.projects.naming = None;
+    }
     let missing = matches!(&v.projects.open, Open::Project(id) if w.project(id).is_none());
     if missing {
         open(v, Open::First, window, cx);
@@ -155,17 +172,29 @@ pub fn reload(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<Works
 }
 
 pub fn project_created(v: &mut WorkspaceView, id: &str, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    v.projects.naming = None;
     open(v, Open::Project(id.to_string()), window, cx);
 }
 
-fn save_name(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
+/// What the dialog with the name would store: nothing for an empty or unchanged name.
+fn name_to_save(v: &WorkspaceView, cx: &App) -> Option<WorkbenchAction> {
     let name = fields::input_value(&v.projects.name, cx);
-    let action = match current(v, cx) {
-        None => WorkbenchAction::CreateProject(name),
-        Some(p) if name.trim() == p.name => return,
-        Some(p) => WorkbenchAction::RenameProject { id: p.id, name },
-    };
-    send(&v.store, action, cx);
+    if name.trim().is_empty() {
+        return None;
+    }
+    match v.projects.naming.clone()? {
+        Naming::New => Some(WorkbenchAction::CreateProject(name)),
+        Naming::Rename(id) => {
+            let same = v.store.read(cx).state.workbench.project(&id).is_none_or(|p| p.name == name.trim());
+            (!same).then_some(WorkbenchAction::RenameProject { id, name })
+        }
+    }
+}
+
+fn save_name(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
+    if let Some(action) = name_to_save(v, cx) {
+        send(&v.store, action, cx);
+    }
 }
 
 fn add_address(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
@@ -174,73 +203,117 @@ fn add_address(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
     send(&v.store, WorkbenchAction::AddAddress { project: project.id, address }, cx);
 }
 
+/// Opens the dialog with the name.
+fn name(v: &mut WorkspaceView, naming: Naming, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    let text = match &naming {
+        Naming::New => String::new(),
+        Naming::Rename(id) => v.store.read(cx).state.workbench.project(id).map(|p| one_line(&p.name)).unwrap_or_default(),
+    };
+    v.projects.name.update(cx, |i, cx| i.set_value(text, window, cx));
+    v.projects.naming = Some(naming);
+    cx.notify();
+}
+
 /// "New project", from the header and from the menu of the workspace.
 pub fn new_project(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
-    open(v, Open::New, window, cx);
-    v.projects.name.update(cx, |i, cx| i.focus(window, cx));
+    name(v, Naming::New, window, cx);
 }
 
-/// Projects: the list at the left, the one that is open at the right.
-pub fn projects(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> Frame {
+// ---------- page ----------
+
+pub fn projects(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx: &mut Context<WorkspaceView>) -> Frame {
     let w = &state.workbench;
     let entity = cx.entity();
-    let project = shown(&view.projects.open, w);
-    let creating = view.projects.open == Open::New || w.projects.is_empty();
-    let nav = w.projects.iter().map(|p| {
-        let on = !creating && project.is_some_and(|shown| shown.id == p.id);
-        let (e, id) = (entity.clone(), p.id.clone());
-        kit::row(SharedString::from(format!("project-{}", p.id)), one_line(&p.name))
-            .icon(icons::PROJECTS)
-            .line(if p.repositories.len() == 1 { "1 repository".to_string() } else { format!("{} repositories", p.repositories.len()) })
-            .selected(on)
-            .on_click(move |_, window, cx| e.update(cx, |v, cx| open(v, Open::Project(id.clone()), window, cx)))
-    });
-    let create = {
+    name_dialog(view, window, cx);
+    found_dialog(view, state, window, cx);
+    repositories::list_dialog(state, window, cx);
+    let create = |id: &'static str| {
         let e = entity.clone();
-        kit::button("new-project", "New project").primary().icon(icons::ADD).on_click(move |_, window, cx| e.update(cx, |v, cx| new_project(v, window, cx)))
+        kit::button(id, "New project").primary().on_click(move |_, window, cx| e.update(cx, |v, cx| new_project(v, window, cx)))
     };
-    let editor = match project {
-        Some(project) if !creating => project_editor(view, project, w, &entity, state, cx),
-        _ => new_project_form(view, w, &entity, cx),
-    };
-    let body = if w.projects.is_empty() {
-        div().max_w(t::SETTINGS).mx_auto().child(editor)
-    } else {
-        div()
-            .flex()
-            .gap(px(24.))
-            .child(
-                div()
-                    .w(px(216.))
-                    .flex_none()
-                    .child(div().id("project-list").max_h(px(600.)).overflow_y_scroll().track_scroll(&view.projects.list_scroll).flex().flex_col().gap(t::ROW_GAP).children(nav)),
-            )
-            .child(div().flex_1().min_w_0().child(editor))
-    };
-    Frame::new(page_header(Page::Projects).tool(create), body)
+    if w.projects.is_empty() {
+        let text = "A project names the repositories that belong together. Tickets say which of them they change.";
+        let height = window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(48.);
+        return Frame::new(page_header(Page::Projects), kit::empty_page(icons::PROJECTS, "No projects yet", text, vec![create("first-project")]).min_h(height));
+    }
+    let open = shown(&view.projects.open, w).map(|p| p.id.clone());
+    let mut cards = Vec::with_capacity(w.projects.len());
+    for project in w.projects.iter() {
+        let on = open.as_deref() == Some(project.id.as_str());
+        let body = on.then(|| project_body(view, project, state, &entity, cx));
+        cards.push(
+            kit::card()
+                .p_0()
+                .overflow_hidden()
+                .border_color(t::border())
+                .child(project_band(view, project, on, state, &entity, window, cx))
+                .children(body),
+        );
+    }
+    Frame::new(page_header(Page::Projects).tool(create("new-project").icon(icons::ADD)), div().max_w(t::SETTINGS).mx_auto().flex().flex_col().gap(px(16.)).children(cards))
 }
 
-fn new_project_form(view: &WorkspaceView, w: &WorkbenchState, entity: &Entity<WorkspaceView>, cx: &App) -> Div {
-    let (e_save, e_cancel) = (entity.clone(), entity.clone());
-    let blank = fields::input_value(&view.projects.name, cx).trim().is_empty();
+fn count_of(n: usize) -> String {
+    if n == 1 { "1 repository".into() } else { format!("{n} repositories") }
+}
+
+/// The upper part of a card: picture, name, what is in it, and its menu. A press opens the card.
+fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppState, entity: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let id = ElementId::from(SharedString::from(format!("project-{}", project.id)));
+    let focus = kit::focus_of(&id, window, cx);
+    let ringed = kit::rings(&focus, kit::Look::Rest, window);
+    let missing = project.repositories.iter().filter(|r| state.workbench.is_ready(r) == Some(false)).count();
+    let mut line = count_of(project.repositories.len());
+    if missing > 0 {
+        line = format!("{line}, {missing} not on this PC");
+    }
+    let toggle = {
+        let (e, id) = (entity.clone(), project.id.clone());
+        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            let next = if on { Open::Closed } else { Open::Project(id.clone()) };
+            e.update(cx, |v, cx| open(v, next, window, cx))
+        }
+    };
+    let (e, store, id_of_menu, stealth) = (entity.clone(), view.store.clone(), project.id.clone(), state.stealth);
+    let menu = move |_: &mut Window, _: &mut App| -> Vec<MenuEntry> {
+        let (e, rename) = (e.clone(), id_of_menu.clone());
+        let (store, gone) = (store.clone(), id_of_menu.clone());
+        let remove = kit::confirm("Remove this project? Its folders and its tickets stay.", move |cx| send(&store, WorkbenchAction::RemoveProject(gone.clone()), cx));
+        vec![
+            kit::menu_row("Rename").icon(icons::EDIT).on_pick(move |window, cx| e.update(cx, |v, cx| name(v, Naming::Rename(rename.clone()), window, cx))).into(),
+            kit::menu_separator(),
+            kit::menu_row("Remove project").icon(icons::DELETE).danger().blocked(stealth.then_some("Not while stealth mode is on.")).on_pick(move |window, cx| remove(&ClickEvent::default(), window, cx)).into(),
+        ]
+    };
     div()
-        .when(w.projects.is_empty(), |d| d.child(kit::empty_state(icons::PROJECTS, "No projects yet", "A project names the repositories that belong together. Tickets say which of them they change.")))
+        .id(id)
+        .relative()
+        .min_h(px(72.))
+        .px(px(16.))
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .bg(t::toast())
+        .cursor_pointer()
+        .track_focus(&focus)
+        .hover(|s| s.bg(t::menu()))
+        .on_click(toggle)
+        .child(kit::avatar(one_line(&project.name), 40.))
         .child(
-            kit::settings_card()
-                .child(kit::title("New project").mb(px(16.)))
-                .child(kit::text_field(&view.projects.name).label("Project name").probe("projectName"))
-                .child(
-                    div()
-                        .mt(px(16.))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(kit::button("create-project", "Create project").primary().disabled(blank).on_click(move |_, _, cx| e_save.update(cx, save_name)))
-                        .when(!w.projects.is_empty(), |d| {
-                            d.child(kit::button("cancel-project", "Cancel").link().on_click(move |_, window, cx| e_cancel.update(cx, |v, cx| open(v, Open::First, window, cx))))
-                        }),
-                ),
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().cut().type_body().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&project.name)))
+                .child(kit::help(line).cut()),
         )
+        .child(
+            div()
+                .flex_none()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(kit::icon_button(SharedString::from(format!("project-more-{}", project.id)), icons::MORE, "More").menu(menu)),
+        )
+        .child(kit::icon(if on { icons::DOWN } else { icons::RIGHT }, 20.).flex_none().text_color(t::help()))
+        .when(ringed, |d| d.child(kit::ring(t::RADIUS_8, true)))
 }
 
 /// "Ready" or "Not on this PC", in words.
@@ -252,132 +325,228 @@ fn ready_badge(ready: Option<bool>) -> Div {
     }
 }
 
+/// Where a repository is: its address on GitHub, and its folder here.
 fn repository_about(r: &Repository) -> String {
     let path = r.path.as_ref().map(|p| p.display().to_string());
-    match (&r.github, path) {
-        (Some(github), Some(path)) => format!("{github}, {path}"),
-        (Some(text), None) => text.clone(),
-        (None, Some(text)) => text,
-        (None, None) => String::new(),
-    }
+    [r.github.clone(), path].into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
 
-fn project_editor(view: &WorkspaceView, project: &Project, w: &WorkbenchState, entity: &Entity<WorkspaceView>, state: &AppState, cx: &App) -> Div {
-    let store = &view.store;
-    let p = &view.projects;
-    let rows = project.repositories.iter().map(|r| {
-        let (remove_store, project_id, id) = (store.clone(), project.id.clone(), r.id.clone());
-        kit::card()
-            .mb(px(8.))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(12.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(160.))
-                    .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&r.name)))
-                    .child(div().mt(px(2.)).cut().type_small().text_color(t::muted()).child(repository_about(r)))
-                    .children(repositories::access_lines(r).into_iter().map(|line| div().mt(px(2.)).type_small().text_color(t::muted()).child(line))),
-            )
-            .child(
-                // Below the name when the window is narrow.
-                div()
-                    .flex_none()
-                    .ml_auto()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .when(w.is_ready(r) == Some(false), |d| {
-                        d.child(
-                            kit::button(SharedString::from(format!("choose-folder-{}", r.id)), "Choose folder")
-                                .raised()
-                                .probe(format!("chooseFolder{}", r.name))
-                                .on_click(act(store, WorkbenchAction::ChooseRepositoryFolder { project: project.id.clone(), repository: r.id.clone() })),
-                        )
-                    })
-                    .child(ready_badge(w.is_ready(r)))
-                    .child(
-                        kit::icon_button(SharedString::from(format!("remove-repo-{}", r.id)), icons::DELETE, "Remove")
-                            .danger()
-                            .on_click(kit::confirm("Remove this repository from the project? Its folder and its tickets stay.", move |cx| {
-                                send(&remove_store, WorkbenchAction::RemoveRepository { project: project_id.clone(), repository: id.clone() }, cx)
-                            })),
-                    ),
-            )
-    });
+fn repository_row(project: &Project, r: &Repository, ready: Option<bool>, store: &Entity<Store>) -> Div {
     let remove = {
-        let (store, id) = (store.clone(), project.id.clone());
-        kit::confirm("Remove this project? Its folders and its tickets stay.", move |cx| send(&store, WorkbenchAction::RemoveProject(id.clone()), cx))
+        let (store, project, repository) = (store.clone(), project.id.clone(), r.id.clone());
+        kit::confirm("Remove this repository from the project? Its folder and its tickets stay.", move |cx| send(&store, WorkbenchAction::RemoveRepository { project: project.clone(), repository: repository.clone() }, cx))
     };
-    let (e_name, e_address, e_board) = (entity.clone(), entity.clone(), entity.clone());
-    let renamed = fields::input_value(&p.name, cx).trim() != project.name;
-    let board_dirty = board_changed(p, project, cx);
-    let searches = match w.repo_folders.len() {
-        0 => "Choose a folder that holds your repositories.".to_string(),
-        1 => "Searches 1 folder.".to_string(),
-        n => format!("Searches {n} folders."),
-    };
-    let check = w.github.board.get(&project.id);
-    let line = |field: kit::TextField, button: Option<kit::Button>| div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(field)).children(button.map(|b| b.large()));
+    let choose = (ready == Some(false)).then(|| {
+        kit::button(SharedString::from(format!("choose-folder-{}", r.id)), "Choose folder")
+            .raised()
+            .probe(format!("chooseFolder{}", r.name))
+            .on_click(act(store, WorkbenchAction::ChooseRepositoryFolder { project: project.id.clone(), repository: r.id.clone() }))
+    });
     div()
+        .min_h(t::TABLE_ROW)
+        .py(px(10.))
+        .border_b_1()
+        .border_color(t::divider())
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(kit::icon(if r.github.is_some() { icons::GITHUB } else { icons::PROJECTS }, 20.).flex_none().text_color(t::help()))
         .child(
-            div().mb(px(24.)).child(kit::labelled(
-                "Project name",
-                line(kit::text_field(&p.name), renamed.then(|| kit::button("rename-project", "Rename").on_click(move |_, _, cx| e_name.update(cx, save_name)))),
-            )),
-        )
-        .child(kit::settings_heading("Repositories", Some("Ready means the folder is on this PC. Nothing is downloaded or changed here.")))
-        .when(project.repositories.is_empty(), |d| d.child(kit::help("No repositories yet. Find them on this PC, or add one by its GitHub address.").mb(px(16.))))
-        .children(rows)
-        .child(
-            kit::settings_card()
-                .mt(px(16.))
-                .child(kit::section_title("Find on this PC").mb(px(8.)))
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(kit::button("find-repositories", if w.finding { "Searching" } else { "Find repositories" }).raised().icon(icons::SEARCH).working(w.finding).on_click(act(store, WorkbenchAction::FindRepositories)))
-                        .when(!w.repo_folders.is_empty(), |d| d.child(kit::button("add-repo-folder", "Add folder").raised().disabled(w.finding).on_click(act(store, WorkbenchAction::ChooseFolder))))
-                        .child(kit::help(searches).flex_1().min_w_0().cut()),
+                        .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&r.name)))
+                        .children(repositories::access_text(r).map(|text| kit::tag(text, Tone::Plain).flex_none())),
                 )
-                .when_some(w.found.clone().filter(|_| !w.finding), |d, found| d.child(found_list(view, project, &found, entity)))
-                .child(div().mt(px(16.)).child(kit::labelled(
-                    "GitHub address",
-                    line(kit::text_field(&p.address), Some(kit::button("add-address", "Add").raised().on_click(move |_, _, cx| e_address.update(cx, add_address)))),
-                ))),
+                .child(kit::small(repository_about(r)).cut())
+                .children(repositories::access_limits(r).into_iter().map(|text| kit::small(text).text_color(t::yellow()))),
         )
-        .children(repositories::repositories_card(view, state, project, entity, cx))
         .child(
-            div()
-                .mb(px(24.))
-                .child(
-                    kit::labelled(
-                        "Board repository, optional",
-                        line(kit::text_field(&p.board), board_dirty.then(|| kit::button("save-board-repository", "Save").on_click(move |_, _, cx| e_board.update(cx, save_board)))),
-                    )
-                    .help("Tickets will be shared there later. Use a private repository."),
-                )
-                .children(check.map(|check| {
-                    let public = *check == crate::github::BoardCheck::Public;
-                    kit::help(crate::github::board_text(check)).id("board-check").mt(px(4.)).when(public, |d| d.text_color(t::yellow()))
-                })),
+            div().flex_none().flex().items_center().gap(px(8.)).children(choose).child(ready_badge(ready)).child(
+                kit::icon_button(SharedString::from(format!("remove-repo-{}", r.id)), icons::CLOSE, "Remove from the project").on_click(remove),
+            ),
         )
-        .child(div().pt(px(16.)).border_t_1().border_color(t::divider()).flex().child(kit::button("remove-project", "Remove project").danger().icon(icons::DELETE).disabled(state.stealth).on_click(remove)))
 }
 
-/// The search results, to tick and add.
+/// What is in an open card.
+fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entity: &Entity<WorkspaceView>, cx: &App) -> Div {
+    let w = &state.workbench;
+    let (store, p) = (&view.store, &view.projects);
+    let (e_address, e_board, e_find) = (entity.clone(), entity.clone(), entity.clone());
+    let typed = !fields::input_value(&p.address, cx).trim().is_empty();
+    let with_button = |field: kit::TextField, button: Option<kit::Button>| div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(field)).children(button.map(|b| b.large()));
+    let find = {
+        let store = store.clone();
+        kit::button("find-repositories", "Find on this PC").icon(icons::SEARCH).raised().working(w.finding).probe("findRepositories").on_click(move |_, _, cx| {
+            e_find.update(cx, |v, cx| {
+                v.projects.finding = true;
+                cx.notify();
+            });
+            send(&store, WorkbenchAction::FindRepositories, cx)
+        })
+    };
+    let check = w.github.board.get(&project.id).map(|check| {
+        let tone = match check {
+            BoardCheck::Private => Tone::Good,
+            BoardCheck::Public => Tone::Warn,
+            BoardCheck::NoAccess => Tone::Bad,
+        };
+        div().id("board-check").child(kit::banner(tone, board_text(check)))
+    });
+    let save = board_changed(p, project, cx).then(|| kit::button("save-board-repository", "Save").save().probe("saveBoardRepository").on_click(move |_, _, cx| e_board.update(cx, save_board)));
+    div()
+        .p(px(16.))
+        .flex()
+        .flex_col()
+        .gap(px(24.))
+        .child(
+            div()
+                .child(
+                    div()
+                        .min_h(px(32.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(kit::section_title("Repositories"))
+                        .child(kit::small(repositories::read_at(project).map(|at| format!("Access read {at}")).unwrap_or_default()).flex_1().min_w_0().cut())
+                        .children(repositories::refresh_button(state, project, store)),
+                )
+                .when(project.repositories.is_empty(), |d| d.child(kit::help("No repositories yet. Add the ones that belong to this project.").py(px(8.))))
+                .children(project.repositories.iter().map(|r| repository_row(project, r, w.is_ready(r), store)))
+                .children(repositories::errors(state)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(kit::labelled(
+                    "Add a repository",
+                    with_button(kit::text_field(&p.address).probe("repositoryAddress"), Some(kit::button("add-address", "Add").primary().disabled(!typed).probe("addAddress").on_click(move |_, _, cx| e_address.update(cx, add_address)))),
+                ))
+                .child(div().flex().flex_wrap().gap(px(8.)).children(repositories::list_button(state, project, store)).child(find))
+                .child(kit::small("Nothing is downloaded, and nothing is changed on GitHub or in a folder.")),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(kit::labelled("Board repository, optional", with_button(kit::text_field(&p.board).icon(icons::BOARD).probe("boardRepository"), save)).help("Published tickets become issues there. Use a private repository."))
+                .children(check),
+        )
+}
+
+// ---------- dialogs ----------
+
+fn name_dialog(view: &WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    let entity = cx.entity();
+    kit::dialog_when(view.projects.naming.is_some(), "project-name", window, cx, move |_, cx| {
+        let view = entity.read(cx);
+        let new = view.projects.naming == Some(Naming::New);
+        let (e_save, e_close) = (entity.clone(), entity.clone());
+        kit::dialog(if new { "New project" } else { "Rename project" })
+            .sentence("A project names the repositories that belong together. Tickets say which of them they change.")
+            .body(kit::text_field(&view.projects.name).label("Project name").probe("projectName"))
+            .focus_first(view.projects.name.read(cx).focus_handle(cx))
+            .on_close(move |_, cx| {
+                e_close.update(cx, |v, cx| {
+                    v.projects.naming = None;
+                    cx.notify();
+                })
+            })
+            .action(
+                kit::button("save-project-name", if new { "Create project" } else { "Rename" })
+                    .primary()
+                    .disabled(name_to_save(view, cx).is_none())
+                    .probe("saveProjectName")
+                    .on_click(move |_, _, cx| e_save.update(cx, save_name)),
+            )
+    });
+}
+
+/// The repositories that were found on this PC, to tick and add.
+fn found_dialog(view: &WorkspaceView, state: &AppState, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    let w = &state.workbench;
+    let project = shown(&view.projects.open, w).map(|p| p.id.clone());
+    // Without a folder to search the choice of one comes first.
+    let open = view.projects.finding && !w.repo_folders.is_empty() && project.is_some();
+    let entity = cx.entity();
+    kit::dialog_when(open, "found-repositories", window, cx, move |_, cx| {
+        let view = entity.read(cx);
+        let w = &view.store.read(cx).state.workbench;
+        let dialog = kit::dialog("Find on this PC");
+        let Some(project) = project.as_deref().and_then(|id| w.project(id)) else { return dialog };
+        let found = w.found.clone().filter(|_| !w.finding);
+        let picked = &view.projects.picked;
+        let chosen: Vec<FoundRepository> = found.iter().flat_map(|f| f.iter()).filter(|f| picked.contains(&f.path)).cloned().collect();
+        let folders = match w.repo_folders.len() {
+            1 => "Searches 1 folder.".to_string(),
+            n => format!("Searches {n} folders."),
+        };
+        let close = {
+            let e = entity.clone();
+            move |cx: &mut App| {
+                e.update(cx, |v, cx| {
+                    v.projects.finding = false;
+                    v.projects.picked.clear();
+                    cx.notify();
+                })
+            }
+        };
+        let add = {
+            let (store, project, chosen, close) = (view.store.clone(), project.id.clone(), chosen.clone(), close.clone());
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                send(&store, WorkbenchAction::AddFound { project: project.clone(), found: chosen.clone() }, cx);
+                close(cx)
+            }
+        };
+        let list = match &found {
+            None => kit::help("Searching for repositories."),
+            Some(found) if found.is_empty() => kit::help("No repositories found in those folders."),
+            Some(found) => found_list(view, project, found, &entity),
+        };
+        dialog
+            .sentence("Git repositories in your folders. Only their names are read.")
+            .body(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
+                            .child(kit::help(folders))
+                            .child(kit::button("add-repo-folder", "Add folder").raised().icon(icons::ADD).disabled(w.finding).on_click(act(&view.store, WorkbenchAction::ChooseFolder))),
+                    )
+                    .child(list),
+            )
+            .cancel("Close")
+            .on_close(move |_, cx| close(cx))
+            .action(kit::button("add-found", add_label(chosen.len())).primary().disabled(chosen.is_empty()).on_click(add))
+    });
+}
+
+/// The button under a list to tick.
+pub(super) fn add_label(chosen: usize) -> String {
+    if chosen == 0 { "Add selected".into() } else { format!("Add selected ({chosen})") }
+}
+
 fn found_list(view: &WorkspaceView, project: &Project, found: &[FoundRepository], entity: &Entity<WorkspaceView>) -> Div {
-    if found.is_empty() {
-        return kit::help("No repositories found in those folders.").mt(px(12.));
-    }
-    let picked = &view.projects.picked;
     let rows = found.iter().map(|f| {
         let added = project.repositories.iter().any(|r| r.path.as_ref() == Some(&f.path));
-        let on = added || picked.contains(&f.path);
+        let on = added || view.projects.picked.contains(&f.path);
         let (e, path) = (entity.clone(), f.path.clone());
         let mut about = f.path.display().to_string();
         if let Some(github) = &f.github {
@@ -395,12 +564,7 @@ fn found_list(view: &WorkspaceView, project: &Project, found: &[FoundRepository]
             })
         }))
     });
-    let chosen: Vec<FoundRepository> = found.iter().filter(|f| picked.contains(&f.path)).cloned().collect();
-    let label = if chosen.is_empty() { "Add selected".to_string() } else { format!("Add selected ({})", chosen.len()) };
-    div()
-        .mt(px(16.))
-        .child(div().id("found-repositories").flex().flex_col().gap(px(12.)).max_h(px(220.)).overflow_y_scroll().track_scroll(&view.projects.found_scroll).children(rows))
-        .child(div().mt(px(12.)).flex().child(kit::button("add-found", label).primary().disabled(chosen.is_empty()).on_click(act(&view.store, WorkbenchAction::AddFound { project: project.id.clone(), found: chosen }))))
+    repositories::tick_list("found-list", &view.projects.found_scroll, rows.collect())
 }
 
 // ---------- settings page ----------
