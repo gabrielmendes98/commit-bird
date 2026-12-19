@@ -86,7 +86,7 @@ pub(super) fn page(view: &Entity<PullsView>, opened: &Opened, state: &AppState, 
         }
     };
     let error = s.errors.get(&PullSpot::Details).map(|text| kit::banner(Tone::Bad, text.clone()));
-    let uncommitted = s.changes.as_ref().filter(|_| about.pull.is_none()).and_then(|c| c.read.as_ref()).and_then(|read| uncommitted_text(read.uncommitted)).map(|text| kit::banner(Tone::Warn, text));
+    let uncommitted = s.changes.as_ref().filter(|_| about.pull.is_none()).and_then(|c| c.read.as_ref()).and_then(|read| uncommitted_text(read.uncommitted)).map(|text| kit::banner(Tone::Warn, text).title("Not everything is committed"));
     let banners: Vec<kit::Banner> = [error, uncommitted, step_banner(&store, w, &about.ticket)].into_iter().flatten().collect();
     let above = banners.len();
     let body = div()
@@ -100,7 +100,7 @@ pub(super) fn page(view: &Entity<PullsView>, opened: &Opened, state: &AppState, 
             Part::Overview => overview(&store, w, &about, reading).into_any_element(),
             Part::Files => {
                 // The files fill what is left of the window, so that only they scroll.
-                let used = t::TITLE_BAR + t::HEADER + px(16. + TITLE + TAGS + PARTS + 24.) + px(64.) * above as f32;
+                let used = t::TITLE_BAR + t::HEADER + px(16. + TITLE + TAGS + PARTS + 26.) + px(BANNER) * above as f32;
                 let height = (window.viewport_size().height - used).max(px(320.));
                 files::body(view, height, reading, window, cx)
             }
@@ -109,6 +109,8 @@ pub(super) fn page(view: &Entity<PullsView>, opened: &Opened, state: &AppState, 
     Frame::new(header, body)
 }
 
+/// With its title, one line of text and the gap under it.
+const BANNER: f32 = 66.;
 const TITLE: f32 = 30.;
 const TAGS: f32 = 36.;
 const PARTS: f32 = 52.;

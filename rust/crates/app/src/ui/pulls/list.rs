@@ -117,8 +117,7 @@ fn create_button(store: &Entity<Store>, ahead: &[Ahead]) -> kit::Button {
 
 /// One pull request, as a post of a forum.
 fn post(store: &Entity<Store>, row: &PullRow) -> impl IntoElement + use<> {
-    let place = format!("{} #{}", row.name, row.pull.number);
-    let words = [Some(place), Some(format!("Ticket #{}", row.ticket_number)), row.opened_at.map(age)];
+    let words = [Some(format!("#{}", row.pull.number)), Some(format!("Ticket #{}", row.ticket_number)), row.opened_at.map(age)];
     let open = PullAction::Open { repository: row.pull.repository.clone(), number: row.pull.number };
     kit::post(SharedString::from(format!("pull-{}-{}", row.pull.repository, row.pull.number)))
         .probe(format!("pull-{}-{}", row.name, row.pull.number))
@@ -136,11 +135,13 @@ fn post(store: &Entity<Store>, row: &PullRow) -> impl IntoElement + use<> {
                         .mt(px(2.))
                         .flex()
                         .items_center()
-                        .gap(px(8.))
+                        .gap(px(4.))
                         .type_label()
                         .text_color(t::help())
-                        .child(div().flex_none().max_w(px(420.)).cut().child(words.into_iter().flatten().collect::<Vec<_>>().join("  ·  ")))
-                        .child(div().flex_none().text_color(t::muted()).child("·"))
+                        // A long name gives way: the numbers and the age are always there.
+                        .child(div().flex_none().max_w(px(260.)).cut().child(row.name.clone()))
+                        .child(div().flex_none().child(words.into_iter().flatten().collect::<Vec<_>>().join("  ·  ")))
+                        .child(div().flex_none().mx(px(4.)).text_color(t::muted()).child("·"))
                         .child(div().flex_1().cut().text_color(t::muted()).child(row.branch.clone())),
                 )
                 .child(div().mt(px(10.)).flex().flex_wrap().gap(px(6.)).child(state_tag(&row.pull)).children(row.checks.as_ref().map(checks_tag)).children(row.review.map(people_tag)))

@@ -228,6 +228,13 @@ fn body(store: &Entity<Store>, d: &CreateDialog, f: &Fields, shared: bool, error
 /// The most commits that are named; the rest is counted.
 const COMMITS_SHOWN: usize = 5;
 
+/// High enough for the text, within limits: a text that does not fit keeps the wheel for itself,
+/// and then the dialog does not scroll under the pointer.
+fn height_of(text: &str) -> f32 {
+    let lines: usize = text.split('\n').map(|line| line.chars().count().div_ceil(68).max(1)).sum();
+    (lines as f32 * 20. + 32.).clamp(132., 420.)
+}
+
 /// A line with a small icon before it.
 fn line(icon: gpui_kit::assets::IconName, color: Rgba, text: Div) -> Div {
     div().flex().gap(px(8.)).type_label().text_color(t::text()).child(kit::icon(icon, 16.).flex_none().mt(px(1.)).text_color(color)).child(text)
@@ -266,7 +273,7 @@ fn repository(store: &Entity<Store>, d: &CreateDialog, part: &CreatePart, shown:
             .child(div().flex_1().min_w_0().child(kit::labelled("From branch", from)))
             .child(div().flex_none().w(px(180.)).child(kit::text_field(&shown.base).label("Into").disabled(locked).probe(format!("createBase-{name}"))))
     });
-    let text = shown.filter(|_| edits && part.pull.is_none()).map(|shown| kit::text_area(&shown.body, 132.).label("Text").disabled(d.running).probe(format!("createBody-{name}")));
+    let text = shown.filter(|_| edits && part.pull.is_none()).map(|shown| kit::text_area(&shown.body, height_of(&part.body)).label("Text").disabled(d.running).probe(format!("createBody-{name}")));
     let warnings = (!part.warnings.is_empty()).then(|| {
         let (store, repository) = (store.clone(), name.clone());
         let read = kit::checkbox(SharedString::from(format!("understood-{name}")), part.understood, "I have read this")
@@ -355,6 +362,14 @@ mod tests {
         assert_eq!(press(&[(&done, true), (none, false)]), Press::Show);
         assert_eq!(press(&[(none, false), (&CreateStep::NotNeeded, false)]), Press::Nothing);
         assert_eq!(press(&[]), Press::Nothing);
+    }
+
+    #[test]
+    fn the_text_field_grows_with_its_text() {
+        assert_eq!(height_of(""), 132.);
+        assert_eq!(height_of(&"a line\n".repeat(9)), 232.);
+        assert_eq!(height_of(&"a".repeat(68 * 6 + 1)), 172.);
+        assert_eq!(height_of(&"\n".repeat(500)), 420.);
     }
 
     #[test]
