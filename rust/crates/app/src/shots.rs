@@ -607,7 +607,7 @@ fn pulls(id: &str) -> crate::workbench::WorkbenchState {
             Finding {
                 repository: "checkout-api".into(),
                 path: "services/payments/retry.ts".into(),
-                line: Some(28),
+                line: Some(39),
                 severity: Severity::Medium,
                 title: "Errors that are not a timeout are logged as a failed attempt".into(),
                 detail: "A declined card then looks like a problem of the gateway in the payment log.".into(),
@@ -721,7 +721,7 @@ index 1dc8e0d..dec6839 100644
  
  export interface Charge {
    paymentId: string;
-@@ -10,16 +12,21 @@ export interface Charge {
+@@ -21,16 +23,21 @@ export interface Charge {
    currency: string;
  }
  
