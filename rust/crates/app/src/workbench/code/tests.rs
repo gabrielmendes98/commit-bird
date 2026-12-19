@@ -625,9 +625,11 @@ fn the_questions_say_what_ends() {
     assert_eq!(quit_lines(2, false), ["2 terminals are still running.", "Quitting ends what runs in them, also windows that were opened from them. The folders and the commits stay."]);
     assert_eq!(close_tab_text(&tab("a", "s", true)), "Claude Code is still running. Closing the terminal ends it, also windows that were opened from it. The files stay.");
     let question = |running| CloseQuestion { session: "s".into(), trees: Vec::new(), running, checking: false, closing: false };
-    assert_eq!(close_running_text(&question(1)).as_deref(), Some("1 terminal is still running. Closing the session ends what runs in them, also windows that were opened from them."));
+    assert_eq!(close_running_text(&question(1)).as_deref(), Some("1 terminal is still running. Closing the session ends what runs in it, also windows that were opened from it."));
+    assert_eq!(close_running_text(&question(2)).as_deref(), Some("2 terminals are still running. Closing the session ends what runs in them, also windows that were opened from them."));
     assert_eq!(close_running_text(&question(0)), None);
     assert_eq!(quit_lines(1, true)[0], "1 terminal is still running.");
+    assert_eq!(quit_lines(1, true)[1], "Quitting ends what runs in it, also windows that were opened from it. The folders and the commits stay.");
     assert_eq!(quit_lines(1, true)[2], "The meeting ends too. What was said so far is saved.");
     assert_eq!(quit_lines(0, false), ["Nothing runs in the terminals any more."]);
 }
