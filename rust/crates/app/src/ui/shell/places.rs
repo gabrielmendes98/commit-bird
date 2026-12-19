@@ -9,6 +9,7 @@ use crate::model::{AppState, Page};
 use crate::ui::kit::{self, MenuEntry, icons, menu_row, menu_separator};
 use crate::ui::settings::Section;
 use crate::ui::workspace::WorkspaceView;
+use crate::workbench::code::Phase;
 use crate::workbench::{WorkbenchAction, WorkbenchState};
 
 /// What the sidebar shows. It follows from the open page; Settings belongs to none and keeps the
@@ -74,13 +75,24 @@ pub struct CodeSession {
     pub bell: bool,
     /// It is the one on the Code page.
     pub open: bool,
+    /// Its work was not started: there is a plan and no session yet.
+    pub planned: bool,
+    /// The folders of the plan are being made.
+    pub making: bool,
 }
 
-/// The open code sessions of the active workspace, oldest first.
+/// The open code sessions of the active workspace, oldest first, and after them the ticket that
+/// is about to be started: while the person is on its page, or its folders are being made.
 pub(super) fn code_sessions(state: &AppState) -> Vec<CodeSession> {
     let (w, code) = (&state.workbench, &state.workbench.code);
     let workspace = w.active().id;
     let of_workspace = |ticket: &str| w.all_tickets.iter().find(|t| t.id == ticket && t.workspace == workspace);
+    let on_page = code.ticket.as_deref().filter(|_| state.page == Page::Code);
+    let planned = code.setup.as_ref().filter(|s| code.session_of(&s.ticket).is_none()).and_then(|s| {
+        let (open, making) = (on_page == Some(s.ticket.as_str()), s.phase == Phase::Creating);
+        let t = of_workspace(&s.ticket).filter(|_| open || making)?;
+        Some(CodeSession { id: "planned".into(), ticket: t.id.clone(), number: t.number, title: t.title.clone(), running: false, bell: false, open, planned: true, making })
+    });
     code.sessions
         .iter()
         .filter(|s| !s.closed)
@@ -94,9 +106,12 @@ pub(super) fn code_sessions(state: &AppState) -> Vec<CodeSession> {
                 title: ticket.title.clone(),
                 running: tabs.iter().any(|t| t.program),
                 bell: tabs.iter().any(|t| t.bell),
-                open: state.page == Page::Code && code.ticket.as_deref() == Some(ticket.id.as_str()),
+                open: on_page == Some(ticket.id.as_str()),
+                planned: false,
+                making: false,
             })
         })
+        .chain(planned)
         .collect()
 }
 
@@ -231,6 +246,17 @@ mod tests {
         code.tabs = vec![Tab { id: "t".into(), session: "a".into(), name: "Git Bash".into(), title: "Git Bash".into(), kind: TabKind::Shell, starting: false, running: true, program: true, exit: None, started_at: 1, bell: true }];
         let rows: Vec<_> = code_sessions(&state).into_iter().map(|s| (s.id, s.number, s.running, s.bell, s.open)).collect();
         assert_eq!(rows, [("a".to_string(), tickets[0].number, true, true, false), ("c".to_string(), tickets[2].number, false, false, true)]);
+        // A ticket that is about to be started stands after them, as long as its page is open.
+        let code = &mut state.workbench.code;
+        code.ticket = Some(tickets[1].id.clone());
+        code.setup = Some(crate::shots::shot("S40").0.workbench.code.setup.map(|s| crate::workbench::code::Setup { ticket: tickets[1].id.clone(), ..s }).unwrap());
+        let last = |state: &AppState| code_sessions(state).pop().map(|s| (s.number, s.planned, s.open));
+        assert_eq!(last(&state), Some((tickets[1].number, true, true)));
+        state.page = Page::Board;
+        assert_eq!(last(&state), Some((tickets[2].number, false, false)));
+        state.workbench.code.setup.as_mut().unwrap().phase = Phase::Creating;
+        assert_eq!(last(&state), Some((tickets[1].number, true, false)));
+        state.page = Page::Code;
         // The sessions of another workspace are in its own sidebar.
         state.workbench.all_tickets = std::sync::Arc::new(tickets.into_iter().map(|t| copilot_core::workbench::tickets::Ticket { workspace: "elsewhere".into(), ..t }).collect());
         assert!(code_sessions(&state).is_empty());
@@ -238,7 +264,7 @@ mod tests {
 
     #[test]
     fn only_drafts_without_an_approval_wait() {
-        let w = crate::shots::shot("S20").0.workbench;
+        let w = crate::shots::shot("S24").0.workbench;
         let drafts = w.tickets.iter().filter(|t| t.status == TicketStatus::Todo && !t.approved()).count();
         assert!(drafts > 0);
         assert_eq!(waiting(&w, copilot_core::workbench::PERSONAL_WORKSPACE), drafts);

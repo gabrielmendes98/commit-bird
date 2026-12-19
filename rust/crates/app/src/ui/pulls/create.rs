@@ -273,7 +273,7 @@ fn repository(store: &Entity<Store>, d: &CreateDialog, part: &CreatePart, shown:
             .child(div().flex_1().min_w_0().child(kit::labelled("From branch", from)))
             .child(div().flex_none().w(px(180.)).child(kit::text_field(&shown.base).label("Into").disabled(locked).probe(format!("createBase-{name}"))))
     });
-    let text = shown.filter(|_| edits && part.pull.is_none()).map(|shown| kit::text_area(&shown.body, height_of(&part.body)).label("Text").disabled(d.running).probe(format!("createBody-{name}")));
+    let text = shown.filter(|_| edits && part.pull.is_none()).map(|shown| kit::text_area(&shown.body, height_of(&part.body)).label("Text").in_dialog().disabled(d.running).probe(format!("createBody-{name}")));
     let warnings = (!part.warnings.is_empty()).then(|| {
         let (store, repository) = (store.clone(), name.clone());
         let read = kit::checkbox(SharedString::from(format!("understood-{name}")), part.understood, "I have read this")

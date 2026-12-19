@@ -66,6 +66,7 @@ icons! {
     FORWARD = ArrowRight;
     // States
     CHECK = Check;
+    UP = ChevronUp;
     DOWN = ChevronDown;
     RIGHT = ChevronRight;
     INFO = Info;

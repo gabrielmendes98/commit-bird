@@ -23,6 +23,7 @@ pub fn row(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Row {
         unread: false,
         danger: false,
         disabled: false,
+        compact: false,
         look: Look::Rest,
         tip: None,
         probe: None,
@@ -44,6 +45,7 @@ pub struct Row {
     unread: bool,
     danger: bool,
     disabled: bool,
+    compact: bool,
     look: Look,
     tip: Option<Tip>,
     probe: Option<String>,
@@ -114,6 +116,11 @@ impl Row {
         self.probe = Some(name.into());
         self
     }
+    /// For a long list, like files: 30 high, with an icon of 16.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
     /// Acts as the button goes down, and with Enter or Space: for moving between places.
     pub fn on_press(mut self, press: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.press = Some(std::rc::Rc::new(press));
@@ -140,7 +147,7 @@ impl RenderOnce for Row {
             .relative()
             .flex_none()
             .w_full()
-            .h(if tall { t::PEOPLE_ROW } else { t::ROW })
+            .h(if tall { t::PEOPLE_ROW } else if self.compact { px(30.) } else { t::ROW })
             .px(px(8.))
             .flex()
             .items_center()
@@ -157,7 +164,7 @@ impl RenderOnce for Row {
             _ => (|s| s.bg(t::hover()).text_color(t::text()), |s| s.bg(t::hover_strong()).text_color(t::strong())),
         };
         let mut el = states(el, acts, self.look, hover, pressed)
-            .when_some(self.icon, |d, name| d.child(icon(name, 20.).flex_none()))
+            .when_some(self.icon, |d, name| d.child(icon(name, if self.compact { 16. } else { 20. }).flex_none()))
             .children(self.leading)
             .child(match self.line {
                 // The letters of a channel name: capitals of 11.
@@ -207,7 +214,7 @@ pub fn settings_heading(title: impl Into<SharedString>, sentence: Option<&str>) 
 ///
 /// `kit::settings_row("Open at login", "Starts in the tray.").control(kit::switch("login", on))`
 pub fn settings_row(title: impl Into<SharedString>, help: impl Into<SharedString>) -> SettingsRow {
-    SettingsRow { title: title.into(), help: Some(help.into()).filter(|s: &SharedString| !s.is_empty()), note: None, control: None, width: None, last: false }
+    SettingsRow { title: title.into(), help: Some(help.into()).filter(|s: &SharedString| !s.is_empty()), note: None, control: None, width: None, last: false, compact: false }
 }
 
 #[derive(IntoElement)]
@@ -218,6 +225,7 @@ pub struct SettingsRow {
     control: Option<AnyElement>,
     width: Option<f32>,
     last: bool,
+    compact: bool,
 }
 
 impl SettingsRow {
@@ -235,6 +243,11 @@ impl SettingsRow {
         self.note = Some(el.into_any_element());
         self
     }
+    /// 56 high, for a few choices beside other things on a page.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
     /// The last one of its section has no line under it.
     pub fn last(mut self) -> Self {
         self.last = true;
@@ -247,7 +260,7 @@ impl RenderOnce for SettingsRow {
         let width = self.width;
         div()
             .w_full()
-            .py(px(16.))
+            .py(px(if self.compact { 8. } else { 16. }))
             .flex()
             .items_center()
             .gap(px(24.))
@@ -258,7 +271,7 @@ impl RenderOnce for SettingsRow {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
+                    .gap(px(if self.compact { 2. } else { 4. }))
                     .child(div().text_size(px(16.)).line_height(px(20.)).font_weight(t::WEIGHT_NAME).text_color(t::text()).child(self.title))
                     .when_some(self.help, |d, text| d.child(super::help(text)))
                     .children(self.note),

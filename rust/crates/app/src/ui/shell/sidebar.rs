@@ -174,15 +174,29 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
         rows.push(space());
         rows.push(kit::category("Code").child(kit::icon_button("new-session", icons::ADD, "New session").line("Choose a ticket on the Board.").size(20., 16.).probe("newSession").on_click(super::act(view, Action::OpenPage(Page::Board)))).into_any_element());
         rows.extend(sessions.into_iter().map(|s| {
-            let (store, ticket) = (view.store.clone(), s.ticket);
-            kit::row(SharedString::from(format!("code-{}", s.id)), format!("#{} {}", s.number, s.title))
+            let (store, ticket) = (view.store.clone(), s.ticket.clone());
+            let dot = match &s {
+                _ if s.making => Some(Status::Working),
+                _ if s.planned => Some(Status::Offline),
+                _ => s.running.then_some(Status::Ready),
+            };
+            let says = match &s {
+                _ if s.making => "Its folders are being made.",
+                _ if s.planned => "Not started.",
+                _ if s.bell => "A terminal asks for you.",
+                _ if s.running => "A program is running.",
+                _ => "Nothing is running.",
+            };
+            // The number is in the tip: the name needs the whole row.
+            kit::row(SharedString::from(format!("code-{}", s.id)), s.title.clone())
                 .icon(icons::CODE)
                 .selected(s.open)
                 .unread(s.bell)
-                .when(s.running, |row| row.trailing(kit::status_dot(Status::Ready, 10., t::chrome())))
-                .tip(Tip::new(s.title).line(if s.bell { "A terminal asks for you." } else if s.running { "A program is running." } else { "Nothing is running." }).side(Side::Right))
+                .when_some(dot, |row, dot| row.trailing(kit::status_dot(dot, 10., t::chrome())))
+                .tip(Tip::new(format!("#{} {}", s.number, s.title)).line(says).side(Side::Right))
                 .probe(format!("codeSession{}", s.number))
-                .on_press(move |_, cx| Store::dispatch(&store, Action::Workbench(WorkbenchAction::Code(CodeAction::Choose(ticket.clone()))), cx))
+                // The page of a plan is open already; choosing it again would check it again.
+                .when(!(s.planned && s.open), |row| row.on_press(move |_, cx| Store::dispatch(&store, Action::Workbench(WorkbenchAction::Code(CodeAction::Choose(ticket.clone()))), cx)))
                 .into_any_element()
         }));
     }

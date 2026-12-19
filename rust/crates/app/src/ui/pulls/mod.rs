@@ -17,7 +17,7 @@ use crate::ui::fields;
 use crate::ui::kit::{self, Tone, icons};
 use crate::ui::shell::Frame;
 use crate::ui::workspace::WorkspaceView;
-use crate::workbench::pulls::pull_label;
+use crate::workbench::pulls::{PullRow, pull_label};
 use crate::workbench::{PullAction, PullsState, WorkbenchAction, WorkbenchState, now_ms};
 
 mod create;
@@ -107,8 +107,28 @@ pub fn page(v: &WorkspaceView, state: &AppState, window: &mut Window, cx: &mut C
     let view = shown(v, window, cx);
     match view.read(cx).opened.clone() {
         Some(opened) => open::page(&view, &opened, state, window, cx),
-        None => list::page(&view, state, cx),
+        None => list::page(&view, state, window, cx),
     }
+}
+
+/// The keys of the files: N for the next one, P for the one before. Nothing is typed on this page
+/// but in a dialog, which keeps its keys.
+pub fn key_down(v: &WorkspaceView, event: &KeyDownEvent, cx: &mut Context<WorkspaceView>) {
+    let state = &v.store.read(cx).state;
+    if state.page != Page::Pulls || state.focus_active() || event.keystroke.modifiers.modified() || kit::dialog_is_open(cx) {
+        return;
+    }
+    let forward = match event.keystroke.key.as_str() {
+        key if key.eq_ignore_ascii_case(files::NEXT) => true,
+        key if key.eq_ignore_ascii_case(files::BEFORE) => false,
+        _ => return,
+    };
+    let Some(view) = cx.try_global::<Shown>().filter(|shown| shown.owner == cx.entity_id()).map(|shown| shown.view.clone()) else { return };
+    view.update(cx, |p, cx| {
+        if p.opened.is_some() && p.part == Part::Files && p.files.step(forward) {
+            cx.notify();
+        }
+    });
 }
 
 impl PullsView {
@@ -205,11 +225,15 @@ fn first_part(opened: Option<&Opened>, s: &PullsState) -> Part {
     }
 }
 
-/// How many pull requests wait for a look: open ones whose checks failed, or where a person asked
-/// for changes.
+/// How many pull requests wait for a look.
 pub fn waiting(s: &PullsState) -> usize {
-    let failed = |checks: &Option<Checks>| checks.as_ref().is_some_and(|checks| checks.state() == ChecksState::Failed);
-    s.list.iter().filter(|row| row.pull.state == PullState::Open && (failed(&row.checks) || row.review == Some(CHANGES_REQUESTED))).count()
+    s.list.iter().filter(|row| waits(row)).count()
+}
+
+/// Somebody has to look at it: it is open, and its checks failed or a person asked for changes.
+fn waits(row: &PullRow) -> bool {
+    let failed = row.checks.is_some_and(|checks| checks.state() == ChecksState::Failed);
+    row.pull.state == PullState::Open && (failed || row.review == Some(CHANGES_REQUESTED))
 }
 
 /// What `review_line` says when a person asked for changes.
@@ -232,24 +256,27 @@ fn typed(text: &str) -> String {
 
 // ---------- words and tags that more than one part shows ----------
 
+// Only what needs somebody has a colour: failed and running checks, and wanted changes.
+
 fn state_tag(pull: &PullRef) -> Div {
-    let (icon, tone) = match (pull.state, pull.draft) {
-        (PullState::Open, true) => (icons::EDIT, Tone::Plain),
-        (PullState::Open, false) => (icons::PULL_REQUEST, Tone::Good),
-        (PullState::Merged, _) => (icons::CHECK, Tone::Info),
-        (PullState::Closed, _) => (icons::CLOSE, Tone::Bad),
+    let icon = match (pull.state, pull.draft) {
+        (PullState::Open, true) => icons::EDIT,
+        (PullState::Open, false) => icons::PULL_REQUEST,
+        (PullState::Merged, _) => icons::CHECK,
+        (PullState::Closed, _) => icons::CLOSE,
     };
-    kit::icon_tag(icon, pull_label(pull), tone)
+    kit::icon_tag(icon, pull_label(pull), Tone::Plain)
 }
 
-fn checks_tag(checks: &Checks) -> Div {
-    let text = checks.text();
+/// What the checks say: in the list only what counts, on the page of the pull request every number.
+fn checks_tag(checks: &Checks, every: bool) -> Div {
+    let text = |short: String| if every { format!("Checks: {}", checks.text()) } else { short };
     match checks.state() {
-        ChecksState::None => kit::tag(text, Tone::Plain),
-        ChecksState::Passed => kit::icon_tag(icons::DONE, format!("Checks: {text}"), Tone::Good),
-        ChecksState::Failed => kit::icon_tag(icons::ERROR, format!("Checks: {text}"), Tone::Bad),
-        ChecksState::Running => kit::icon_tag(icons::CLOCK, format!("Checks: {text}"), Tone::Warn),
-        ChecksState::Unknown => kit::icon_tag(icons::WARNING, text, Tone::Warn),
+        ChecksState::None => kit::quiet_state(None, checks.text(), Tone::Plain),
+        ChecksState::Passed => kit::quiet_state(Some(icons::DONE), text("Checks passed".into()), Tone::Good),
+        ChecksState::Failed => kit::icon_tag(icons::ERROR, text(format!("{} failed", plural(checks.failed as usize, "check", "checks"))), Tone::Bad),
+        ChecksState::Running => kit::icon_tag(icons::CLOCK, text(format!("{} running", plural(checks.running as usize, "check", "checks"))), Tone::Warn),
+        ChecksState::Unknown => kit::quiet_state(Some(icons::WARNING), checks.text(), Tone::Warn),
     }
 }
 
@@ -257,8 +284,8 @@ fn checks_tag(checks: &Checks) -> Div {
 fn people_tag(said: &'static str) -> Div {
     match said {
         CHANGES_REQUESTED => kit::icon_tag(icons::WARNING, said, Tone::Warn),
-        "Approved" => kit::icon_tag(icons::CHECK, said, Tone::Good),
-        _ => kit::tag(said, Tone::Plain),
+        "Approved" => kit::quiet_state(Some(icons::CHECK), said, Tone::Good),
+        _ => kit::quiet_state(None, said, Tone::Plain),
     }
 }
 

@@ -270,6 +270,32 @@ def main():
     def resize(w, h):
         user32.SetWindowPos(workspace(), None, 0, 0, w, h, 0x2 | 0x4 | 0x10)
 
+    def wheel(notches, x, y, shift=False):
+        """The wheel over a point, while Shift counts as held in the window or not."""
+        h = workspace()
+        at = wt.POINT(int(x), int(y))
+        user32.ClientToScreen(h, ctypes.byref(at))
+        me, tid = kernel32.GetCurrentThreadId(), user32.GetWindowThreadProcessId(h, None)
+        keys = (ctypes.c_ubyte * 256)()
+        if shift:
+            user32.AttachThreadInput(me, tid, True)
+            keys[0x10] = keys[0xA0] = 0x80
+            user32.SetKeyboardState(keys)
+        post(h, 0x0200, 0, lp(x, y), 0.1)
+        post(h, 0x020A, ctypes.c_uint32((notches * 120 & 0xFFFF) << 16).value, lp(at.x, at.y), 0.3)
+        if shift:
+            user32.SetKeyboardState((ctypes.c_ubyte * 256)())
+            user32.AttachThreadInput(me, tid, False)
+
+    def in_one_row(columns):
+        """Four columns of one size with the same top, each to the right of the one before."""
+        return len(columns) == 4 and len({tuple(c[1:]) for c in columns}) == 1 and all(a[0] + a[2] < b[0] for a, b in zip(columns, columns[1:]))
+
+    def in_page(s, name):
+        """Whether all of an element is in the visible part of the page."""
+        (x, y, w, h), (left, top, width, height) = s["probes"][name], s["probes"]["page"]
+        return left <= x and top <= y and x + w <= left + width and y + h <= top + height
+
     try:
         start()
         s = state()
@@ -430,8 +456,14 @@ def main():
         s = wait(lambda s: s["boardLayout"]["openTicket"])
         check("a click on a card opens the ticket", s["boardLayout"]["openTicketNumber"] == 1, s["boardLayout"])
         work_step("approve-first-ticket", lambda s: s["tickets"][0]["approved"])
+        check("nothing to save while nothing was changed", "ticketSave" not in probes(), probes())
+        # The title is text to read until it is pressed; then it is a field with the keyboard in it.
         click(*middle("ticketTitle"))
         type_text("X")
+        s = wait(lambda s: "ticketSave" in s.get("probes", {}), 4)
+        check("a change of the title offers Save changes", "ticketSave" in s.get("probes", {}), s.get("probes"))
+        click(*middle("ticketEdit"))
+        check("... and until then the fields stay, so nothing typed seems lost", "ticketDescription" in probes() and "ticketSave" in probes(), probes())
         click(*middle("ticketSave"))
         s = wait(lambda s: "X" in titles(s)[0], 4)
         check("typing in the title and Save changes stores it", "X" in titles(s)[0] and len(titles(s)[0]) == len("Renew the Apple Pay certificate") + 1, titles(s))
@@ -446,13 +478,134 @@ def main():
         check("a click on Approve approves the ticket", s["tickets"][1]["approved"], s["tickets"][1])
         s = wait(lambda s: "approve2" not in s.get("probes", {}), 4)
         check("... and the button is gone", "approve2" not in s.get("probes", {}), s.get("probes"))
-        # Narrow: the columns keep their width and scroll sideways.
+        check("... and the press did not open the card under it", not s["boardLayout"]["openTicket"], s["boardLayout"])
+        # The menu of a card, on the bar that shows while the pointer is on it.
+        def pick(button, row):
+            click(*middle(button))
+            wait(lambda s: row in s["probes"], 4)
+            click(*middle(row))
+        was = state()["tickets"][1]["status"]
+        pick("cardMore2", "moveToInProgress")
+        s = wait(lambda s: 2 in s["columns"][1], 4)
+        check("the menu of a card moves its ticket to another column", 2 in s["columns"][1] and not s["boardLayout"]["openTicket"], (was, s["tickets"][1], s["columns"], s["boardLayout"]))
+        pick("cardMore2", "moveToTodo")
+        s = wait(lambda s: 2 in s["columns"][0], 4)
+        check("... and back", s["tickets"][1]["status"] == was and s["tickets"][1]["approved"], (was, s["tickets"][1]))
+        resize(1280, 800)
+        s = wait(lambda s: in_one_row(s["boardLayout"]["columns"]) and s["probes"]["page"][3] < 800, 4)
+        check("at 1280 the four columns are in one row and need no sideways scrolling", in_one_row(s["boardLayout"]["columns"]) and s["boardLayout"]["overflow"] == 0, s["boardLayout"])
+
+        # ---- a card with the keyboard: Tab to it and into its bar, Enter
+        def tab_to(name, most):
+            """Tab until the ring is on the element. The number of presses, or None."""
+            for n in range(1, most + 1):
+                key(0x09)
+                if ring_on(wait(lambda s: "focusRing" in s["probes"], 2), name):
+                    return n
+        click(*middle("nav-board"))
+        there = tab_to("card3", 20)
+        check("Tab comes to the first card and shows it", there is not None, probes().get("focusRing"))
+        inside = tab_to("cardMore3", 4)
+        check("... and goes on into the bar of that card", inside is not None, (probes().get("focusRing"), probes().get("cardMore3")))
+        key(0x0D)
+        s = wait(lambda s: "moveToTodo" in s["probes"], 4)
+        check("Enter opens the menu there, not the ticket", "moveToTodo" in s["probes"] and not s["boardLayout"]["openTicket"], (sorted(s["probes"]), s["boardLayout"]))
+        key(0x1B)
+        wait(lambda s: "moveToTodo" not in s["probes"], 4)
+        click(*middle("nav-board"))
+        tab_to("card3", 20)
+        key(0x0D)
+        s = wait(lambda s: s["boardLayout"]["openTicket"], 4)
+        check("Enter on a card opens its ticket", s["boardLayout"]["openTicketNumber"] == 3, s["boardLayout"])
+        click(*middle("ticketBack"))
+        wait(lambda s: not s["boardLayout"]["openTicket"], 4)
+
+        # ---- a narrow window: still one row, which scrolls sideways, and each column down by itself
         resize(940, 620)
         s = wait(lambda s: s["boardLayout"]["overflow"] > 0, 4)
-        check("in a narrow window the columns scroll instead of squashing", s["boardLayout"]["overflow"] > 0 and min(c[2] for c in s["boardLayout"]["columns"]) >= 190, s["boardLayout"])
+        board = s["boardLayout"]
+        check("at 940 the four columns stay in one row and keep their width", in_one_row(board["columns"]) and board["columns"][0][2] >= 208 and board["overflow"] > 0, board)
+        check("... and the last card of To do is below the end of the page", not in_page(s, "card1"), (s["probes"]["card1"], s["probes"]["page"]))
+        over_todo = (board["columns"][0][0] + 100, board["columns"][0][1] + 200)
+        wheel(-10, *over_todo)
+        s = wait(lambda s: s["boardLayout"]["cardsScrolled"][0] > 0 and in_page(s, "card1"), 4)
+        check("the wheel scrolls the cards of that column and nothing else", in_page(s, "card1") and s["boardLayout"]["cardsScrolled"][0] > 0 and s["boardLayout"]["cardsScrolled"][1:] == [0, 0, 0] and s["boardLayout"]["scrolled"] == 0, (s["boardLayout"], s["probes"]["card1"]))
+        wheel(10, *over_todo)
+        s = wait(lambda s: s["boardLayout"]["cardsScrolled"][0] == 0, 4)
+        there = tab_to("card1", 30)
+        s = wait(lambda s: in_page(s, "card1"), 4)
+        check("the keyboard brings a card further down into view", there is not None and in_page(s, "card1"), (there, s["boardLayout"], s["probes"]["card1"]))
+        wheel(10, *over_todo)
+        s = wait(lambda s: s["boardLayout"]["cardsScrolled"][0] == 0, 4)
+        check("... once: the wheel can leave it again", s["boardLayout"]["cardsScrolled"][0] == 0 and not in_page(s, "card1"), s["boardLayout"])
+        pick("cardMore2", "moveToDone")
+        s = wait(lambda s: s["columns"][3] == [2] and s["probes"]["card2"][0] > 900, 4)
+        check("a card in Done is beside the page at first", s["columns"][3] == [2] and not in_page(s, "card2"), (s["columns"], s["probes"]["card2"]))
+        wheel(-20, *over_todo, shift=True)
+        s = wait(lambda s: in_page(s, "card2"), 4)
+        check("Shift and the wheel bring Done into view, and no column moves down", in_page(s, "card2") and s["boardLayout"]["scrolled"] == s["boardLayout"]["overflow"] and s["boardLayout"]["cardsScrolled"] == [0, 0, 0, 0], (s["boardLayout"], s["probes"]["card2"]))
+        click(*middle("card2"))
+        s = wait(lambda s: s["boardLayout"]["openTicket"], 4)
+        check("... where a click opens the card", s["boardLayout"]["openTicketNumber"] == 2, s["boardLayout"])
+        click(*middle("ticketBack"))
+        s = wait(lambda s: not s["boardLayout"]["openTicket"] and "card2" in s["probes"], 4)
+        check("the way back shows the same part of the Board", not s["boardLayout"]["openTicket"] and in_page(s, "card2"), (s["boardLayout"], s["probes"].get("card2")))
+        wheel(20, *over_todo, shift=True)
+        s = wait(lambda s: s["boardLayout"]["scrolled"] == 0, 4)
+        away = s["boardLayout"]["scrolled"] == 0 and not in_page(s, "card2")
+        there = tab_to("card2", 30)
+        s = wait(lambda s: in_page(s, "card2"), 4)
+        check("the keyboard brings the column of its card into view", away and there is not None and in_page(s, "card2") and s["boardLayout"]["scrolled"] > 0, (away, there, s["boardLayout"], s["probes"]["card2"]))
+        key(0x0D)
+        s = wait(lambda s: s["boardLayout"]["openTicket"], 4)
+        check("... and Enter opens it", s["boardLayout"]["openTicketNumber"] == 2, s["boardLayout"])
+        click(*middle("ticketBack"))
+        wait(lambda s: not s["boardLayout"]["openTicket"] and "cardMore2" in s["probes"], 4)
+        pick("cardMore2", "moveToTodo")
+        s = wait(lambda s: s["columns"][0] == [3, 2, 1], 4)
+        check("the card goes back to To do", s["columns"] == [[3, 2, 1], [], [], []], s["columns"])
         resize(1280, 800)
         wait(lambda s: s["boardLayout"]["overflow"] == 0, 4)
-        wait(lambda s: len(s["boardLayout"]["columns"]) == 4)
+
+        # ---- Projects with the mouse: the dialogs, and a card with its menu
+        click(*middle("nav-projects"))
+        wait(lambda s: "newProject" in s["probes"], 4)
+        names = lambda s: [p["name"] for p in s["projects"]]
+        click(*middle("newProject"))
+        s = wait(lambda s: "projectName" in s["probes"] and "dialog" in s["probes"], 4)
+        check("New project asks for a name", "dialog" in s["probes"] and "projectName" in s["probes"], sorted(s["probes"]))
+        key(0x0D)
+        check("Enter without a name creates nothing", names(state()) == ["Checkout"] and "dialog" in probes(), names(state()))
+        type_text("Tools")
+        key(0x0D)
+        s = wait(lambda s: "Tools" in names(s) and "dialog" not in s["probes"], 4)
+        check("the name is typed at once, and Enter creates one project and closes the dialog", names(s) == ["Checkout", "Tools"] and "dialog" not in s["probes"], names(s))
+        wait(lambda s: "repositoryAddress" in s["probes"], 4)
+        click(*middle("repositoryAddress"))
+        type_text("example/tool-box")
+        click(*middle("addAddress"))
+        s = wait(lambda s: s["projects"][1]["repositories"], 4)
+        check("the new project is open, and an address is added to it", [r["github"] for r in s["projects"][1]["repositories"]] == ["example/tool-box"] and len(s["projects"][0]["repositories"]) == 3, s["projects"])
+        click(*middle("findRepositories"))
+        s = wait(lambda s: "addFound" in s["probes"], 6)
+        check("Find on this PC opens the list", "addFound" in s["probes"] and s["found"], (s["found"], sorted(s["probes"])))
+        key(0x1B)
+        s = wait(lambda s: "dialog" not in s["probes"], 4)
+        check("... and Esc closes it and adds nothing", "dialog" not in s["probes"] and len(s["projects"][1]["repositories"]) == 1, s["projects"])
+        pick("projectMoreTools", "projectRename")
+        wait(lambda s: "projectName" in s["probes"], 4)
+        type_text("X")
+        click(*middle("saveProjectName"))
+        s = wait(lambda s: "X" in names(s)[1] and "dialog" not in s["probes"], 4)
+        check("a project is renamed in a dialog", sorted(names(s)[1]) == sorted("ToolsX") and "dialog" not in s["probes"], names(s))
+        pick("projectMore" + names(s)[1], "projectRemove")
+        wait(lambda s: "confirmAction" in s["probes"], 4)
+        check("Remove project asks first", len(state()["projects"]) == 2, names(state()))
+        click(*middle("confirmAction"))
+        s = wait(lambda s: len(s["projects"]) == 1, 4)
+        check("... and removes only that one", names(s) == ["Checkout"], names(s))
+        cmd("page board")
+        wait(lambda s: s["page"] == "Board", 4)
 
         # ---- Meeting focus by hand
         work_places = [middle(name) for name in ("rail:personal", "nav-board", "nav-projects")]

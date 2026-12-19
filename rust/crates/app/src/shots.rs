@@ -40,8 +40,6 @@ pub enum ShotWindow {
 pub fn scroll_for(id: &str) -> f32 {
     match id {
         "S25" => 430.,
-        "S27" => 360.,
-        "S32" => 620.,
         _ => 0.,
     }
 }
@@ -343,9 +341,10 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.workbench.workspaces = std::sync::Arc::new(all);
             ShotWindow::Workspace
         }
-        "S20" | "S21" => {
+        "S20" | "S20P" | "S21" => {
             s.page = Page::Board;
-            s.workbench = workbench();
+            s.workbench = shared_board(false);
+            s.workbench.people.people = people(true).people.people;
             ShotWindow::Workspace
         }
         "S22" => {
@@ -354,7 +353,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         }
         "S23" => {
             s.page = Page::Projects;
-            s.workbench = workbench();
+            s.workbench = organization();
             ShotWindow::Workspace
         }
         "S24" => {
@@ -596,7 +595,7 @@ fn organization() -> crate::workbench::WorkbenchState {
             p.workspace = acme.id.clone();
             for r in &mut p.repositories {
                 r.github = r.github.as_ref().map(|g| g.replace("example/", "acme-tools/"));
-                r.access = roles.iter().find(|(name, ..)| *name == r.id).map(|(_, role, public)| RepositoryAccess { role: role.to_string(), public: Some(*public), checked_at: 1_764_230_400_000 });
+                r.access = roles.iter().find(|(name, ..)| *name == r.id).map(|(_, role, public)| RepositoryAccess { role: role.to_string(), public: Some(*public), checked_at: crate::workbench::now_ms() - 130_000 });
             }
             p.board_repository = p.board_repository.map(|b| b.replace("example/", "acme-tools/"));
             p
@@ -643,6 +642,8 @@ fn shared_board(conflict: bool) -> crate::workbench::WorkbenchState {
                     Some(shared)
                 }
                 4 => Some(remote(12, Some("bob"), now)),
+                6 => Some(remote(13, None, now)),
+                7 => Some(remote(14, Some("alice"), now)),
                 _ => None,
             };
             t
@@ -820,7 +821,7 @@ fn pulls(id: &str) -> crate::workbench::WorkbenchState {
             Finding {
                 repository: "checkout-api".into(),
                 path: "services/payments/retry.ts".into(),
-                line: Some(28),
+                line: Some(39),
                 severity: Severity::Medium,
                 title: "Errors that are not a timeout are logged as a failed attempt".into(),
                 detail: "A declined card then looks like a problem of the gateway in the payment log.".into(),
@@ -934,7 +935,7 @@ index 1dc8e0d..dec6839 100644
  
  export interface Charge {
    paymentId: string;
-@@ -10,16 +12,21 @@ export interface Charge {
+@@ -21,16 +23,21 @@ export interface Charge {
    currency: string;
  }
  
@@ -982,7 +983,7 @@ fn code_too_much(w: &mut crate::workbench::WorkbenchState) {
     code.tabs[0].running = false;
     code.tabs[0].program = false;
     code.tabs[0].exit = Some(Ended { code: 1, killed: false });
-    code.moves.insert(SAMPLE_TICKET.into(), TicketMove::Failed("GitHub did not answer. The session is open, but the ticket is still in TODO.".into()));
+    code.moves.insert(SAMPLE_TICKET.into(), TicketMove::Failed("GitHub did not answer. The session is open, but the ticket is still in To do.".into()));
     let work = code.work.get_mut("s1").expect("the work");
     work.error = Some("The folders could not be read. This is the read before.".into());
     let mut trees = work.trees.to_vec();

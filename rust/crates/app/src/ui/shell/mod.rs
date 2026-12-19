@@ -45,7 +45,8 @@ pub struct Frame {
     pub people: Option<AnyElement>,
     /// What stays at the bottom: a composer or an action bar, usually in `kit::composer()`.
     pub foot: Option<AnyElement>,
-    /// The page takes all the width there is, also in a very wide window.
+    /// The page takes all the width there is, also in a very wide window, and ends on the lower
+    /// edge of the panel of the person.
     pub full_width: bool,
 }
 
@@ -112,7 +113,8 @@ pub(super) fn act(view: &WorkspaceView, action: Action) -> impl Fn(&ClickEvent, 
 pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Window, cx: &mut Context<WorkspaceView>) -> Div {
     crate::ui::probe::rendered(crate::ui::probe::Part::Shell);
     let place = place_of(view, state);
-    let wide = window.viewport_size().width >= t::PEOPLE_FROM;
+    // The Board says itself when its people are there: their button works at any size.
+    let wide = window.viewport_size().width >= t::PEOPLE_FROM || state.page == Page::Board;
     div()
         .size_full()
         .relative()
@@ -181,7 +183,7 @@ fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool) -> Div
                                         .size_full()
                                         .overflow_y_scroll()
                                         .track_scroll(&view.main_scroll)
-                                        .child(div().when(!frame.full_width, |d| d.max_w(BODY_MAX)).mx_auto().px(t::PAGE_PAD).pt(px(16.)).pb(px(24.)).child(frame.body)),
+                                        .child(div().when(!frame.full_width, |d| d.max_w(BODY_MAX)).mx_auto().px(t::PAGE_PAD).pt(px(16.)).pb(if frame.full_width { t::FLOAT } else { px(24.) }).child(frame.body)),
                                 )
                                 .child(kit::scrollbar("main".into(), &view.main_scroll))
                                 .children(toast(view, state).map(deferred)),

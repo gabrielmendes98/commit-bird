@@ -343,6 +343,25 @@ def main():
         post(0x0201, 1, at, 0.1)
         post(0x0202, 0, at, 0.4)
 
+    def choose(name, n):
+        """Opens a field that shows a choice and takes one of its rows, which lie over the dialog."""
+        click(name)
+        x, y = place(f"selectOption{n}")
+        at = (int(y) & 0xFFFF) << 16 | (int(x) & 0xFFFF)
+        post(0x0200, 0, at, 0.15)
+        post(0x0201, 1, at, 0.1)
+        post(0x0202, 0, at, 0.4)
+
+    def wheel(name, notches):
+        """Turns the wheel over an element, down for more than 0."""
+        x, y = place(name)
+        spot = wt.POINT(int(x), int(y))
+        user32.ClientToScreen(workspace_window(), ctypes.byref(spot))
+        notch = -120 if notches > 0 else 120
+        for _ in range(abs(notches)):
+            post(0x020A, ctypes.c_uint32((notch & 0xFFFF) << 16).value, (spot.y & 0xFFFF) << 16 | (spot.x & 0xFFFF), 0.06)
+        time.sleep(0.3)
+
     def press(name, pred=None, timeout=20):
         """A press on a button, then wait until the predicate holds and nothing of this part or the Board runs."""
         click(name)
@@ -608,6 +627,7 @@ def main():
         do("pull-close-create")
         stop()
         bob_until = len(gh_log())
+        chosen = []  # where the presses below choose an account
 
         # ================= a shared ticket
         start()
@@ -726,7 +746,7 @@ def main():
         os.makedirs(os.path.join(tree(6, "api"), "src"))
         commit(6, "api", "src/login6.txt", "fixed\n", "Repair the sign-in form")
         commit(6, "web", "login6.txt", "fixed\n", "Repair the sign-in form")
-        github(lambda s: s["repos"]["acme/api"].setdefault("files", {}).update({branch(6): [{"filename": "src/login6.txt", "status": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+fixed"}]}))
+        github(lambda s: s["repos"]["acme/api"].setdefault("files", {}).update({branch(6): [{"filename": "src/" + name, "status": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+fixed"} for name in ("login6.txt", "more6.txt")]}))
         start()
         press("rail:personal", lambda s: s["activeWorkspace"] == "personal" and "nav-pulls" in s["probes"])
         s = press("nav-pulls", lambda s: s["page"] == "Pulls" and s["pulls"]["readAt"])
@@ -750,8 +770,8 @@ def main():
         # ---- the dialog: typing, the branch, the ticks, a failure and Try again
         n = len(gh_log())
         p = len(pushed())
-        s = press("pullsCreate", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
-        ok_if("with one ticket that waits the button opens its dialog", lambda s: steps(s) == {"api": "ready", "web": "ready"} and "dialog" in wait(lambda s: "dialog" in s["probes"], 5)["probes"], s)
+        s = press("pullsCreateFor6", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        ok_if("the button beside the work opens its dialog, and there is no other", lambda s: "pullsCreate" not in s["probes"] and steps(s) == {"api": "ready", "web": "ready"} and "dialog" in wait(lambda s: "dialog" in s["probes"], 5)["probes"], s)
         s = press("dialogCancel", lambda s: not s["pulls"]["create"])
         ok_if("Cancel closes it", lambda s: not s["pulls"]["create"] and writes(n) == [], s)
         press("pullsCreateFor6", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
@@ -759,6 +779,29 @@ def main():
         ok_if("Meeting focus hides the dialog", lambda s: "dialog" not in s["probes"] and s["pulls"]["create"], wait(lambda s: "dialog" not in s["probes"], 5))
         do("leave-focus", lambda s: not s["focusActive"])
         ok_if("and it is back after it", lambda s: "dialog" in s["probes"], wait(lambda s: "dialog" in s["probes"], 5))
+        here = len(gh_log())
+        choose("createAccount", 1)
+        s = wait(lambda s: idle(s) and s["pulls"]["create"]["account"] == "bob" and not s["pulls"]["create"]["checking"], 20)
+        ok_if("a press chooses the other account, which then reads", lambda s: s["pulls"]["create"]["account"] == "bob" and {c["account"] for c in calls(here)} == {"bob"}, s, calls(here))
+        choose("createAccount", 0)
+        s = wait(lambda s: idle(s) and s["pulls"]["create"]["account"] == "alice" and not s["pulls"]["create"]["checking"], 20)
+        ok_if("and the first one again", lambda s: s["pulls"]["create"]["account"] == "alice" and steps(s) == {"api": "ready", "web": "ready"}, s)
+        chosen.append((here, len(gh_log())))
+        kept = part(state(), "web")["body"]
+        do("pull-body web|" + "\\n".join(f"line {i}" for i in range(60)))
+        # The edge of the dialog, not the text: its middle comes into view.
+        reach("createBody-web")
+        there = place("createBody-web")[1]
+        wheel("createBody-web", 1)
+        check("the wheel over a long text moves the text first", abs(place("createBody-web")[1] - there) <= 1, (there, place("createBody-web")))
+        wheel("createBody-web", 30)
+        moved = place("createBody-web")[1]
+        check("and the dialog when the text is at its end", moved < there - 10, (there, moved))
+        wheel("createBody-web", 60)
+        check("the same on the way up", place("createBody-web")[1] <= moved + 1, (moved, place("createBody-web")))
+        wheel("createBody-web", -60)
+        check("until the dialog is at its top", place("createBody-web")[1] > there, (there, place("createBody-web")))
+        do("pull-body web|The text.")
         click("createTitle")
         key(0x23)
         type_text(" again")
@@ -819,11 +862,38 @@ def main():
         ok_if("a press on a post opens it", lambda s: s["pulls"]["open"] and s["pulls"]["details"], s)
         click("partFiles")
         ok_if("Files shows its folders", lambda s: "folder-src" in s["probes"] and "file-src/login6.txt" in s["probes"], wait(lambda s: "folder-src" in s["probes"], 5))
+        showing = lambda name: wait(lambda s: f"shown-src/{name}" in s["probes"], 5)
+        ok_if("the first file is shown", lambda s: "shown-src/login6.txt" in s["probes"], showing("login6.txt"))
+        click("fileNext")
+        ok_if("a press shows the next file", lambda s: "shown-src/more6.txt" in s["probes"], showing("more6.txt"))
+        key(0x50)
+        ok_if("P goes back, also when the button just came to its end", lambda s: "shown-src/login6.txt" in s["probes"], showing("login6.txt"))
+        key(0x4E)
+        ok_if("N goes on", lambda s: "shown-src/more6.txt" in s["probes"], showing("more6.txt"))
+        click("fileBefore")
+        ok_if("a press shows the one before", lambda s: "shown-src/login6.txt" in s["probes"], showing("login6.txt"))
+        key(0x4E)
+        ok_if("and N goes on after it", lambda s: "shown-src/more6.txt" in s["probes"], showing("more6.txt"))
+        key(0x4E)
+        time.sleep(0.3)
+        ok_if("after the last file N does nothing", lambda s: "shown-src/more6.txt" in s["probes"], state())
+        click("fileBefore")
+        ok_if("and the first one is back", lambda s: "shown-src/login6.txt" in s["probes"], showing("login6.txt"))
         click("folder-src")
         ok_if("a press on a folder closes it", lambda s: "file-src/login6.txt" not in s["probes"], wait(lambda s: "file-src/login6.txt" not in s["probes"], 5))
         clipboard = user32.GetClipboardSequenceNumber()
         s = press("pullLink", lambda s: s["pulls"]["copied"])
         ok_if("Copy link copies, and not in an automated run", lambda s: s["pulls"]["copied"].endswith(f"/acme/api/pull/{number}") and user32.GetClipboardSequenceNumber() == clipboard, s)
+        # ---- a review that is stopped, with each of the two buttons
+        click("partReview")
+        had = len(state()["pulls"]["reviews"])
+        cli_steps(codex, {"wait_ms": 60000})
+        for first, stops in (("reviewFirst", "reviewStop"), ("reviewStart", "reviewCancel")):
+            before = len(starts(codex))
+            click(first)
+            wait(lambda s: s["pulls"]["reviewRun"] and stops in s["probes"] and len(starts(codex)) > before, 20)
+            s = press(stops, lambda s: not s["pulls"]["reviewRun"])
+            ok_if(f"{stops} stops the review and keeps nothing", lambda s: len(starts(codex)) == before + 1 and not s["pulls"]["reviewRun"] and "was stopped" in notice(s) and len(s["pulls"]["reviews"]) == had, s)
         cli_steps(codex, {"review": {"verdict": "needs_changes", "summary": "One case is missing.", "findings": [{"repository": "api", "path": "src/login6.txt", "line": 1, "severity": "high", "title": "An empty name is accepted", "detail": "Nothing checks it."}]}})
         click("partReview")
         had = len(state()["pulls"]["reviews"])
@@ -837,12 +907,21 @@ def main():
             click("partReview")
         s = press("reviewPost", lambda s: s["pulls"]["post"])
         ok_if("Post opens the dialog and sends nothing", lambda s: s["pulls"]["post"]["pull"]["number"] == number and writes(n) == [], s)
+        s = press("dialogCancel", lambda s: not s["pulls"]["post"])
+        ok_if("Cancel closes it and sends nothing", lambda s: not s["pulls"]["post"] and writes(n) == [], s, writes(n))
+        press("reviewPost", lambda s: s["pulls"]["post"])
         click("postText")
         type_text("ZZ9 ")
         shown = state()["pulls"]["post"]["text"]["hash"]
         s = press("postConfirm", lambda s: not s["pulls"]["post"])
         posts = [c["body"] for c in calls(n) if c["method"] == "POST"]
         check("exactly the text of the dialog is posted, as a comment", len(posts) == 1 and posts[0]["event"] == "COMMENT" and "ZZ9" in posts[0]["body"] and text_hash(posts[0]["body"]) == shown, (posts, shown))
+        s = press("reviewCode", lambda s: s["page"] == "Code")
+        ok_if("Open in Code goes to the work of the ticket", lambda s: s["page"] == "Code" and s["code"]["ticket"] == 6, s, (s["page"], s.get("code")))
+        s = press("nav-pulls", lambda s: s["page"] == "Pulls")
+        if not s["pulls"]["open"]:
+            press(f"pull-api-{number}", lambda s: s["pulls"]["details"])
+        click("partReview")
         click("reviewDelete")
         ok_if("Delete asks first", lambda s: "confirmAction" in s["probes"] and len(s["pulls"]["reviews"]) == had + 1, wait(lambda s: "confirmAction" in s["probes"], 5))
         s = press("confirmAction", lambda s: len(s["pulls"]["reviews"]) == had)
@@ -866,7 +945,8 @@ def main():
         stop()
 
         # ================= the whole run
-        strangers = [c for i, c in enumerate(gh_log()) if c["args"][0] == "api" and c["account"] != ("bob" if bob_from <= i < bob_until else "alice")]
+        either = lambda i: any(a <= i < b for a, b in chosen)
+        strangers = [c for i, c in enumerate(gh_log()) if c["args"][0] == "api" and not either(i) and c["account"] != ("bob" if bob_from <= i < bob_until else "alice")]
         check("every call to GitHub was made as the account of the workspace, or the one that was chosen", strangers == [], strangers)
         check("the fake refused nothing", not [c for c in gh_log() if c.get("refused")], [c for c in gh_log() if c.get("refused")])
         check("the active account was never switched", not [c for c in gh_log() if "switch" in c["args"]])

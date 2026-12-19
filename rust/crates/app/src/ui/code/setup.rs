@@ -23,13 +23,18 @@ fn install_line(cli: CliKind) -> &'static str {
     }
 }
 
+/// The column of the plan and the choices, at the left edge of the page like in Settings.
+const WIDTH: Pixels = px(720.);
+
 pub(super) fn setup(view: &WorkspaceView, state: &AppState, ticket: &Ticket, setup: &Setup, cx: &mut Context<WorkspaceView>) -> Div {
     let c = &state.workbench.code;
     let sentence = match setup.phase {
         Phase::Creating => "The folders of this ticket are being made.",
-        _ => "Nothing is made yet. Starting makes the folders below and moves the ticket to IN PROGRESS.",
+        _ => "Nothing is made yet. Starting makes these folders and moves the ticket to In progress.",
     };
     div()
+        .max_w(WIDTH)
+        .pb(px(8.))
         .flex()
         .flex_col()
         .gap(px(16.))
@@ -79,15 +84,15 @@ fn plan_card(plan: &SessionPlan, setup: &Setup) -> Div {
     let made = |n: usize| setup.phase == Phase::Creating && n < setup.made;
     let references = plan.references.iter().map(|r| {
         let place = r.path.as_ref().map_or("Not on this PC".to_string(), |p| p.to_string_lossy().into_owned());
-        line(icons::CONTEXT, r.name.clone(), kit::tag("Reference", Tone::Plain)).child(detail(place))
+        line(icons::CONTEXT, r.name.clone(), kit::tag("Reference", Tone::Plain)).child(detail(place).text_color(t::muted()))
     });
     let notes = plan.notes.iter().map(|note| {
-        div().flex().gap(px(8.)).child(kit::icon(icons::INFO, 16.).flex_none().mt(px(1.)).text_color(t::help())).child(kit::help(note.clone()).flex_1())
+        div().flex().gap(px(8.)).child(slot(icons::INFO)).child(kit::help(note.clone()).flex_1())
     });
     kit::card()
         .flex()
         .flex_col()
-        .gap(px(16.))
+        .gap(px(12.))
         .child(kit::section_title("What will be made"))
         .children(plan.trees.iter().enumerate().map(|(n, tree)| planned(tree, made(n))))
         .children(references)
@@ -99,14 +104,19 @@ fn planned(tree: &PlannedTree, made: bool) -> Div {
         let commit: String = base.commit.chars().take(7).collect();
         format!("New branch {} from {} at {commit}", tree.branch, base.branch)
     });
-    let tag = if made { kit::icon_tag(icons::CHECK, "Made", Tone::Good) } else { kit::tag("Change", Tone::Info) };
-    line(icons::PROJECTS, tree.name.clone(), tag).child(detail(base.unwrap_or_else(|| format!("New branch {}", tree.branch)))).child(detail(tree.path.to_string_lossy().into_owned()))
+    let tag = if made { kit::icon_tag(icons::CHECK, "Made", Tone::Good) } else { kit::tag("Change", Tone::Plain) };
+    line(icons::PROJECTS, tree.name.clone(), tag).child(detail(base.unwrap_or_else(|| format!("New branch {}", tree.branch)))).child(detail(tree.path.to_string_lossy().into_owned()).text_color(t::muted()))
 }
 
 /// A repository with a word about it, and what is known of it below.
 fn line(icon: gpui_kit::assets::IconName, name: String, tag: Div) -> Div {
-    let head = div().flex().items_center().gap(px(8.)).child(kit::icon(icon, 20.).flex_none().text_color(t::help()));
-    div().flex().flex_col().gap(px(4.)).child(head.child(div().cut().type_heading().text_color(t::text()).child(name)).child(tag))
+    let head = div().flex().items_center().gap(px(8.)).child(slot(icon));
+    div().flex().flex_col().gap(px(2.)).child(head.child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(name)).child(tag))
+}
+
+/// The icon of a line. All of them are as wide, so that the words start on one edge.
+fn slot(icon: gpui_kit::assets::IconName) -> Div {
+    div().flex_none().w(px(20.)).h(px(18.)).flex().items_center().justify_center().child(kit::icon(icon, 16.).text_color(t::help()))
 }
 
 fn detail(text: String) -> Div {
@@ -127,10 +137,11 @@ fn choices(view: &WorkspaceView, c: &CodeState, setup: &Setup, ticket: &Ticket) 
     });
     kit::card()
         .py(px(0.))
-        .child(kit::settings_row("AI tool", "Opens in the terminal with the ticket.").control(cli_button(view, c, "code-cli", cli.to_string(), setup.cli).disabled(busy).probe("codeCli")))
-        .child(kit::settings_row("Shell", "The terminal that opens.").control(shell_button(view, c, "code-shell", shell, setup.shell.as_deref()).disabled(busy).probe("codeShell")))
+        .child(kit::settings_row("AI tool", "Opens in the terminal with the ticket.").compact().control(cli_button(view, c, "code-cli", cli.to_string(), setup.cli).disabled(busy).probe("codeCli")))
+        .child(kit::settings_row("Shell", "The terminal that opens.").compact().control(shell_button(view, c, "code-shell", shell, setup.shell.as_deref()).disabled(busy).probe("codeShell")))
         .child(
             kit::settings_row("Add the meeting text", if excerpt { "Puts what was said about this ticket into TICKET.md." } else { "This ticket has no text from a meeting." })
+                .compact()
                 .control(switch)
                 .last(),
         )
@@ -189,8 +200,8 @@ pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
             kit::button("code-cancel", "Cancel").raised().disabled(setup.cancelling).probe("codeCancel").on_click(view.act(code(CodeAction::CancelStart))),
         ),
         None => bar.child(words(match setup.cli {
-            Some(cli) => format!("Opens {} in {}.", cli.label(), shell_name(c, setup)),
-            None => format!("Opens {} without an AI tool.", shell_name(c, setup)),
+            Some(_) => "Create a plan changes no code. Start working does.".to_string(),
+            None => format!("Start working opens {} without an AI tool.", shell_name(c, setup)),
         })),
     };
     if setup.phase == Phase::Creating {
@@ -200,8 +211,8 @@ pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
     let installed = c.clis.iter().any(|c| c.path.is_some());
     let plan_why = why.or((!installed).then_some("A plan needs Claude Code or Codex."));
     let tip = |name: &'static str, line: &'static str| Tip::new(name).line(line);
-    let plan = kit::button("code-plan", "Create a plan").raised().large().tip(tip("Create a plan", plan_why.unwrap_or("Starts the AI tool with the ticket, in its plan mode."))).disabled(plan_why.is_some());
-    let work = kit::button("code-work", "Start working").primary().large().tip(tip("Start working", why.unwrap_or(if setup.cli.is_some() { "Starts the AI tool with the ticket." } else { "Opens a shell in the folder of the ticket." }))).disabled(why.is_some());
+    let plan = kit::button("code-plan", "Create a plan").raised().tip(tip("Create a plan", plan_why.unwrap_or("Starts the AI tool with the ticket, in its plan mode."))).disabled(plan_why.is_some());
+    let work = kit::button("code-work", "Start working").primary().tip(tip("Start working", why.unwrap_or(if setup.cli.is_some() { "Starts the AI tool with the ticket." } else { "Opens a shell in the folder of the ticket." }))).disabled(why.is_some());
     bar.child(plan.probe("codeStartPlan").on_click(view.act(code(CodeAction::Start { plan_only: true }))))
         .child(work.probe("codeStartWork").on_click(view.act(code(CodeAction::Start { plan_only: false }))))
 }
@@ -212,7 +223,7 @@ pub(super) fn missing(c: &CodeState) -> Option<Div> {
     (!missing.is_empty()).then(|| {
         let lines = missing.into_iter().map(|kind| {
             let text = format!("{} was not found. Install it yourself in a terminal, then press Check again.", kind.label());
-            div().flex().flex_col().gap(px(8.)).child(kit::help(text)).child(kit::code_line(SharedString::from(format!("install-{}", kind.id())), install_line(kind)))
+            div().flex().flex_col().gap(px(4.)).child(kit::help(text)).child(kit::code_line(SharedString::from(format!("install-{}", kind.id())), install_line(kind)))
         });
         div().flex().flex_col().gap(px(16.)).children(lines)
     })

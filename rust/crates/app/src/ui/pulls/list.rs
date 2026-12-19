@@ -2,15 +2,16 @@
 //! has none yet.
 use std::collections::BTreeSet;
 
+use copilot_core::workbench::pulls::PullState;
 use copilot_core::workbench::{RepoPurpose, Ticket};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{PullsView, act, age, checks_tag, people_tag, send, state_tag, step_banner};
+use super::{PullsView, act, age, checks_tag, people_tag, send, state_tag, step_banner, waits};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
 use crate::theme::{self as t, TypeStyles as _};
-use crate::ui::kit::{self, MenuEntry, Tone, icons, menu_row};
+use crate::ui::kit::{self, Tone, icons, menu_row};
 use crate::ui::shell::{Frame, page_header};
 use crate::workbench::pulls::{PullFilter, PullRow, PullSpot, PullWork};
 use crate::workbench::{PullAction, WorkbenchState, one_line};
@@ -50,15 +51,26 @@ fn ahead(w: &WorkbenchState) -> Vec<Ahead> {
     all
 }
 
-pub(super) fn page(view: &Entity<PullsView>, state: &AppState, cx: &App) -> Frame {
+/// What waits for somebody first, then open, draft, merged and closed; the newest first in each.
+fn in_order(mut rows: Vec<&PullRow>) -> Vec<&PullRow> {
+    let group = |row: &PullRow| match (row.pull.state, row.pull.draft) {
+        _ if waits(row) => 0,
+        (PullState::Open, false) => 1,
+        (PullState::Open, true) => 2,
+        (PullState::Merged, _) => 3,
+        (PullState::Closed, _) => 4,
+    };
+    rows.sort_by_key(|row| (group(row), std::cmp::Reverse((row.opened_at, row.pull.number))));
+    rows
+}
+
+pub(super) fn page(view: &Entity<PullsView>, state: &AppState, window: &Window, cx: &App) -> Frame {
     let store = view.read(cx).store.clone();
     let w = &state.workbench;
     let s = &w.pulls;
     let reading = s.work.contains(&PullWork::List);
     let ahead = ahead(w);
-    let header = page_header(Page::Pulls)
-        .tool(kit::icon_button("pulls-refresh", icons::REFRESH, "Refresh").working(reading).probe("pullsRefresh").on_click(act(&store, PullAction::Refresh)))
-        .tool(create_button(&store, &ahead));
+    let header = page_header(Page::Pulls).tool(kit::icon_button("pulls-refresh", icons::REFRESH, "Refresh").working(reading).probe("pullsRefresh").on_click(act(&store, PullAction::Refresh)));
     let error = s.errors.get(&PullSpot::List).map(|text| {
         let again = kit::button("pulls-again", "Try again").raised().working(reading).probe("pullsAgain").on_click(act(&store, PullAction::Refresh));
         kit::banner(Tone::Bad, text.clone()).title("The pull requests could not be read").action(again)
@@ -67,7 +79,8 @@ pub(super) fn page(view: &Entity<PullsView>, state: &AppState, cx: &App) -> Fram
     let create = s.errors.get(&PullSpot::Create).filter(|_| s.create.is_none()).map(|text| kit::banner(Tone::Bad, text.clone()));
     let steps = w.tickets.iter().filter_map(|ticket| step_banner(&store, w, &ticket.id));
     let body = div().flex().flex_col().gap(px(16.)).children(error).children(create).children(steps);
-    let shown = s.shown();
+    let shown = in_order(s.shown());
+    let wide = window.viewport_size().width >= px(1100.);
     if s.list.is_empty() && ahead.is_empty() {
         return Frame::new(header, body.child(nothing(&store, reading && s.read_at.is_none(), state)));
     }
@@ -88,63 +101,46 @@ pub(super) fn page(view: &Entity<PullsView>, state: &AppState, cx: &App) -> Fram
         .child(div().flex().items_center().gap(px(16.)).child(chips.flex_1()).children(read.map(|text| kit::small(text).flex_none())))
         .child(match shown.is_empty() {
             true => none_of(&store, s.filter).into_any_element(),
-            false => div().flex().flex_col().gap(px(8.)).children(shown.into_iter().map(|row| post(&store, row))).into_any_element(),
+            false => div().flex().flex_col().gap(px(8.)).children(shown.into_iter().map(|row| post(&store, row, wide))).into_any_element(),
         })
         .when(s.more, |d| d.child(kit::help("Only the newest repositories were read. Close sessions you do not need any more to see the older ones.")))
         .when(s.filter == PullFilter::All && !ahead.is_empty(), |d| d.child(work_ahead(&store, w, ahead)));
     Frame::new(header, body)
 }
 
-/// Which ticket: directly when there is one, from a menu when there are more.
-fn create_button(store: &Entity<Store>, ahead: &[Ahead]) -> kit::Button {
-    let button = kit::button("pulls-create", "Create pull request").primary().probe("pullsCreate");
-    match ahead {
-        [] => button.blocked(Some("No ticket has work that waits for a pull request. Start the work in Code first.")),
-        [one] => button.on_click(act(store, PullAction::OpenCreate(one.ticket.id.clone()))),
-        more => {
-            let tickets: Vec<(String, u64, String)> = more.iter().map(|a| (a.ticket.id.clone(), a.ticket.number, one_line(&a.ticket.title))).collect();
-            let store = store.clone();
-            button.menu(move |_, _| {
-                let row = |(id, number, title): &(String, u64, String)| {
-                    let (store, id) = (store.clone(), id.clone());
-                    menu_row(format!("#{number} {title}")).probe(format!("pullsCreate{number}")).on_pick(move |_, cx| send(&store, PullAction::OpenCreate(id.clone()), cx)).into()
-                };
-                std::iter::once(MenuEntry::Heading("For which ticket?".into())).chain(tickets.iter().map(row)).collect()
-            })
-        }
-    }
-}
-
-/// One pull request, as a post of a forum.
-fn post(store: &Entity<Store>, row: &PullRow) -> impl IntoElement + use<> {
-    let words = [Some(format!("#{}", row.pull.number)), Some(format!("Ticket #{}", row.ticket_number)), row.opened_at.map(age)];
+/// One pull request, as a post of a forum: what it is at the left, how it stands at the right.
+fn post(store: &Entity<Store>, row: &PullRow, wide: bool) -> impl IntoElement + use<> {
+    let words = [Some(format!("{} #{}", row.name, row.pull.number)), Some(format!("Ticket #{}", row.ticket_number)), row.opened_at.map(age)];
+    // The branch goes first when there is little room.
+    let branch = Some(row.branch.clone()).filter(|branch| wide && !branch.is_empty()).map(|branch| format!("  ·  {branch}"));
     let open = PullAction::Open { repository: row.pull.repository.clone(), number: row.pull.number };
+    let title = div().cut().type_heading().text_color(t::strong()).child(one_line(&row.title));
+    // One text, so that it ends in dots wherever there is no more room.
+    let about = div().cut().type_label().text_color(t::help()).child(words.into_iter().flatten().collect::<Vec<_>>().join("  ·  ") + &branch.unwrap_or_default());
+    let (people, checks, state) = (row.review.map(people_tag), row.checks.as_ref().map(|checks| checks_tag(checks, false)), state_tag(&row.pull));
+    let line = |gap: f32| div().flex().items_center().gap(px(gap));
+    let lines = || div().flex_1().min_w_0().flex().flex_col().gap(px(2.));
+    let says = if wide {
+        // In columns, so that they can be compared down the list.
+        let column = |width: f32, el: Option<Div>| div().flex_none().w(px(width)).flex().children(el);
+        line(16.).child(lines().child(title).child(about)).child(line(8.).flex_none().child(column(136., people)).child(column(132., checks)).child(column(72., Some(state)).justify_end()))
+    } else {
+        // Beside both lines they would leave the title too little.
+        let end = line(8.).flex_none().children(people).children(checks);
+        line(0.).child(lines().child(line(12.).child(title.flex_1()).child(state.flex_none())).child(line(12.).child(about.flex_1()).child(end)))
+    };
     kit::post(SharedString::from(format!("pull-{}-{}", row.pull.repository, row.pull.number)))
+        .low()
         .probe(format!("pull-{}-{}", row.name, row.pull.number))
         .on_click(act(store, open))
-        .child(kit::avatar(row.name.clone(), 40.))
+        .child(kit::avatar(row.name.clone(), 40.).waits(waits(row), t::panel()))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(div().cut().type_heading().text_color(t::strong()).child(one_line(&row.title)))
-                .child(
-                    div()
-                        .mt(px(2.))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .type_label()
-                        .text_color(t::help())
-                        // A long name gives way: the numbers and the age are always there.
-                        .child(div().flex_none().max_w(px(260.)).cut().child(row.name.clone()))
-                        .child(div().flex_none().child(words.into_iter().flatten().collect::<Vec<_>>().join("  ·  ")))
-                        .child(div().flex_none().mx(px(4.)).text_color(t::muted()).child("·"))
-                        .child(div().flex_1().cut().text_color(t::muted()).child(row.branch.clone())),
-                )
-                .child(div().mt(px(10.)).flex().flex_wrap().gap(px(6.)).child(state_tag(&row.pull)).children(row.checks.as_ref().map(checks_tag)).children(row.review.map(people_tag)))
+                .child(says)
                 .children(row.problem.clone().map(|text| {
                     div().mt(px(8.)).flex().gap(px(6.)).type_label().text_color(t::red_text()).child(kit::icon(icons::ERROR, 16.).flex_none().mt(px(1.))).child(div().min_w_0().child(text))
                 })),
@@ -170,18 +166,22 @@ fn work_ahead(store: &Entity<Store>, w: &WorkbenchState, ahead: Vec<Ahead>) -> i
                 })
             }
         };
-        let create = kit::button(SharedString::from(format!("create-{}", ticket.id)), "Create pull request").raised().probe(format!("pullsCreateFor{number}")).on_click(act(store, PullAction::OpenCreate(ticket.id.clone())));
-        kit::card().flex().items_center().gap(px(16.)).bg(t::panel()).child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(div().cut().type_heading().text_color(t::strong()).child(format!("#{number}  {}", one_line(&ticket.title))))
-                .child(kit::help(notes)),
-        )
-        .child(div().flex_none().flex().gap(px(8.)).child(changes).child(create))
+        let create = kit::button(SharedString::from(format!("create-{}", ticket.id)), "Create pull request").primary().probe(format!("pullsCreateFor{number}")).on_click(act(store, PullAction::OpenCreate(ticket.id.clone())));
+        let picture = repositories.first().cloned().unwrap_or_default();
+        kit::post(SharedString::from(format!("ahead-{}", ticket.id)))
+            .low()
+            .child(kit::avatar(picture, 40.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().cut().type_heading().text_color(t::strong()).child(one_line(&ticket.title)))
+                    .child(div().cut().type_label().text_color(t::help()).child(format!("Ticket #{number}  ·  {notes}"))),
+            )
+            .child(div().flex_none().flex().gap(px(8.)).child(changes).child(create))
     });
     div().mt(px(8.)).flex().flex_col().gap(px(8.)).child(kit::section_title("Work without a pull request")).children(rows)
 }
@@ -209,6 +209,19 @@ fn none_of(store: &Entity<Store>, filter: PullFilter) -> Div {
 mod tests {
     use super::*;
     use core::prelude::v1::test;
+
+    #[test]
+    fn what_waits_for_somebody_stands_first_and_is_what_the_sidebar_counts() {
+        let s = crate::shots::shot("S42").0.workbench.pulls;
+        let rows = in_order(s.shown());
+        assert_eq!(rows.iter().map(|row| row.pull.number).collect::<Vec<_>>(), [211, 58, 214, 206, 341]);
+        assert_eq!(rows.iter().take_while(|row| waits(row)).count(), super::super::waiting(&s));
+        assert!(!rows.iter().skip(super::super::waiting(&s)).any(|row| waits(row)));
+        // The newest first, also where the time is not known.
+        let mut two = [rows[1].clone(), rows[1].clone()];
+        (two[0].opened_at, two[1].pull.number) = (None, 1);
+        assert_eq!(in_order(two.iter().collect()).iter().map(|row| row.pull.number).collect::<Vec<_>>(), [1, 58]);
+    }
 
     #[test]
     fn work_without_a_pull_request_names_its_repositories_once() {

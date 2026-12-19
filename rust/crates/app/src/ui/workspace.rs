@@ -270,7 +270,7 @@ impl WorkspaceView {
             Page::Context => pages::context(self, state, window, cx),
             Page::Modes => pages::modes(self, state, window, cx),
             Page::Board => board::board(self, state, window, cx),
-            Page::Projects => projects::projects(self, state, cx),
+            Page::Projects => projects::projects(self, state, window, cx),
             Page::Code => code::page(self, state, window, cx),
             Page::Pulls => crate::ui::pulls::page(self, state, window, cx),
         }
@@ -312,6 +312,7 @@ impl Render for WorkspaceView {
         };
         shown
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(|view, event, _, cx| crate::ui::pulls::key_down(view, event, cx)))
             .child(kit::layers())
             // After everything, dialogs with their fields too: the overlay gets its colours back.
             .child(deferred(canvas(|_, _, _| {}, |_, _, _, cx| t::return_fields(cx)).absolute().size_0()).with_priority(3))

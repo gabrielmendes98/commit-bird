@@ -226,6 +226,9 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
                 let opened = cx.windows().into_iter().next();
                 let _ = opened.map(|window| window.update(cx, |_, window, cx| view.update(cx, |v, cx| ui::board::open_ticket(v, ticket, window, cx))));
             }
+            if args.id == "S20P" {
+                view.update(cx, |v, _| v.board.show_people());
+            }
             if let Some((id, title, notes, transcript)) = shots::open_meeting_for(&args.id) {
                 let event = StoreEvent::MeetingOpened { id: id.into(), title: title.into(), notes: notes.into(), transcript: transcript.into() };
                 events.update(cx, |_, cx| cx.emit(event));

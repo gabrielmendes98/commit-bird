@@ -120,6 +120,11 @@ pub fn check_edge() -> Rgba { at(0x97979f, 0.44) }
 pub fn mention() -> Rgba { at(0x5865f2, 0.24) }
 pub fn code() -> Rgba { at(0x5865f2, 0.08) }
 pub fn code_border() -> Rgba { rgb(0x373845) }
+/// The parts of a line of code. None is red or green: those say what a diff removed and added.
+pub fn code_comment() -> Rgba { rgb(0x9b9ca4) }
+pub fn code_string() -> Rgba { rgb(0x9ecbff) }
+pub fn code_number() -> Rgba { rgb(0xf0b673) }
+pub fn code_keyword() -> Rgba { rgb(0xc3a6ff) }
 /// The close button of the window under the pointer (Windows' own red).
 pub fn close_hover() -> Rgba { rgb(0xc42b1c) }
 
