@@ -969,20 +969,21 @@ def main():
         idle = lambda s: not s["busy"] and not s["session"] and not s["workbenchWorking"]
 
         def hold_meeting(words):
-            """A meeting with these words, from Listen to End."""
-            cmd("capture")
-            wait(lambda s: s["listening"], 8)
-            cmd("hear " + words)
-            wait(lambda s: words.strip()[:30] in s["transcript"], 4)
+            """A meeting with these words, until it is saved and has its notes. Tickets start right after them."""
             count = len(state()["meetings"])
-            cmd("end")
-            return wait(lambda s: not s["session"] and len(s["meetings"]) == count + 1, 12)
+            cmd("hold-meeting " + words)
+            return wait(lambda s: len(s["meetings"]) == count + 1 and s["meetings"][0]["hasNotes"], 20)
+        # The app was started again without a project: then there is nothing to ask.
+        cmd("page meeting")
+        wait(lambda s: s["page"] == "Meeting", 4)
+        check("without a project the Meeting page asks nothing about tickets", not state()["projects"] and "autoTickets" not in probes(), state()["projects"])
+        cmd("add-project Checkout")
+        wait(lambda s: s["projects"], 4)
         cmd("page meeting")
         s = wait(lambda s: "autoTickets" in s["probes"], 4)
         check("the Meeting page asks where tickets go, and nothing is chosen", s["autoTickets"] is None and "autoTickets" in s["probes"], s["autoTickets"])
         before = len(state()["tickets"])
         hold_meeting(said)
-        time.sleep(6)
         s = wait(idle, 20)
         check("without a choice a meeting makes no tickets", len(s["tickets"]) == before and not s["workbenchWorking"], len(s["tickets"]))
         cmd("newchat")
@@ -1004,7 +1005,6 @@ def main():
         cmd("focus")
         wait(lambda s: s["focusActive"], 4)
         hold_meeting(said)
-        time.sleep(6)
         s = state()
         check("during Meeting focus nothing starts", s["focusActive"] and not s["workbenchWorking"] and len(s["tickets"]) == before, (s["workbenchWorking"], len(s["tickets"])))
         cmd("leave-focus")
@@ -1012,7 +1012,6 @@ def main():
         check("... and it happens when that ends", len(s["tickets"]) == before + 3 and not s["focusActive"], len(s["tickets"]))
         before = len(s["tickets"])
         hold_meeting("Just a few words.")
-        time.sleep(6)
         check("a few words make no tickets", len(wait(idle, 20)["tickets"]) == before, len(state()["tickets"]))
         # ---- a transcript from another program
         before = len(state()["tickets"])

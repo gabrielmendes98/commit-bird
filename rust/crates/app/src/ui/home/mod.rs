@@ -13,6 +13,7 @@ use crate::ui::workspace::WorkspaceView;
 use crate::ui::{fields, kit};
 
 mod after;
+mod agent;
 mod card;
 mod chat;
 mod context;
@@ -31,6 +32,7 @@ pub use meetings::{ask_history, history, history_failed, history_opened, meeting
 pub use modes::{apply_mode_import, modes, open_mode_editor, open_selected_mode, save_mode};
 use said::Said;
 pub use tickets::follow_projects;
+pub use agent::dialog as agent_dialog;
 pub use transcript::transcript;
 
 pub struct PageState {
@@ -46,6 +48,8 @@ pub struct PageState {
     pub said: Said,
     /// Where new tickets of the open meeting go.
     pub tickets_project: fields::SelectBox,
+    /// The dialog that sends an agent to a meeting.
+    pub agent: agent::AgentFields,
     /// Title and notes as they are saved.
     pub meeting_saved: (String, String),
     /// The notes are in their field, not shown as text.
@@ -97,6 +101,7 @@ impl PageState {
             meeting_transcript: String::new(),
             said: Said::default(),
             tickets_project: fields::new_select(vec![], "", window, cx),
+            agent: agent::AgentFields::new(window, cx),
             meeting_saved: Default::default(),
             notes_open: false,
             history_answer: None,

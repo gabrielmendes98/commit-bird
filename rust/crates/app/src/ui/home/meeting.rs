@@ -146,6 +146,9 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
         if let Some(after) = super::after::tool(view, state).filter(|_| messages || super::layout::split(state)) {
             header = header.tool(after);
         }
+        if let Some(agent) = super::agent::tool(state, cx).filter(|_| messages || super::layout::split(state)) {
+            header = header.tool(agent);
+        }
     }
     let header = header.tool(edit_mode).tool(new_chat_button(state, cx));
 
@@ -157,9 +160,9 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     } else if messages {
         chat.clone().into_any_element()
     } else {
-        super::middle(start(view, state, !ask_first)).into_any_element()
+        super::middle(start(view, state, !ask_first).children(super::agent::start(state, cx))).into_any_element()
     };
-    let body = super::fill(view, state, window).children(top).child(div().flex_1().min_h_0().relative().child(content).child(probe("conversation")));
+    let body = super::fill(view, state, window).children(top).children(super::agent::line(view, state)).child(div().flex_1().min_h_0().relative().child(content).child(probe("conversation")));
     let input = composer(view, state, ask_first, wide, cx);
     let foot = if messages && state.session_open() && !waits(state) && !state.busy && !view.page_state.written {
         let mut prompts = div().flex().flex_wrap().gap(px(6.)).mb(px(8.));

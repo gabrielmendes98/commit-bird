@@ -868,6 +868,16 @@ impl Store {
         }
     }
 
+    /// For the off-screen checks: a meeting where this was said, without opening a sound device.
+    pub(crate) fn hold_meeting(&mut self, words: &str, cx: &mut Context<Self>) {
+        if self.services.is_some() && !self.state.session_open() && !self.state.busy {
+            self.begin_session();
+            self.state.transcript = words.to_string();
+            self.archive_session(cx);
+            cx.notify();
+        }
+    }
+
     /// The last step of the app, also when Windows shuts down: the open meeting first, then the
     /// terminals with everything that runs in them.
     pub fn end_on_quit(&mut self) {

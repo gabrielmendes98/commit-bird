@@ -61,6 +61,7 @@ async fn start() -> String {
     start_with(MockConfig {
         delay: Duration::ZERO,
         access_log: false,
+        ..MockConfig::default()
     })
     .await
 }
@@ -906,6 +907,7 @@ async fn delay_spaces_out_the_chunks() {
     let base = start_with(MockConfig {
         delay: Duration::from_millis(10),
         access_log: false,
+        ..MockConfig::default()
     })
     .await;
     let body = chat_body("Answer", Some("Is it ready"), 0, true);

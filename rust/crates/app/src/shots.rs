@@ -263,6 +263,32 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.conversation = vec![Turn { question: "What should I say about the release?".into(), answer: REPLY.into() }];
             ShotWindow::Workspace
         }
+        // An agent in a remote meeting: its line, what it hears, its end, and the dialog that sends it.
+        "AGENT" | "AGENT-HEARD" | "AGENT-END" | "AGENT-LEFT" | "AGENT-FORM" | "AGENT-KEY" => {
+            use crate::agents::{AgentForm, AgentView};
+            use copilot_ai::meeting_agent::AgentStatus;
+            s = shot("AFTER").0;
+            let agent = &mut s.workbench.agent;
+            agent.keys = if id == "AGENT-KEY" { vec![] } else { vec![Default::default()] };
+            let said = [
+                ("Priya Shah", "Good morning. The login page is broken since the release of Monday. I will repair it before Friday."),
+                ("Bob Lima", "Thank you. We also need a page for refunds, support answers these mails by hand every day."),
+                ("Ana", "I can talk to support about what they need on that page."),
+            ];
+            match id {
+                "AGENT" => agent.run = Some(AgentView::example(AgentStatus::Waiting, &[])),
+                "AGENT-HEARD" => agent.run = Some(AgentView::example(AgentStatus::InMeeting, &said)),
+                "AGENT-END" => {
+                    let mut run = AgentView::example(AgentStatus::Refused("Nobody let the agent in.".into()), &[]);
+                    run.over = true;
+                    agent.run = Some(run);
+                }
+                "AGENT-LEFT" => agent.left = std::sync::Arc::new(vec![copilot_core::workbench::agent_runs::AgentRun { id: "x".into(), service: Default::default(), started_at: 0, meeting_id: None }]),
+                _ => agent.form = Some(AgentForm::default()),
+            }
+            s.page = if id == "AGENT-HEARD" { Page::Transcript } else { Page::Meeting };
+            ShotWindow::Workspace
+        }
         // P and a number: a page of the shot list that has no other state here.
         "P02" => {
             s = shot("S02").0;

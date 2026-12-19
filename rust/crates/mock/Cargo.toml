@@ -26,8 +26,15 @@ tokio = { workspace = true, features = ["signal"] }
 serde.workspace = true
 serde_json.workspace = true
 futures-util.workspace = true
+# The live connection of the agent service: axum's own WebSocket support would bring a new crate.
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+base64.workspace = true
+sha1_smol = "1"
 
+# The app's own crates belong here only: the fakes are started many times and have to be small.
 [dev-dependencies]
+copilot-ai.workspace = true
 # Declared directly (not inherited) so the tests do not pull in a TLS stack.
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "multipart"] }
 copilot-platform.workspace = true

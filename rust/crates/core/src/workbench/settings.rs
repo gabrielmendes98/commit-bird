@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::read_text_file;
+use super::agent_runs::AgentService;
+use super::meetings::single_line;
 use crate::history::write_private_json;
 use crate::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
 use crate::text::{js_len, js_trim};
@@ -75,6 +77,64 @@ pub struct WorkbenchSettings {
     /// (`personal` or an id). No entry means no automatic tickets.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub auto_tickets: BTreeMap<String, String>,
+    /// Who sends agents to remote meetings. `None` in a form keeps the stored ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentSettings>,
+}
+
+/// "Meeting agent". The key is not here (`keys.rs`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentSettings {
+    pub service: AgentService,
+    /// Another address than that of the service, for a copy that a team runs itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The name in the meeting, when it is not the usual one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// What turns speech into text at Skribby.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Recording and transcript stay at the service after the meeting was saved here.
+    pub keep_at_service: bool,
+}
+
+/// The model that Skribby's documents show. Its words come when the meeting is over.
+pub const AGENT_MODEL: &str = "groq/whisper-large-v3-turbo";
+
+impl AgentSettings {
+    pub fn address(&self) -> &str {
+        self.address.as_deref().unwrap_or(self.service.address())
+    }
+
+    pub fn model(&self) -> &str {
+        self.model.as_deref().unwrap_or(AGENT_MODEL)
+    }
+
+    fn checked(&self) -> Result<Self, String> {
+        let text = |value: &Option<String>| value.as_deref().map(single_line).filter(|v| !v.is_empty());
+        let address = text(&self.address).map(|a| a.trim_end_matches('/').to_string()).filter(|a| a != self.service.address());
+        if address.as_deref().is_some_and(|a| !service_address(a)) {
+            return Err("The address of the agent service has to begin with https://, or be on this PC.".into());
+        }
+        let model = text(&self.model).filter(|m| m != AGENT_MODEL);
+        if model.as_deref().is_some_and(|m| m.len() > 100 || !m.contains('/') || !m.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))) {
+            return Err("The speech model of the agent looks like provider/model.".into());
+        }
+        let name = text(&self.name).map(|n| n.chars().take(AGENT_NAME_MAX).collect());
+        Ok(Self { service: self.service, address, name, model, keep_at_service: self.keep_at_service })
+    }
+}
+
+/// Teams shows 50 characters of a name, the others more.
+pub const AGENT_NAME_MAX: usize = 50;
+
+/// An address that a key may be sent to: encrypted, or this PC. Nothing else is in it.
+pub fn service_address(address: &str) -> bool {
+    let plain = !address.contains(['@', '?', '#', '\\', ' ']) && address.len() <= 300;
+    let here = ["http://127.0.0.1", "http://localhost", "http://[::1]"].iter().filter_map(|h| address.strip_prefix(h)).any(|rest| rest.is_empty() || rest.starts_with([':', '/']));
+    plain && (here || address.strip_prefix("https://").is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '[')))
 }
 
 impl Default for WorkbenchSettings {
@@ -90,6 +150,7 @@ impl Default for WorkbenchSettings {
             code_cli: None,
             review_cli: None,
             auto_tickets: BTreeMap::new(),
+            agent: None,
         }
     }
 }
@@ -300,6 +361,7 @@ impl WorkbenchSettings {
             code_cli: checked_cli(&self.code_cli)?,
             review_cli: checked_cli(&self.review_cli)?,
             auto_tickets: known_auto_tickets(&self.auto_tickets),
+            agent: self.agent.as_ref().map(AgentSettings::checked).transpose()?.filter(|a| *a != AgentSettings::default()),
         })
     }
 
@@ -328,6 +390,25 @@ impl WorkbenchSettings {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn the_agent_sends_its_key_only_to_a_safe_address() {
+        for good in ["https://api.example.com/v1", "http://127.0.0.1:8787", "http://localhost/x"] {
+            assert!(service_address(good), "{good}");
+        }
+        for bad in ["http://api.example.com", "http://127.0.0.1.evil.com", "http://localhost@evil.com", "https://user:x@a.com", "https://", "ftp://a", "https://a.com/?k=1", "file:///c"] {
+            assert!(!service_address(bad), "{bad}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let agent = AgentSettings { address: Some(" https://platform.skribby.io/api/v1/ ".into()), name: Some("Notes\nfor ".to_string() + &"x".repeat(80)), model: Some("soniox/stt-rt-v6".into()), ..Default::default() };
+        let settings = WorkbenchSettings { agent: Some(agent.clone()), ..Default::default() };
+        let saved = settings.save(dir.path(), &Env::new()).unwrap().agent.unwrap();
+        assert_eq!((saved.address.as_deref(), saved.model()), (None, "soniox/stt-rt-v6"));
+        assert!(saved.name.as_deref().is_some_and(|n| n.starts_with("Notes for xx") && n.chars().count() == AGENT_NAME_MAX));
+        for wrong in [AgentSettings { address: Some("http://a.com".into()), ..agent.clone() }, AgentSettings { model: Some("no model".into()), ..agent }] {
+            assert!(WorkbenchSettings { agent: Some(wrong), ..Default::default() }.save(dir.path(), &Env::new()).is_err());
+        }
+    }
 
     #[test]
     fn automatic_tickets_are_off_in_old_files_and_broken_entries_are_dropped() {

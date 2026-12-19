@@ -15,7 +15,9 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
     let chat = &view.page_state.heard;
     let empty = chat.read(cx).is_empty();
     let words = if empty {
-        let sentence = if state.live {
+        let sentence = if state.workbench.agent.active().is_some() {
+            "What the agent hears appears here. With most speech models that is when the meeting is over."
+        } else if state.live {
             "Start listening from Meeting. Recognized speech will appear here and stay until the next meeting starts."
         } else {
             "Cloud transcripts appear when you pause or stop recording."
@@ -24,17 +26,20 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
     } else {
         chat.clone().into_any_element()
     };
-    let copy = kit::icon_button("copy-transcript", icons::COPY, "Copy transcript").disabled(empty).probe("copyTranscript").on_click(view.act(Action::CopyTranscript));
+    let agent = state.agent_heard();
+    let what = agent.map_or(Action::CopyTranscript, |run| Action::CopyText(run.transcript.clone()));
+    let copy = kit::icon_button("copy-transcript", icons::COPY, "Copy transcript").disabled(empty).probe("copyTranscript").on_click(view.act(what));
     let (sign, ink, line) = match (state.listening, state.live) {
         (true, true) => (icons::AUDIO, t::green_text(), "Listening. New words appear here."),
         (true, false) => (icons::RECORD, t::green_text(), "Recording. The words appear when you pause or stop."),
         _ if state.session_open() => (icons::PAUSE, t::yellow(), "Listening is paused."),
+        _ if agent.is_some_and(|run| !run.over) => (icons::AGENT, t::help(), "These are the words the agent hears."),
         _ => (icons::LISTEN, t::muted(), "Listening starts on the Meeting page."),
     };
     let bar = kit::composer()
         .child(kit::icon(sign, 16.).flex_none().text_color(ink))
         .child(div().flex_1().min_w_0().child(kit::help(line)))
         .when(!state.session_open(), |d| d.child(kit::button("open-meeting", "Open Meeting").icon(icons::MEETING).probe("openMeeting").on_click(view.act(Action::OpenPage(Page::Meeting)))));
-    let body = super::fill(view, state, window).child(div().flex_1().min_h_0().relative().child(words).child(probe("transcript")));
+    let body = super::fill(view, state, window).children(super::agent::line(view, state)).child(div().flex_1().min_h_0().relative().child(words).child(probe("transcript")));
     Frame::new(page_header(Page::Transcript).tool(copy), body).foot(Some(super::foot(view, bar, cx)))
 }

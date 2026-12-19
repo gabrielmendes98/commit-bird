@@ -25,6 +25,9 @@ use tokio_util::sync::CancellationToken;
 pub use code::{CodeAction, CodeState};
 pub use pulls::{PullAction, PullsState};
 pub use shared::SharedState;
+use copilot_core::workbench::keys::Secret;
+
+use crate::agents::{AgentAction, AgentState, AgentWork};
 use crate::controller::{Action, Store, StoreEvent};
 use crate::github::{self, GithubState, RepoRow, Work};
 use crate::model::{AppState, Page};
@@ -138,6 +141,10 @@ pub enum WorkbenchAction {
     Code(CodeAction),
     /// The Pull requests page: drafts, their state and reviews.
     Pull(PullAction),
+    /// The agent in a remote meeting.
+    Agent(AgentAction),
+    /// Stores a key of the workbench in the Credential Manager.
+    SaveKey { key: &'static str, value: Secret },
 }
 
 /// The action of a registered shortcut that is not one of `SHORTCUT_KEYS`.
@@ -209,6 +216,7 @@ pub struct WorkbenchState {
     pub people: PeopleState,
     pub code: CodeState,
     pub pulls: PullsState,
+    pub agent: AgentState,
     /// Repository id to "its folder is on this PC"; missing while that is being checked.
     pub ready: Arc<BTreeMap<String, bool>>,
     pub filter: Filter,
@@ -478,6 +486,8 @@ pub struct WorkbenchServices {
     /// Where the words of a meeting came from, and the names in it.
     extras: MeetingExtrasStore,
     settings: WorkbenchSettings,
+    /// The agent in a remote meeting (`agents.rs`).
+    pub(crate) agent: AgentWork,
     /// Meetings that wait for their tickets (`auto.rs`).
     auto: std::collections::VecDeque<auto::AutoTickets>,
     /// The GitHub CLI; `None` switches GitHub off. Set by `Store::start_workbench`.
@@ -531,6 +541,8 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(e),
         }
+        let (agent, problem) = AgentWork::new(dir.clone());
+        problems.extend(problem);
         let mut extras = MeetingExtrasStore::new(dir.clone());
         match extras.load() {
             Ok(report) if !report.skipped.is_empty() => problems.push("Some names of meeting speakers could not be read and stayed where they were.".into()),
@@ -562,11 +574,16 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(format!("The reviews could not be read. {e}")),
         }
-        Self { runtime: Some(runtime), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, extras, settings, auto: Default::default(), gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
+        Self { runtime: Some(runtime), agent, dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, extras, settings, auto: Default::default(), gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
     }
 
-    fn runtime(&self) -> &tokio::runtime::Runtime {
+    pub(crate) fn runtime(&self) -> &tokio::runtime::Runtime {
         self.runtime.as_ref().expect("workbench runtime")
+    }
+
+    /// A run with a data folder of its own, as the tests have it.
+    pub(crate) fn isolated(&self) -> bool {
+        self.code.isolated
     }
 
     /// Copies the stores into the state the pages render.
@@ -584,6 +601,7 @@ impl WorkbenchServices {
         state.all_projects = Arc::new(projects);
         state.workspaces = Arc::new(self.workspaces.list());
         state.meeting_extras = Arc::new(self.extras.entries().clone());
+        self.agent.publish(state);
         state.meeting_workspaces = Arc::new(self.meeting_workspaces.entries().map(|(m, w)| (m.to_string(), w.to_string())).collect());
         if state.active_workspace != active {
             state.filter = Filter::All;
@@ -908,6 +926,7 @@ fn with_stored(mut form: WorkbenchSettings, stored: &WorkbenchSettings) -> Workb
     // The layout is edited directly in Meeting, never by a settings form.
     form.meeting_layout = stored.meeting_layout;
     form.auto_tickets = stored.auto_tickets.clone();
+    form.agent = form.agent.or_else(|| stored.agent.clone());
     form.appearance = form.appearance.or(stored.appearance);
     form.sessions_folder = form.sessions_folder.or_else(|| stored.sessions_folder.clone());
     form.shell = form.shell.or_else(|| stored.shell.clone());
@@ -993,6 +1012,7 @@ impl Store {
         workbench.code.find = code::terminals::find_programs;
         workbench.publish(&mut self.state.workbench);
         self.workbench = Some(workbench);
+        self.load_workbench_keys();
     }
 
     /// Says what went wrong at startup, once.
@@ -1029,6 +1049,8 @@ impl Store {
             action if action.is_people() => self.people_action(action, cx),
             WorkbenchAction::Code(action) => self.code_action(action, cx),
             WorkbenchAction::Pull(action) => self.pull_action(action, cx),
+            WorkbenchAction::Agent(action) => self.agent_action(action, cx),
+            WorkbenchAction::SaveKey { key, value } => self.save_workbench_key(key, &value, cx),
             WorkbenchAction::GhConnect => self.gh_connect(cx),
             WorkbenchAction::OpenAddWorkspace { account } => self.gh_open_add(account, cx),
             WorkbenchAction::CloseAddWorkspace => {

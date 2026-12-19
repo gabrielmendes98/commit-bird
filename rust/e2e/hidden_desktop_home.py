@@ -213,11 +213,13 @@ def main():
     def tab_to(name, most=60):
         """Whether Tab reaches it. Places inside the conversation are only known from a frame that drew
         it, and it is kept while nothing in it changes: another size of the window draws all of it."""
-        for n in range(most):
+        for _ in range(most):
             key(0x09)
             s = state()
             if "focusRing" not in s["probes"]:
-                resize(1281 - n % 2, 800)
+                # Both, because the size it already has draws nothing.
+                resize(1281, 800)
+                resize(1280, 800)
                 s = state()
             if ring_on(s, name):
                 return True

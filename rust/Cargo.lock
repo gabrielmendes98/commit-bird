@@ -1171,9 +1171,11 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha1_smol",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "uuid",
 ]
 
 [[package]]
@@ -1198,12 +1200,17 @@ name = "copilot-mock"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
+ "copilot-ai",
  "copilot-core",
  "copilot-platform",
  "futures-util",
+ "hyper",
+ "hyper-util",
  "reqwest",
  "serde",
  "serde_json",
+ "sha1_smol",
  "tempfile",
  "tokio",
 ]

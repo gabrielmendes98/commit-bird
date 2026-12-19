@@ -262,7 +262,10 @@ impl WorkspaceView {
     fn frame(&mut self, state: &AppState, window: &mut Window, cx: &mut Context<Self>) -> Frame {
         let header = shell::page_header(state.page);
         match state.page {
-            Page::Meeting => pages::meeting(self, state, window, cx),
+            Page::Meeting => {
+                pages::agent_dialog(state, window, cx);
+                pages::meeting(self, state, window, cx)
+            }
             Page::Transcript => pages::transcript(self, state, window, cx),
             // It has the whole window: `settings_window`.
             Page::Settings => Frame::new(header, div()),

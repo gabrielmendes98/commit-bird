@@ -95,7 +95,7 @@ impl WorkbenchServices {
 }
 
 impl Store {
-    pub(super) fn set_auto_project(&mut self, project: Option<&str>, cx: &mut Context<Self>) {
+    pub(crate) fn set_auto_project(&mut self, project: Option<&str>, cx: &mut Context<Self>) {
         let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return };
         if let Err(e) = w.set_auto_project(&mut self.state.workbench, &s.env, project) {
             self.notify_user(e, true, cx);

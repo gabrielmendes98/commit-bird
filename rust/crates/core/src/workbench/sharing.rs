@@ -585,7 +585,8 @@ mod tests {
         assert!(readable.contains("**Suggested owner:** Priya ") && !readable.contains("@acme/all") && !readable.contains("<!--"), "{readable}");
         assert!(!marker.contains("Priya") && !marker.contains("wner"), "{marker}");
         // The marker is the same with and without it, so every version reads the issue.
-        let without = to_issue(&ticket(), &options()).unwrap().body;
+        t.suggested_owner = None;
+        let without = to_issue(&t, &options()).unwrap().body;
         assert_eq!(marker, &without[without.find(MARKER_START).unwrap()..]);
         assert!(!without.contains("uggested owner"));
     }

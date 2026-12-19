@@ -7,6 +7,9 @@ use std::time::Duration;
 use copilot_core::workbench::{TicketEdit, TicketStatus, WorkbenchSettings, WorkspaceKind};
 use gpui_kit::*;
 
+use copilot_core::workbench::keys::Secret;
+
+use crate::agents::AgentAction;
 use crate::controller::{Action, AskTarget, Store, StoreEvent};
 use crate::model::{AppState, Page};
 use crate::windows::AppWindows;
@@ -62,6 +65,11 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
         // hear <text>: what a speech provider would send for the part since the last pause, `\n` for a new line
         "hear" => {
             store.update(cx, |s, cx| s.heard(&arg.replace("\\n", "\n"), cx));
+            return;
+        }
+        // hold-meeting <words>: a whole meeting, from its beginning to its end, without any sound
+        "hold-meeting" => {
+            store.update(cx, |s, cx| s.hold_meeting(&arg, cx));
             return;
         }
         // import-transcript <path>: what a person would choose in the file dialog
@@ -219,6 +227,10 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
         },
         // auto-tickets <project name>, or nothing for none
         "auto-tickets" => WorkbenchAction::SetAutoTickets(if arg.is_empty() { None } else { Some(named(&arg)?) }),
+        // agent-send <link>: what the dialog sends, with the tick. agent-back, agent-fetch: its buttons
+        "agent-send" => WorkbenchAction::Agent(AgentAction::Send { link: Secret(arg), name: "Notes for Sam · Meeting Copilot".into(), project: w.auto_project().map(|p| p.id.clone()), consent: true }),
+        "agent-back" => WorkbenchAction::Agent(AgentAction::CallBack),
+        "agent-fetch" => WorkbenchAction::Agent(AgentAction::Fetch(w.agent.left.first()?.id.clone())),
         "cancel-tickets" => WorkbenchAction::CancelTickets,
         "approve-first-ticket" => WorkbenchAction::ApproveTicket(ticket()?),
         "move-first-ticket" => WorkbenchAction::MoveTicket { id: ticket()?, status: TicketStatus::ALL.into_iter().find(|s| s.label().eq_ignore_ascii_case(&arg))? },
@@ -639,6 +651,14 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "people": people_json(w),
         "pulls": crate::workbench::pulls::pulls_json(w),
         "workbenchWorking": w.working.is_some(),
+        "meetingAgent": {
+            "hasKey": w.has_agent_service_key(),
+            "service": w.agent_service().label(),
+            "sending": w.agent.sending,
+            "form": w.agent.form.as_ref().map(|f| serde_json::json!({ "problem": f.problem })),
+            "run": w.agent.run.as_ref().map(|r| serde_json::json!({ "place": r.place, "words": r.words(), "over": r.over, "trouble": r.trouble, "transcript": r.transcript, "speakers": r.speakers.iter().map(|s| s.name.clone()).collect::<Vec<_>>() })),
+            "left": w.agent.left.iter().map(|r| r.meeting_id.is_some()).collect::<Vec<_>>(),
+        },
         "autoTickets": w.auto_project().map(|p| p.name.clone()),
         "ticketWorkspaces": w.all_tickets.iter().map(|t| serde_json::json!({"number": t.number, "workspace": t.workspace})).collect::<Vec<_>>(),
         "heldMessages": w.held.iter().map(|m| m.text.clone()).collect::<Vec<_>>(),

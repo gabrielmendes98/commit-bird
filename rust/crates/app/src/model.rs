@@ -265,6 +265,11 @@ impl AppState {
         Some(format!("{:02}:{:02}", elapsed / 60, elapsed % 60))
     }
 
+    /// The run of an agent whose words stand on the Transcript page. What this PC hears goes first.
+    pub fn agent_heard(&self) -> Option<&crate::agents::AgentView> {
+        self.workbench.agent.run.as_ref().filter(|run| !self.session_open() && !run.transcript.is_empty())
+    }
+
     /// A session is open: listening, or paused.
     pub fn session_open(&self) -> bool {
         self.listening || self.session_started_at.is_some()

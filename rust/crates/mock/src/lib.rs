@@ -4,12 +4,14 @@
 //! - `POST /v1/chat/completions`: streamed (SSE) or plain Chat Completions with canned replies
 //! - `POST /v1/responses`: streamed Responses (the Ultrafast tier), same replies
 //! - `POST /v1/audio/transcriptions`, `POST /openai/v1/audio/transcriptions`: multipart WAV upload
+//! - `/skribby/...` and `/vexa/...`: the services that send an agent to a meeting (`agent.rs`)
 //! - `GET /health`
 //! - `GET /__requests` (last 50 API requests), `DELETE /__requests` (clear and rewind the script)
 //!
 //! API routes require `Authorization: Bearer <any key>` and honour the control headers
 //! `x-mock-status`, `x-mock-delay-ms`, and for chat `x-mock-finish` and `x-mock-refusal`.
 
+pub mod agent;
 pub mod chat;
 pub mod cli;
 pub mod error;
@@ -53,6 +55,8 @@ pub struct MockConfig {
     pub delay: Duration,
     /// Print one line per API request to stdout.
     pub access_log: bool,
+    /// How long a step of an agent's script takes.
+    pub agent_step: Duration,
 }
 
 impl Default for MockConfig {
@@ -60,20 +64,23 @@ impl Default for MockConfig {
         Self {
             delay: Duration::from_millis(DEFAULT_DELAY_MS),
             access_log: false,
+            agent_step: Duration::from_millis(agent::DEFAULT_STEP_MS),
         }
     }
 }
 
 impl MockConfig {
-    /// Reads `MOCK_DELAY_MS`, falling back to the default when unset or not a number.
+    /// Reads `MOCK_DELAY_MS` and `MOCK_AGENT_STEP_MS`, falling back to the default when unset or not a number.
     pub fn from_env() -> Self {
-        let delay = std::env::var("MOCK_DELAY_MS")
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .unwrap_or(DEFAULT_DELAY_MS);
+        let read = |name: &str, default: u64| {
+            let value = std::env::var(name).ok();
+            let ms = value.and_then(|v| v.trim().parse::<u64>().ok());
+            Duration::from_millis(ms.unwrap_or(default))
+        };
         Self {
-            delay: Duration::from_millis(delay),
+            delay: read("MOCK_DELAY_MS", DEFAULT_DELAY_MS),
             access_log: true,
+            agent_step: read("MOCK_AGENT_STEP_MS", agent::DEFAULT_STEP_MS),
         }
     }
 }
@@ -86,6 +93,7 @@ pub struct AppState {
     /// Next sentence of the meeting script to return.
     pub script_cursor: AtomicUsize,
     pub completion_ids: AtomicU64,
+    pub agents: agent::Agents,
 }
 
 impl AppState {
@@ -141,6 +149,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/openai/v1/audio/transcriptions",
             post(transcription::transcriptions),
         )
+        .merge(agent::router())
         .route("/health", get(health))
         .route("/__requests", get(list_requests).delete(clear_requests))
         .fallback(unknown_route)

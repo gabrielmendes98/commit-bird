@@ -59,7 +59,7 @@ fn title(path: &Path) -> String {
 }
 
 fn decode(bytes: &[u8]) -> Result<String, String> {
-    let wide = |order: fn([u8; 2]) -> u16| String::from_utf16(&bytes[2..].chunks_exact(2).map(|b| order([b[0], b[1]])).collect::<Vec<_>>()).ok();
+    let wide = |order: fn([u8; 2]) -> u16| String::from_utf16(&bytes[2..].as_chunks().0.iter().map(|b| order(*b)).collect::<Vec<_>>()).ok();
     let text = match bytes {
         [0xff, 0xfe, ..] => wide(u16::from_le_bytes),
         [0xfe, 0xff, ..] => wide(u16::from_be_bytes),
