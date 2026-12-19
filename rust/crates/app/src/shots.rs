@@ -643,6 +643,7 @@ fn shared_board(conflict: bool) -> crate::workbench::WorkbenchState {
                 1 => Some(remote(9, Some("alice"), now)),
                 2 => Some(remote(10, Some("bob"), now)),
                 3 if conflict => {
+                    t.updated_at = crate::workbench::now_ms() as i64 - 300_000;
                     let mut shared = remote(11, None, Synced { title: "Add an alert for charges".into(), ..now.clone() });
                     shared.theirs = Some(Synced { title: "Alert on duplicate charges within 5 minutes".into(), ..now });
                     Some(shared)

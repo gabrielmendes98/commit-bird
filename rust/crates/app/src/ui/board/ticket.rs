@@ -417,9 +417,8 @@ fn title(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Stateful<Div> {
 fn post(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Div {
     // A ticket that was made on GitHub by somebody else has no meeting here.
     let (picture, name, from) = match ticket.remote.as_ref().filter(|_| ticket.meeting_id.is_none()) {
-        Some(remote) => (icons::GITHUB, "GitHub", format!("Read from {}", remote.repository)),
-        None if ticket.meeting_title.is_empty() => (icons::AGENT, "Copilot", "Drafted from a meeting".to_string()),
-        None => (icons::AGENT, "Copilot", format!("Drafted from {}", one_line(&ticket.meeting_title))),
+        Some(_) => (icons::GITHUB, "GitHub", "Read from an issue".to_string()),
+        None => (icons::AGENT, "Copilot", "Drafted from a meeting".to_string()),
     };
     let from = match chrono::DateTime::from_timestamp_millis(ticket.created_at).filter(|_| ticket.created_at > 0) {
         Some(at) => format!("{from}, {}", at.with_timezone(&chrono::Local).format("%b %-d, %Y")),

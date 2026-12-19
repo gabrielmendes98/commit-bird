@@ -219,6 +219,23 @@ def main():
         x, y, w, h = state()["probes"][name]
         return x + w / 2, y + h / 2
 
+    def reveal_card(name):
+        """The wheel over the column of a card until all of it is in the visible part of the page."""
+        def in_view(s):
+            (_, y, _, h), (_, top, _, height) = s["probes"][name], s["probes"]["page"]
+            return y + h <= top + height
+        for _ in range(30):
+            s = state()
+            if in_view(s):
+                return True
+            x, _ = middle(name)
+            at = wt.POINT(int(x), int(s["probes"]["page"][1] + 200))
+            user32.PostMessageW(main_window(), 0x0200, 0, at.y << 16 | at.x)
+            user32.ClientToScreen(main_window(), ctypes.byref(at))
+            user32.PostMessageW(main_window(), 0x020A, ctypes.c_uint32((-120 & 0xFFFF) << 16).value, (at.y & 0xFFFF) << 16 | (at.x & 0xFFFF))
+            time.sleep(0.3)
+        return False
+
     def in_one_row(columns):
         """Four columns of one size with the same top, each to the right of the one before."""
         return len(columns) == 4 and len({tuple(c[1:]) for c in columns}) == 1 and all(a[0] + a[2] < b[0] for a, b in zip(columns, columns[1:]))
@@ -445,7 +462,16 @@ def main():
         do("edit 2|Mine again", lambda s: tickets(s)[2]["title"] == "Mine again")
         edit_issue(BOARD, 2, title="Theirs again")
         do("refresh-board", lambda s: tickets(s)[2]["conflict"], 15)
-        s = do("resolve 2 theirs", lambda s: not tickets(s)[2]["conflict"])
+        # This time by mouse, in the ticket.
+        wait(lambda s: "card2" in s["probes"], 4)
+        check("the wheel brings the card into view", reveal_card("card2"), state()["probes"].get("card2"))
+        click(*middle("card2"))
+        s = wait(lambda s: "conflictTheirs" in s["probes"], 4)
+        ok_if("the ticket shows both versions with a button for each", lambda s: {"conflictKeep", "conflictTheirs"} <= set(s["probes"]) and "ticketNext" not in s["probes"], s, sorted(s["probes"]))
+        click(*middle("conflictTheirs"))
+        s = wait(lambda s: not tickets(s)[2]["conflict"] and "conflictTheirs" not in s["probes"], 4)
+        click(*middle("ticketBack"))
+        wait(lambda s: not s["boardLayout"]["openTicket"], 4)
         ok_if("take theirs: GitHub's title, approval dropped", lambda s: tickets(s)[2]["title"] == "Theirs again" and not tickets(s)[2]["approved"], s)
 
         # ---- owner race: bob wins between alice's write and her re-read

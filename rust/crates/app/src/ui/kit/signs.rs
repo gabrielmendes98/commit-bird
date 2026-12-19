@@ -21,7 +21,7 @@ pub fn name_tag(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Stat
 
 /// The dot before one of several sentences, in line with 16 px text.
 pub fn bullet() -> Div {
-    div().flex_none().size(px(16.)).flex().items_center().justify_center().child(div().size(px(5.)).rounded_full().bg(t::help()))
+    div().flex_none().size(px(16.)).flex().items_center().justify_center().child(div().mt(px(3.)).size(px(5.)).rounded_full().bg(t::help()))
 }
 
 /// Words with some of them marked, by their places in the text. The mark is the one of a warning.
@@ -30,4 +30,9 @@ pub fn bullet() -> Div {
 pub fn marked(text: impl Into<SharedString>, marks: Vec<std::ops::Range<usize>>) -> StyledText {
     let style = HighlightStyle { background_color: Some(t::tag(t::yellow()).into()), color: Some(t::strong().into()), ..Default::default() };
     StyledText::new(text).with_highlights(marks.into_iter().map(move |place| (place, style)))
+}
+
+/// A tag that only informs, beside words that matter more: `kit::quiet_tag("Private")`
+pub fn quiet_tag(text: impl Into<SharedString>) -> Div {
+    tag_box(Tone::Plain).bg(t::hover()).text_color(t::help()).child(text.into())
 }

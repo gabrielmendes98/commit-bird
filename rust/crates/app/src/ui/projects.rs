@@ -243,7 +243,6 @@ pub fn projects(view: &mut WorkspaceView, state: &AppState, window: &mut Window,
         cards.push(
             kit::card()
                 .p_0()
-                .overflow_hidden()
                 .border_color(t::border())
                 .child(project_band(view, project, on, state, &entity, window, cx))
                 .children(body),
@@ -289,6 +288,9 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
         .relative()
         .min_h(px(72.))
         .px(px(16.))
+        // The card cuts nothing off at its round corners.
+        .rounded_t(t::RADIUS_8)
+        .when(!on, |d| d.rounded_b(t::RADIUS_8))
         .flex()
         .items_center()
         .gap(px(12.))
@@ -308,10 +310,16 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
         .child(
             div()
                 .flex_none()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(kit::icon_button(SharedString::from(format!("project-more-{}", project.id)), icons::MORE, "More").probe(format!("projectMore{}", project.name)).menu(menu)),
+                .flex()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(kit::icon_button(SharedString::from(format!("project-more-{}", project.id)), icons::MORE, "More").probe(format!("projectMore{}", project.name)).menu(menu)),
+                )
+                // As wide as a button, so that it stands over the ones in the rows below.
+                .child(div().size(t::BUTTON).flex().items_center().justify_center().child(kit::icon(if on { icons::DOWN } else { icons::RIGHT }, 20.).text_color(t::help()))),
         )
-        .child(kit::icon(if on { icons::DOWN } else { icons::RIGHT }, 20.).flex_none().text_color(t::help()))
         .when(ringed, |d| d.child(kit::ring(t::RADIUS_8, true)))
 }
 
@@ -324,16 +332,24 @@ fn ready_badge(ready: Option<bool>) -> Div {
     }
 }
 
-/// Where a repository is: its address on GitHub, and its folder here.
-fn repository_about(r: &Repository) -> String {
+/// Where a repository is: its address on GitHub, and its folder here. The tooltip has all of it.
+fn repository_about(r: &Repository) -> Stateful<Div> {
     let path = r.path.as_ref().map(|p| p.display().to_string());
-    [r.github.clone(), path].into_iter().flatten().collect::<Vec<_>>().join(", ")
+    let places: Vec<String> = [r.github.clone(), path].into_iter().flatten().collect();
+    let id = SharedString::from(format!("repo-about-{}", r.id));
+    let tip = places.iter().skip(1).fold(kit::Tip::new(places.first().cloned().unwrap_or_default()), |tip, folder| tip.line(folder.clone()));
+    let line = div().id(id.clone()).child(kit::small(places.join(", ")).cut());
+    if places.is_empty() { line } else { kit::with_tip(line, id, tip) }
 }
 
 fn repository_row(project: &Project, r: &Repository, ready: Option<bool>, store: &Entity<Store>) -> Div {
-    let remove = {
+    let menu = {
         let (store, project, repository) = (store.clone(), project.id.clone(), r.id.clone());
-        kit::confirm("Remove this repository from the project? Its folder and its tickets stay.", move |cx| send(&store, WorkbenchAction::RemoveRepository { project: project.clone(), repository: repository.clone() }, cx))
+        move |_: &mut Window, _: &mut App| -> Vec<MenuEntry> {
+            let (store, project, repository) = (store.clone(), project.clone(), repository.clone());
+            let remove = kit::confirm("Remove this repository from the project? Its folder and its tickets stay.", move |cx| send(&store, WorkbenchAction::RemoveRepository { project: project.clone(), repository: repository.clone() }, cx));
+            vec![kit::menu_row("Remove from the project").probe("repoRemove").icon(icons::CLOSE).danger().on_pick(move |window, cx| remove(&ClickEvent::default(), window, cx)).into()]
+        }
     };
     let choose = (ready == Some(false)).then(|| {
         kit::button(SharedString::from(format!("choose-folder-{}", r.id)), "Choose folder")
@@ -361,17 +377,22 @@ fn repository_row(project: &Project, r: &Repository, ready: Option<bool>, store:
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&r.name)))
-                        .children(repositories::access_tag(r)),
+                        .gap(px(4.))
+                        .child(div().mr(px(4.)).cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&r.name)))
+                        .children(repositories::access_tags(r)),
                 )
-                .child(kit::small(repository_about(r)).cut())
-                .children(repositories::access_limit(r).map(|text| kit::small(text).text_color(t::yellow()))),
+                .child(repository_about(r))
+                .children(repositories::access_limit(r).map(kit::small)),
         )
         .child(
-            div().flex_none().flex().items_center().gap(px(8.)).children(choose).child(ready_badge(ready)).child(
-                kit::icon_button(SharedString::from(format!("remove-repo-{}", r.id)), icons::CLOSE, "Remove from the project").on_click(remove),
-            ),
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(ready_badge(ready))
+                .children(choose)
+                .child(kit::icon_button(SharedString::from(format!("repo-more-{}", r.id)), icons::MORE, "More").probe(format!("repoMore{}", r.name)).menu(menu)),
         )
 }
 
@@ -432,7 +453,7 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
                     with_button(kit::text_field(&p.address).probe("repositoryAddress"), Some(kit::button("add-address", "Add").primary().disabled(!typed).probe("addAddress").on_click(move |_, _, cx| e_address.update(cx, add_address)))),
                 ))
                 .child(div().flex().flex_wrap().gap(px(8.)).children(repositories::list_button(state, project, store)).child(find))
-                .child(kit::small("Nothing is downloaded, and nothing is changed on GitHub or in a folder.")),
+                .child(kit::help("Nothing is downloaded, and nothing is changed on GitHub or in a folder.")),
         )
         .child(
             div()
@@ -539,19 +560,30 @@ fn found_dialog(view: &WorkspaceView, state: &AppState, window: &mut Window, cx:
 
 /// The button under a list to tick.
 pub(super) fn add_label(chosen: usize) -> String {
-    if chosen == 0 { "Add selected".into() } else { format!("Add selected ({chosen})") }
+    if chosen == 0 { "Add repositories".into() } else { format!("Add {}", count_of(chosen)) }
+}
+
+/// The cursor goes to the field for an address, when the dialog over it is gone.
+pub(super) fn to_address(entity: &Entity<WorkspaceView>, window: &mut Window) {
+    let entity = entity.clone();
+    window.on_next_frame(move |window, _| {
+        window.on_next_frame(move |window, cx| entity.update(cx, |v, cx| v.projects.address.update(cx, |i, cx| i.focus(window, cx))));
+    });
 }
 
 fn found_list(view: &WorkspaceView, project: &Project, found: &[FoundRepository], entity: &Entity<WorkspaceView>) -> Div {
     let rows = found.iter().map(|f| {
         let added = project.repositories.iter().any(|r| r.path.as_ref() == Some(&f.path));
-        let on = added || view.projects.picked.contains(&f.path);
+        let on = view.projects.picked.contains(&f.path);
         let (e, path) = (entity.clone(), f.path.clone());
         let mut about = f.path.display().to_string();
         if let Some(github) = &f.github {
             about = format!("{github}, {about}");
         }
-        let tick = kit::checkbox(SharedString::from(format!("found-{}", f.path.display())), on, one_line(&f.name)).help(about).disabled(added).on_change(move |_, _, cx| {
+        if added {
+            return repositories::added_row(one_line(&f.name), Some(about), vec![]);
+        }
+        let tick = kit::checkbox(SharedString::from(format!("found-{}", f.path.display())), on, one_line(&f.name)).on_change(move |_, _, cx| {
             e.update(cx, |v, cx| {
                 if !v.projects.picked.remove(&path) {
                     v.projects.picked.insert(path.clone());
@@ -559,7 +591,7 @@ fn found_list(view: &WorkspaceView, project: &Project, found: &[FoundRepository]
                 cx.notify();
             })
         });
-        repositories::tick_row(tick, None, repositories::added_tag(added).into_iter().collect())
+        repositories::tick_row(tick, Some(about), vec![])
     });
     repositories::tick_list("found-list", &view.projects.found_scroll, rows.collect())
 }
