@@ -15,7 +15,7 @@ use copilot_core::workbench::pulls::{FileContent, FileDiff, Hunk, LineKind};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{Tone, icon, icons, scrollbar, scrollbar_sideways};
+use super::{Tone, code_runs, icon, icons, scrollbar, scrollbar_sideways};
 use crate::theme::{self as t, TypeStyles as _};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +40,8 @@ struct DiffRow {
 /// One file of a diff, ready to be drawn.
 #[derive(Debug, Default)]
 pub struct DiffRows {
+    /// The path of the file, for the colours of its code.
+    path: String,
     rows: Vec<DiffRow>,
     /// The line with the most letters, and the digits of the highest number: they set the widths.
     widest: usize,
@@ -67,7 +69,7 @@ pub fn diff_rows(file: &FileDiff) -> Arc<DiffRows> {
     // Only lines move sideways: the words between them are cut instead.
     let widest = (0..rows.len()).filter(|n| matches!(rows[*n].kind, RowKind::Line(_))).max_by_key(|n| rows[*n].text.chars().count()).unwrap_or(0);
     let highest = rows.iter().filter_map(|row| row.old.max(row.new)).max().unwrap_or(0);
-    Arc::new(DiffRows { widest, digits: highest.max(1).ilog10() as usize + 1, rows })
+    Arc::new(DiffRows { path: file.path.clone(), widest, digits: highest.max(1).ilog10() as usize + 1, rows })
 }
 
 /// "Lines 23 to 43": the numbers after the change, or those before it where nothing is left.
@@ -165,7 +167,7 @@ impl RenderOnce for DiffView {
                 // Only the first row that is seen can lie in the round corners of the panel.
                 let cut = |n: usize| (-at.y - px(n as f32 * ROW)).max(px(0.));
                 let first = range.start;
-                range.map(|n| diff_row(&rows.rows[n], Place { numbers, rest, aside: -at.x, corner: (n == first).then(|| cut(n)), marked: marked == Some(n) })).collect::<Vec<_>>()
+                range.map(|n| diff_row(&rows.path, &rows.rows[n], Place { numbers, rest, aside: -at.x, corner: (n == first).then(|| cut(n)), marked: marked == Some(n) })).collect::<Vec<_>>()
             })
             .size_full()
             .with_width_from_item(Some(widest))
@@ -221,7 +223,7 @@ fn tint(colour: Rgba, strength: f32) -> Rgba {
     Rgba { a: strength, ..colour }
 }
 
-fn diff_row(line: &DiffRow, place: Place) -> Div {
+fn diff_row(path: &str, line: &DiffRow, place: Place) -> Div {
     let Place { numbers, rest, aside, corner, marked } = place;
     let fill = |colour: Rgba| div().absolute().left(aside).bottom_0().top(corner.unwrap_or_default()).bg(colour);
     let whole = |colour: Rgba| fill(colour).right_0().when(corner.is_some(), |d| d.rounded_t(px(7.)));
@@ -246,8 +248,10 @@ fn diff_row(line: &DiffRow, place: Place) -> Div {
     let ink = if marked || tone.is_some() { t::text() } else { t::muted() };
     let number = |n: Option<u32>| div().relative().flex_none().w(numbers).pr(px(8.)).text_right().text_color(ink).children(n.map(|n| n.to_string()));
     let edge = div().relative().flex_none().w(px(SIGN)).text_center().text_color(tone.map_or(t::muted(), |(tone, ..)| tone.ink())).child(sign);
+    // Read when it is drawn: only the rows that are seen cost anything, in a file of any length.
+    let letters = StyledText::new(line.text.clone()).with_highlights(code_runs(path, &line.text).into_iter().map(|(at, colour)| (at, HighlightStyle::color(colour.into()))));
     // Ends before the bar, and what is moved to the left goes behind the numbers.
-    let code = div().relative().flex_auto().min_w_0().overflow_hidden().child(div().flex_none().ml(-aside).pr(px(16.)).text_color(t::text()).child(line.text.clone()));
+    let code = div().relative().flex_auto().min_w_0().overflow_hidden().child(div().flex_none().ml(-aside).pr(px(16.)).text_color(t::text()).child(letters));
     row.type_code()
         .when_some(ground, |d, colour| d.child(whole(colour)))
         .child(fill(side).w(numbers * 2.).when(corner.is_some(), |d| d.rounded_tl(px(7.))))
