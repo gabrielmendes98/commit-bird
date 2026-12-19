@@ -263,6 +263,11 @@ impl Screen {
         (!text.is_empty()).then_some(text)
     }
 
+    /// Whether anything but blanks is on it.
+    pub fn has_text(&self) -> bool {
+        !self.snapshot(0).text().trim().is_empty()
+    }
+
     pub fn mode(&self) -> TermMode {
         *self.term.mode()
     }
