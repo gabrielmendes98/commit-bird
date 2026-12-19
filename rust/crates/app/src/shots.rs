@@ -15,22 +15,28 @@ pub fn active() -> bool {
 pub struct ShotArgs {
     pub id: String,
     pub out: String,
+    /// `--size 940x620`: the main window at another size than its default.
+    pub size: Option<(i32, i32)>,
 }
 
 pub fn parse_args() -> Option<ShotArgs> {
     let args: Vec<String> = std::env::args().collect();
     let id = args.iter().position(|a| a == "--shot").and_then(|i| args.get(i + 1)).cloned()?;
     let out = args.iter().position(|a| a == "--out").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| format!("{id}.png"));
+    let size = args.iter().position(|a| a == "--size").and_then(|i| args.get(i + 1)).and_then(|size| size.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
     ACTIVE.store(true, Ordering::Relaxed);
-    Some(ShotArgs { id, out })
+    Some(ShotArgs { id, out, size })
 }
 
 pub enum ShotWindow {
     Workspace,
+    /// Every control of the kit, longer than the window.
+    Kit,
     Overlay { transcript_open: bool },
 }
 
-/// Extra per-shot view setup: main-area scroll (px) and an open overlay menu.
+/// Extra per-shot view setup: main-area scroll (px) and an open overlay menu. Below zero: that far
+/// before the end of the page.
 pub fn scroll_for(id: &str) -> f32 {
     match id {
         "S11" => 1150.,
@@ -39,7 +45,9 @@ pub fn scroll_for(id: &str) -> f32 {
         "S28" => 3400.,
         "S32" => 620.,
         // People is the last section of Settings: the page stops at its end.
-        "S33" | "S34" | "S35" => 9000.,
+        "S33" => -30.,
+        "S34" => -76.,
+        "S35" => 9000.,
         _ => 0.,
     }
 }
@@ -165,6 +173,7 @@ pub fn base_state() -> AppState {
         context_files: vec![],
         context_text: String::new(),
         meetings: vec![],
+        recent_meetings: vec![],
         notice: None,
         permission_status: None,
         microphone_denied: false,
@@ -206,6 +215,19 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         "S08" => {
             s.page = Page::History;
             s.meetings = meetings();
+            s.recent_meetings = meetings();
+            ShotWindow::Workspace
+        }
+        "KIT" => ShotWindow::Kit,
+        "S45" => {
+            use copilot_core::workbench::{Workspace, WorkspaceKind};
+            s.page = Page::Board;
+            s.workbench = shared_board(false);
+            // A rail that is long enough for a tooltip below the open menu.
+            let mut all = s.workbench.workspaces.to_vec();
+            all.push(Workspace { id: "w2".into(), kind: WorkspaceKind::Owner, name: "octo-labs".into(), account: Some("alice".into()), login: Some("octo-labs".into()) });
+            all.push(Workspace { id: "w3".into(), kind: WorkspaceKind::Organization, name: "globex".into(), account: Some("alice".into()), login: Some("globex".into()) });
+            s.workbench.workspaces = std::sync::Arc::new(all);
             ShotWindow::Workspace
         }
         "S20" | "S21" => {
@@ -311,6 +333,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         "S25" => {
             s.page = Page::History;
             s.meetings = meetings();
+            s.recent_meetings = meetings();
             s.workbench = workbench();
             ShotWindow::Workspace
         }

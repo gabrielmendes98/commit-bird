@@ -1056,7 +1056,8 @@ mod tests {
 
     #[test]
     fn no_new_text_has_an_em_dash_and_this_file_starts_nothing() {
-        let source = include_str!("people.rs").split("#[cfg(test)]\nmod tests").next().unwrap().replace('\r', "");
+        let source = include_str!("people.rs").replace('\r', "");
+        let source = source.split("#[cfg(test)]\nmod tests").next().unwrap();
         assert!(!source.contains(['\u{2014}', '\u{2013}']));
         for banned in ["Command::new", "auth switch", "auth token", "memberships/{", "outside_collaborators", "\"admin:org\""] {
             assert!(!source.contains(banned), "{banned}");

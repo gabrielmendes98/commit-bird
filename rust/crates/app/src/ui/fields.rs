@@ -1,75 +1,22 @@
-//! Form controls styled like the original inputs and selects, built on gpui-kit state.
-use gpui_kit::component::input::{Input, InputState, TextareaState};
-use gpui_kit::component::searchable_list::SearchableListItem;
-use gpui_kit::component::select::{Select, SelectState};
-use gpui_kit::component::IndexPath;
+//! The state behind the fields of the kit: how a view makes them, reads them and fills them.
+use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::*;
 
-use crate::ui::kit;
+pub use crate::ui::kit::{Opt, Picked, SelectState};
 
-/// One `<option>`: value plus label.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Opt {
-    pub value: SharedString,
-    pub label: SharedString,
-}
+pub type SelectBox = Entity<SelectState>;
 
-impl Opt {
-    pub fn new(value: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self { value: value.into(), label: label.into() }
-    }
-}
-
-impl SearchableListItem for Opt {
-    type Value = SharedString;
-    fn title(&self) -> SharedString {
-        self.label.clone()
-    }
-    fn value(&self) -> &SharedString {
-        &self.value
-    }
-}
-
-pub type SelectBox = Entity<SelectState<Vec<Opt>>>;
-
-pub fn new_select(options: Vec<Opt>, selected: &str, window: &mut Window, cx: &mut App) -> SelectBox {
-    let index = options.iter().position(|o| o.value.as_ref() == selected).map(IndexPath::new);
-    cx.new(|cx| SelectState::new(options, index, window, cx))
+pub fn new_select(options: Vec<Opt>, selected: &str, _: &mut Window, cx: &mut App) -> SelectBox {
+    cx.new(|_| SelectState::new(options, selected))
 }
 
 pub fn select_value(select: &SelectBox, cx: &App) -> String {
-    select.read(cx).selected_value().map(|v| v.to_string()).unwrap_or_default()
+    select.read(cx).value.as_ref().map(|v| v.to_string()).unwrap_or_default()
 }
 
-pub fn set_select(select: &SelectBox, options: Option<Vec<Opt>>, value: &str, window: &mut Window, cx: &mut App) {
-    select.update(cx, |s, cx| {
-        if let Some(options) = options {
-            s.set_items(options, window, cx);
-        }
-        s.set_selected_value(&SharedString::from(value.to_string()), window, cx);
-    });
-}
-
-/// A `<select>` styled like the original (`input,select,textarea` in app.css).
-pub fn select_el(select: &SelectBox) -> Div {
-    select_sized(select, 38., 12.)
-}
-
-pub fn select_sized(select: &SelectBox, height: f32, pad_x: f32) -> Div {
-    div().w_full().child(
-        Select::new(select)
-            .appearance(false)
-            .w_full()
-            .h(px(height))
-            .px(px(pad_x))
-            .bg(crate::theme::input_bg())
-            .border_1()
-            .border_color(crate::theme::input_border())
-            .rounded(px(8.))
-            .text_size(px(12.))
-            .font_weight(FontWeight(550.))
-            .text_color(crate::theme::input_text()),
-    )
+/// Sets the choice, and the options when there are new ones. Nobody is told: only a person picks.
+pub fn set_select(select: &SelectBox, options: Option<Vec<Opt>>, value: &str, _: &mut Window, cx: &mut App) {
+    select.update(cx, |s, cx| s.set(options, value, cx));
 }
 
 pub fn new_input(value: &str, placeholder: &str, masked: bool, window: &mut Window, cx: &mut App) -> Entity<InputState> {
@@ -82,10 +29,6 @@ pub fn new_input(value: &str, placeholder: &str, masked: bool, window: &mut Wind
     })
 }
 
-pub fn input_el(input: &Entity<InputState>) -> Div {
-    kit::input_box().h(px(38.)).px(px(12.)).flex().items_center().child(Input::new(input).appearance(false).px(px(0.)).text_size(px(12.)))
-}
-
 pub fn new_textarea(value: &str, placeholder: &str, window: &mut Window, cx: &mut App) -> Entity<TextareaState> {
     let value = value.to_string();
     let placeholder = placeholder.to_string();
@@ -94,16 +37,6 @@ pub fn new_textarea(value: &str, placeholder: &str, window: &mut Window, cx: &mu
         s.set_value(value, window, cx);
         s
     })
-}
-
-pub fn textarea_el(input: &Entity<TextareaState>, min_height: f32) -> Div {
-    kit::input_box()
-        .px(px(12.))
-        .pt(px(6.))
-        .pb(px(14.))
-        .min_h(px(min_height + 4.))
-        .line_height(relative(1.7))
-        .child(gpui_kit::component::input::Textarea::new(input).appearance(false).p(px(0.)).h(px(min_height - 22.)))
 }
 
 /// Calls `then` when Enter is pressed in the input (a form's implicit submission).

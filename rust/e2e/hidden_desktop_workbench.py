@@ -44,7 +44,8 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
 
 
-DESKTOP = "copilot-hidden-workbench"
+# One hidden desktop for each run, so that two scripts can run at the same time.
+DESKTOP = f"copilot-hidden-workbench-{os.getpid()}"
 FOCUS_HOTKEY = "Ctrl+Alt+Shift+F23"
 # The id `global_hotkey` registers for it: modifiers << 16 | key (keyboard-types `Code::F23`).
 FOCUS_HOTKEY_ID = (0x1 | 0x8 | 0x200) << 16 | 182
@@ -200,6 +201,15 @@ def main():
             post(workspace(), 0x0102, ord(c), 1, 0.02)
         time.sleep(0.4)
 
+    def key(vk):
+        post(workspace(), 0x0100, vk, 1, 0.05)
+        post(workspace(), 0x0101, vk, 0xC0000001, 0.3)
+
+    def ring_on(s, name):
+        """Whether the ring of the keyboard focus is drawn round this element."""
+        places = s["probes"]
+        return "focusRing" in places and name in places and all(abs(a - b) <= 4 for a, b in zip(places["focusRing"], places[name]))
+
     assistant = ("status", "overlayText", "overlayVisible", "overlayShown", "opacity", "latestReply", "busy", "listening", "session", "chatActive")
 
     def snapshot(s):
@@ -232,9 +242,6 @@ def main():
     def notice(s):
         return (s.get("notice") or {}).get("text", "")
 
-    def nav_board():
-        click(100, 433)
-
     def probes():
         return state().get("probes", {})
 
@@ -242,6 +249,26 @@ def main():
         """The middle of an element the app measured, in client coordinates."""
         x, y, w, h = probes()[name]
         return x + w / 2, y + h / 2
+
+    def reveal(name):
+        """Scrolls the page until the element is in its visible part."""
+        cmd("scroll-main 0")
+        time.sleep(0.5)
+        s = wait(lambda s: name in s["probes"] and "page" in s["probes"], 6)
+        _, y, _, h = s["probes"][name]
+        _, top, _, height = s["probes"]["page"]
+        cmd(f"scroll-main {max(0, y + h / 2 - top - height / 2):.0f}")
+        time.sleep(0.8)
+
+    def open_board():
+        """Board with the mouse: its row in the sidebar, after the workspace in the rail when Home is shown."""
+        if "nav-board" not in probes():
+            click(*middle("rail:personal"))
+            wait(lambda s: "nav-board" in s["probes"], 4)
+        click(*middle("nav-board"))
+
+    def resize(w, h):
+        user32.SetWindowPos(workspace(), None, 0, 0, w, h, 0x2 | 0x4 | 0x10)
 
     try:
         start()
@@ -266,28 +293,20 @@ def main():
         wait(lambda s: s["page"] == "History" and s["meetings"])
         cmd("open-first-meeting")
         # The row of Create tickets is below the buttons of the meeting.
-        user32.SetWindowPos(workspace(), None, 0, 0, 1120, 780, 0x2 | 0x4 | 0x10)
+        resize(1280, 800)
         s = wait(lambda s: "createTickets" in s.get("probes", {}) and "ticketsProject" in s["probes"], 6)
-        # The page is scrolled so the row and the list that opens below it are on the screen.
-        cmd(f"scroll-main {int(s['probes']['ticketsProject'][1]) - 380}")
-        time.sleep(0.8)
+        reveal("ticketsProject")
         check("new tickets have no project by default", state()["boardLayout"]["meetingProject"] == "", state()["boardLayout"])
         before = snapshot(state())
-        # The select is the lower part of its labelled field.
-        px, py = middle("ticketsProject")
-        py = probes()["ticketsProject"][1] + probes()["ticketsProject"][3] - 19
         # The list opens below the select; its second entry is the project.
-        for offset in (70, 45, 95, 110, 30):
-            click(px, py)
-            click(px, py + offset)
-            s = wait(lambda s: s["boardLayout"]["meetingProject"], 1.5)
-            if s["boardLayout"]["meetingProject"]:
-                break
-        check("a click chooses the project", s["boardLayout"]["meetingProject"], (s["boardLayout"], s.get("probes"), (px, py)))
+        click(*middle("ticketsProject"))
+        wait(lambda s: "selectOption1" in s["probes"], 4)
+        click(*middle("selectOption1"))
+        s = wait(lambda s: s["boardLayout"]["meetingProject"], 4)
+        check("a click chooses the project", s["boardLayout"]["meetingProject"], (s["boardLayout"], s.get("probes")))
         click(*middle("createTickets"))
         s = wait(lambda s: s["workbenchWorking"], 3)
         check("a click on Create tickets starts it", s["workbenchWorking"] and snapshot(s) == before, (s["workbenchWorking"], s["notice"]))
-        user32.SetWindowPos(workspace(), None, 0, 0, 1120, 780, 0x2 | 0x4 | 0x10)
         cmd("chat Does chat still work?")
         s = wait(lambda s: s["status"] == "Answer" and s["busy"], 6)
         check("the assistant answers while tickets are created", s["workbenchWorking"] and s["busy"] and s["status"] == "Answer", (s["workbenchWorking"], s["busy"], s["status"]))
@@ -296,7 +315,8 @@ def main():
         s = wait(lambda s: not s["workbenchWorking"], 40)
         check("three tickets come back", len(s["tickets"]) == 3 and {t["status"] for t in s["tickets"]} == {"TODO"}, s["tickets"])
         check("a notice says so and offers the Board", s["notice"] and s["notice"]["text"] == "3 tickets created from “Weekly product sync”." and s["notice"]["link"] == "Board", s["notice"])
-        click(645, 730)
+        wait(lambda s: "noticeLink" in s["probes"], 4)
+        click(*middle("noticeLink"))
         s = wait(lambda s: s["page"] == "Board", 3)
         check("a click on the notice's button opens it", s["page"] == "Board", (s["page"], s["notice"]))
         cmd("page history")
@@ -321,11 +341,20 @@ def main():
         work_step("set-filter all", lambda s: s["columns"][0] == [3, 2, 1])
 
         # ---- the pages, with posted clicks
-        nav_board()
+        check("at Home the sidebar has no Board", "nav-board" not in probes() and "nav-meeting" in probes(), probes())
+        click(*middle("rail:personal"))
+        s = wait(lambda s: s["page"] == "Board")
+        check("a click on the workspace in the rail opens its Board", s["page"] == "Board", s["page"])
+        click(*middle("nav-projects"))
+        s = wait(lambda s: s["page"] == "Projects")
+        check("a click on Projects in the sidebar opens it", s["page"] == "Projects", s["page"])
+        open_board()
         s = wait(lambda s: s["page"] == "Board")
         check("a click on Board in the sidebar opens it", s["page"] == "Board", s["page"])
-        user32.SetWindowPos(workspace(), None, 0, 0, 1120, 1000, 0x2 | 0x4 | 0x10)
-        s = wait(lambda s: len(s["boardLayout"]["columns"]) == 4)
+        # High enough for three cards in a column.
+        before = probes()["page"]
+        resize(1280, 1000)
+        s = wait(lambda s: len(s["boardLayout"]["columns"]) == 4 and s["probes"]["page"][3] != before[3])
         columns = s["boardLayout"]["columns"]
         check("four equal columns fit without sideways overflow", len(columns) == 4 and max(c[2] for c in columns) - min(c[2] for c in columns) < 1 and s["boardLayout"]["overflow"] == 0, s["boardLayout"])
         check("the newest ticket is on top of a column", probes()["card3"][1] < probes()["card2"][1] < probes()["card1"][1], probes())
@@ -339,7 +368,7 @@ def main():
         s = wait(lambda s: "X" in titles(s)[0], 4)
         check("typing in the title and Save changes stores it", "X" in titles(s)[0] and len(titles(s)[0]) == len("Renew the Apple Pay certificate") + 1, titles(s))
         check("... and asks for approval again", not s["tickets"][0]["approved"], s["tickets"][0])
-        click(276, 108)
+        click(*middle("ticketBack"))
         s = wait(lambda s: not s["boardLayout"]["openTicket"], 4)
         check("the back arrow closes the ticket", not s["boardLayout"]["openTicket"], s["boardLayout"])
         wait(lambda s: "approve2" in s.get("probes", {}), 4)
@@ -350,21 +379,25 @@ def main():
         s = wait(lambda s: "approve2" not in s.get("probes", {}), 4)
         check("... and the button is gone", "approve2" not in s.get("probes", {}), s.get("probes"))
         # Narrow: the columns keep their width and scroll sideways.
-        user32.SetWindowPos(workspace(), None, 0, 0, 900, 700, 0x2 | 0x4 | 0x10)
+        resize(940, 620)
         s = wait(lambda s: s["boardLayout"]["overflow"] > 0, 4)
         check("in a narrow window the columns scroll instead of squashing", s["boardLayout"]["overflow"] > 0 and min(c[2] for c in s["boardLayout"]["columns"]) >= 190, s["boardLayout"])
-        user32.SetWindowPos(workspace(), None, 0, 0, 1120, 780, 0x2 | 0x4 | 0x10)
+        resize(1280, 800)
         wait(lambda s: s["boardLayout"]["overflow"] == 0, 4)
         wait(lambda s: len(s["boardLayout"]["columns"]) == 4)
 
         # ---- Meeting focus by hand
+        work_places = [middle(name) for name in ("rail:personal", "nav-board", "nav-projects")]
         step_check("the focus command switches it on and leaves the Board", "focus", lambda s: s["focus"] and s["focusActive"] and s["page"] == "Meeting", detail=lambda s: (s["focus"], s["page"]))
         work_step("page board")
         work_step("page projects")
         check("the WORK pages do not open in focus", state()["page"] == "Meeting", state()["page"])
-        nav_board()
-        s = wait(lambda s: s["page"] != "Meeting", 3)
-        check("WORK is gone from the sidebar (Modes is in its place)", s["page"] == "Modes", s["page"])
+        s = wait(lambda s: "nav-board" not in s["probes"], 4)
+        left = [name for name in s["probes"] if name in ("nav-board", "nav-projects", "addWorkspace") or name.startswith("rail:")]
+        check("WORK is gone from the sidebar, and the workspaces from the rail", left == [] and "nav-modes" in s["probes"], s["probes"])
+        for place in work_places:
+            click(*place)
+        check("... so that a click where they were opens no WORK page", state()["page"] not in ("Board", "Projects"), state()["page"])
         s = work_step("create-tickets again;project=Checkout")
         check("no ticket creation starts in focus", not s["workbenchWorking"], s["workbenchWorking"])
         shown_before = state()["notice"]
@@ -375,7 +408,12 @@ def main():
         wait(lambda s: s["page"] == "Meeting" and "leaveFocus" in s.get("probes", {}))
         check("a slim line under the title bar offers Leave", "leaveFocus" in probes(), probes())
         lx, ly = middle("leaveFocus")
-        check("the sidebar moves the window, the Leave button does not", (hit_test(100, 600), hit_test(lx, ly)) == (2, 1), (hit_test(100, 600), hit_test(lx, ly)))
+        # The free part of the sidebar: above the panels at its foot, below its rows.
+        sx, sy, sw, sh = probes()["sidebar"]
+        free = sx + sw / 2, probes()["userPanel"][1] - 40
+        lowest = max(p[1] + p[3] for name, p in probes().items() if name.startswith(("nav-", "recentMeeting")))
+        check("the sidebar has a free part", lowest < free[1] < sy + sh, (lowest, free))
+        check("the sidebar moves the window, the Leave button does not", (hit_test(*free), hit_test(lx, ly)) == (2, 1), (hit_test(*free), hit_test(lx, ly)))
         before = snapshot(state())
         click(lx, ly)
         s = wait(lambda s: not s["focusActive"], 4)
@@ -384,7 +422,8 @@ def main():
         check("... without touching the assistant", snapshot(s) == before, (before, snapshot(s)))
         s = wait(lambda s: "leaveFocus" not in s.get("probes", {}), 4)
         check("... and the slim line is gone", "leaveFocus" not in s.get("probes", {}), s.get("probes"))
-        nav_board()
+        wait(lambda s: "rail:personal" in s["probes"], 4)
+        open_board()
         s = wait(lambda s: s["page"] == "Board", 4)
         check("Board is back in the sidebar", s["page"] == "Board", s["page"])
         h = hotkey_window()
@@ -396,6 +435,57 @@ def main():
         s = wait(lambda s: not s["focusActive"], 4)
         check("and off again", not s["focusActive"], s["focus"])
         check("... without touching the assistant", snapshot(s) == before, (before, snapshot(s)))
+
+        # ---- the frame with the keyboard: Tab, Enter, End, Esc
+        before = snapshot(state())
+        click(*middle("nav-meeting"))
+        check("a click draws no focus ring", "focusRing" not in probes(), probes().get("focusRing"))
+        key(0x09)
+        s = wait(lambda s: ring_on(s, "nav-transcript"), 4)
+        check("Tab goes on to the next row and shows it", ring_on(s, "nav-transcript"), (s["probes"].get("focusRing"), s["probes"].get("nav-transcript")))
+        key(0x0D)
+        s = wait(lambda s: s["page"] == "Transcript", 4)
+        check("Enter opens the page of the row", s["page"] == "Transcript", s["page"])
+        open_board()
+        wait(lambda s: "workspaceMenu" in s["probes"] and s["page"] == "Board", 4)
+        click(*middle("workspaceMenu"))
+        s = wait(lambda s: "menuGithub" in s["probes"], 4)
+        check("a click on the name of the workspace opens its menu", "menuGithub" in s["probes"], sorted(s["probes"]))
+        key(0x1B)
+        s = wait(lambda s: "menuGithub" not in s["probes"] and ring_on(s, "workspaceMenu"), 4)
+        check("Esc closes the menu and the focus is back on its button", "menuGithub" not in s["probes"] and ring_on(s, "workspaceMenu"), (s["probes"].get("focusRing"), s["probes"].get("workspaceMenu")))
+        key(0x0D)
+        wait(lambda s: "menuGithub" in s["probes"], 4)
+        key(0x23)
+        key(0x0D)
+        s = wait(lambda s: s["page"] == "Settings", 4)
+        check("End and Enter choose the last row that can be chosen", s["page"] == "Settings" and "menuGithub" not in s["probes"], s["page"])
+        cmd("page board")
+        wait(lambda s: "card2" in s["probes"], 4)
+        kept = titles(state())
+        click(*middle("card2"))
+        wait(lambda s: "ticketDelete" in s["probes"], 4)
+        click(*middle("ticketDelete"))
+        s = wait(lambda s: "dialog" in s["probes"], 4)
+        check("Delete asks first", "dialog" in s["probes"] and "confirmAction" in s["probes"], sorted(s["probes"]))
+        inside = []
+        for _ in range(5):
+            key(0x09)
+            places = wait(lambda s: "focusRing" in s["probes"], 3)["probes"]
+            (x, y, w, h), (left, top, width, height) = places.get("focusRing", [0] * 4), places["dialog"]
+            inside.append(left <= x and top <= y and x + w <= left + width and y + h <= top + height)
+        check("Tab stays inside the dialog", all(inside), inside)
+        key(0x1B)
+        s = wait(lambda s: "dialog" not in s["probes"] and ring_on(s, "ticketDelete"), 4)
+        check("Esc does nothing but close it, and the focus is back on Delete", "dialog" not in s["probes"] and ring_on(s, "ticketDelete") and titles(s) == kept, (s["probes"].get("focusRing"), s["probes"].get("ticketDelete"), titles(s)))
+        key(0x0D)
+        x, y, _, _ = wait(lambda s: "dialog" in s["probes"], 4)["probes"]["dialog"]
+        click(x - 40, y + 20)
+        s = wait(lambda s: "dialog" not in s["probes"], 4)
+        check("a press beside the dialog closes it too and deletes nothing", "dialog" not in s["probes"] and titles(s) == kept, titles(s))
+        click(*middle("ticketBack"))
+        wait(lambda s: not s["boardLayout"]["openTicket"], 4)
+        check("... all without touching the assistant", snapshot(state()) == before, (before, snapshot(state())))
 
         # ---- the busy regression: listening starts while tickets are being created
         cmd("page board")

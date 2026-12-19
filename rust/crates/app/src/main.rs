@@ -56,7 +56,7 @@ fn main() {
     } else {
         None
     };
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+    gpui_kit::application().with_assets(ui::kit::icons::AppAssets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         gpui_kit::init(cx);
         apply_theme(cx);
         match shot {
@@ -131,6 +131,7 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
         }
         s.register_hotkeys(cx);
         s.refresh_from_services();
+        s.read_recent_meetings();
         s.workbench_started(cx);
     });
 
@@ -201,6 +202,7 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
     let events = store.clone();
     let out = args.out.clone();
     match kind {
+        shots::ShotWindow::Kit => run_kit_shot(out, cx),
         shots::ShotWindow::Workspace => {
             let modes_shot = args.id == "S10";
             let (_, view, hwnd) = windows::create_workspace(store, 60., 40., cx).expect("workspace");
@@ -215,14 +217,31 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
                 let event = StoreEvent::MeetingOpened { id: id.into(), title: title.into(), notes: notes.into(), transcript: transcript.into() };
                 events.update(cx, |_, cx| cx.emit(event));
             }
+            if args.id == "S45" {
+                let opened = cx.windows().into_iter().next();
+                let _ = opened.map(|window| window.update(cx, |_, window, cx| open_floats(&view, window, cx)));
+            }
             let scroll = shots::scroll_for(&args.id);
             if scroll > 0. {
                 view.update(cx, |v, _| v.main_scroll.set_offset(point(px(0.), px(-scroll))));
             }
             // Keep other windows from covering the capture.
             win::show_no_activate(hwnd, true);
+            if let Some((w, h)) = args.size {
+                let (x, y, ..) = win::client_rect(hwnd);
+                win::set_client_bounds(hwnd, x, y, w, h, true);
+            }
             cx.spawn(async move |cx| {
-                cx.background_executor().timer(Duration::from_millis(1800)).await;
+                cx.background_executor().timer(Duration::from_millis(900)).await;
+                if scroll < 0. {
+                    // The end is known once the page was laid out.
+                    view.update(cx, |v, cx| {
+                        let end = v.main_scroll.max_offset().y;
+                        v.main_scroll.set_offset(point(px(0.), -(end + px(scroll)).max(px(0.))));
+                        cx.notify();
+                    });
+                }
+                cx.background_executor().timer(Duration::from_millis(900)).await;
                 let (x, y, w, h) = win::client_rect(hwnd);
                 let result = win::capture_screen(x, y, w, h).ok_or("capture failed".to_string()).and_then(|px| shots::save_png(&out, w as u32, h as u32, px));
                 println!("shot {out}: {w}x{h} {result:?}");
@@ -248,6 +267,48 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
             .detach();
         }
     }
+}
+
+/// Still S45: the menu of the workspace, and the tooltip of another button of the rail.
+fn open_floats(view: &Entity<ui::workspace::WorkspaceView>, window: &mut Window, cx: &mut App) {
+    let entries = ui::shell::workspace_menu(view, cx);
+    ui::kit::open_menu(ui::shell::WORKSPACE_MENU.into(), Some(220.), entries, window, cx);
+    ui::kit::force_tip("rail-add", cx);
+}
+
+/// The kit on one picture: the window takes it part by part, and the parts are put together.
+fn run_kit_shot(out: String, cx: &mut App) {
+    let (handle, view) = gpui_kit::open_window(windows::workspace_options(60., 40.), cx, |window, cx| cx.new(|cx| ui::kit::gallery::Gallery::new(window, cx))).expect("window");
+    let hwnd = handle.update(cx, |_, window, _| win::hwnd_of(window)).ok().flatten().unwrap_or_default();
+    win::show_no_activate(hwnd, true);
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_millis(1500)).await;
+        let (x, y, w, h) = win::client_rect(hwnd);
+        let more = cx.update(|cx| f32::from(view.read(cx).scroll.max_offset().y)).round() as i32;
+        let (row, mut pixels, mut at) = (w as usize * 4, Vec::new(), 0);
+        loop {
+            cx.update(|cx| {
+                view.update(cx, |v, cx| {
+                    v.scroll.set_offset(point(px(0.), px(-at as f32)));
+                    cx.notify();
+                })
+            });
+            cx.background_executor().timer(Duration::from_millis(500)).await;
+            let Some(part) = win::capture_screen(x, y, w, h) else { break };
+            // The last part overlaps the one before it.
+            let known = pixels.len() / row;
+            pixels.extend_from_slice(&part[(known - at as usize) * row..]);
+            if at >= more {
+                break;
+            }
+            at = (at + h).min(more);
+        }
+        let height = (pixels.len() / row) as u32;
+        let result = shots::save_png(&out, w as u32, height, pixels);
+        println!("shot {out}: {w}x{height} {result:?}");
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
 }
 
 /// Reference still S10: the Modes page with the General editor open.
