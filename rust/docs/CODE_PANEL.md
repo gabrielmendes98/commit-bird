@@ -252,3 +252,5 @@ Tests: `workbench::code::tests` (real git in a temporary folder, terminals witho
 ```
 python e2e/hidden_desktop_code.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe <an empty folder>
 ```
+
+One script at a time on a PC: every automated app registers Ctrl+Alt+Shift+F24 for the whole PC, and the second one shows an error in its overlay instead. The work folder must be short (125 characters at most), or the paths of the sessions pass the 260 characters of Windows.

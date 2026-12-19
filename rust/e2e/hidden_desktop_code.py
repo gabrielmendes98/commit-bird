@@ -113,6 +113,8 @@ def still_running(handles, timeout):
 
 
 def main():
+    if len(work) > 125:
+        sys.exit("The work folder is too long: with the names of the sessions its paths pass the 260 characters of Windows.")
     if os.path.exists(work):
         # Only a folder of an earlier run: git makes its files read-only, so they need a second try.
         if os.listdir(work) and not os.path.exists(os.path.join(work, "cli.json")):
