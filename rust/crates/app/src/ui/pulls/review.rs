@@ -189,7 +189,7 @@ fn actions(store: &Entity<Store>, w: &WorkbenchState, about: &Subject, review: &
         .gap(px(8.))
         .children(post)
         .children(code)
-        .child(kit::small("This is the opinion of an AI tool, not an approval.").flex_1().min_w(px(280.)).ml(px(4.)))
+        .child(kit::small("This is the opinion of an AI tool, not an approval.").flex_1().min_w(px(280.)))
         .child(kit::button(SharedString::from(format!("delete-{}", review.id)), "Delete").quiet_danger().probe("reviewDelete").on_click(delete))
 }
 
