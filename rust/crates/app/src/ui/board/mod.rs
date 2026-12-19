@@ -21,17 +21,18 @@ use crate::workbench::{Filter, WorkbenchAction, WorkbenchState, now_ms, one_line
 
 mod card;
 mod conflict;
-mod meeting;
+mod near;
 mod owners;
 mod publish;
 mod ticket;
 
-pub use meeting::{create_tickets_row, tickets_line};
 pub use ticket::open_ticket;
 
 /// Narrower than this a column is not readable.
 const COLUMN_MIN: Pixels = px(208.);
 const COLUMN_GAP: Pixels = px(8.);
+/// Above the first card of a column, and between two.
+const CARDS_SPACING: (Pixels, Pixels) = (px(16.), px(8.));
 /// The cards scroll in here even when messages take the room of a small window.
 const COLUMNS_MIN: Pixels = px(240.);
 const FILTER_ALL: &str = "*";
@@ -42,6 +43,7 @@ pub struct BoardView {
     columns_scroll: ScrollHandle,
     /// The cards of each column scroll by themselves.
     cards_scroll: [ScrollHandle; 4],
+    heights: near::Heights,
     /// The card that has the keyboard. It is brought into view once, when the keyboard comes to it.
     keyboard_at: Option<String>,
     /// Whether the column with the people shows; `None` until the person chose.
@@ -67,6 +69,7 @@ impl BoardView {
             filter: fields::new_select(filter_options(w), &filter_value(&w.filter), window, cx),
             columns_scroll: ScrollHandle::new(),
             cards_scroll: std::array::from_fn(|_| ScrollHandle::new()),
+            heights: near::Heights::default(),
             keyboard_at: None,
             people: None,
             people_scroll: ScrollHandle::new(),
@@ -323,16 +326,32 @@ pub fn board(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx
         return Frame::new(header, body.child(empty_board(view, state))).people(column_of_people);
     }
     let room = columns_room(people, window);
-    let mut columns = Vec::new();
+    let tickets = TicketStatus::ALL.map(|status| w.column(status));
     let mut keyboard = None;
-    for (at, status) in TicketStatus::ALL.into_iter().enumerate() {
-        let mut cards = Vec::new();
-        for (n, ticket) in w.column(status).into_iter().enumerate() {
-            if card::has_keyboard(ticket, window, cx) {
-                keyboard = Some((at, n, ticket.id.clone()));
-            }
-            cards.push(card::card(ticket, w, &view.store, &entity, window, cx));
+    for (at, tickets) in tickets.iter().enumerate() {
+        if let Some(n) = tickets.iter().position(|ticket| card::has_keyboard(ticket, window, cx)) {
+            keyboard = Some((at, n, tickets[n].id.clone()));
         }
+    }
+    // Before the cards are built: which ones are in view follows from it.
+    match &keyboard {
+        Some((at, n, id)) if view.board.keyboard_at.as_ref() != Some(id) => show_card(&view.board, *at, *n),
+        _ => {}
+    }
+    view.board.keyboard_at = keyboard.map(|(.., id)| id);
+    let board = &mut view.board;
+    board.heights.read((column_width(room), window.scale_factor()), &board.cards_scroll);
+    let mut columns = Vec::new();
+    for (at, (status, tickets)) in TicketStatus::ALL.into_iter().zip(tickets).enumerate() {
+        let in_use: Vec<bool> = tickets.iter().map(|ticket| card::in_use(ticket, window, cx)).collect();
+        let shapes = tickets.iter().map(|ticket| card::shape(ticket, w)).collect();
+        let scrolled = -view.board.cards_scroll[at].offset().y;
+        let rooms = view.board.heights.rooms(at, shapes, &in_use, scrolled, height.max(COLUMNS_MIN), CARDS_SPACING);
+        let cards = tickets.iter().zip(rooms).map(|(ticket, room)| match room {
+            Some(height) => card::room(ticket, height).into_any_element(),
+            None => card::card(ticket, w, &view.store, &entity, window, cx).into_any_element(),
+        });
+        let cards = cards.collect();
         columns.push(column(status, cards, &view.board.cards_scroll[at]).w(column_width(room)));
     }
     // What whole pixels leave over goes before the last column, so that the row ends where it should.
@@ -340,11 +359,6 @@ pub fn board(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx
     if let Some(last) = columns.pop() {
         columns.push(last.when(fits, |d| d.ml(room - column_width(room) * 4. - COLUMN_GAP * 3.)));
     }
-    match &keyboard {
-        Some((at, n, id)) if view.board.keyboard_at.as_ref() != Some(id) => show_card(&view.board, *at, *n),
-        _ => {}
-    }
-    view.board.keyboard_at = keyboard.map(|(.., id)| id);
     let scroll = &view.board.columns_scroll;
     let row = div().id("board-columns").size_full().pl(t::PAGE_PAD).pr(t::FLOAT).flex().gap(COLUMN_GAP).overflow_x_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(columns);
     // A row that is longer than the page ends at its edge, and has its bar in the padding below.
@@ -425,7 +439,7 @@ fn messages(view: &WorkspaceView, state: &AppState) -> Option<Div> {
 }
 
 /// One column from top to bottom, with its heading and count. Its cards scroll below the heading.
-fn column(status: TicketStatus, cards: Vec<Stateful<Div>>, scroll: &ScrollHandle) -> Div {
+fn column(status: TicketStatus, cards: Vec<AnyElement>, scroll: &ScrollHandle) -> Div {
     let (icon, ink) = column_icon(status);
     let count = cards.len();
     let id = SharedString::from(format!("board-cards-{status:?}"));
@@ -434,7 +448,7 @@ fn column(status: TicketStatus, cards: Vec<Stateful<Div>>, scroll: &ScrollHandle
         .flex_1()
         .min_h_0()
         .relative()
-        .child(div().id(id.clone()).size_full().px(px(10.)).pt(px(16.)).pb(px(10.)).flex().flex_col().gap(px(8.)).overflow_y_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(cards))
+        .child(div().id(id.clone()).size_full().px(px(10.)).pt(CARDS_SPACING.0).pb(px(10.)).flex().flex_col().gap(CARDS_SPACING.1).overflow_y_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(cards))
         .child(kit::scrollbar(id.into(), scroll));
     div()
         .flex_none()
@@ -537,7 +551,7 @@ mod tests {
             include_str!("mod.rs"),
             include_str!("card.rs"),
             include_str!("conflict.rs"),
-            include_str!("meeting.rs"),
+            include_str!("near.rs"),
             include_str!("owners.rs"),
             include_str!("publish.rs"),
             include_str!("ticket.rs"),

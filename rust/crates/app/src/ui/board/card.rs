@@ -6,6 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::near::Shape;
 use super::ticket::{Need, lead_to, need_of, open_ticket};
 use super::{act, column_name, is_draft, on_github};
 use crate::controller::Store;
@@ -114,6 +115,26 @@ fn card_id(ticket: &Ticket) -> ElementId {
 /// The keyboard is on the card or on one of its buttons.
 pub(super) fn has_keyboard(ticket: &Ticket, window: &mut Window, cx: &mut App) -> bool {
     window.last_input_was_keyboard() && kit::focus_of(&card_id(ticket), window, cx).contains_focused(window, cx)
+}
+
+/// The keyboard or a menu is on the card, so it has to be there even when it is out of view.
+pub(super) fn in_use(ticket: &Ticket, window: &mut Window, cx: &mut App) -> bool {
+    kit::focus_of(&card_id(ticket), window, cx).contains_focused(window, cx) || kit::menu_is_open(&menu_id(ticket), cx)
+}
+
+/// What makes the card as high as it is.
+pub(super) fn shape(ticket: &Ticket, w: &WorkbenchState) -> Shape {
+    Shape {
+        title: one_line(&ticket.title),
+        tags: w.project_of(ticket).is_some() || !states_of(ticket).is_empty(),
+        from: repositories_of(ticket, w).is_some() || !one_line(&ticket.meeting_title).is_empty(),
+        waits: !ticket.approved(),
+    }
+}
+
+/// The room of a card that is out of view.
+pub(super) fn room(ticket: &Ticket, height: Pixels) -> Div {
+    div().flex_none().relative().h(height).child(probe(format!("card{}", ticket.number)))
 }
 
 pub(super) fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) -> Stateful<Div> {

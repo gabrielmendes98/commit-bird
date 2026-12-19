@@ -12,7 +12,7 @@ native folder and confirm dialogs are not driven; posted messages carry no modif
 so the shortcut is checked with the message Windows sends for a registered one.
 usage: python hidden_desktop_workbench.py <app.exe> <mock.exe> <workdir>
 """
-import ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subprocess, sys, threading, time
+import ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subprocess, sys, threading, time, uuid
 
 app, mock, work = (os.path.abspath(p) for p in sys.argv[1:4])
 user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
@@ -844,6 +844,81 @@ def main():
         step_check("removing it keeps its tickets", "remove-first-project", lambda s: s["projects"] == [] and len(s["tickets"]) == 5 and s["tickets"][0]["project"] is None)
         kept = json.load(open(projects_file, encoding="utf8"))["projects"]
         check("the project that could not be read is still in the file, unchanged", broken in kept and len(kept) == 1, kept)
+
+        # ---- two hundred tickets more: only the cards near the visible part are built
+        cmd("quit")
+        kernel32.WaitForSingleObject(wt.HANDLE(pi.hProcess), 8000)
+        kernel32.TerminateProcess(wt.HANDLE(pi.hProcess), 0)
+        for n in range(101, 301):
+            ticket = {"id": str(uuid.UUID(int=n)), "number": n, "title": f"Ticket {n} " + "with a longer title " * (n % 4), "description": "", "acceptance": [], "questions": [], "excerpt": "",
+                      "status": "todo" if n % 2 else "inProgress", "workspace": "personal", "projectId": None, "repositories": [], "meetingId": MEETING, "meetingTitle": "Weekly product sync",
+                      "createdAt": 1764234000000, "updatedAt": 1764234000000, "revision": 1, "approval": None}
+            json.dump(ticket, open(os.path.join(data, "tickets", ticket["id"] + ".json"), "w"))
+        start()
+        resize(1280, 800)
+        cmd("page board")
+
+        def built(s):
+            return [int(name[4:]) for name in s["probes"] if name.startswith("need") and name[4:].isdigit() and int(name[4:]) > 100]
+
+        def seen(s, column):
+            """The new tickets of a column that are in its visible part, below its heading."""
+            _, y, _, h = s["boardLayout"]["columns"][column]
+            places = {n: s["probes"].get(f"card{n}", [0, -9999, 0, 0]) for n in s["columns"][column] if n > 100}
+            return [n for n, (_, top, _, height) in places.items() if top + height > y + 32 and top < y + h]
+
+        def whole(s):
+            return all(len(seen(s, column)) > 2 and set(seen(s, column)) <= set(built(s)) for column in (0, 1))
+        s = wait(lambda s: len(s["tickets"]) == 205 and "card101" in s["probes"] and len(built(s)) < 60, 10)
+        check("of 205 tickets only the cards near the visible part are built, and all have their place", len(built(s)) < 60 and whole(s) and all(f"card{n}" in s["probes"] for n in range(101, 301)), (len(s["tickets"]), built(s)))
+        x, y, w, h = s["boardLayout"]["columns"][0]
+        blank = []
+        for _ in range(12):
+            wheel(-4, x + w / 2, y + h / 2)
+            s = state()
+            if not whole(s):
+                blank.append((s["boardLayout"]["cardsScrolled"], seen(s, 0), built(s)))
+        check("the wheel never shows the empty room of a card", not blank and s["boardLayout"]["cardsScrolled"][0] > 1000, blank[:1] or s["boardLayout"])
+        # The bar of the column: its thumb is dragged from the middle of where it is now to the end.
+        # The tickets of before stand below the new ones.
+        last = f"card{s['columns'][0][-1]}"
+        most = s["probes"][last][1] + s["probes"][last][3] + 10 - (y + h)
+        length = h - 32
+        content = length + s["boardLayout"]["cardsScrolled"][0] + most
+        thumb = max(40, length * length / content)
+        at = y + 32 + (length - thumb) * s["boardLayout"]["cardsScrolled"][0] / (content - length) + thumb / 2
+        post(workspace(), 0x0200, 0, lp(x + w - 5, at), 0.3)
+        post(workspace(), 0x0201, 1, lp(x + w - 5, at), 0.2)
+        for part in (0.3, 0.6, 1, 1.2):
+            post(workspace(), 0x0200, 1, lp(x + w - 5, at + (y + h - at) * part), 0.15)
+        post(workspace(), 0x0202, 0, lp(x + w - 5, y + h + 10), 0.4)
+
+        def at_end(s):
+            return last in s["probes"] and s["probes"][last][1] + s["probes"][last][3] <= y + h and all(set(seen(s, column)) <= set(built(s)) for column in (0, 1))
+        s = wait(at_end, 4)
+        check("its bar goes to the end, and the cards there are built", at_end(s), (s["boardLayout"], last, s["probes"].get(last), seen(s, 0), built(s)))
+        for _ in range(10):
+            if 103 in seen(state(), 0) and state()["probes"]["card103"][1] > y + 40:
+                break
+            wheel(3, x + w / 2, y + h / 2)
+        place = probes()["card103"]
+        click(*middle("card103"))
+        s = wait(lambda s: s["boardLayout"]["openTicket"], 4)
+        check("a card down there opens its ticket", s["boardLayout"]["openTicketNumber"] == 103, (place, probes().get("card103"), seen(s, 0), built(s), s["boardLayout"]))
+        click(*middle("ticketBack"))
+        s = wait(lambda s: not s["boardLayout"]["openTicket"] and "card103" in s["probes"], 4)
+        check("Back shows the same cards", 103 in seen(s, 0) and whole(s), (s["boardLayout"], seen(s, 0), built(s)))
+        click(x + 60, 57)
+        there = tab_to("card299", 30)
+        s = wait(lambda s: s["boardLayout"]["cardsScrolled"][0] == 0 and whole(s), 4)
+        check("Tab reaches the first card of a column that is scrolled to its end", there is not None and s["boardLayout"]["cardsScrolled"][0] == 0 and whole(s), (there, s["boardLayout"], s["probes"].get("focusRing")))
+        for _ in range(5):
+            wheel(-5, x + w / 2, y + h / 2)
+        s = state()
+        away = 299 not in seen(s, 0) and whole(s)
+        key(0x0D)
+        s = wait(lambda s: s["boardLayout"]["openTicket"], 4)
+        check("the keyboard stays on its card while that is out of view", away and s["boardLayout"]["openTicketNumber"] == 299, (away, s["boardLayout"]))
         check("no workbench step touched the overlay, the busy flag or the session", not untouched, untouched[:2])
         cmd("quit")
     finally:

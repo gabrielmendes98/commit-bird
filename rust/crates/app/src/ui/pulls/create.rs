@@ -152,19 +152,22 @@ fn press(parts: &[(&CreateStep, bool)]) -> Press {
 pub(super) fn dialog(view: &Entity<PullsView>, state: &AppState, window: &mut Window, cx: &mut App) {
     let open = state.workbench.pulls.create.is_some() && !state.focus_active();
     let view = view.clone();
-    kit::dialog_when(open, "pull-create", window, cx, move |_, cx| {
+    kit::dialog_when(open, "pull-create", window, cx, move |window, cx| {
+        let room = body_room(window.viewport_size().height);
         let p = view.read(cx);
         let store = p.store.clone();
         let app = &store.read(cx).state;
         let s = &app.workbench.pulls;
         let (Some(d), Some(f)) = (s.create.as_ref(), p.create.as_ref()) else { return kit::dialog("Create pull request") };
         let shared = app.workbench.all_tickets.iter().find(|t| t.id == d.ticket).is_some_and(|t| t.is_shared());
-        let press = press(&d.parts.iter().map(|part| (&part.step, part.pull.is_some())).collect::<Vec<_>>());
+        // While it reads, the button that will be there keeps the place of the one beside it.
+        let reads = d.checking && d.parts.is_empty();
+        let press = if reads { Press::Create("Create pull request".into()) } else { press(&d.parts.iter().map(|part| (&part.step, part.pull.is_some())).collect::<Vec<_>>()) };
         let to = store.clone();
         let dialog = kit::dialog(format!("Create pull request for ticket #{}", d.number))
             .sentence("Each repository gets its branch pushed and one draft. A person marks it as ready on GitHub.")
             .width(640.)
-            .body(body(&store, d, f, shared, s.errors.get(&PullSpot::Create).cloned()))
+            .body(body(&store, d, f, shared, s.errors.get(&PullSpot::Create).cloned()).min_h(room))
             .cancel(if matches!(press, Press::Create(_)) && !d.running { "Cancel" } else { "Close" })
             .on_close(move |_, cx| send(&to, PullAction::CloseCreate, cx));
         match press {
@@ -195,12 +198,18 @@ fn confirm(view: &Entity<PullsView>, cx: &mut App) {
     }
 }
 
+/// The body is as high before its content was read as after it, so that nothing moves away from
+/// under the pointer. In a low window it is what the dialog has room for.
+fn body_room(window: Pixels) -> Pixels {
+    (window - px(260.)).clamp(px(120.), px(540.))
+}
+
 fn body(store: &Entity<Store>, d: &CreateDialog, f: &Fields, shared: bool, error: Option<String>) -> Div {
     let locked = d.running || d.checking;
     let error = error.filter(|text| d.problem.as_ref() != Some(text));
     let body = div().flex().flex_col().gap(px(16.)).children(d.problem.clone().into_iter().chain(error).map(|text| kit::banner(Tone::Bad, text)));
     if d.parts.is_empty() {
-        return body.when(d.checking, |b| b.child(div().py(px(32.)).flex().justify_center().items_center().gap(px(8.)).type_label().text_color(t::help()).child(kit::spinner(20.)).child("Reading the branches and the repositories")));
+        return body.when(d.checking, |b| b.child(div().flex_1().flex().justify_center().items_center().gap(px(8.)).type_label().text_color(t::help()).child(kit::spinner(20.)).child("Reading the branches and the repositories")));
     }
     let option = |id: &'static str, on: bool, label: &'static str, help: &'static str, option: CreateOption| {
         let store = store.clone();
