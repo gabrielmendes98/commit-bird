@@ -1,6 +1,6 @@
 # Parity with the Electron app
 
-**Since 2026-12-18 only the meeting assistant and the overlay follow the original.** The main window has its own look (`UI.md`), and Board, Code, Pull requests and workspaces are not in the original (`WORKBENCH.md`). The overlay is compared with the program from before that change: the five overlay stills (S04, S05, S06, S12, S13) have to be identical in every pixel. The stills of the main window below are from the port and no longer apply.
+**Since 2026-12-18 only the meeting assistant and the overlay follow the original.** The main window has its own look (`UI.md`), and Board, Code, Pull requests and workspaces are not in the original (`WORKBENCH.md`). Neither are agents, voice rooms, transcript import, names of speakers and automatic tickets (`MEETINGS.md`, `ROOMS.md`). The overlay is compared with the program from before that change: the five overlay stills (S04, S05, S06, S12, S13) have to be identical in every pixel. The stills of the main window below are from the port and no longer apply.
 
 How each part of the original is reproduced, how it was checked, and where the port differs on purpose. "Verified" means a command ran and passed on 2026-11-28 on Windows 10 (19045).
 
@@ -54,6 +54,8 @@ How each part of the original is reproduced, how it was checked, and where the p
 14. **Times in the transcript:** a running session shows when something was said. The meeting file keeps the format of the original, so a saved meeting has no such times.
 
 15. **Codex as the agent** (`AGENT_PROVIDER=codex`, only here): answers come from the Codex CLI with its own sign-in, without `AGENT_API_KEY`, and as a whole instead of word by word. `AGENT_MODEL=cli-default` (also blank) names no model; the names of the paid OpenAI tiers count as that too. The error for an unknown provider keeps the words of the original and does not mention it. See `CODE_PANEL.md`, "The meeting run".
+16. **Meetings with names** (only here). The meeting file does not change: what a person said is a paragraph `Name: text` in the transcript, and the source and the names are in `meeting-extras.json`. A meeting heard by this PC writes nothing there. The notes of such a meeting are told the names; the request for every other meeting is the one of the original, byte for byte.
+17. **In a voice room** "Start listening" is refused, so that nobody is transcribed twice.
 
 ## Known gaps
 

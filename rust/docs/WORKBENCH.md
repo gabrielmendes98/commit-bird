@@ -7,6 +7,12 @@ Rules for every part:
 - Workbench data lives in its own files under the data folder. The meeting format and the settings tables of the original app do not change.
 - Tickets are local drafts until a person publishes them (step 3). The checkouts of the person are never changed: work happens in worktrees of their own (`CODE_PANEL.md`). Since step 2, part B the app reads from GitHub through the `gh` login of the person; since step 3 it writes issues and labels of the board repository, and since step 4 it sends and cancels invitations to an organization or a repository. Each write comes right after an action of the person, and there is no other one (see "Step 3" and "Step 4").
 
+### What happens by itself
+
+The end of a meeting may make draft tickets, when a project was chosen for it (`MEETINGS.md`). That is all. These always wait for a person: approving a ticket, moving it, publishing or assigning an issue, opening a terminal or a code session, posting a review, a pull request. The automatic path can only call `TicketStore::add_drafts`; it waits while Meeting focus is on, makes tickets once for each meeting and does not try again after a failure.
+
+A name in a transcript becomes the **suggested owner** of a draft only when it is one of the speakers of that meeting. It is a word on the card. GitHub hears of it only when a person assigns the issue.
+
 ## copilot-core `workbench`
 
 `projects`
