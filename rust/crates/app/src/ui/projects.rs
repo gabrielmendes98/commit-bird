@@ -12,7 +12,7 @@ use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::fields;
-use crate::ui::github as github_ui;
+use crate::ui::repositories;
 use crate::ui::kit::{self, Tone, icons};
 use crate::ui::shell::{Frame, page_header};
 use crate::ui::workspace::WorkspaceView;
@@ -279,7 +279,7 @@ fn project_editor(view: &WorkspaceView, project: &Project, w: &WorkbenchState, e
                     .min_w(px(160.))
                     .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&r.name)))
                     .child(div().mt(px(2.)).cut().type_small().text_color(t::muted()).child(repository_about(r)))
-                    .children(github_ui::access_lines(r).into_iter().map(|line| div().mt(px(2.)).type_small().text_color(t::muted()).child(line))),
+                    .children(repositories::access_lines(r).into_iter().map(|line| div().mt(px(2.)).type_small().text_color(t::muted()).child(line))),
             )
             .child(
                 // Below the name when the window is narrow.
@@ -350,7 +350,7 @@ fn project_editor(view: &WorkspaceView, project: &Project, w: &WorkbenchState, e
                     line(kit::text_field(&p.address), Some(kit::button("add-address", "Add").raised().on_click(move |_, _, cx| e_address.update(cx, add_address)))),
                 ))),
         )
-        .children(github_ui::repositories_card(view, state, project, entity, cx))
+        .children(repositories::repositories_card(view, state, project, entity, cx))
         .child(
             div()
                 .mb(px(24.))

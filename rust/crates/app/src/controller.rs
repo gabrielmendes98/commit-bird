@@ -1385,10 +1385,15 @@ impl Store {
 
     fn search_meetings(&mut self, query: String, cx: &mut Context<Self>) {
         match self.svc().history.list(&query) {
-            Ok(items) => self.state.meetings = items.into_iter().map(meeting_item).collect(),
+            Ok(items) => {
+                self.state.meetings = items.into_iter().map(meeting_item).collect();
+                // Every read opens all saved meetings, so a search does not read them twice.
+                if query.trim().is_empty() {
+                    self.state.recent_meetings = self.state.meetings.iter().take(RECENT_MEETINGS).cloned().collect();
+                }
+            }
             Err(e) => self.notify_user(e, true, cx),
         }
-        self.read_recent_meetings();
         cx.notify();
     }
 

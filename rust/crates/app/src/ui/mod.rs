@@ -12,6 +12,7 @@ pub mod people;
 pub mod probe;
 pub mod projects;
 pub mod region;
+pub mod repositories;
 pub mod settings;
 pub mod shared;
 pub mod shell;

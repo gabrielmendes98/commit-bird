@@ -20,6 +20,9 @@ use crate::screen::plain;
 #[cfg(windows)]
 use crate::tree;
 
+/// How long the end of a run waits for its processes to be gone.
+#[cfg(windows)]
+const END_LIMIT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(10);
 /// The end of the error output that is kept for a message.
 const ERRORS_KEPT: usize = 4 * 1024;
@@ -249,8 +252,9 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
+        // The caller deletes the folder of the run next.
         #[cfg(windows)]
-        self.job.kill();
+        self.job.kill_and_wait(END_LIMIT);
         #[cfg(unix)]
         // SAFETY: a signal to the process group the child leads.
         unsafe {

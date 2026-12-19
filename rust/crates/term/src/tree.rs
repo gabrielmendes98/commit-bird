@@ -9,6 +9,7 @@ mod windows_tree {
     use std::ffi::c_void;
     use std::mem::size_of;
     use std::os::windows::io::RawHandle;
+    use std::time::{Duration, Instant};
 
     use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
     use windows::Win32::System::Console::SetConsoleCtrlHandler;
@@ -25,8 +26,8 @@ mod windows_tree {
     };
     use windows::Win32::System::Threading::{
         BELOW_NORMAL_PRIORITY_CLASS, GetProcessTimes, OpenProcess, OpenThread,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, ResumeThread,
-        THREAD_SUSPEND_RESUME,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+        ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
     };
     use windows::core::PCWSTR;
 
@@ -136,12 +137,36 @@ mod windows_tree {
                 let _ = TerminateJobObject(self.0.0, 1);
             }
         }
+
+        /// Ends everything and waits until it has ended: Windows only starts the end with
+        /// [`Job::kill`], and until then a process can still hold its folder. It gives up
+        /// after `limit`, for a process that hangs in a driver.
+        pub(crate) fn kill_and_wait(&self, limit: Duration) {
+            let deadline = Instant::now() + limit;
+            // Opened before the end, so a number that is used again cannot be meant.
+            let running: Vec<Owned> = self.ids().into_iter().filter_map(waitable).collect();
+            self.kill();
+            for process in running {
+                let left = deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
+                // SAFETY: the handle is open and allows to wait for it.
+                unsafe { WaitForSingleObject(process.0, left) };
+            }
+            // What was started between the list and the end.
+            while !self.ids().is_empty() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
 
     fn open(id: u32) -> Option<Owned> {
         let access = PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
         // SAFETY: the returned handle is owned by the caller through `Owned`.
         unsafe { OpenProcess(access, false, id).ok().map(Owned) }
+    }
+
+    fn waitable(id: u32) -> Option<Owned> {
+        // SAFETY: the returned handle is owned by the caller through `Owned`.
+        unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, id).ok().map(Owned) }
     }
 
     fn created(process: &Owned) -> Option<u64> {
