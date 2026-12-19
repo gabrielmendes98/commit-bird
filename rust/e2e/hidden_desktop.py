@@ -374,6 +374,11 @@ def main():
             def built(before, s):
                 return [s["renders"][name] - before["renders"][name] for name in ("answer", "message")] + [s["chat"]["moved"] - before["chat"]["moved"]]
 
+            # A view that GPUI keeps builds all the views in it again when it is built itself. So
+            # with the whole workspace kept, which the app never does on this page, the numbers of
+            # the single messages say nothing.
+            kept = os.environ.get("COPILOT_KEEP_WORKSPACE") == "1"
+
             # GPUI builds a view again when it is drawn at another place. Beside that only three
             # messages change with a question: itself, the answer before, which loses its buttons,
             # and the answer when it is done. Each is built to be measured and once more to be kept.
@@ -391,8 +396,24 @@ def main():
             grown, others, moved = built(before, s)
             check("the question leaves the field when it is sent", s["question"] == "" and s["conversation"][-1]["q"] == "Asked in the window", (s["question"], s["conversation"]))
             check("a growing answer is built for each of its pieces", grown >= 8, (before["renders"], s["renders"]))
-            check("... and the messages that are done are left alone", moved <= 1 and others <= moved + 6 and s["chat"]["visible"] == s["chat"]["messages"] == 4, (grown, others, moved, s["chat"]))
-            n = 2
+            check("a page that is not full shows every message", s["chat"]["visible"] == s["chat"]["messages"] == 4, s["chat"])
+            print("built on a page that is not full (growing, done, moved):", grown, others, moved, flush=True)
+            if not kept:
+                check("... and the messages that are done are left alone", moved <= 1 and others <= moved + 6, (grown, others, moved, s["chat"]))
+
+            # Stop gives the question back, and it does not stand above the next answer.
+            cmd("type-workspace Stop this one")
+            wait(lambda s: s["question"] == "Stop this one")
+            cmd("ask-in workspace")
+            wait(lambda s: s["busy"] and s["question"] == "", 4)
+            cmd("cancel")
+            s = wait(lambda s: not s["busy"] and s["question"] != "", 8)
+            check("a question that was stopped is in its field again", s["question"] == "Stop this one" and s["chat"]["messages"] == 4, (s["question"], s["chat"]))
+            cmd("chat Asked from elsewhere")
+            s = wait(lambda s: s["busy"] and s["chat"]["messages"] > 4, 4)
+            check("... and not above the next answer", s["busy"] and s["chat"]["messages"] == 5, (s["busy"], s["chat"]))
+            answered(3)
+            n = 3
             for _ in range(5):
                 n += 1
                 cmd(f"chat Question {n}")
@@ -407,7 +428,11 @@ def main():
             s = drawn()
             grown, others, moved = built(before, s)
             check("on a full page only messages in view are drawn", 0 < s["chat"]["visible"] < s["chat"]["messages"], s["chat"])
-            check("... and those that are done are built only when a new line moves them", grown >= 8 and others <= moved + 6, (grown, others, moved, s["chat"]))
+            print("built on a full page (growing, done, moved):", grown, others, moved, flush=True)
+            if not kept:
+                check("... and those that are done are built only when a new line moves them", grown >= 8 and others <= moved + 6, (grown, others, moved, s["chat"]))
+                # All of them with every piece of the answer is what it must never be again.
+                check("... which is far from all of them with every piece", others * 2 < grown * s["chat"]["visible"], (grown, others, moved, s["chat"]))
 
             # The wheel: the person reads further up, and a new answer does not take them away.
             w = workspace()
@@ -415,9 +440,15 @@ def main():
             wheel(w, x + width / 2, y + height / 2, 3)
             s = wait(lambda s: not s["chat"]["following"], 4)
             check("scrolling up stops following", not s["chat"]["following"], s["chat"])
+            before = drawn()
             n += 1
             cmd("chat Asked while reading")
-            s = answered(n)
+            answered(n)
+            s = drawn()
+            grown, others, moved = built(before, s)
+            print("built on a full page, scrolled up (growing, done, moved):", grown, others, moved, flush=True)
+            if not kept:
+                check("nothing moves while the person reads, so no message that is done is built for it", moved == 0 and others <= 6, (grown, others, moved, s["chat"]))
             check("... also when a new answer comes", not s["chat"]["following"] and s["chat"]["messages"] == 2 * n, s["chat"])
             click(w, x + width / 2, y + height - 24)
             s = wait(lambda s: s["chat"]["following"], 4)

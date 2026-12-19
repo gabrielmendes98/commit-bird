@@ -231,6 +231,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         "P24" => {
             s = shot("S02").0;
             s.session_started_at = None;
+            s.clock_override = None;
             s.listening = false;
             s.workbench = workbench();
             s.workbench.focus = true;

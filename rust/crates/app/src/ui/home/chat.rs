@@ -223,13 +223,6 @@ impl Chat {
         serde_json::json!({ "messages": self.rows.len(), "visible": visible, "following": self.list.is_following_tail(), "moved": self.moved.get() })
     }
 
-    /// For the off-screen checks: up by this much, as the wheel does it.
-    pub fn scroll_up(&mut self, by: f32, cx: &mut Context<Self>) {
-        self.list.pause_following_tail();
-        self.list.scroll_by(px(-by));
-        cx.notify();
-    }
-
     fn show(&mut self, next: Vec<Line>, tag: Option<SharedString>, seen: bool, cx: &mut Context<Self>) {
         let Change { front, keep, tail } = {
             let old: Vec<&Line> = self.rows.iter().map(|row| &row.read(cx).line).collect();
