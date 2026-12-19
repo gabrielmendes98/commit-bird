@@ -1,6 +1,8 @@
 //! The controller: the Rust form of the flows in `src/main.ts`. Views send `Action`s;
 //! the store updates `AppState`, runs services on the tokio runtime and emits
 //! `StoreEvent`s for windows and views.
+mod replies;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -62,6 +64,9 @@ pub enum Action {
     DeleteMode(String),
     // Clipboard and notices.
     CopyReply,
+    ShortenReply,
+    SaveReply,
+    RemoveSavedAnswer(String),
     CopyTranscript,
     CopyText(String),
     // Settings.
@@ -197,6 +202,7 @@ impl Store {
 
     pub fn with_services(state: AppState, services: Services) -> Self {
         let mut store = Self::new(state);
+        store.state.saved_answers = copilot_core::saved_answers::SavedAnswers::load(&services.data_dir);
         store.services = Some(services);
         store.refresh_from_services();
         store
@@ -402,8 +408,11 @@ impl Store {
                 crate::clipboard::copy(text, cx);
                 self.notify_user("Copied.", false, cx);
             }
+            Action::ShortenReply => self.shorten_reply(cx),
+            Action::SaveReply => self.save_reply(cx),
+            Action::RemoveSavedAnswer(id) => self.remove_saved_answer(&id, cx),
             Action::CopyReply => {
-                crate::clipboard::copy(self.state.latest_reply.clone(), cx);
+                crate::clipboard::copy(self.state.displayed_reply().to_owned(), cx);
                 self.notify_user("Response copied.", false, cx);
             }
             Action::CopyTranscript => {
@@ -618,6 +627,7 @@ impl Store {
             s.context_starts_at = len;
         }
         self.state.latest_reply.clear();
+        self.state.reply_edit = Default::default();
         let status = if self.state.overlay_visible { Status::Idle } else { Status::Hidden };
         self.send_state(status, "", None, cx);
         cx.emit(StoreEvent::NewChat);
@@ -653,6 +663,7 @@ impl Store {
         self.state.meeting_audio = Some(self.state.audio_source());
         self.state.session_started_at = Some(Instant::now());
         self.state.latest_reply.clear();
+        self.state.reply_edit = Default::default();
         self.state.conversation.clear();
         let s = self.svc();
         s.session_started_ms = Some(copilot_core::history::now_ms());
@@ -1103,6 +1114,7 @@ impl Store {
                         };
                         let keep = s.state.conversation.len().saturating_sub(15);
                         s.state.conversation.drain(..keep);
+                        s.state.reply_edit = Default::default();
                         s.state.conversation.push(Turn { question: asked, answer: answer.clone() });
                         s.send_state(Status::Answer, answer, Some("Ask AI"), cx);
                         s.end_chat();
@@ -1230,6 +1242,7 @@ impl Store {
                         let text = if answer.is_empty() { "The request wasn't clear.".to_string() } else { answer };
                         let keep = s.state.conversation.len().saturating_sub(15);
                         s.state.conversation.drain(..keep);
+                        s.state.reply_edit = Default::default();
                         s.state.conversation.push(Turn { question: "Solve the problem in my screenshot".into(), answer: text.clone() });
                         s.send_state(Status::Answer, text.clone(), None, cx);
                         crate::clipboard::copy(text, cx);

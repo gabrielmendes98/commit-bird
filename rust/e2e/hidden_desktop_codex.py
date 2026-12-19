@@ -74,6 +74,7 @@ TICKETS = json.dumps({"tickets": [
     {"title": "Página de suporte", "description": "One page.", "acceptance": [], "questions": ["Who writes it?"], "excerpt": "one page", "repositoryIds": []}]})
 # The first that fits, by what Codex is given to read.
 ANSWERS = [
+    ("Shorten the supplied answer", [{"wait_ms": 1800}, {"answer": "**15h**."}]),
     ("draft tickets for a software team", [{"answer": TICKETS}]),
     ("Combine these meeting note sections", [{"answer": "## Summary\n\nBoth parts, ação included."}]),
     ("Write concise Markdown meeting notes", [{"answer": "- A part of the notes"}]),
@@ -244,9 +245,47 @@ def main():
         secret = [name for name in run["env"] if name.upper().startswith(("OPENAI_", "AGENT_", "STT_", "COPILOT_", "GROQ_")) or name.upper() == "CODEX_API_KEY"]
         check("no key and no setting of ours reaches it", not secret, secret)
         check("it has a folder of its own and no window", "copilot-meeting-" in run["cwd"] and not run["console_window"], run["cwd"])
+        # ---- reply edits use only the answer and never replace the actual turn
+        original, turns = s["latestReply"], s["conversation"]
+        cmd("type-workspace Keep this unsent")
+        wait(lambda s: s["question"] == "Keep this unsent")
+        press("saveReply")
+        s = wait(lambda s: "unsaveReply" in s["probes"])
+        check("Save keeps the original without an agent call", s["savedAnswerCount"] == 1 and len(starts()) == 1)
+        press("shortenReply")
+        wait(lambda s: s["shortening"] and "stopShortening" in s["probes"])
+        press("stopShortening")
+        s = wait(lambda s: not s["busy"] and "shortenReply" in s["probes"])
+        check("stopping a rewrite leaves the draft and answer alone", s["displayedReply"] == original and
+              s["question"] == "Keep this unsent" and s["conversation"] == turns and not s["shortening"])
+        before = len(starts())
+        press("shortenReply")
+        s = wait(lambda s: "restoreReply" in s["probes"] and not s["busy"])
+        check("Shorten changes the display only", s["displayedReply"] == "**15h**." and
+              s["latestReply"] == original and s["conversation"] == turns and s["question"] == "Keep this unsent")
+        rewrite = starts()[-1]
+        check("a rewrite sends only the answer", len(starts()) == before + 1 and original in rewrite["stdin"]
+              and "Quando" not in rewrite["stdin"] and "Keep this unsent" not in rewrite["stdin"] and not rewrite["images"])
+        press("saveReply")
+        s = wait(lambda s: s["savedAnswerCount"] == 2 and "unsaveReply" in s["probes"])
+        check("the shortened version is saved independently", s["savedAnswerCount"] == 2)
+        press("restoreReply")
+        s = wait(lambda s: s["displayedReply"] == original and "unsaveReply" in s["probes"])
+        check("Restore shows the original without calling Codex again", s["displayedReply"] == original and len(starts()) == before + 1)
+        press("unsaveReply")
+        s = wait(lambda s: s["savedAnswerCount"] == 1 and "saveReply" in s["probes"])
+        saved = json.load(open(os.path.join(data, "saved-answers.json"), encoding="utf8"))
+        check("unsaving the original keeps only the short text on disk", len(saved) == 1
+              and saved[0]["text"] == "**15h**." and set(saved[0]) == {"id", "text", "savedAt"})
+        press("shortenReply")
+        s = wait(lambda s: "restoreReply" in s["probes"] and "unsaveReply" in s["probes"])
+        check("the short version is cached for this answer", s["displayedReply"] == "**15h**." and len(starts()) == before + 1)
+        cmd("type-workspace ")
         s, runs = ask("chat And where?", lambda s: len(s["conversation"]) == 2)
         check("the next question knows the one before", "Quando é a reunião?" in runs[0]["stdin"] and "And where?" in runs[0]["stdin"], len(s["conversation"]))
 
+        check("a new turn clears the previous edit and uses the full answer", original in runs[0]["stdin"]
+              and s["displayedReply"] == s["latestReply"] and s["savedAnswerCount"] == 1)
         # ---- a screenshot
         s, runs = ask(f"screenshot-file {picture}", lambda s: "pixel" in s["overlayText"])
         check("a screenshot is answered", s["overlayText"] == "The picture shows **one** pixel.", (s["status"], s["overlayText"]))
@@ -309,6 +348,18 @@ def main():
 
         s = start(env)
         check("Speaker focus survives restart", s["meetingLayout"] == "speakerFocus", s["meetingLayout"])
+
+        cmd("page history")
+        press("openSavedAnswers")
+        press("readAnswer0")
+        s = wait(lambda s: "copySaved0" in s["probes"])
+        check("saved answers survive restart and can be read", s["savedAnswerCount"] == 1 and "answersBack" in s["probes"])
+        press("removeSaved0")
+        press("confirmAction")
+        s = wait(lambda s: s["savedAnswerCount"] == 0)
+        check("removing an answer leaves the recorded meetings alone", s["savedAnswerCount"] == 0 and len(s["meetings"]) == 2)
+        press("answersBack")
+        cmd("page meeting")
 
         # ---- a session: what was said goes with a question, and the notes come by themselves
         cmd("capture")

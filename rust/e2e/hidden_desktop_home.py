@@ -340,7 +340,16 @@ def main():
             check(value + " keeps the draft, both turns and audio choice",
                   s["meetingLayout"] == value and s["question"] == before["question"] and s["conversation"] == before["conversation"]
                   and s["meetingAudio"] == before["meetingAudio"] and not s["listening"] and not s["busy"], sorted(s["probes"]))
+            check(value + " shows Shorten and Save", "shortenReply" in s["probes"] and "saveReply" in s["probes"], sorted(s["probes"]))
             if value == "liveSplit":
+                press("saveReply")
+                s = wait(lambda s: s["savedAnswerCount"] == 1 and "unsaveReply" in s["probes"])
+                check("the split saves an answer", s["savedAnswerCount"] == 1)
+                press("unsaveReply")
+                wait(lambda s: s["savedAnswerCount"] == 0)
+                press("shortenReply")
+                s = wait(lambda s: not s["busy"] and s["notice"] and "No shorter" in s["notice"]["text"], 8)
+                check("a longer mock provider response leaves the draft and original intact", s["question"] == before["question"] and s["conversation"] == before["conversation"] and s["displayedReply"] == before["latestReply"] and "No shorter" in (s["notice"] or {}).get("text", ""), s["notice"])
                 resize(940, 620)
                 press("splitTranscript")
                 s = wait(lambda s: "copyReply" not in s["probes"])

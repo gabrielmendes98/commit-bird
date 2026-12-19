@@ -13,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
-use crate::model::{AppState, Status, heard_time};
+use crate::model::{AppState, ReplyEdit, Status, heard_time};
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, icons};
 use crate::ui::{markdown, probe};
@@ -56,6 +56,7 @@ pub struct Line {
     text: SharedString,
     /// The answer that "Copy response" and "Improve solution" are about.
     current: bool,
+    tools: Option<ReplyTools>,
     /// "Improve solution": none for an answer without code, else if it can be pressed now.
     improve: Option<bool>,
     /// When it was heard, for speech, in milliseconds since 1970. Nothing in the same minute as the
@@ -63,9 +64,18 @@ pub struct Line {
     at: Option<i64>,
 }
 
+/// Keep these in the cached row so changing a bookmark or restoring the
+/// original redraws its controls even when the answer text stays the same.
+#[derive(Clone, PartialEq, Debug)]
+struct ReplyTools {
+    shortened: bool,
+    shortening: bool,
+    saved_id: Option<String>,
+}
+
 impl Line {
     fn new(kind: Kind, text: impl Into<SharedString>) -> Self {
-        Self { kind, text: text.into(), current: false, improve: None, at: None }
+        Self { kind, text: text.into(), current: false, tools: None, improve: None, at: None }
     }
 
     fn same(&self, other: &Line) -> bool {
@@ -105,6 +115,21 @@ fn conversation(state: &AppState, asked: Option<&str>) -> Vec<Line> {
     let can_improve = !state.busy && !state.conversation.is_empty();
     if let Some(line) = lines.iter_mut().rev().find(|line| matches!(line.kind, Kind::Answered | Kind::Answering) && !reply.is_empty() && line.text == reply) {
         line.current = true;
+        let shortening = matches!(state.reply_edit, ReplyEdit::Shortening);
+        if line.kind == Kind::Answered && state.completed_reply() {
+            let text = state.displayed_reply();
+            let shortened = text != reply;
+            if shortened {
+                line.text = text.to_owned().into();
+            }
+            if !state.busy || shortening {
+                line.tools = Some(ReplyTools {
+                    shortened,
+                    shortening,
+                    saved_id: state.saved_answers.as_ref().ok().and_then(|answers| answers.find(text)).map(|answer| answer.id.clone()),
+                });
+            }
+        }
         line.improve = line.text.contains("```").then_some(can_improve);
     }
     lines
@@ -281,7 +306,9 @@ impl Chat {
             }
             row.update(cx, |row, cx| {
                 // An answer keeps the time it began at; another message in its place has its own.
-                if !row.line.kind.pending() && row.line.text != line.text && !line.text.starts_with(&*row.line.text) {
+                let editing = row.line.tools.as_ref().is_some_and(|tools| tools.shortened)
+                    || line.tools.as_ref().is_some_and(|tools| tools.shortened);
+                if !editing && !row.line.kind.pending() && row.line.text != line.text && !line.text.starts_with(&*row.line.text) {
                     row.time = seen.then(now);
                     row.mode = tag.clone().filter(|_| seen);
                 }
@@ -500,6 +527,26 @@ impl MessageView {
     fn reply_actions(&self, key: u64) -> Div {
         div().pb(px(4.)).flex().flex_wrap().gap(px(8.))
             .child(kit::button(("copy-reply", key), "Copy response").quiet().icon(icons::COPY).probe("copyReply").on_click(self.act(Action::CopyReply)))
+            .when_some(self.line.tools.as_ref(), |d, tools| {
+                let (label, icon, hint, action) = if tools.shortening {
+                    ("Stop shortening", icons::STOP, "Cancel and keep the original", Action::CancelChat)
+                } else if tools.shortened {
+                    ("Restore", icons::RESET, "Show the original answer", Action::ShortenReply)
+                } else {
+                    ("Shorten", icons::IMPROVE, "Shorten this answer with your AI agent", Action::ShortenReply)
+                };
+                let d = d.child(kit::button(("shorten-reply", key), label).quiet().icon(icon)
+                    .tip(kit::Tip::new(hint)).probe(if tools.shortening { "stopShortening" } else if tools.shortened { "restoreReply" } else { "shortenReply" })
+                    .on_click(self.act(action)));
+                if tools.shortening { return d; }
+                let (label, icon, hint, action) = match &tools.saved_id {
+                    Some(id) => ("Saved", icons::CHECK, "Remove this version from saved answers", Action::RemoveSavedAnswer(id.clone())),
+                    None => ("Save", icons::SAVED, "Save this version on this PC", Action::SaveReply),
+                };
+                d.child(kit::button(("save-reply", key), label).quiet().icon(icon)
+                    .tip(kit::Tip::new(hint)).probe(if tools.saved_id.is_some() { "unsaveReply" } else { "saveReply" })
+                    .on_click(self.act(action)))
+            })
             .when_some(self.line.improve, |d, can| {
                 d.child(kit::button(("improve-solution", key), "Improve solution").quiet().icon(icons::IMPROVE).disabled(!can).on_click(self.act(Action::ImproveSolution)))
             })
@@ -624,12 +671,17 @@ mod tests {
         let waiting = conversation(&s, Some("question 3"));
         assert_eq!((waiting[6].kind, waiting[7].kind), (Kind::Asked, Kind::Working));
         assert_eq!(moved(&before, &waiting), Change { front: 0, keep: 6, tail: 0 });
-        assert_eq!(before[..], waiting[..6]);
+        // While the next question is pending, the last completed answer
+        // keeps its identity and copy button, but cannot start another edit.
+        let mut stable = before.clone();
+        assert!(stable[5].tools.take().is_some());
+        assert_eq!(stable[..], waiting[..6]);
         s.overlay = OverlayState { status: Status::Answer, text: "answer".into(), label: None };
         s.latest_reply = "answer".into();
         let first = conversation(&s, Some("question 3"));
         assert_eq!(moved(&waiting, &first), Change { front: 0, keep: 7, tail: 1 });
         assert!(first[7].current && !first[5].current);
+        assert!(first[7].tools.is_none());
         s.overlay.text = "answer 3".into();
         s.latest_reply = "answer 3".into();
         let more = conversation(&s, Some("question 3"));
@@ -638,7 +690,23 @@ mod tests {
         (s.busy, s.chat_active, s.conversation) = (false, false, turns(0..4));
         let done = conversation(&s, None);
         assert_eq!(moved(&more, &done), Change { front: 0, keep: 8, tail: 0 });
-        assert!(done[7].current);
+        assert!(done[7].current && done[7].tools.is_some());
+    }
+
+    #[test]
+    fn the_short_version_changes_only_the_displayed_answer() {
+        let mut s = AppState { conversation: turns(0..2), latest_reply: "answer 1".into(), ..base_state() };
+        let full = conversation(&s, None);
+        s.reply_edit = crate::model::ReplyEdit::Short { text: "one".into(), visible: true };
+        let short = conversation(&s, None);
+        assert_eq!(full[..3], short[..3]);
+        assert_eq!(&*short[3].text, "one");
+        assert!(short[3].tools.as_ref().unwrap().shortened);
+        assert_eq!(s.conversation[1].answer, "answer 1");
+        assert_eq!(s.latest_reply, "answer 1");
+        s.latest_reply = "new partial answer".into();
+        assert_eq!(s.displayed_reply(), "new partial answer");
+        assert!(conversation(&s, None).last().unwrap().tools.is_none());
     }
 
     #[test]

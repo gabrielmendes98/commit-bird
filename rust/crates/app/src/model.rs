@@ -168,6 +168,16 @@ pub fn heard_time(marks: &[(usize, i64)], at: usize) -> Option<i64> {
     marks.iter().rev().find(|(from, _)| *from <= at).map(|(_, time)| *time)
 }
 
+/// A presentation choice for the most recent completed turn. The full text
+/// remains in the chat history for later questions and in the overlay.
+#[derive(Clone, Debug, Default)]
+pub enum ReplyEdit {
+    #[default]
+    Original,
+    Shortening,
+    Short { text: std::sync::Arc<str>, visible: bool },
+}
+
 /// Everything the windows render. The controller is the only writer.
 #[derive(Clone, Debug)]
 pub struct AppState {
@@ -176,6 +186,8 @@ pub struct AppState {
     pub overlay_visible: bool,
     pub overlay_opacity: f32,
     pub latest_reply: String,
+    pub reply_edit: ReplyEdit,
+    pub saved_answers: Result<copilot_core::saved_answers::SavedAnswers, String>,
     pub transcript: String,
     /// From which byte of the transcript on words were heard at which time (milliseconds since
     /// 1970). It is kept beside the text: what is saved and what the AI gets has no times.
@@ -223,6 +235,17 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn displayed_reply(&self) -> &str {
+        match &self.reply_edit {
+            ReplyEdit::Short { text, visible: true } if self.completed_reply() => text,
+            _ => &self.latest_reply,
+        }
+    }
+
+    pub fn completed_reply(&self) -> bool {
+        !self.latest_reply.trim().is_empty() && self.conversation.last().is_some_and(|turn| turn.answer == self.latest_reply)
+    }
+
     pub fn setting(&self, key: &str) -> String {
         self.settings.get(key).cloned().unwrap_or_default()
     }
