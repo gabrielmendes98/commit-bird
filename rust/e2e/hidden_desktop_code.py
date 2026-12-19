@@ -315,6 +315,16 @@ def main():
             time.sleep(0.05)
         sys.exit("the app has no window")
 
+    def hit(place, button=1, between=None):
+        """Clicks the middle of this place, and does something while the button is down."""
+        x, y, w, h = place
+        at, window = int(y + h / 2) << 16 | int(x + w / 2), main_window()
+        for message, held in ((0x0200, 0), (0x0201 if button == 1 else 0x0207, 1 if button == 1 else 0x10), (0x0202 if button == 1 else 0x0208, 0)):
+            if between and message == 0x0202:
+                between()
+            user32.PostMessageW(window, message, held, at)
+            time.sleep(0.08)
+
     def press(name, button=1):
         """Clicks the middle of what the page drew under this name, with posted messages."""
         place, end = None, time.time() + 15
@@ -328,11 +338,7 @@ def main():
         if not place:
             check(f"{name} is on the page", False, sorted(state().get("probes", {})))
             return
-        x, y, w, h = place
-        at, window = int(y + h / 2) << 16 | int(x + w / 2), main_window()
-        for message, held in ((0x0200, 0), (0x0201 if button == 1 else 0x0207, 1 if button == 1 else 0x10), (0x0202 if button == 1 else 0x0208, 0)):
-            user32.PostMessageW(window, message, held, at)
-            time.sleep(0.08)
+        hit(place, button)
 
     def wheel_to(name, over, above):
         """Turns the wheel over one element until another one is above this height."""
@@ -775,13 +781,40 @@ def main():
         press("codeRefresh")
         expect("Refresh reads the commit and the open file", lambda s: s["code"]["work"]["5"]["trees"][0]["files"] == [["a.txt", 1, 0]] and s["code"]["work"]["5"]["trees"][0]["open"] == ["open.txt"])
         expect("... and takes the switch of this repository away", lambda s: "codeNoChange0" not in s["probes"] and "codeNoChange1" in s["probes"])
+        # The closed tabs read the work again when their programs are gone, whenever that is. From
+        # here on such a read finds what is on the page, so that no row moves away from a press.
         os.remove(os.path.join(tree["path"], "open.txt"))
+        press("codeRefresh")
+        expect("Refresh also sees that a file is gone", lambda s: s["code"]["work"]["5"]["trees"][0]["open"] == [])
         press("codeFile0-0")
         expect("a file shows its changes in a dialog", lambda s: "codeDiff" in s["probes"])
         press("dialogCancel")
         expect("... that closes", gone("codeDiff", "dialog"))
         press("codeNoChange1")
         expect("the switch says that a repository needs no change", lambda s: session_of(s, 5)["trees"][1]["noChange"] is True)
+        unneeded = lambda s: session_of(s, 5)["trees"][1]["noChange"]
+        kept = 0
+        for n in range(5):
+            press("codeFile0-0")
+            wait(lambda s: "codeDiff" in s["probes"])
+            press("dialogCancel")
+            while "codeDiff" in state()["probes"]:
+                time.sleep(0.005)
+            hit(state()["probes"]["codeNoChange1"])
+            kept += unneeded(wait(lambda s: unneeded(s) is (n % 2 == 1), 3)) is (n % 2 == 1)
+        check("a press in the first moment without a dialog counts", kept == 5, kept)
+        above = state()["probes"]["codeNoChange1"][1]
+        open(os.path.join(tree["path"], "open.txt"), "w").write("x\n")
+        press("codeRefresh")
+        place = wait(lambda s: s["probes"]["codeNoChange1"][1] > above)["probes"]["codeNoChange1"]
+
+        def read_meanwhile():
+            os.remove(os.path.join(tree["path"], "open.txt"))
+            cmd("code-refresh 5")
+            wait(lambda s: s["code"]["work"]["5"]["trees"][0]["open"] == [])
+        hit(place, between=read_meanwhile)
+        s = expect("a read that ends during a press does not take it away", lambda s: unneeded(s) is True)
+        expect("... and the list follows after it", lambda s: above == s["probes"]["codeNoChange1"][1] < place[1])
         later = os.path.join(session["trees"][1]["path"], "later.txt")
         open(later, "w").write("x\n")
         press("codeRefresh")

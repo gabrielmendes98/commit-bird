@@ -1,6 +1,7 @@
 //! The column beside the terminals: what the work changed in every repository, and the changes of
 //! one file in a dialog.
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use copilot_core::workbench::sessions::CodeSession;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,6 +20,8 @@ use crate::workbench::pulls::{PullAction, PullSpot};
 
 /// So many files of a repository are listed until the person asks for all.
 const FILES_SHOWN: usize = 30;
+/// A press whose end the window was never told does not hold the list for longer.
+const HELD: Duration = Duration::from_secs(10);
 
 /// What the column remembers.
 #[derive(Default)]
@@ -29,6 +32,10 @@ pub struct Changes {
     all_of: Option<String>,
     open: Option<OpenFile>,
     scroll: ScrollHandle,
+    /// What the column showed when a button of the mouse went down on it, by session. It shows
+    /// that until the button is up: a read that ends meanwhile would move the rows, and what is
+    /// not under the pointer any more gets no click.
+    held: Option<(Instant, String, WorkRead)>,
 }
 
 /// The file in the dialog.
@@ -54,8 +61,17 @@ fn pull(action: PullAction) -> Action {
 /// `beside`: it stands at the right of the terminal, down to the end of the window.
 pub(super) fn column(view: &WorkspaceView, state: &AppState, session: &CodeSession, beside: bool, cx: &mut Context<WorkspaceView>) -> Div {
     let none = WorkRead::default();
-    let work = state.workbench.code.work.get(&session.id).unwrap_or(&none);
-    let refresh = kit::icon_button("code-refresh", icons::REFRESH, "Refresh").size(24., 16.).disabled(work.loading).probe("codeRefresh").on_click(view.act(code(CodeAction::RefreshWork(session.id.clone()))));
+    let held = view.code.changes.held.as_ref().filter(|(since, id, _)| *id == session.id && since.elapsed() < HELD).map(|(_, _, work)| work);
+    let work = held.or_else(|| state.workbench.code.work.get(&session.id)).unwrap_or(&none);
+    let (entity, id, shown) = (cx.entity(), session.id.clone(), work.clone());
+    let hold = move |_: &MouseDownEvent, _: &mut Window, cx: &mut App| entity.update(cx, |v, _| v.code.changes.held = Some((Instant::now(), id.clone(), shown.clone())));
+    let let_go = |v: &mut WorkspaceView, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<WorkspaceView>| {
+        if v.code.changes.held.take().is_some() {
+            cx.notify();
+        }
+    };
+    // Not off during a read: a press then reads once more after it.
+    let refresh = kit::icon_button("code-refresh", icons::REFRESH, "Refresh").size(24., 16.).probe("codeRefresh").on_click(view.act(code(CodeAction::RefreshWork(session.id.clone()))));
     let read = if work.loading { "Reading…".to_string() } else { clock(work.at).map_or_else(String::new, |at| format!("Read at {at}")) };
     let words = div().flex_1().min_w_0().flex().items_baseline().gap(px(8.)).child(kit::section_title("Changes")).child(kit::small(read));
     let head = div().flex_none().px(px(16.)).pt(px(12.)).pb(px(8.)).flex().items_center().child(words).child(to_the_edge(refresh));
@@ -73,6 +89,9 @@ pub(super) fn column(view: &WorkspaceView, state: &AppState, session: &CodeSessi
         .size_full()
         .flex()
         .flex_col()
+        .capture_any_mouse_down(hold)
+        .capture_any_mouse_up(cx.listener(let_go))
+        .on_mouse_up_out(MouseButton::Left, cx.listener(let_go))
         .child(probe("codeChanges"))
         .child(head)
         .child(div().flex_1().min_h_0().child(kit::scroll_area("code-changes", &view.code.changes.scroll, list)))
