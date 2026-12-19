@@ -522,13 +522,15 @@ fn pulls(id: &str) -> crate::workbench::WorkbenchState {
     use crate::workbench::pulls::{PullRow, PullView, TicketPulls};
     use copilot_core::workbench::pulls::{Checks, Progress, PullDetails, PullRef, PullReview, PullState, ReviewState, parse_diff};
     use copilot_core::workbench::reviews::{Finding, Review, Severity, Verdict};
-    use copilot_core::workbench::sessions::{CodeSession, SessionTree};
+    use copilot_core::workbench::sessions::{CodeSession, SessionTree, session_branch};
     use std::sync::Arc;
     const MINUTE: i64 = 60_000;
     const HOUR: i64 = 60 * MINUTE;
     const HEAD: &str = "8f3c1d27a94be06512cd7f8390ab41e6c5d2f7b8";
     let now = crate::workbench::now_ms() as i64;
     let mut w = organization();
+    // Named as the app names them.
+    let branches: BTreeMap<u64, String> = w.tickets.iter().map(|t| (t.number, session_branch(t))).collect();
     let checks = |passed, failed, running| Checks { passed, failed, running, incomplete: false };
     let pull = |name: &str, number, draft, state| PullRef::new(&format!("acme-tools/{name}"), number, draft, state, HEAD, now - 2 * MINUTE).unwrap();
     let rows: Vec<PullRow> = [
@@ -545,7 +547,7 @@ fn pulls(id: &str) -> crate::workbench::WorkbenchState {
         ticket_title: title.into(),
         name: pull.repository.split('/').nth(1).unwrap().into(),
         title: title.into(),
-        branch: format!("ticket/{number}-{}", title.to_lowercase().replace([' ', '.'], "-")),
+        branch: branches[&number].clone(),
         checks: Some(checks),
         review: Some(review),
         opened_at: Some(now - age),
@@ -567,7 +569,7 @@ fn pulls(id: &str) -> crate::workbench::WorkbenchState {
             github: Some(format!("acme-tools/{name}")),
             original: format!("D:\\code\\{name}").into(),
             path: format!("D:\\code\\sessions\\{number}\\{name}").into(),
-            branch: format!("ticket/{number}"),
+            branch: branches[&number].clone(),
             base_branch: "main".into(),
             base_commit: HEAD.into(),
             no_change: false,
@@ -928,6 +930,7 @@ mod tests {
         // Every pull request belongs to a ticket of the board that changes that repository.
         for row in s.list.iter() {
             let ticket = list.workbench.tickets.iter().find(|t| t.id == row.ticket).unwrap();
+            assert!(copilot_core::workbench::sessions::is_session_branch(&row.branch), "{}", row.branch);
             assert!(ticket.number == row.ticket_number && ticket.repositories.iter().any(|r| r.repository_id == row.name), "{}", row.title);
         }
         let files = state("S43").workbench.pulls;
