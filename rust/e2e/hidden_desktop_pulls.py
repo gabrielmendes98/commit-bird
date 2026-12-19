@@ -335,9 +335,23 @@ def main():
                 cmd(f"scroll-main {y - top - height / 2:.0f}")
                 time.sleep(0.8)
 
+    def still(name):
+        """The place of an element that no longer moves: the state is seen before the frame that shows
+        it, and a dialog that has read what it needs is higher than before."""
+        first = now = place(name)
+        end = time.time() + 5
+        while time.time() < end:
+            time.sleep(0.12)
+            before, now = now, place(name)
+            if now == before:
+                break
+        if now != first:
+            print(f"note: {name} moved from {first} to {now} before the press", flush=True)
+        return now
+
     def click(name):
         reach(name)
-        x, y = place(name)
+        x, y = still(name)
         at = (int(y) & 0xFFFF) << 16 | (int(x) & 0xFFFF)
         post(0x0200, 0, at, 0.15)
         post(0x0201, 1, at, 0.1)

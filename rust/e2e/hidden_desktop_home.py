@@ -102,7 +102,7 @@ def main():
     settings = {n: "" for n in names}
     settings["shortcutVersion"] = "2"
     # Another key than the other scripts: a shortcut belongs to one program at a time.
-    settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F13"
+    settings["STEALTH_HOTKEY"] = "Ctrl+Alt+F21"
     json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
     json.dump({"focusHotkey": ""}, open(os.path.join(data, "workbench-settings.json"), "w"))
 
