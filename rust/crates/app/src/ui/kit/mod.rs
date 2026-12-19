@@ -32,6 +32,7 @@ mod message;
 mod rows;
 mod scroll;
 mod select;
+mod settings;
 
 pub use bars::*;
 pub use button::*;
@@ -44,6 +45,7 @@ pub use message::*;
 pub use rows::*;
 pub use scroll::*;
 pub use select::*;
+pub use settings::*;
 
 /// What a press does.
 pub type Click = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;

@@ -39,17 +39,24 @@ pub enum ShotWindow {
 /// before the end of the page.
 pub fn scroll_for(id: &str) -> f32 {
     match id {
-        "S11" => 1150.,
         "S25" => 430.,
         "S27" => 360.,
-        "S28" => 3400.,
         "S32" => 620.,
-        // People is the last section of Settings: the page stops at its end.
-        "S33" => -30.,
-        "S34" => -76.,
-        "S35" => 9000.,
         _ => 0.,
     }
+}
+
+/// The section of Settings in a still. `SET:code` and so on: any of them, with sample data.
+pub fn section_for(id: &str) -> Option<crate::ui::settings::Section> {
+    let name = match id {
+        // P08B: the same while a session is open. P33: 200 people with long names.
+        "S03" | "S11" | "P08" | "P08B" => "agent",
+        "P09" => "shortcuts",
+        "S28" => "github",
+        "S33" | "S34" | "S35" | "P33" => "members",
+        other => other.strip_prefix("SET:")?,
+    };
+    crate::ui::settings::Section::named(name)
 }
 
 /// The ticket that is open in a still.
@@ -356,8 +363,43 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.modes = full_modes();
             ShotWindow::Workspace
         }
-        "S11" => {
+        "S11" | "P08" | "P09" => {
             s.page = Page::Settings;
+            ShotWindow::Workspace
+        }
+        "P08B" => {
+            s.page = Page::Settings;
+            s.listening = true;
+            s.live = true;
+            s.session_started_at = Some(Instant::now() - Duration::from_secs(754));
+            ShotWindow::Workspace
+        }
+        "P33" => {
+            use crate::people::{Person, Who};
+            s.page = Page::Settings;
+            s.workbench = people(true);
+            if let Some(read) = s.workbench.people.people.as_mut() {
+                let long = "a-contributor-with-the-longest-login-github-allows";
+                if let Ok(people) = read.people.as_mut() {
+                    people.rows.extend((0..196).map(|n| Person { login: format!("{long}-{n}"), role: "Member".into(), manages: false }));
+                }
+                if let Some(Ok(pending)) = read.pending.as_mut() {
+                    pending.rows[1].who = Who::Email(format!("{long}.and.more@a-department.of-a-company-with-a-long-name.example"));
+                    pending.rows[1].inviter = long.into();
+                }
+            }
+            ShotWindow::Workspace
+        }
+        id if id.starts_with("SET:") => {
+            use crate::workbench::code::{CliInfo, CliKind, ShellInfo};
+            s.page = Page::Settings;
+            s.workbench = organization();
+            s.workbench.repo_folders = vec!["C:\\code".into(), "D:\\work\\acme-tools".into()];
+            s.workbench.code.clis = vec![
+                CliInfo { kind: CliKind::Claude, path: Some("C:\\Users\\alice\\.local\\bin\\claude.exe".into()) },
+                CliInfo { kind: CliKind::Codex, path: None },
+            ];
+            s.workbench.code.shells = vec![ShellInfo { id: "powershell".into(), name: "Windows PowerShell".into() }];
             ShotWindow::Workspace
         }
         "S14" => {
@@ -493,9 +535,10 @@ fn people(owner: bool) -> crate::workbench::WorkbenchState {
     w.github.connection = Connection::Connected(vec![AccountView { login: "alice".into(), active: true, ready: Some(Ok(())) }]);
     let person = |login: &str, manages: bool| Person { login: login.into(), role: if manages { "Owner" } else { "Member" }.into(), manages };
     let rows = vec![person(if owner { "alice" } else { "marco-dias" }, true), person("priya-n", true), person(if owner { "marco-dias" } else { "alice" }, false), person("sam-okafor", false)];
+    let days_ago = |days: i64| copilot_core::history::iso_string(crate::workbench::now_ms() as i64 - days * 86_400_000 - 60_000).unwrap_or_default();
     let pending = vec![
-        Pending { id: 41, who: Who::Login("lena-fischer".into()), role: "Member".into(), inviter: "priya-n".into(), date: "2026-11-26T09:12:00Z".into(), expired: false },
-        Pending { id: 42, who: Who::Email("joao@acme.example".into()), role: "Member".into(), inviter: "alice".into(), date: "2026-11-27T14:30:00Z".into(), expired: false },
+        Pending { id: 41, who: Who::Login("lena-fischer".into()), role: "Member".into(), inviter: "priya-n".into(), date: days_ago(3), expired: false },
+        Pending { id: 42, who: Who::Email("joao@acme.example".into()), role: "Member".into(), inviter: "alice".into(), date: days_ago(1), expired: false },
     ];
     w.people.people = Some(People {
         place: Place::Organization("acme-tools".into()),
@@ -647,6 +690,10 @@ mod tests {
         assert!(history.page == Page::History && history.meetings.iter().any(|m| m.id == meeting));
         assert!(history.workbench.meeting_count(meeting) > 0);
         // The GitHub stills: which workspace is active, roles as text, accounts, the panel.
+        use crate::ui::settings::Section;
+        assert_eq!([section_for("P08"), section_for("P09"), section_for("S28"), section_for("S33"), section_for("SET:code")], [Section::Agent, Section::Shortcuts, Section::Github, Section::People, Section::Code].map(Some));
+        assert!(section_for("S20").is_none() && section_for("SET:nothing").is_none());
+
         let org = state("S26");
         assert!(org.page == Page::Board && !org.workbench.is_personal());
         assert_eq!(crate::github::workspace_line(&org.workbench.active()), "Organization acme-tools, as alice");
