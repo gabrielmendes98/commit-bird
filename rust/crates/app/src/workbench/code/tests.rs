@@ -235,6 +235,30 @@ fn the_choices_of_the_setup_stay_and_an_older_check_is_dropped() {
     let none = Programs { clis: vec![CliInfo { kind: CliKind::Claude, path: None }], shells: Vec::new() };
     assert_eq!((pick_cli(Some(CliKind::Claude), &none.clis), pick_shell(Some("cmd"), &none.shells)), (None, None));
     assert_eq!(pick_shell(Some("fish"), &programs().shells).as_deref(), Some("powershell"));
+    let info = |kind, there: bool| CliInfo { kind, path: there.then(|| "x.exe".into()) };
+    let (claude, codex) = (CliKind::Claude, CliKind::Codex);
+    let pick = |wanted, claude_there, codex_there| pick_cli(wanted, &[info(claude, claude_there), info(codex, codex_there)]);
+    // Only Codex, only Claude, both, neither. A wish is kept or not met, and never swapped.
+    assert_eq!([pick(None, false, true), pick(None, true, false), pick(None, true, true), pick(None, false, false)], [Some(codex), Some(claude), Some(claude), None]);
+    assert_eq!([pick(Some(codex), false, true), pick(Some(codex), true, false), pick(Some(codex), true, true), pick(Some(codex), false, false)], [Some(codex), None, Some(codex), None]);
+    assert_eq!([pick(Some(claude), false, true), pick(Some(claude), true, true)], [None, Some(claude)]);
+}
+
+#[test]
+fn a_chosen_tool_that_is_not_there_is_named_and_not_replaced() {
+    let mut lab = Lab::new(&["api"]);
+    lab.w.settings.code_cli = Some("codex".into());
+    let with = |codex: bool| Programs { clis: vec![CliInfo { kind: CliKind::Claude, path: Some("claude.exe".into()) }, CliInfo { kind: CliKind::Codex, path: codex.then(|| "codex.exe".into()) }], shells: programs().shells };
+    let check = |lab: &mut Lab, programs: Programs| {
+        let run = lab.w.code.checks;
+        lab.s.code.setup.as_mut().unwrap().phase = Phase::Checking;
+        assert!(lab.w.finish_check(&mut lab.s, Checked { run, plan: Err(Vec::new()), programs, cancelled: true }));
+        (lab.setup().cli, lab.setup().cli_missing)
+    };
+    lab.choose();
+    assert_eq!(check(&mut lab, with(false)), (None, Some(CliKind::Codex)));
+    // "Check again" after it was installed, without a new start of the app.
+    assert_eq!(check(&mut lab, with(true)), (Some(CliKind::Codex), None));
 }
 
 #[test]

@@ -178,6 +178,8 @@ pub struct Setup {
     /// The shell and the CLI that will be used; the defaults until the person chose others.
     pub shell: Option<String>,
     pub cli: Option<CliKind>,
+    /// The chosen CLI when it was not found. No other one takes its place by itself.
+    pub cli_missing: Option<CliKind>,
     pub include_excerpt: bool,
     /// While creating: how many of the planned folders were begun.
     pub made: usize,
@@ -196,6 +198,7 @@ impl Setup {
             left: Vec::new(),
             shell: None,
             cli: None,
+            cli_missing: None,
             include_excerpt: false,
             made: 0,
             cancelling: false,
@@ -435,10 +438,10 @@ fn pick_shell(wanted: Option<&str>, shells: &[ShellInfo]) -> Option<String> {
     shells.iter().find(|s| Some(s.id.as_str()) == wanted).or(shells.first()).map(|s| s.id.clone())
 }
 
-/// The CLI that is used for `wanted`: that one, or the first that is installed.
+/// The CLI that is used: the wanted one and no other, or without a wish the first that is
+/// installed. `None`: it is not there.
 fn pick_cli(wanted: Option<CliKind>, clis: &[CliInfo]) -> Option<CliKind> {
-    let installed = || clis.iter().filter(|c| c.path.is_some()).map(|c| c.kind);
-    installed().find(|kind| Some(*kind) == wanted).or_else(|| installed().next())
+    clis.iter().filter(|c| c.path.is_some()).map(|c| c.kind).find(|kind| wanted.is_none_or(|wanted| *kind == wanted))
 }
 
 /// The authors of a session after `kind` was started in it; `None` when nothing changes. With
@@ -855,7 +858,9 @@ impl WorkbenchServices {
         let (shells, clis) = (state.code.shells.clone(), state.code.clis.clone());
         let Some(setup) = state.code.setup.as_mut().filter(|s| s.phase == Phase::Checking) else { return false };
         setup.shell = pick_shell(setup.shell.as_deref().or(self.settings.shell.as_deref()), &shells);
-        setup.cli = pick_cli(setup.cli.or(state.code.cli).or(self.settings.code_cli.as_deref().and_then(CliKind::named)), &clis);
+        let wanted = setup.cli.or(state.code.cli).or(self.settings.code_cli.as_deref().and_then(CliKind::named));
+        setup.cli = pick_cli(wanted, &clis);
+        setup.cli_missing = wanted.filter(|_| setup.cli.is_none());
         setup.phase = Phase::Failed;
         setup.cancelling = false;
         if checked.cancelled {
@@ -1256,7 +1261,7 @@ impl Store {
                 let code = &mut self.state.workbench.code;
                 code.cli = Some(kind);
                 if let Some(setup) = code.setup.as_mut().filter(|s| s.phase != Phase::Creating) {
-                    setup.cli = Some(kind);
+                    (setup.cli, setup.cli_missing) = (Some(kind), None);
                 }
                 Ok(())
             }

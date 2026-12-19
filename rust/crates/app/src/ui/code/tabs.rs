@@ -94,7 +94,7 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, session: &Code
     let tabs = c.tabs_of(&session.id);
     let active = c.active.as_deref().and_then(|id| c.tab(id)).filter(|t| t.session == session.id);
     let body = match (active, terminal) {
-        _ if tabs.is_empty() => nothing_open(view, c, session).into_any_element(),
+        _ if tabs.is_empty() => nothing_open(view, state, session).into_any_element(),
         (Some(_), Some(terminal)) => surface().relative().p(px(8.)).child(super::slot(terminal.into(), cx)).child(probe("codeTerminal")).into_any_element(),
         (tab, _) => surface().children(tab.filter(|t| t.starting || t.running).map(|t| super::terminal::waiting(&t.name))).into_any_element(),
     };
@@ -202,8 +202,8 @@ fn add_menu(view: &WorkspaceView, c: &CodeState, session: &CodeSession) -> impl 
             let why = (!there(kind)).then_some("It is not installed on this PC.");
             rows.push(menu_row(format!("Start {}", kind.label())).icon(icons::AGENT).blocked(why).probe(format!("menuOpen-{}", kind.id())).on_pick(tool(kind, false)).into());
         }
-        if let Some(kind) = CliKind::ALL.into_iter().find(|kind| there(*kind)) {
-            rows.push(menu_row(format!("Plan with {}", kind.label())).icon(icons::EDIT).probe("menuOpenPlan").on_pick(tool(kind, true)).into());
+        for kind in CliKind::ALL.into_iter().filter(|kind| there(*kind)) {
+            rows.push(menu_row(format!("Plan with {}", kind.label())).icon(icons::EDIT).probe(format!("menuOpenPlan-{}", kind.id())).on_pick(tool(kind, true)).into());
         }
         if shells.len() > 1 {
             rows.push(menu_separator());
@@ -233,10 +233,13 @@ pub(super) fn session_menu(view: &WorkspaceView, session: &CodeSession) -> impl 
     }
 }
 
-fn nothing_open(view: &WorkspaceView, c: &CodeState, session: &CodeSession) -> Div {
+fn nothing_open(view: &WorkspaceView, state: &AppState, session: &CodeSession) -> Div {
+    let c = &state.workbench.code;
     let there = |kind: &CliKind| c.clis.iter().any(|c| c.kind == *kind && c.path.is_some());
     let author = session.author_cli.as_deref().and_then(|names| names.split(',').next()).and_then(CliKind::named);
-    let tool = c.cli.or(author).filter(there).or_else(|| CliKind::ALL.into_iter().find(there)).map(|kind| {
+    let saved = state.workbench.settings.code_cli.as_deref().and_then(CliKind::named);
+    // The button names its tool, so another one than the wanted one is no surprise.
+    let tool = c.cli.or(author).or(saved).filter(there).or_else(|| CliKind::ALL.into_iter().find(there)).map(|kind| {
         let (store, id) = (view.store.clone(), session.id.clone());
         kit::button("code-open-cli", format!("Start {}", kind.label())).probe("codeOpenCli").on_click(move |_, _, cx| {
             // The tool that the button names, also when another one was used last.
@@ -251,7 +254,7 @@ fn nothing_open(view: &WorkspaceView, c: &CodeState, session: &CodeSession) -> D
         .flex()
         .flex_col()
         .child(kit::empty_state(icons::CODE, "No terminal is open", "The session is still open, with its folders and branches.").child(div().flex().gap(px(8.)).child(shell).children(tool)))
-        .children(setup::missing(view, c))
+        .children(setup::missing(view, c, None))
 }
 
 /// Under a terminal whose shell is gone.

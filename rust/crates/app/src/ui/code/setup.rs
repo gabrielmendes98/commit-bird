@@ -46,7 +46,7 @@ pub(super) fn setup(view: &WorkspaceView, state: &AppState, ticket: &Ticket, set
         // What the person chooses comes first: in a small window the rest is below the fold.
         .child(choices(view, c, setup, ticket))
         .children(setup.plan.as_deref().map(|plan| plan_card(plan, setup)))
-        .children(missing(view, c))
+        .children(missing(view, c, setup.cli_missing))
 }
 
 /// Why a check or a start ended, with the folders that are still there.
@@ -219,7 +219,7 @@ pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
     }
     let why = (!setup.can_start()).then_some(if runs.is_some() { "Wait until the repositories were looked at." } else { "Solve what is in the way first." });
     let installed = c.clis.iter().any(|c| c.path.is_some());
-    let plan_why = why.or((!installed).then_some("A plan needs Claude Code or Codex."));
+    let plan_why = why.or((!installed).then_some("A plan needs Claude Code or Codex.")).or(setup.cli.is_none().then_some("Choose an AI tool first."));
     let tip = |name: &'static str, line: &'static str| Tip::new(name).line(line);
     let plan = kit::button("code-plan", "Create a plan").raised().tip(tip("Create a plan", plan_why.unwrap_or("Starts the AI tool with the ticket, in its plan mode."))).disabled(plan_why.is_some());
     let work = kit::button("code-work", "Start working").primary().tip(tip("Start working", why.unwrap_or(if setup.cli.is_some() { "Starts the AI tool with the ticket." } else { "Opens a shell in the folder of the ticket." }))).disabled(why.is_some());
@@ -228,11 +228,12 @@ pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
     frame(bar.child(plan).child(work))
 }
 
-/// How a person installs an AI tool, while there is none. One is enough: the other is then only
-/// a row of the choice that says that it is not there.
-pub(super) fn missing(view: &WorkspaceView, c: &CodeState) -> Option<Div> {
-    let missing: Vec<CliKind> = c.clis.iter().filter(|c| c.path.is_none()).map(|c| c.kind).collect();
-    (!missing.is_empty() && missing.len() == c.clis.len()).then(|| {
+/// How a person installs an AI tool, while there is none, or the `chosen` one that was not found.
+/// Any other is only a row of the choice that says that it is not there.
+pub(super) fn missing(view: &WorkspaceView, c: &CodeState, chosen: Option<CliKind>) -> Option<Div> {
+    let all = c.clis.iter().all(|c| c.path.is_none());
+    let missing: Vec<CliKind> = c.clis.iter().filter(|c| c.path.is_none() && (all || chosen == Some(c.kind))).map(|c| c.kind).collect();
+    (!missing.is_empty()).then(|| {
         let again = kit::button("code-check-tools", "Check again").raised().probe("codeCheckTools").on_click(view.act(code(CodeAction::Recheck)));
         let lines = missing.into_iter().map(|kind| {
             let text = format!("{} was not found. You can install it in a terminal.", kind.label());

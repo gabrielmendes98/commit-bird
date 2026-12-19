@@ -404,6 +404,7 @@ fn code_json(store: &Store, notified: u64) -> serde_json::Value {
             "left": s.left,
             "shell": s.shell,
             "cli": s.cli.map(|k| k.id()),
+            "cliMissing": s.cli_missing.map(|k| k.id()),
             "excerpt": s.include_excerpt,
             "made": s.made,
             "cancelling": s.cancelling,

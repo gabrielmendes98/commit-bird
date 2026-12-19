@@ -177,6 +177,7 @@ fn find(cli: Cli, env: Lookup) -> Option<PathBuf> {
         .into_iter()
         .filter(|folder| !holds_the_desktop_app(cli, folder))
         .chain(install_folders(cli, env))
+        .chain(desktop_app_folders(cli, env))
         .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
         .find(|program| program.is_file())
 }
@@ -232,6 +233,21 @@ fn install_folders(cli: Cli, env: Lookup) -> Vec<PathBuf> {
         ]
     };
     folders.into_iter().flatten().filter(|folder| folder.is_absolute()).collect()
+}
+
+/// The Codex that comes with its desktop app on Windows: `codex.exe` in
+/// `%LOCALAPPDATA%\OpenAI\Codex\bin\<build>`, which is not in PATH. Every build has its own
+/// folder, and one of an older build can stay behind: the newest program comes first. Looks at
+/// the folders right below `bin` and no deeper.
+fn desktop_app_folders(cli: Cli, env: Lookup) -> Vec<PathBuf> {
+    if !cfg!(windows) || cli != Cli::Codex {
+        return Vec::new();
+    }
+    let bin = env("LOCALAPPDATA").map(|base| PathBuf::from(base).join("OpenAI").join("Codex").join("bin")).filter(|bin| bin.is_absolute());
+    let builds = bin.and_then(|bin| std::fs::read_dir(bin).ok()).into_iter().flatten().flatten().map(|entry| entry.path());
+    let mut found: Vec<_> = builds.filter_map(|folder| Some((std::fs::metadata(folder.join("codex.exe")).ok()?.modified().ok()?, folder))).collect();
+    found.sort();
+    found.into_iter().rev().map(|(_, folder)| folder).collect()
 }
 
 #[cfg(test)]
@@ -331,8 +347,27 @@ mod tests {
         assert_eq!(find(Cli::ClaudeCode, &env), Some(native));
         let shim = write(npm.join("claude.cmd"));
         assert_eq!(find(Cli::ClaudeCode, &env), Some(shim));
+        // The desktop app of Codex has a folder for each build, here with a space in its path. The
+        // newest one that holds the program counts, whatever the folders are called.
+        let app = home.join("OpenAI").join("Codex").join("bin");
+        let build = |name: &str, age: u64| {
+            let program = write(app.join(name).join("codex.exe"));
+            let file = std::fs::File::options().write(true).open(&program).unwrap();
+            file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
+            program
+        };
+        write(app.join("ffff helper only").join("codex-command-runner.exe"));
+        write(app.join("nested").join("deeper").join("codex.exe"));
+        assert_eq!(find(Cli::Codex, &env), None);
+        build("bbbb old", 9000);
+        let newest = build("aaaa new", 60);
+        build("cccc older", 5000);
+        assert_eq!(find(Cli::Codex, &env), Some(newest));
+        // Its own installer, and before that PATH, come first.
         let codex = write(home.join("Programs").join("OpenAI").join("Codex").join("bin").join("codex.exe"));
         assert_eq!(find(Cli::Codex, &env), Some(codex));
+        let shim = write(npm.join("codex.cmd"));
+        assert_eq!(find(Cli::Codex, &env), Some(shim));
     }
 
     #[test]

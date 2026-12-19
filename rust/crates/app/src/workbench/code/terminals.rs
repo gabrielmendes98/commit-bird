@@ -526,7 +526,11 @@ impl Store {
         let code = &self.state.workbench.code;
         let author = code.session(session).and_then(|s| s.author_cli.as_deref()).and_then(|names| names.split(',').next()).and_then(CliKind::named);
         let saved = self.workbench.as_ref().and_then(|w| w.settings.code_cli.as_deref()).and_then(CliKind::named);
-        let kind = pick_cli(code.cli.or(author).or(saved), &code.clis).ok_or("Claude Code and Codex were not found. Install one, then check again, or open a terminal without it.")?;
+        let wanted = code.cli.or(author).or(saved);
+        let kind = pick_cli(wanted, &code.clis).ok_or_else(|| match wanted.filter(|_| code.clis.iter().any(|c| c.path.is_some())) {
+            Some(kind) => format!("{} was not found. Install it, or start the other tool from the + menu.", kind.label()),
+            None => "Claude Code and Codex were not found. Install one, then check again, or open a terminal without it.".to_string(),
+        })?;
         self.open_terminal(session, Some(kind), plan_only, cx)
     }
 

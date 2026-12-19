@@ -743,6 +743,7 @@ fn code_setup() -> crate::workbench::WorkbenchState {
         left: vec![],
         shell: Some("powershell".into()),
         cli: Some(CliKind::Claude),
+        cli_missing: None,
         include_excerpt: false,
         made: 0,
         cancelling: false,
