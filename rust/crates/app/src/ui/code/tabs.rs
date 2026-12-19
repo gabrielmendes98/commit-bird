@@ -251,7 +251,7 @@ fn nothing_open(view: &WorkspaceView, c: &CodeState, session: &CodeSession) -> D
         .flex()
         .flex_col()
         .child(kit::empty_state(icons::CODE, "No terminal is open", "The session is still open, with its folders and branches.").child(div().flex().gap(px(8.)).child(shell).children(tool)))
-        .children(setup::missing(c))
+        .children(setup::missing(view, c))
 }
 
 /// Under a terminal whose shell is gone.

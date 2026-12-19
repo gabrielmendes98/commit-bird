@@ -845,6 +845,50 @@ def main():
         kept = json.load(open(projects_file, encoding="utf8"))["projects"]
         check("the project that could not be read is still in the file, unchanged", broken in kept and len(kept) == 1, kept)
 
+        # ---- the keyboard alone: every page opens with Enter, Tab goes through all of it and comes round
+        def tab():
+            key(0x09)
+            return wait(lambda s: "focusRing" in s["probes"], 1)["probes"]
+
+        def enter(name):
+            """Tab until the ring is on the element, then Enter."""
+            for _ in range(60):
+                tab()
+                if ring_on(state(), name):
+                    key(0x0D)
+                    time.sleep(0.6)
+                    return True
+            return False
+
+        def walk():
+            """Where the ring was until it came back to its first place, how often there was none (a
+            text field has its border and the cursor instead), and the first buttons it left out."""
+            rings, reached, without, round_ = [], set(), 0, False
+            for _ in range(90):
+                places = tab()
+                ring = places.get("focusRing")
+                if ring is None:
+                    without += 1
+                elif len(rings) > 3 and ring == rings[0]:
+                    round_ = True
+                    break
+                else:
+                    rings.append(ring)
+                    # In this frame: a column moves when the ring goes to a card that was out of view.
+                    reached |= {name for name, at in places.items() if all(abs(a - b) <= 4 for a, b in zip(at, ring))}
+            return round_, without, [name for name in ("userSettings", "addWorkspace") + PAGE_BUTTONS.get(state()["page"], ()) if name in places and name not in reached]
+
+        PAGE_BUTTONS = {"Board": ("boardFilter", "card6", "cardMore6", "approve5", "workspaceMenu"), "Projects": ("newProject",), "Pulls": ("pullsRefresh",),
+                        "Meeting": ("capture", "newChat", "modeSelect", "askScreenshot", "findMeeting"), "History": ("meeting0", "newChat"), "Context": ("chooseFiles",), "Modes": ("newMode", "mode:general")}
+        fields = {"nav-context": 1, "nav-history": 2, "nav-meeting": 1, "nav-modes": 3}
+        for first, names in (("nav-board", ("nav-board", "nav-projects", "nav-pulls")), ("railHome", ("nav-meeting", "nav-transcript", "nav-history", "nav-context", "nav-modes"))):
+            if first == "railHome":
+                check("Home opens with the keyboard alone", enter("railHome") and "nav-meeting" in probes(), sorted(probes()))
+            for name in names:
+                opened = enter(name)
+                round_, without, left_out = walk()
+                check(f"with the keyboard alone: {name} opens, Tab reaches its buttons and comes round", opened and round_ and not left_out and without <= fields.get(name, 0), (opened, round_, without, left_out, state()["page"]))
+
         # ---- two hundred tickets more: only the cards near the visible part are built
         cmd("quit")
         kernel32.WaitForSingleObject(wt.HANDLE(pi.hProcess), 8000)

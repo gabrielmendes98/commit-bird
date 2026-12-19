@@ -44,7 +44,7 @@ pub(super) fn setup(view: &WorkspaceView, state: &AppState, ticket: &Ticket, set
         // What the person chooses comes first: in a small window the rest is below the fold.
         .child(choices(view, c, setup, ticket))
         .children(setup.plan.as_deref().map(|plan| plan_card(plan, setup)))
-        .children(missing(c))
+        .children(missing(view, c))
 }
 
 /// Why a check or a start ended, with the folders that are still there.
@@ -217,14 +217,16 @@ pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
         .child(work.probe("codeStartWork").on_click(view.act(code(CodeAction::Start { plan_only: false }))))
 }
 
-/// The AI tools that are not there, and how a person installs them.
-pub(super) fn missing(c: &CodeState) -> Option<Div> {
+/// How a person installs an AI tool, while there is none. One is enough: the other is then only
+/// a row of the choice that says that it is not there.
+pub(super) fn missing(view: &WorkspaceView, c: &CodeState) -> Option<Div> {
     let missing: Vec<CliKind> = c.clis.iter().filter(|c| c.path.is_none()).map(|c| c.kind).collect();
-    (!missing.is_empty()).then(|| {
+    (!missing.is_empty() && missing.len() == c.clis.len()).then(|| {
+        let again = kit::button("code-check-tools", "Check again").raised().probe("codeCheckTools").on_click(view.act(code(CodeAction::Recheck)));
         let lines = missing.into_iter().map(|kind| {
-            let text = format!("{} was not found. Install it yourself in a terminal, then press Check again.", kind.label());
+            let text = format!("{} was not found. You can install it in a terminal.", kind.label());
             div().flex().flex_col().gap(px(4.)).child(kit::help(text)).child(kit::code_line(SharedString::from(format!("install-{}", kind.id())), install_line(kind)))
         });
-        div().flex().flex_col().gap(px(16.)).children(lines)
+        div().flex().flex_col().gap(px(16.)).children(lines).child(div().flex().child(again))
     })
 }
