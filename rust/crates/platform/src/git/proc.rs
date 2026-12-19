@@ -114,7 +114,9 @@ impl Command {
             Self::Resolve { name } => add(&["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", name.text())]),
             Self::OriginHead => add(&["rev-parse", "--verify", "--quiet", "--symbolic-full-name", "refs/remotes/origin/HEAD"]),
             Self::MergeBase { a, b } => add(&["merge-base", a.as_str(), b.as_str()]),
-            Self::Count { from, to } => add(&["rev-list", "--count", &range(from, to)]),
+            // Without the `--` git looks for a file with the name `a..b` in the folder. In a long
+            // folder that path is too long for Windows, and the command fails.
+            Self::Count { from, to } => add(&["rev-list", "--count", &range(from, to), "--"]),
             Self::Log { from, to, max } => {
                 add(&["log", "-z", LOG_FORMAT, "--no-color", "--no-decorate", "--no-show-signature", "--encoding=UTF-8"]);
                 add(&[&format!("--max-count={max}"), &range(from, to), "--"]);
@@ -722,7 +724,7 @@ mod tests {
             format!("{read} rev-parse --verify --quiet refs/remotes/origin/main^{{commit}}"),
             format!("{read} rev-parse --verify --quiet --symbolic-full-name refs/remotes/origin/HEAD"),
             format!("{read} merge-base {A} {B}"),
-            format!("{read} rev-list --count {A}..{B}"),
+            format!("{read} rev-list --count {A}..{B} --"),
             format!("{read} log -z --format=%H%x00%an%x00%at%x00%s --no-color --no-decorate --no-show-signature --encoding=UTF-8 --max-count=50 {A}..{B} --"),
             format!("{read} diff --numstat -z {diff} {A}..{B} --"),
             format!("{read} diff --numstat -z {diff} HEAD --"),

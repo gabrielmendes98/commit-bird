@@ -384,6 +384,19 @@ mod tests {
         assert_eq!(git.local_branch(&work, BRANCH, &go()).unwrap(), Some(base));
     }
 
+    /// Windows allows 260 characters in a path. Git must not take `a..b` for a file there.
+    #[test]
+    fn commits_are_counted_in_a_long_folder() {
+        let lab = Lab::new();
+        let name = "w".repeat(195 - lab.root.to_string_lossy().chars().count());
+        let (git, work) = (lab.git(), lab.repository(&name, "main"));
+        let base = lab.run(&work, &["rev-parse", "HEAD"]);
+        let head = lab.commit(&work, "b.txt", "two\n", "Second");
+        assert!(work.to_string_lossy().chars().count() + format!("/{base}..{head}").len() > 260);
+        assert_eq!(git.count(&work, &base, &head, &go()), Ok(1));
+        assert_eq!(git.log(&work, &base, &head, &go()).unwrap().len(), 1);
+    }
+
     #[test]
     fn names_and_heads_are_looked_up() {
         let lab = Lab::new();
