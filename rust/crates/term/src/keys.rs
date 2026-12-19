@@ -1,4 +1,7 @@
-//! Keys and pasted text as the bytes a program in a terminal expects (the xterm forms).
+//! Keys, the wheel and pasted text as the bytes a program in a terminal expects (the xterm
+//! forms).
+
+use alacritty_terminal::term::TermMode;
 
 /// A key that is not plain typed text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -111,6 +114,25 @@ pub(crate) fn encode(key: Key, modifiers: Modifiers, application_cursor: bool) -
     Some(text.into_bytes())
 }
 
+/// One step of the wheel over a cell, or `None` when it belongs to the scrollback: a program
+/// that reads the mouse gets the wheel, a full-screen program without it gets an arrow key.
+pub(crate) fn wheel(up: bool, column: u16, row: u16, mode: TermMode) -> Option<Vec<u8>> {
+    if mode.intersects(TermMode::MOUSE_MODE) {
+        let button = if up { 64 } else { 65 };
+        if mode.contains(TermMode::SGR_MOUSE) {
+            return Some(format!("\x1b[<{button};{};{}M", u32::from(column) + 1, u32::from(row) + 1).into_bytes());
+        }
+        // The old form has one byte for each coordinate.
+        let byte = |n: u16| (n.min(222) + 33) as u8;
+        return Some(vec![0x1b, b'[', b'M', button + 32, byte(column), byte(row)]);
+    }
+    if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+        let key = if up { Key::Up } else { Key::Down };
+        return encode(key, Modifiers::NONE, mode.contains(TermMode::APP_CURSOR));
+    }
+    None
+}
+
 /// Pasted text as input: a new line becomes Enter, every control character except tab is
 /// dropped (so text cannot end the paste early or press a key), and the marks of a bracketed
 /// paste go around it when the program asked for them.
@@ -200,6 +222,22 @@ mod tests {
         assert_eq!(encode(Key::Char('a'), Modifiers::NONE, false), None);
         assert_eq!(encode(Key::Char('A'), Modifiers::SHIFT, false), None);
         assert_eq!(encode(Key::Char('é'), Modifiers::CTRL, false), None);
+    }
+
+    #[test]
+    fn the_wheel_goes_to_who_asked_for_it() {
+        let wheel = |up, column, row, mode| wheel(up, column, row, mode).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let screen = TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL;
+        assert_eq!(wheel(true, 4, 2, TermMode::ALTERNATE_SCROLL), None);
+        assert_eq!(wheel(true, 4, 2, screen).unwrap(), "\x1b[A");
+        assert_eq!(wheel(false, 4, 2, screen | TermMode::APP_CURSOR).unwrap(), "\x1bOB");
+        // The program switched the arrow keys for the wheel off.
+        assert_eq!(wheel(true, 4, 2, TermMode::ALT_SCREEN), None);
+        let mouse = screen | TermMode::MOUSE_REPORT_CLICK;
+        assert_eq!(wheel(true, 4, 2, mouse | TermMode::SGR_MOUSE).unwrap(), "\x1b[<64;5;3M");
+        assert_eq!(wheel(false, 500, 0, mouse | TermMode::SGR_MOUSE).unwrap(), "\x1b[<65;501;1M");
+        assert_eq!(super::wheel(true, 4, 2, mouse).unwrap(), b"\x1b[M`%#");
+        assert_eq!(super::wheel(false, 500, 0, mouse).unwrap(), [0x1b, b'[', b'M', 97, 255, 33]);
     }
 
     #[test]
