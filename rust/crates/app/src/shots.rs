@@ -369,6 +369,12 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.workbench = organization();
             ShotWindow::Workspace
         }
+        // The same page without GitHub.
+        "S23P" => {
+            s.page = Page::Projects;
+            s.workbench = workbench();
+            ShotWindow::Workspace
+        }
         "S24" => {
             s.workbench = workbench();
             s.workbench.focus = true;

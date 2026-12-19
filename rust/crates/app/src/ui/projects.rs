@@ -405,13 +405,22 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
     let with_button = |field: kit::TextField, button: Option<kit::Button>| div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(field)).children(button.map(|b| b.large()));
     let find = {
         let store = store.clone();
-        kit::button("find-repositories", "Find on this PC").icon(icons::SEARCH).raised().working(w.finding).probe("findRepositories").on_click(move |_, _, cx| {
+        kit::button("find-repositories", "Find on this PC").icon(icons::SEARCH).working(w.finding).probe("findRepositories").on_click(move |_, _, cx| {
             e_find.update(cx, |v, cx| {
                 v.projects.finding = true;
                 cx.notify();
             });
             send(&store, WorkbenchAction::FindRepositories, cx)
         })
+    };
+    let add = kit::button("add-address", "Add").disabled(!typed).probe("addAddress").on_click(move |_, _, cx| e_address.update(cx, add_address));
+    let address = |add: kit::Button| with_button(kit::text_field(&p.address).probe("repositoryAddress"), Some(add));
+    // With GitHub its list is the first way, and the others are quiet. Without it the address is.
+    let buttons = div().flex().flex_wrap().gap(px(8.));
+    let ways = div().flex().flex_col().gap(px(12.));
+    let ways = match repositories::list_button(state, project, store) {
+        Some(list) => ways.child(buttons.child(list).child(find.quiet())).child(address(add.raised())),
+        None => ways.child(address(add.primary())).child(buttons.child(find.raised())),
     };
     let check = w.github.board.get(&project.id).map(|check| {
         let tone = match check {
@@ -448,11 +457,7 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
                 .flex()
                 .flex_col()
                 .gap(px(12.))
-                .child(kit::labelled(
-                    "Add a repository",
-                    with_button(kit::text_field(&p.address).probe("repositoryAddress"), Some(kit::button("add-address", "Add").primary().disabled(!typed).probe("addAddress").on_click(move |_, _, cx| e_address.update(cx, add_address)))),
-                ))
-                .child(div().flex().flex_wrap().gap(px(8.)).children(repositories::list_button(state, project, store)).child(find))
+                .child(kit::labelled("Add a repository", ways))
                 .child(kit::help("Nothing is downloaded, and nothing is changed on GitHub or in a folder.")),
         )
         .child(
@@ -460,7 +465,7 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(kit::labelled("Board repository, optional", with_button(kit::text_field(&p.board).icon(icons::BOARD).probe("boardRepository"), save)).help("Published tickets become issues there. Use a private repository."))
+                .child(kit::labelled("Board repository (optional)", with_button(kit::text_field(&p.board).icon(icons::BOARD).probe("boardRepository"), save)).help("Published tickets become issues there. Use a private repository."))
                 .children(check),
         )
 }
@@ -582,7 +587,7 @@ fn found_list(view: &WorkspaceView, project: &Project, found: &[FoundRepository]
             about = format!("{github}, {about}");
         }
         if added {
-            return repositories::added_row(one_line(&f.name), Some(about), vec![]);
+            return repositories::added_row(&f.path.display().to_string(), one_line(&f.name), Some(about), vec![]);
         }
         let tick = kit::checkbox(SharedString::from(format!("found-{}", f.path.display())), on, one_line(&f.name)).on_change(move |_, _, cx| {
             e.update(cx, |v, cx| {

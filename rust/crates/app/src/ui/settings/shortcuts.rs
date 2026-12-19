@@ -5,7 +5,9 @@ use gpui_kit::*;
 use crate::model::AppState;
 use crate::recorder::{Press, taken_by};
 use crate::shortcuts::same_keys;
-use crate::ui::kit;
+use crate::theme::{self as t, TypeStyles as _};
+use crate::ui::kit::{self, icons};
+use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::FOCUS_HOTKEY;
 
@@ -114,8 +116,18 @@ pub fn on_the_form(all: &[Shortcut]) -> serde_json::Value {
     all.iter().map(|s| (s.key.to_string(), serde_json::json!({ "keys": s.value, "error": error(all, s) }))).collect::<serde_json::Map<_, _>>().into()
 }
 
-/// The row of one shortcut. `named`: with its name at the left, else only its keys.
-pub(super) fn field(view: &WorkspaceView, key: &'static str, named: bool, cx: &App) -> Option<kit::ShortcutField> {
+/// The pencil at the end of a field. A press goes through it to the field below, which has to have
+/// the keyboard while it records: a button of its own would take that away.
+fn pencil(key: &str) -> Stateful<Div> {
+    let id = SharedString::from(format!("shortcut-edit-{key}"));
+    let sign = div().id(id.clone()).relative().flex_none().size(px(24.)).flex().items_center().justify_center().rounded(t::RADIUS_8).text_color(t::help()).child(kit::icon(icons::EDIT, 16.));
+    let sign = kit::states(sign, true, kit::Look::Rest, |s| s.bg(t::hover()).text_color(t::strong()), |s| s.bg(t::hover_strong()).text_color(t::strong()));
+    kit::with_tip(sign.child(probe(format!("shortcut:{key}Edit"))), id, "Change")
+}
+
+/// The keys of one shortcut, and at the end of their field what changes them: the pencil, and
+/// before it the way back to the default, only where the keys are other ones.
+pub(super) fn field(view: &WorkspaceView, key: &'static str, cx: &App) -> Option<Div> {
     let all = &view.settings.shortcuts;
     let s = all.iter().find(|s| s.key == key)?;
     let store = view.store.read(cx);
@@ -126,31 +138,44 @@ pub(super) fn field(view: &WorkspaceView, key: &'static str, named: bool, cx: &A
             let _ = view.update(cx, |v, cx| run(v, key, cx));
         }
     };
-    Some(
-        kit::shortcut_field(SharedString::from(format!("shortcut-{key}")), if named { s.label } else { "" }, s.value.clone())
-            .recording(recording)
-            .missing(view.settings.missing)
-            .error(error(all, s))
-            .disabled(store.state.session_open())
-            .probe(format!("shortcut:{key}"))
-            .on_record(act(WorkspaceView::record_shortcut))
-            .on_stop(act(|v, _, cx| v.stop_recording(cx)))
-            .when(!s.is_default(), |field| {
-                field.on_reset(act(|v, key, cx| {
-                    for s in v.settings.shortcuts.iter_mut().filter(|s| s.key == key) {
-                        s.value = shown(&s.known[1]);
-                    }
-                    cx.notify();
-                }))
-            }),
-    )
+    let waits = store.state.session_open();
+    let keys = kit::shortcut_field(SharedString::from(format!("shortcut-{key}")), "", s.value.clone())
+        .recording(recording)
+        .missing(view.settings.missing)
+        .error(error(all, s))
+        .disabled(waits)
+        .probe(format!("shortcut:{key}"))
+        .on_record(act(WorkspaceView::record_shortcut))
+        .on_stop(act(|v, _, cx| v.stop_recording(cx)));
+    let reset = (!s.is_default()).then(|| {
+        let reset = act(|v, key, cx| {
+            for s in v.settings.shortcuts.iter_mut().filter(|s| s.key == key) {
+                s.value = shown(&s.known[1]);
+            }
+            cx.notify();
+        });
+        kit::icon_button(SharedString::from(format!("shortcut-reset-{key}")), icons::RESET, "Reset to default").size(24., 16.).probe(format!("shortcut:{key}Reset")).on_click(move |_, window, cx| {
+            // The field below it must not start to record.
+            cx.stop_propagation();
+            reset(window, cx)
+        })
+    });
+    let tools = (!recording && !waits).then(|| div().absolute().top_0().right(px(8.)).h(t::INPUT).flex().items_center().gap(px(4.)).children(reset).child(pencil(key)));
+    Some(div().relative().flex_none().w(px(super::CONTROL)).child(keys).children(tools))
 }
 
-/// The shortcuts of a section, a row each under the name of their group.
+/// The shortcuts of a section under the title of their group: a row each, with a line between two.
 pub(super) fn section(view: &WorkspaceView, groups: Groups, cx: &App) -> Div {
-    div().flex().flex_col().gap(px(24.)).children(groups.iter().map(|(name, rows)| {
-        div().flex().flex_col().gap(px(8.)).child(kit::group_name(*name)).children(rows.iter().filter_map(|(key, _)| field(view, key, true, cx)))
-    }))
+    let row = |(n, (key, label)): (usize, &(&'static str, &'static str))| {
+        div()
+            .when(n > 0, |d| d.mt(px(6.)).pt(px(6.)).border_t_1().border_color(t::divider()))
+            .flex()
+            .items_start()
+            .gap(px(24.))
+            .child(div().flex_1().min_w_0().h(t::INPUT).flex().items_center().child(div().min_w_0().type_body().text_color(t::text()).child(*label)))
+            .children(field(view, key, cx))
+    };
+    div().flex().flex_col().gap(px(28.)).children(groups.iter().map(|(name, rows)| div().child(kit::section_title(*name).mb(px(8.))).children(rows.iter().enumerate().map(row))))
 }
 
 #[cfg(test)]

@@ -23,7 +23,7 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
             super::fields()
                 .child(kit::select(&f.stt_provider).label("Speech provider"))
                 .when(cloud, |d| {
-                    d.child(super::field(kit::text_field(&f.stt_key).label("Transcription API key"), super::key_help(state.has_stt_key)))
+                    d.child(super::field(super::key::key_field(&f.stt_key, "Transcription API key", state.has_stt_key, "transcriptionKey"), super::key_help(state.has_stt_key)))
                 }),
         )
         .child(super::rows().child(kit::settings_row("Audio source", "What the copilot hears.").control(kit::select(&f.audio_source)).width(super::CONTROL))

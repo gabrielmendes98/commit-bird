@@ -309,6 +309,10 @@ pub(super) fn page(view: &WorkspaceView, ticket: &Ticket, state: &AppState, wind
     let dirty = is_dirty(&view.board, w, cx);
     let wide = room_for_details(window);
     let details = details(view, ticket, form, state, cx);
+    let step = next_step(ticket, w);
+    let bar = foot(view, ticket, &step, state, dirty, cx);
+    // Without the bar its menu is in the header.
+    let more = bar.is_none().then(|| more_button(view, ticket, &step, state));
     let news: Vec<Div> = notices(view, ticket, state).into_iter().chain(conflict::panel(ticket, &view.store)).collect();
     let news = (!news.is_empty()).then(|| div().flex().flex_col().gap(px(8.)).children(news));
     let body = div().flex().flex_col().gap(px(20.));
@@ -327,10 +331,17 @@ pub(super) fn page(view: &WorkspaceView, ticket: &Ticket, state: &AppState, wind
     } else {
         (body.child(details), None)
     };
-    Frame::new(header(view, ticket, dirty, cx), body).people(column).foot(Some(div().relative().child(kit::fade_above()).child(foot(view, ticket, state, dirty, cx))))
+    Frame::new(header(view, ticket, dirty, more, cx), body).people(column).foot(bar.map(|bar| div().relative().child(fade()).child(bar)))
 }
 
-fn header(view: &WorkspaceView, ticket: &Ticket, dirty: bool, cx: &mut Context<WorkspaceView>) -> Header {
+/// The text fades out all the way down to the bar. The fade is as high as the room below the last
+/// line, so that this line is clear once it is scrolled to.
+fn fade() -> Div {
+    let (height, page) = (px(24.), t::page());
+    kit::fade_above().top(-height).h(height).bg(linear_gradient(180., linear_color_stop(t::with_alpha(page, 0.), 0.), linear_color_stop(page, 1.)))
+}
+
+fn header(view: &WorkspaceView, ticket: &Ticket, dirty: bool, more: Option<kit::IconButton>, cx: &mut Context<WorkspaceView>) -> Header {
     let entity = cx.entity();
     let back: kit::Click = {
         let e = entity.clone();
@@ -351,7 +362,7 @@ fn header(view: &WorkspaceView, ticket: &Ticket, dirty: bool, cx: &mut Context<W
             }
         })
     };
-    Header::new(icons::BOARD, format!("Ticket #{}", ticket.number), "")
+    let header = Header::new(icons::BOARD, format!("Ticket #{}", ticket.number), "")
         .back(kit::icon_button("ticket-back", icons::BACK, "Back to the Board").probe("ticketBack").on_click(back))
         .tool(
             kit::icon_button("ticket-edit", icons::EDIT, if editing { "Show as text" } else { "Edit" })
@@ -360,7 +371,11 @@ fn header(view: &WorkspaceView, ticket: &Ticket, dirty: bool, cx: &mut Context<W
                 .blocked((editing && dirty).then_some("Save or reset your changes first."))
                 .probe("ticketEdit")
                 .on_click(toggle),
-        )
+        );
+    match more {
+        Some(more) => header.tool(more),
+        None => header,
+    }
 }
 
 /// What has to be known before anything else, above the text.
@@ -489,9 +504,9 @@ fn editor(b: &BoardView, ticket: &Ticket) -> Div {
 
 // ---------- the details ----------
 
-/// A name at the left, its value at the right.
+/// A name at the left, its value at the right, as high as a row with a field.
 fn fact(name: &'static str, value: impl IntoElement) -> Div {
-    div().min_h(px(32.)).flex().items_center().justify_between().gap(px(12.)).type_label().child(div().flex_none().text_color(t::help()).child(name)).child(div().min_w_0().child(value))
+    div().min_h(t::BUTTON).flex().items_center().justify_between().gap(px(12.)).type_label().child(div().flex_none().text_color(t::help()).child(name)).child(div().min_w_0().child(value))
 }
 
 /// A name with something wide below it.
@@ -560,7 +575,8 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
                 .gap(px(8.))
                 .child(kit::side_row("Status", status))
                 .child(kit::side_row("Project", project_field(&b.project, cx)))
-                .child(div().child(fact("Approval", approval_tag(ticket.approved()))).children(owner)),
+                .child(fact("Approval", approval_tag(ticket.approved())))
+                .children(owner),
         )
         .child(group(
             "Repositories",
@@ -638,44 +654,51 @@ fn repository_row(id: &str, name: &str, shown: &str, about: &str, now: Option<Re
     let (entity, repository) = (entity.clone(), id.to_string());
     let choices = move |_: &mut Window, _: &mut App| purpose_rows(&repository, now, &entity);
     let tip = SharedString::from(format!("repo-name-{id}"));
-    let words = div().id(tip.clone()).child(div().cut().text_color(if now.is_some() { t::text() } else { t::muted() }).child(shown.to_string()));
+    let words = div().id(tip.clone()).child(div().cut().text_color(t::text()).child(shown.to_string()));
     let words = kit::with_tip(words, tip, kit::Tip::new(name.to_string()).line(about.to_string()).side(kit::Side::Left));
     kit::side_row(words, kit::pick(SharedString::from(format!("repo-purpose-{id}")), purpose_name(now)).probe(format!("purpose{name}")).menu(choices))
 }
 
 // ---------- the foot ----------
 
-fn foot(view: &WorkspaceView, ticket: &Ticket, state: &AppState, dirty: bool, cx: &mut Context<WorkspaceView>) -> Div {
+/// The menu with everything that is not the next step: in the bar, or in the header without one.
+fn more_button(view: &WorkspaceView, ticket: &Ticket, step: &Step, state: &AppState) -> kit::IconButton {
+    let (ticket, store, step, held) = (ticket.clone(), view.store.clone(), step.clone(), held(state));
+    kit::icon_button("ticket-more", icons::MORE, "More").probe("ticketMore").menu(move |_, cx| {
+        let w = store.read(cx).state.workbench.clone();
+        more(&ticket, &step, &w, held, &store)
+    })
+}
+
+/// The bar with what is not saved or with the next step. A conflict has none: its two versions, each
+/// with a button, are the next step.
+fn foot(view: &WorkspaceView, ticket: &Ticket, step: &Step, state: &AppState, dirty: bool, cx: &mut Context<WorkspaceView>) -> Option<Div> {
     let (e_save, e_reset) = (cx.entity(), cx.entity());
     if dirty {
         let text = if ticket.approved() { "Unsaved changes. Saving asks for approval again." } else { "You have unsaved changes." };
-        return kit::unsaved_bar(text)
+        let bar = kit::unsaved_bar(text)
             .child(kit::button("ticket-reset", "Reset").link().probe("ticketReset").on_click(move |_, window, cx| e_reset.update(cx, |v, cx| reset(v, window, cx))))
             .child(kit::button("ticket-save", "Save changes").save().probe("ticketSave").on_click(move |_, _, cx| e_save.update(cx, save)));
+        return Some(bar);
     }
-    let w = &state.workbench;
     let store = &view.store;
-    let step = next_step(ticket, w);
-    let (hint, main) = main_button(&step, ticket, w, store, &cx.entity());
-    let beside = matches!(step, Step::CreatePull | Step::OpenPull(..) | Step::Review | Step::Move(_)).then(|| kit::button("ticket-code", "Open in Code").raised().large().on_click(act(store, WorkbenchAction::Code(CodeAction::Choose(ticket.id.clone())))));
-    let (of_menu, menu_store, menu_step) = (ticket.clone(), store.clone(), step.clone());
-    let held = held(state);
-    kit::composer()
-        .child(kit::icon_button("ticket-more", icons::MORE, "More").probe("ticketMore").menu(move |_, cx| {
-            let w = menu_store.read(cx).state.workbench.clone();
-            more(&of_menu, &menu_step, &w, held, &menu_store)
-        }))
-        .child(kit::help(hint).flex_1().line_clamp(2).text_ellipsis())
-        .children(beside)
-        .children(main.map(|button| button.large().probe("ticketNext")))
+    let (hint, main) = main_button(step, ticket, &state.workbench, store, &cx.entity())?;
+    let beside = matches!(step, Step::CreatePull | Step::OpenPull(..) | Step::Review | Step::Move(_)).then(|| kit::button("ticket-code", "Open in Code").raised().on_click(act(store, WorkbenchAction::Code(CodeAction::Choose(ticket.id.clone())))));
+    Some(
+        kit::composer()
+            .child(more_button(view, ticket, step, state))
+            .child(kit::help(hint).flex_1().line_clamp(2).text_ellipsis())
+            .children(beside)
+            .children(main.map(|button| button.probe("ticketNext"))),
+    )
 }
 
-/// What the next step is for, and its button.
-fn main_button(step: &Step, ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Entity<WorkspaceView>) -> (String, Option<kit::Button>) {
+/// What the next step is for, and its button. `None`: the page itself asks for it.
+fn main_button(step: &Step, ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Entity<WorkspaceView>) -> Option<(String, Option<kit::Button>)> {
     let id = || ticket.id.clone();
     let button = |key: &'static str, label: &str, action: WorkbenchAction| Some(kit::button(key, label.to_string()).primary().on_click(act(store, action)));
-    match step {
-        Step::Settle => ("Choose a version to continue.".into(), None),
+    Some(match step {
+        Step::Settle => return None,
         Step::Missing(need) => {
             let (need, entity) = (*need, entity.clone());
             let hint = match need {
@@ -712,7 +735,7 @@ fn main_button(step: &Step, ticket: &Ticket, w: &WorkbenchState, store: &Entity<
             (hint.into(), button("ticket-move-on", &format!("Move to {}", column_name(*status)), WorkbenchAction::Pull(PullAction::AcceptDone(id()))).map(|b| b.working(moving)))
         }
         Step::Nothing => ("This ticket is finished.".into(), None),
-    }
+    })
 }
 
 /// Everything else that can be done with the ticket.

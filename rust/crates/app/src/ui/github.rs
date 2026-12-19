@@ -180,22 +180,24 @@ pub(super) fn command(id: impl Into<ElementId>, text: &'static str, probe: impl 
 /// An account of `gh`: whether it works, and the workspaces that use it.
 fn account_card(account: &AccountView, view: &WorkspaceView, state: &AppState) -> Div {
     let used: Vec<String> = state.workbench.workspaces.iter().filter(|w| w.account.as_deref() == Some(account.login.as_str())).map(|w| w.login.clone().unwrap_or_else(|| w.name.clone())).collect();
+    let sign_in = matches!(&account.ready, Some(Err(GhError::Expired | GhError::NotSignedIn)));
+    // The one place that says how the account is.
     let tag = match &account.ready {
         Some(Ok(())) => kit::icon_tag(icons::CHECK, "Ready", Tone::Good),
+        Some(Err(_)) if sign_in => kit::icon_tag(icons::WARNING, "Sign-in expired", Tone::Warn),
         Some(Err(_)) => kit::icon_tag(icons::WARNING, "Needs attention", Tone::Warn),
-        None => kit::tag("Not checked yet", Tone::Plain),
+        None => kit::icon_tag(icons::CLOCK, "Not checked yet", Tone::Plain),
     };
     let part = |title: &'static str, text: String| div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(title)).child(kit::help(text));
-    let head = kit::person_row(kit::avatar(account.login.clone(), 40.), account.login.clone(), if account.active { "Active in gh" } else { "Signed in to gh" }).py(px(16.)).child(tag);
+    let head = kit::person_row(kit::avatar(account.login.clone(), 40.), account.login.clone(), if account.active { "Default account of the GitHub CLI" } else { "" }).py(px(16.)).child(tag);
     let body = div().py(px(16.)).flex().items_center().gap(px(16.));
     kit::head_card(
         head,
         match &account.ready {
             // Nothing can be added before the sign-in works again.
             Some(Err(error)) => {
-                let sign_in = matches!(error, GhError::Expired | GhError::NotSignedIn);
-                let (title, says) = if sign_in { ("Sign in again", "Run this in a terminal, then choose Refresh.".into()) } else { ("What to do", github::error_text(error)) };
-                body.flex_col().items_start().gap(px(12.)).child(part(title, says)).when(sign_in, |d| {
+                let says = if sign_in { "Run this in a terminal to sign in again, then choose Refresh.".into() } else { github::error_text(error) };
+                body.flex_col().items_start().gap(px(12.)).child(kit::help(says)).when(sign_in, |d| {
                     d.child(command(SharedString::from(format!("copy-login-{}", account.login)), LOGIN, format!("copyLogin{}", account.login), &view.store))
                 })
             }
@@ -224,8 +226,8 @@ pub fn settings_section(view: &WorkspaceView, state: &AppState) -> Div {
         _ => &[],
     };
     let says = github::status_text(g).unwrap_or_else(|| match accounts.len() {
-        1 => "1 account is signed in on this PC.".into(),
-        n => format!("{n} accounts are signed in on this PC."),
+        1 => "1 account on this PC.".into(),
+        n => format!("{n} accounts on this PC."),
     });
     let connect = kit::button("github-connect", label).icon(if unchecked { icons::GITHUB } else { icons::REFRESH }).working(connecting).disabled(blocked(state)).probe("ghConnect").on_click(act(store, WorkbenchAction::GhConnect));
     div()

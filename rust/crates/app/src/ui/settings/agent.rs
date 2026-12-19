@@ -52,5 +52,5 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
         .child(kit::select(&f.provider).label("Provider"))
         .child(super::field(kit::select(&f.model).label("Model").probe("modelSelect"), model_hint(&provider, &model)))
         .when(model == "__custom__", |d| d.child(kit::text_field(&f.custom_model).label("Provider model ID")))
-        .child(super::field(kit::text_field(&f.agent_key).label("API key").probe("agentKey"), super::key_help(state.has_agent_key)))
+        .child(super::field(super::key::key_field(&f.agent_key, "API key", state.has_agent_key, "agentKey"), super::key_help(state.has_agent_key)))
 }
