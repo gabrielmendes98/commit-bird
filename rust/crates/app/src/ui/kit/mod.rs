@@ -33,12 +33,14 @@ pub mod gallery;
 pub mod icons;
 mod layer;
 mod message;
+mod pick;
 mod posts;
 mod rows;
 mod scroll;
 mod select;
 mod settings;
 mod shortcut;
+mod signs;
 mod tabs;
 
 pub use bars::*;
@@ -53,12 +55,14 @@ pub use field::*;
 pub use icons::icon;
 pub use layer::*;
 pub use message::*;
+pub use pick::*;
 pub use posts::*;
 pub use rows::*;
 pub use scroll::*;
 pub use select::*;
 pub use settings::*;
 pub use shortcut::*;
+pub use signs::*;
 pub use tabs::*;
 
 /// What a press does.

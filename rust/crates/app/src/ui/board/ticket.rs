@@ -6,19 +6,17 @@ use std::rc::Rc;
 
 use copilot_core::workbench::pulls::PullState;
 use copilot_core::workbench::{Project, RepoPurpose, Ticket, TicketEdit, TicketRepository, TicketStatus};
-use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::card::{approval_tag, move_rows, owner_of, project_chip};
-use super::{BoardView, NO_PROJECT, act, held, column_icon, column_name, conflict, is_draft, project_options, room_for_details, send};
+use super::card::{approval_tag, move_rows, owner_of};
+use super::{BoardView, NO_PROJECT, act, held, column_name, conflict, is_draft, project_options, room_for_details, send};
 use crate::controller::Store;
 use crate::model::AppState;
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::fields;
 use crate::ui::kit::{self, MenuEntry, Tone, icons};
 use crate::ui::probe::probe;
-use crate::ui::shared;
 use crate::ui::shell::{Frame, Header};
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::code::CodeAction;
@@ -205,8 +203,8 @@ fn edit(v: &mut WorkspaceView, part: Part, window: &mut Window, cx: &mut Context
 enum Step {
     /// It was changed here and on GitHub.
     Settle,
-    /// It cannot be approved yet, and why.
-    Missing(&'static str),
+    /// It cannot be approved yet, and what it needs first.
+    Missing(Need),
     ApproveAndOpen,
     OpenInCode,
     CreatePull,
@@ -216,6 +214,55 @@ enum Step {
     /// What its pull requests say: "Move to Review" or "Move to Done".
     Move(TicketStatus),
     Nothing,
+}
+
+/// What a ticket has to have before it can be approved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Need {
+    Title,
+    Repository,
+}
+
+impl Need {
+    /// The button that leads to it, on a card and in the ticket.
+    pub(super) fn button(self) -> &'static str {
+        match self {
+            Need::Title => "Write a title",
+            Need::Repository => "Choose repository",
+        }
+    }
+}
+
+pub(super) fn need_of(ticket: &Ticket) -> Option<Need> {
+    (!ticket.can_approve()).then(|| if ticket.has_change_repository() { Need::Title } else { Need::Repository })
+}
+
+/// Goes to what the open ticket needs: the cursor into the title, or the choices of the field that
+/// names a repository open. Without a project that is the project.
+pub(super) fn lead_to(v: &mut WorkspaceView, need: Need, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    if need == Need::Title {
+        return edit(v, Part::Title, window, cx);
+    }
+    if !room_for_details(window) {
+        v.main_scroll.scroll_to_bottom();
+    }
+    // A menu opens under its field, which has to be drawn first.
+    let entity = cx.entity();
+    window.on_next_frame(move |window, _| {
+        window.on_next_frame(move |window, cx| {
+            entity.update(cx, |v, cx| {
+                let w = v.store.read(cx).state.workbench.clone();
+                let project = fields::select_value(&v.board.project, cx);
+                let Some(form) = v.board.form.as_ref() else { return };
+                let (field, rows) = match repository_rows(form, &project, &w).first() {
+                    Some((id, ..)) => (SharedString::from(format!("repo-purpose-{id}")), purpose_rows(id, form.purposes.get(id).copied(), &cx.entity())),
+                    None => ("ticket-project".into(), project_rows(&v.board.project, cx)),
+                };
+                kit::open_menu(field.into(), Some(220.), rows, window, cx);
+            })
+        })
+    });
+    cx.notify();
 }
 
 /// The first pull request of a ticket that is still open.
@@ -228,13 +275,7 @@ fn next_step(ticket: &Ticket, w: &WorkbenchState) -> Step {
         return Step::Settle;
     }
     if !ticket.approved() && ticket.status != TicketStatus::Done {
-        return if ticket.can_approve() {
-            Step::ApproveAndOpen
-        } else if ticket.has_change_repository() {
-            Step::Missing("Give the ticket a title first.")
-        } else {
-            Step::Missing("Choose a repository to change first.")
-        };
+        return need_of(ticket).map_or(Step::ApproveAndOpen, Step::Missing);
     }
     if let Some(offer) = w.pulls.tickets.get(&ticket.id).and_then(|p| p.offer) {
         return Step::Move(offer);
@@ -268,12 +309,17 @@ pub(super) fn page(view: &WorkspaceView, ticket: &Ticket, state: &AppState, wind
     let dirty = is_dirty(&view.board, w, cx);
     let wide = room_for_details(window);
     let details = details(view, ticket, form, state, cx);
-    let body = div()
-        .flex()
-        .flex_col()
-        .children(notices(view, ticket, state))
-        .children(conflict::panel(ticket, &view.store))
-        .child(if view.board.editing { editor(&view.board, ticket) } else { post(ticket, w, &cx.entity()) })
+    let news: Vec<Div> = notices(view, ticket, state).into_iter().chain(conflict::panel(ticket, &view.store)).collect();
+    let news = (!news.is_empty()).then(|| div().flex().flex_col().gap(px(8.)).children(news));
+    let body = div().flex().flex_col().gap(px(20.));
+    let body = if view.board.editing {
+        body.children(news).child(editor(&view.board, ticket))
+    } else {
+        // What the ticket is about comes first, then what is wrong with it.
+        let between = news.unwrap_or_else(kit::divider);
+        div().child(title(ticket, &cx.entity())).child(body.mt(px(12.)).child(between).child(post(ticket, &cx.entity())))
+    };
+    let body = body
         // Without a column at the right the details follow the text.
         .when(!wide, |d| d.child(kit::divider().my(px(24.))));
     let (body, column) = if wide {
@@ -305,7 +351,7 @@ fn header(view: &WorkspaceView, ticket: &Ticket, dirty: bool, cx: &mut Context<W
             }
         })
     };
-    Header::new(icons::BOARD, format!("Ticket #{}", ticket.number), shared::where_text(ticket))
+    Header::new(icons::BOARD, format!("Ticket #{}", ticket.number), "")
         .back(kit::icon_button("ticket-back", icons::BACK, "Back to the Board").probe("ticketBack").on_click(back))
         .tool(
             kit::icon_button("ticket-edit", icons::EDIT, if editing { "Show as text" } else { "Edit" })
@@ -339,7 +385,7 @@ fn notices(view: &WorkspaceView, ticket: &Ticket, state: &AppState) -> Option<Di
             .action(kit::button("shared-save", "Save to GitHub").primary().disabled(held).probe("sharedSave").on_click(act(store, WorkbenchAction::SaveShared(ticket.id.clone()))))
     });
     let all: Vec<kit::Banner> = gone.into_iter().chain(taken).chain(unsaved).collect();
-    (!all.is_empty()).then(|| div().mb(px(16.)).flex().flex_col().gap(px(8.)).children(all))
+    (!all.is_empty()).then(|| div().flex().flex_col().gap(px(8.)).children(all))
 }
 
 // ---------- the text ----------
@@ -360,30 +406,15 @@ fn editable(id: &'static str, part: Part, entity: &Entity<WorkspaceView>, el: im
         .child(el)
 }
 
-/// The ticket as a post: title, tags, who wrote it, and the text.
-fn post(ticket: &Ticket, w: &WorkbenchState, entity: &Entity<WorkspaceView>) -> Div {
-    let (icon, ink) = column_icon(ticket.status);
-    let marks = shared::state_marks(ticket).into_iter().map(|mark| kit::icon_tag(icons::WARNING, mark, Tone::Warn));
+/// What the ticket is called, over the whole page.
+fn title(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Stateful<Div> {
     let title = one_line(&ticket.title);
-    let head = div()
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .child(
-            editable("ticket-title", Part::Title, entity, div().type_display().text_color(if title.is_empty() { t::muted() } else { t::strong() }).child(if title.is_empty() { "No title yet".to_string() } else { title }))
-                .child(probe("ticketTitle")),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(6.))
-                .child(kit::chip(column_name(ticket.status)).flex_row_reverse().gap(px(6.)).child(kit::icon(icon, 14.).text_color(ink)))
-                .children(w.project_of(ticket).map(|p| project_chip(&p.name)))
-                .child(approval_tag(ticket.approved()))
-                .children(marks),
-        );
+    editable("ticket-title", Part::Title, entity, div().type_display().text_color(if title.is_empty() { t::muted() } else { t::strong() }).child(if title.is_empty() { "No title yet".to_string() } else { title }))
+        .child(probe("ticketTitle"))
+}
+
+/// The ticket as a post: who wrote it, and the text.
+fn post(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Div {
     // A ticket that was made on GitHub by somebody else has no meeting here.
     let (picture, name, from) = match ticket.remote.as_ref().filter(|_| ticket.meeting_id.is_none()) {
         Some(remote) => (icons::GITHUB, "GitHub", format!("Read from {}", remote.repository)),
@@ -397,12 +428,13 @@ fn post(ticket: &Ticket, w: &WorkbenchState, entity: &Entity<WorkspaceView>) -> 
     let empty = ticket.description.trim().is_empty();
     let text = div().type_body().text_color(if empty { t::muted() } else { t::text() }).child(if empty { "No description yet. Press here to write one.".to_string() } else { ticket.description.trim().to_string() });
     let section = |title: &'static str, el: AnyElement| div().flex().flex_col().gap(px(8.)).child(kit::section_title(title)).child(el);
-    let list = |icon: IconName, ink: Rgba, items: &[String]| {
+    let list = |sign: fn() -> Div, items: &[String]| {
         div().flex().flex_col().gap(px(6.)).children(items.iter().map(|text| {
-            div().flex().items_start().gap(px(8.)).child(kit::icon(icon.clone(), 16.).flex_none().mt(px(3.)).text_color(ink)).child(div().flex_1().min_w_0().type_body().text_color(t::text()).child(text.clone()))
+            div().flex().items_start().gap(px(8.)).child(sign().mt(px(3.))).child(div().flex_1().min_w_0().type_body().text_color(t::text()).child(text.clone()))
         }))
     };
-    div().child(head).child(kit::divider().mt(px(16.)).mb(px(20.))).child(
+    let question = || div().flex_none().child(kit::icon(icons::INFO, 16.).text_color(t::yellow()));
+    div().child(
         div()
             .flex()
             .gap(px(16.))
@@ -424,10 +456,10 @@ fn post(ticket: &Ticket, w: &WorkbenchState, entity: &Entity<WorkspaceView>) -> 
                     )
                     .child(editable("ticket-description", Part::Description, entity, text))
                     .when(!ticket.acceptance.is_empty(), |d| {
-                        d.child(editable("ticket-acceptance", Part::Acceptance, entity, section("Done when", list(icons::CHECK, t::green_text(), &ticket.acceptance).into_any_element())).mt(px(12.)))
+                        d.child(editable("ticket-acceptance", Part::Acceptance, entity, section("Done when", list(kit::bullet, &ticket.acceptance).into_any_element())).mt(px(12.)))
                     })
                     .when(!ticket.questions.is_empty(), |d| {
-                        d.child(editable("ticket-questions", Part::Questions, entity, section("Open questions", list(icons::INFO, t::yellow(), &ticket.questions).into_any_element())).mt(px(12.)))
+                        d.child(editable("ticket-questions", Part::Questions, entity, section("Open questions", list(question, &ticket.questions).into_any_element())).mt(px(12.)))
                     })
                     .when(!ticket.excerpt.trim().is_empty(), |d| d.child(div().mt(px(16.)).child(section("What was said", quote(&ticket.excerpt).into_any_element())))),
             ),
@@ -473,12 +505,16 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
     let b = &view.board;
     let store = &view.store;
     let (of_menu, menu_store) = (ticket.clone(), store.clone());
-    let status = kit::button("ticket-status", column_name(ticket.status)).probe("ticketStatus").menu(move |_, _| move_rows(&of_menu, &menu_store));
+    let status = kit::pick("ticket-status", column_name(ticket.status)).probe("ticketStatus").menu(move |_, _| move_rows(&of_menu, &menu_store));
     let owner = owner_of(ticket, 20.).map(|(picture, name)| fact("Owner", div().flex().items_center().gap(px(8.)).child(picture).child(div().cut().text_color(t::text()).child(name))));
     let project = fields::select_value(&b.project, cx);
     let rows = repository_rows(form, &project, w);
     let nothing = if project == NO_PROJECT { "Choose a project to name the repositories this ticket changes." } else { "This project has no repositories yet. Add them in Projects." };
-    let repositories = rows.iter().map(|(id, name, about)| repository_row(id, name, about, form.purposes.get(id).copied(), &cx.entity()));
+    let repositories = rows.iter().map(|(id, name, about)| {
+        // Two of the same name: only the address tells them apart.
+        let twin = rows.iter().filter(|(_, other, _)| other == name).count() > 1;
+        repository_row(id, name, if twin { about } else { name }, about, form.purposes.get(id).copied(), &cx.entity())
+    });
     let place = match ticket.remote.as_ref() {
         Some(remote) => group(
             "On GitHub",
@@ -518,20 +554,53 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
         .flex()
         .flex_col()
         .gap(px(20.))
-        .child(div().flex().flex_col().gap(px(4.)).child(fact("Status", status)).child(fact("Approval", approval_tag(ticket.approved()))).children(owner))
-        .child(kit::select(&b.project).label("Project").probe("ticketProject"))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(kit::side_row("Status", status))
+                .child(kit::side_row("Project", project_field(&b.project, cx)))
+                .child(div().child(fact("Approval", approval_tag(ticket.approved()))).children(owner)),
+        )
         .child(group(
             "Repositories",
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(px(8.))
                 .when(rows.is_empty(), |d| d.child(kit::help(nothing)))
                 .children(repositories)
-                .when(!rows.is_empty(), |d| d.child(kit::small("The work edits the ones to change. It only reads a reference.").mt(px(4.)))),
+                .when(!rows.is_empty(), |d| d.child(kit::small("The work edits the ones to change. It only reads a reference."))),
         ))
         .child(place)
         .children(meeting)
+}
+
+/// The project, chosen like the status. What is chosen is stored with the other changes.
+fn project_field(state: &fields::SelectBox, cx: &App) -> kit::Pick {
+    let now = state.read(cx);
+    let name = now.value.as_ref().and_then(|v| now.options.iter().find(|o| o.value == *v)).map(|o| o.label.clone()).unwrap_or_default();
+    let state = state.clone();
+    kit::pick("ticket-project", name.clone()).tip(name).probe("ticketProject").menu(move |_, cx| project_rows(&state, cx))
+}
+
+fn project_rows(state: &fields::SelectBox, cx: &App) -> Vec<MenuEntry> {
+    let now = state.read(cx);
+    let row = |(n, option): (usize, &fields::Opt)| {
+        let (state, value) = (state.clone(), option.value.clone());
+        kit::menu_row(option.label.clone())
+            .checked(now.value.as_ref() == Some(&option.value))
+            .probe(format!("selectOption{n}"))
+            .on_pick(move |_, cx| {
+                state.update(cx, |s, cx| {
+                    s.set(None, &value, cx);
+                    cx.emit(fields::Picked(value.clone()));
+                })
+            })
+            .into()
+    };
+    now.options.iter().enumerate().map(row).collect()
 }
 
 /// What a ticket does with a repository.
@@ -543,43 +612,36 @@ fn purpose_name(purpose: Option<RepoPurpose>) -> &'static str {
     }
 }
 
-fn repository_row(id: &str, name: &str, about: &str, now: Option<RepoPurpose>, entity: &Entity<WorkspaceView>) -> Div {
-    let (entity, repository) = (entity.clone(), id.to_string());
-    let choices = move |_: &mut Window, _: &mut App| -> Vec<MenuEntry> {
-        [None, Some(RepoPurpose::Change), Some(RepoPurpose::Reference)]
-            .into_iter()
-            .map(|purpose| {
-                let (entity, id) = (entity.clone(), repository.clone());
-                kit::menu_row(purpose_name(purpose))
-                    .checked(purpose == now)
-                    .on_pick(move |_, cx| {
-                        entity.update(cx, |v, cx| {
-                            if let Some(form) = v.board.form.as_mut() {
-                                match purpose {
-                                    Some(p) => drop(form.purposes.insert(id.clone(), p)),
-                                    None => drop(form.purposes.remove(&id)),
-                                }
-                            }
-                            cx.notify();
-                        })
-                    })
-                    .into()
+fn purpose_rows(id: &str, now: Option<RepoPurpose>, entity: &Entity<WorkspaceView>) -> Vec<MenuEntry> {
+    let row = |purpose: Option<RepoPurpose>| {
+        let (entity, id) = (entity.clone(), id.to_string());
+        kit::menu_row(purpose_name(purpose))
+            .checked(purpose == now)
+            .probe(format!("purposeIs{}", purpose.map_or("None".into(), |p| format!("{p:?}"))))
+            .on_pick(move |_, cx| {
+                entity.update(cx, |v, cx| {
+                    if let Some(form) = v.board.form.as_mut() {
+                        match purpose {
+                            Some(p) => drop(form.purposes.insert(id.clone(), p)),
+                            None => drop(form.purposes.remove(&id)),
+                        }
+                    }
+                    cx.notify();
+                })
             })
-            .collect()
+            .into()
     };
-    div()
-        .min_h(px(40.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(div().cut().type_label().text_color(if now.is_some() { t::text() } else { t::muted() }).child(name.to_string()))
-                .child(kit::small(about.to_string()).cut()),
-        )
-        .child(div().flex_none().w(px(116.)).child(kit::button(SharedString::from(format!("repo-purpose-{id}")), purpose_name(now)).full().probe(format!("purpose{name}")).menu(choices)))
+    [None, Some(RepoPurpose::Change), Some(RepoPurpose::Reference)].into_iter().map(row).collect()
+}
+
+/// One line: what it is called, and what the ticket does with it. The tooltip has the address.
+fn repository_row(id: &str, name: &str, shown: &str, about: &str, now: Option<RepoPurpose>, entity: &Entity<WorkspaceView>) -> Div {
+    let (entity, repository) = (entity.clone(), id.to_string());
+    let choices = move |_: &mut Window, _: &mut App| purpose_rows(&repository, now, &entity);
+    let tip = SharedString::from(format!("repo-name-{id}"));
+    let words = div().id(tip.clone()).child(div().cut().text_color(if now.is_some() { t::text() } else { t::muted() }).child(shown.to_string()));
+    let words = kit::with_tip(words, tip, kit::Tip::new(name.to_string()).line(about.to_string()).side(kit::Side::Left));
+    kit::side_row(words, kit::pick(SharedString::from(format!("repo-purpose-{id}")), purpose_name(now)).probe(format!("purpose{name}")).menu(choices))
 }
 
 // ---------- the foot ----------
@@ -594,40 +656,35 @@ fn foot(view: &WorkspaceView, ticket: &Ticket, state: &AppState, dirty: bool, cx
     }
     let w = &state.workbench;
     let store = &view.store;
-    let delete = {
-        let (store, id) = (store.clone(), ticket.id.clone());
-        let message = if ticket.is_shared() { format!("Delete ticket #{} here? The issue stays on GitHub and is not read in again.", ticket.number) } else { format!("Delete ticket #{}? This cannot be undone.", ticket.number) };
-        kit::confirm(message, move |cx| send(&store, WorkbenchAction::DeleteTicket(id.clone()), cx))
-    };
     let step = next_step(ticket, w);
-    let (hint, main) = main_button(&step, ticket, w, store);
+    let (hint, main) = main_button(&step, ticket, w, store, &cx.entity());
     let beside = matches!(step, Step::CreatePull | Step::OpenPull(..) | Step::Review | Step::Move(_)).then(|| kit::button("ticket-code", "Open in Code").raised().large().on_click(act(store, WorkbenchAction::Code(CodeAction::Choose(ticket.id.clone())))));
     let (of_menu, menu_store, menu_step) = (ticket.clone(), store.clone(), step.clone());
     let held = held(state);
     kit::composer()
-        .child(
-            div()
-                .flex_none()
-                .flex()
-                .gap(px(4.))
-                .child(kit::icon_button("ticket-more", icons::MORE, "More").probe("ticketMore").menu(move |_, cx| {
-                    let w = menu_store.read(cx).state.workbench.clone();
-                    more(&of_menu, &menu_step, &w, held, &menu_store)
-                }))
-                .child(kit::icon_button("ticket-delete", icons::DELETE, "Delete").danger().probe("ticketDelete").on_click(delete)),
-        )
+        .child(kit::icon_button("ticket-more", icons::MORE, "More").probe("ticketMore").menu(move |_, cx| {
+            let w = menu_store.read(cx).state.workbench.clone();
+            more(&of_menu, &menu_step, &w, held, &menu_store)
+        }))
         .child(kit::help(hint).flex_1().line_clamp(2).text_ellipsis())
         .children(beside)
         .children(main.map(|button| button.large().probe("ticketNext")))
 }
 
 /// What the next step is for, and its button.
-fn main_button(step: &Step, ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>) -> (String, Option<kit::Button>) {
+fn main_button(step: &Step, ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Entity<WorkspaceView>) -> (String, Option<kit::Button>) {
     let id = || ticket.id.clone();
     let button = |key: &'static str, label: &str, action: WorkbenchAction| Some(kit::button(key, label.to_string()).primary().on_click(act(store, action)));
     match step {
-        Step::Settle => ("Choose which version to keep first.".into(), None),
-        Step::Missing(reason) => ((*reason).into(), Some(kit::button("ticket-approve-open", "Approve and open in Code").primary().blocked(Some(*reason)))),
+        Step::Settle => ("Choose a version to continue.".into(), None),
+        Step::Missing(need) => {
+            let (need, entity) = (*need, entity.clone());
+            let hint = match need {
+                Need::Title => "It can be approved when it has a title.",
+                Need::Repository => "It can be approved when it has a repository to change.",
+            };
+            (hint.into(), Some(kit::button("ticket-need", need.button()).primary().on_click(move |_, window, cx| entity.update(cx, |v, cx| lead_to(v, need, window, cx)))))
+        }
         Step::ApproveAndOpen => ("A change after the approval asks for it again.".into(), button("ticket-approve-open", "Approve and open in Code", WorkbenchAction::Code(CodeAction::ApproveAndOpen(id())))),
         Step::OpenInCode => {
             let hint = match ticket.status {
@@ -698,6 +755,13 @@ fn more(ticket: &Ticket, step: &Step, w: &WorkbenchState, held: bool, store: &En
         entries.push(kit::menu_row("Copy the link").icon(icons::COPY).on_pick(send_on(WorkbenchAction::CopyIssueLink(id()))).into());
         entries.push(kit::menu_row("Stop sharing").icon(icons::CLOSE).danger().probe("sharedStop").on_pick(move |window, cx| stop(&ClickEvent::default(), window, cx)).into());
     }
+    let message = if ticket.is_shared() { format!("Delete ticket #{} here? The issue stays on GitHub and is not read in again.", ticket.number) } else { format!("Delete ticket #{}? This cannot be undone.", ticket.number) };
+    let (store, deleted) = (store.clone(), id());
+    let delete = Rc::new(kit::confirm(message, move |cx| send(&store, WorkbenchAction::DeleteTicket(deleted.clone()), cx)));
+    if !ticket.is_shared() {
+        entries.push(kit::menu_separator());
+    }
+    entries.push(kit::menu_row("Delete ticket").icon(icons::DELETE).danger().probe("ticketDelete").on_pick(move |window, cx| delete(&ClickEvent::default(), window, cx)).into());
     entries
 }
 
@@ -760,14 +824,14 @@ mod tests {
         let ticket = |w: &WorkbenchState, n: u64| w.tickets.iter().find(|t| t.number == n).unwrap().clone();
         // Changed on both sides; nothing to approve yet; a draft; approved; in work; finished.
         assert_eq!(next_step(&ticket(&w, 3), &w), Step::Settle);
-        assert_eq!(next_step(&ticket(&w, 8), &w), Step::Missing("Choose a repository to change first."));
+        assert_eq!(next_step(&ticket(&w, 8), &w), Step::Missing(Need::Repository));
         assert_eq!(next_step(&ticket(&w, 6), &w), Step::ApproveAndOpen);
         assert_eq!(next_step(&ticket(&w, 5), &w), Step::OpenInCode);
         assert_eq!(next_step(&ticket(&w, 7), &w), Step::OpenInCode);
         assert_eq!(next_step(&ticket(&w, 2), &w), Step::Nothing);
         let mut untitled = ticket(&w, 6);
         untitled.title = "  ".into();
-        assert_eq!(next_step(&untitled, &w), Step::Missing("Give the ticket a title first."));
+        assert_eq!(next_step(&untitled, &w), Step::Missing(Need::Title));
         // What its pull requests offer goes before everything but a conflict and the approval.
         let offer = TicketPulls { progress: Progress::Review, notes: vec![], offer: Some(TicketStatus::Review), moving: false };
         for n in [5, 6] {

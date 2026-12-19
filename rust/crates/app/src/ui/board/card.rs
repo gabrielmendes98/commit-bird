@@ -6,13 +6,12 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::ticket::open_ticket;
+use super::ticket::{Need, lead_to, need_of, open_ticket};
 use super::{act, column_name, is_draft, on_github};
 use crate::controller::Store;
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, MenuEntry, Tone, icons};
 use crate::ui::probe::probe;
-use crate::ui::shared;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::{WorkbenchAction, WorkbenchState, neighbours, one_line};
 
@@ -21,39 +20,86 @@ pub(super) fn owner_of(ticket: &Ticket, size: f32) -> Option<(kit::Avatar, Strin
     let remote = ticket.remote.as_ref()?;
     Some(match remote.owner.as_deref() {
         Some(owner) => (kit::avatar(one_line(owner), size), one_line(owner)),
-        None => (kit::avatar("", size).icon(icons::PERSON), "No owner yet".into()),
+        None => no_owner(size),
     })
 }
 
+/// Nobody has it yet.
+fn no_owner(size: f32) -> (kit::Avatar, String) {
+    (kit::avatar("", size).icon(icons::PERSON), "No owner yet".into())
+}
+
 pub(super) fn approval_tag(approved: bool) -> Div {
-    if approved { kit::icon_tag(icons::CHECK, "Approved", Tone::Good) } else { kit::icon_tag(icons::WARNING, "Needs approval", Tone::Warn) }
+    if approved { kit::tag("Approved", Tone::Good) } else { kit::tag("To approve", Tone::Warn) }
 }
 
-/// The project as a chip; a long name ends in dots.
-pub(super) fn project_chip(name: &str) -> Div {
-    let name = one_line(name);
-    kit::chip(if name.chars().count() > 24 { format!("{}…", name.chars().take(23).collect::<String>()) } else { name })
+/// What a card says about its ticket, in two or three words. The first one counts; the tooltip has
+/// all of them.
+fn states_of(ticket: &Ticket) -> Vec<(&'static str, Tone, &'static str)> {
+    let remote = ticket.remote.as_ref();
+    let mut states = Vec::new();
+    if remote.is_some_and(|r| r.gone) {
+        states.push(("Not on GitHub", Tone::Warn, "Its issue is no longer visible on GitHub."));
+    }
+    if remote.is_some_and(|r| r.theirs.is_some()) {
+        states.push(("Conflict", Tone::Warn, "It was changed here and on GitHub."));
+    } else if ticket.changed_here() {
+        states.push(("Not saved", Tone::Warn, "Your changes are not on GitHub yet."));
+    }
+    match need_of(ticket) {
+        _ if ticket.approved() => {}
+        Some(Need::Title) => states.push(("Needs a title", Tone::Warn, "Without a title it cannot be approved.")),
+        Some(Need::Repository) => states.push(("Needs a repository", Tone::Warn, "Without a repository to change it cannot be approved.")),
+        None => states.push(("To approve", Tone::Warn, "The work starts after you approve it.")),
+    }
+    // Everywhere but in To do it goes without saying.
+    if ticket.approved() && ticket.status == TicketStatus::Todo {
+        states.push(("Approved", Tone::Good, "The work can start."));
+    }
+    states
 }
 
-/// The repositories of a card in one line: "checkout-api, reads payments-sdk".
-fn repositories_line(ticket: &Ticket, w: &WorkbenchState) -> String {
+/// The repositories of a card: the first one, how many more there are, and all of them in words:
+/// "Changes checkout-api. Reads payments-sdk."
+fn repositories_of(ticket: &Ticket, w: &WorkbenchState) -> Option<(String, usize, String)> {
     let names = |purpose: RepoPurpose| {
         let names: Vec<String> =
             ticket.repositories.iter().filter(|r| r.purpose == purpose).map(|r| w.repository_name(&r.repository_id).map(one_line).unwrap_or_else(|| "removed repository".into())).collect();
-        names.join(", ")
+        names
     };
     let (change, reference) = (names(RepoPurpose::Change), names(RepoPurpose::Reference));
-    match (change.is_empty(), reference.is_empty()) {
-        (true, true) => "No repositories".into(),
-        (false, true) => change,
-        (true, false) => format!("Reads {reference}"),
-        (false, false) => format!("{change}, reads {reference}"),
-    }
+    let first = change.first().or(reference.first())?.clone();
+    let words = [("Changes", &change), ("Reads", &reference)].into_iter().filter(|(_, names)| !names.is_empty()).map(|(verb, names)| format!("{verb} {}.", names.join(", ")));
+    Some((first, change.len() + reference.len() - 1, words.collect::<Vec<_>>().join(" ")))
 }
 
-/// A small icon and a line beside it.
-fn line(name: IconName, text: String) -> Div {
-    div().flex().items_center().gap(px(6.)).type_small().text_color(t::muted()).child(kit::icon(name, 14.).flex_none()).child(div().flex_1().cut().child(text))
+/// "checkout-api +1" and the meeting it comes from, with everything in the tooltip.
+fn from_line(ticket: &Ticket, w: &WorkbenchState) -> Option<Stateful<Div>> {
+    let repositories = repositories_of(ticket, w);
+    let meeting = Some(one_line(&ticket.meeting_title)).filter(|title| !title.is_empty());
+    let from = meeting.as_ref().map(|title| format!("From {title}."));
+    let tip = match (&repositories, from) {
+        (Some((.., all)), Some(from)) => kit::Tip::new(all.clone()).line(from),
+        (Some((.., all)), None) => kit::Tip::new(all.clone()),
+        (None, from) => kit::Tip::new(from?),
+    };
+    let id = SharedString::from(format!("card-from-{}", ticket.id));
+    let sign = |name: IconName| kit::icon(name, 14.).flex_none();
+    let line = div()
+        .id(id.clone())
+        .h(px(16.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .type_small()
+        .text_color(t::muted())
+        // The repository keeps its name; the meeting takes what is left.
+        .when_some(repositories, |d, (first, more, _)| {
+            let name = div().flex_none().max_w(relative(0.7)).cut().child(first);
+            d.child(sign(icons::PROJECTS)).child(name).when(more > 0, |d| d.child(div().flex_none().child(format!("+{more}"))))
+        })
+        .when_some(meeting, |d, title| d.child(sign(icons::MEETING)).child(div().flex_1().min_w_0().cut().child(title)));
+    Some(kit::with_tip(line, id, tip))
 }
 
 fn card_id(ticket: &Ticket) -> ElementId {
@@ -65,42 +111,45 @@ pub(super) fn has_keyboard(ticket: &Ticket, window: &mut Window, cx: &mut App) -
     window.last_input_was_keyboard() && kit::focus_of(&card_id(ticket), window, cx).contains_focused(window, cx)
 }
 
-/// `first` is the card at the top of a column: nothing shows above it.
-pub(super) fn card(ticket: &Ticket, first: bool, w: &WorkbenchState, store: &Entity<Store>, entity: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+pub(super) fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let id = card_id(ticket);
     let group = SharedString::from(format!("card-{}", ticket.id));
     let focus = kit::focus_of(&id, window, cx);
     let ringed = kit::rings(&focus, kit::Look::Rest, window);
     let held = has_keyboard(ticket, window, cx) || kit::menu_is_open(&menu_id(ticket), cx);
-    let approved = ticket.approved();
     let selected = w.shared.selected.contains(&ticket.id);
     let open = {
         let (e, id) = (entity.clone(), ticket.id.clone());
         move |window: &mut Window, cx: &mut App| e.update(cx, |v, cx| open_ticket(v, &id, window, cx))
     };
-    let owner = owner_of(ticket, 20.);
-    // Beside the number when no name is there, so that it takes no row of its own.
-    let asks_above = !approved && owner.is_none();
-    let mut tags: Vec<Div> = w.project_of(ticket).into_iter().map(|p| project_chip(&p.name)).collect();
-    tags.extend((!approved && !asks_above).then(|| approval_tag(false)));
-    // Everywhere but in To do it goes without saying.
-    tags.extend((approved && ticket.status == TicketStatus::Todo).then(|| approval_tag(true)));
-    tags.extend(shared::state_marks(ticket).into_iter().map(|mark| kit::icon_tag(icons::WARNING, mark, Tone::Warn)));
-    tags.extend(selected.then(|| kit::icon_tag(icons::CHECK, "Selected", Tone::Info)));
+    let key = |part: &str| SharedString::from(format!("card-{part}-{}", ticket.id));
+    // Only a workspace on GitHub has people who can take a ticket.
+    let owner = owner_of(ticket, 20.).or_else(|| on_github(w).then(|| no_owner(20.)));
     let place = match ticket.remote.as_ref() {
         Some(remote) => Some((icons::GITHUB, format!("Shared as #{}", remote.number))),
         None => on_github(w).then(|| (icons::DESKTOP, "Only on this PC".to_string())),
     };
-    // What the card waits for, always in view. A ticket without a repository to change cannot be
-    // approved yet: it opens, to name one.
-    let waits = (!approved).then(|| {
-        let button = if ticket.can_approve() {
-            kit::button(SharedString::from(format!("approve-{}", ticket.id)), "Approve").probe(format!("approve{}", ticket.number)).on_click(act(store, WorkbenchAction::ApproveTicket(ticket.id.clone())))
-        } else {
-            let open = open.clone();
-            kit::button(SharedString::from(format!("review-{}", ticket.id)), "Open").on_click(move |_, window, cx| open(window, cx))
+    let states = states_of(ticket);
+    let state = states.first().map(|(words, tone, _)| {
+        let all: Vec<&str> = states.iter().map(|(.., text)| *text).collect();
+        kit::with_tip(kit::tag(*words, *tone).id(key("state")), key("state"), all.join(" "))
+    });
+    let project = w.project_of(ticket).map(|p| kit::name_tag(key("project"), one_line(&p.name)));
+    // What the card waits for, always in view. What is missing for the approval comes first.
+    let waits = (!ticket.approved()).then(|| {
+        let button = match need_of(ticket) {
+            None => kit::button(key("approve"), "Approve").probe(format!("approve{}", ticket.number)).on_click(act(store, WorkbenchAction::ApproveTicket(ticket.id.clone()))),
+            Some(need) => {
+                let (e, id) = (entity.clone(), ticket.id.clone());
+                kit::button(key("need"), need.button()).probe(format!("need{}", ticket.number)).on_click(move |_, window, cx| {
+                    e.update(cx, |v, cx| {
+                        open_ticket(v, &id, window, cx);
+                        lead_to(v, need, window, cx)
+                    })
+                })
+            }
         };
-        own_press(div().mt_auto()).child(button.raised().full())
+        own_press(div()).child(button.raised().full())
     });
     div()
         .id(id)
@@ -109,7 +158,7 @@ pub(super) fn card(ticket: &Ticket, first: bool, w: &WorkbenchState, store: &Ent
         .flex_none()
         .flex()
         .flex_col()
-        .gap(px(8.))
+        .gap(px(12.))
         .p(px(11.))
         .rounded(t::RADIUS_8)
         .bg(t::card())
@@ -122,30 +171,30 @@ pub(super) fn card(ticket: &Ticket, first: bool, w: &WorkbenchState, store: &Ent
         .child(probe(format!("card{}", ticket.number)))
         .child(
             div()
-                .h(px(20.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .when_some(owner, |d, (picture, name)| d.child(picture).child(div().cut().type_small().text_color(t::text()).child(name)))
-                .child(kit::small(format!("#{}", ticket.number)).flex_none())
-                .when(asks_above, |d| d.child(div().flex_1()).child(approval_tag(false))),
-        )
-        .child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).line_clamp(3).text_ellipsis().child(one_line(&ticket.title)))
-        .when(!tags.is_empty(), |d| d.child(div().flex().flex_wrap().items_center().gap(px(6.)).children(tags)))
-        .child(
-            div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
-                .child(line(icons::PROJECTS, repositories_line(ticket, w)))
-                .when(!ticket.meeting_title.is_empty(), |d| d.child(line(icons::MEETING, one_line(&ticket.meeting_title))))
-                .children(place.map(|(icon, text)| line(icon, text))),
+                .gap(px(8.))
+                .child(
+                    div()
+                        .h(px(20.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .when_some(owner, |d, (picture, name)| d.child(picture).child(div().cut().type_small().text_color(t::text()).child(name)))
+                        .child(kit::small(format!("#{}", ticket.number)).flex_none())
+                        .child(div().flex_1())
+                        .when(selected, |d| d.child(kit::sign(key("selected"), icons::DONE, "Selected to publish").text_color(t::link_button())))
+                        .children(place.map(|(icon, text)| kit::sign(key("place"), icon, text))),
+                )
+                .child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).line_clamp(3).text_ellipsis().child(one_line(&ticket.title))),
         )
+        .when(project.is_some() || state.is_some(), |d| d.child(div().flex().items_center().gap(px(6.)).children(project).children(state)))
+        .children(from_line(ticket, w))
         .children(waits)
         .child(
             own_press(div())
                 .absolute()
-                .top(px(if first { -7. } else { -15. }))
+                .top(px(-15.))
                 .right(px(7.))
                 .when(!held, |d| d.invisible().group_hover(group, |s| s.visible()))
                 .child(tools(ticket, w, store)),
@@ -246,11 +295,11 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
-    fn the_repositories_of_a_card_are_one_line() {
+    fn a_card_names_one_repository_and_counts_the_others() {
         let w = crate::shots::shot("S20").0.workbench;
-        let line = |n: u64| repositories_line(w.tickets.iter().find(|t| t.number == n).unwrap(), &w);
-        assert_eq!(line(4), "checkout-api, reads payments-sdk");
-        assert_eq!(line(5), "checkout-api");
-        assert_eq!(line(8), "No repositories");
+        let of = |n: u64| repositories_of(w.tickets.iter().find(|t| t.number == n).unwrap(), &w);
+        assert_eq!(of(4), Some(("checkout-api".into(), 1, "Changes checkout-api. Reads payments-sdk.".into())));
+        assert_eq!(of(5), Some(("checkout-api".into(), 0, "Changes checkout-api.".into())));
+        assert_eq!(of(8), None);
     }
 }

@@ -4,6 +4,7 @@
 use copilot_core::workbench::{Ticket, TicketStatus, WorkspaceKind};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
@@ -263,10 +264,11 @@ fn room_for_details(window: &Window) -> bool {
     window.viewport_size().width >= t::PEOPLE_FROM
 }
 
-/// The room for the columns. The frame's own number does not know the people column.
+/// The room for the columns. The frame's own number does not know the people column. At the right
+/// they end with the filter above them, so the padding of the page is smaller there.
 fn columns_room(people: bool, window: &Window) -> Pixels {
     let beside = window.viewport_size().width - t::RAIL - t::SIDEBAR - t::PEOPLE - px(2.) - t::PAGE_PAD * 2.;
-    if people { body_width(window).min(beside) } else { body_width(window) }
+    (if people { body_width(window).min(beside) } else { body_width(window) }) + t::PAGE_PAD - t::FLOAT
 }
 
 /// The people are beside the Board from the start only where all four columns stay in view.
@@ -329,9 +331,14 @@ pub fn board(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx
             if card::has_keyboard(ticket, window, cx) {
                 keyboard = Some((at, n, ticket.id.clone()));
             }
-            cards.push(card::card(ticket, n == 0, w, &view.store, &entity, window, cx));
+            cards.push(card::card(ticket, w, &view.store, &entity, window, cx));
         }
         columns.push(column(status, cards, &view.board.cards_scroll[at]).w(column_width(room)));
+    }
+    // What whole pixels leave over goes before the last column, so that the row ends where it should.
+    let fits = row_fits(room);
+    if let Some(last) = columns.pop() {
+        columns.push(last.when(fits, |d| d.ml(room - column_width(room) * 4. - COLUMN_GAP * 3.)));
     }
     match &keyboard {
         Some((at, n, id)) if view.board.keyboard_at.as_ref() != Some(id) => show_card(&view.board, *at, *n),
@@ -339,10 +346,12 @@ pub fn board(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx
     }
     view.board.keyboard_at = keyboard.map(|(.., id)| id);
     let scroll = &view.board.columns_scroll;
-    let row = div().id("board-columns").size_full().px(t::PAGE_PAD).flex().gap(COLUMN_GAP).overflow_x_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(columns);
+    let row = div().id("board-columns").size_full().pl(t::PAGE_PAD).pr(t::FLOAT).flex().gap(COLUMN_GAP).overflow_x_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(columns);
     // A row that is longer than the page ends at its edge, and has its bar in the padding below.
-    let sideways = (!row_fits(room)).then(|| div().absolute().top_0().left_0().right_0().bottom(px(-14.)).child(kit::scrollbar_sideways("board-columns".into(), scroll)));
-    let row = div().absolute().top_0().bottom_0().left(-t::PAGE_PAD).right(-t::PAGE_PAD).child(row).children(sideways);
+    let sideways = (!fits).then(|| div().absolute().top_0().left_0().right_0().bottom(px(-14.)).child(kit::scrollbar_sideways("board-columns".into(), scroll)));
+    // Otherwise the columns end with the bar of the person at the left.
+    let below = if fits { -t::PAGE_PAD } else { px(0.) };
+    let row = div().absolute().top_0().bottom(below).left(-t::PAGE_PAD).right(-t::PAGE_PAD).child(row).children(sideways);
     Frame::new(header, body.child(div().flex_1().min_h(COLUMNS_MIN).relative().child(row))).people(column_of_people).foot(selection)
 }
 
@@ -425,7 +434,7 @@ fn column(status: TicketStatus, cards: Vec<Stateful<Div>>, scroll: &ScrollHandle
         .flex_1()
         .min_h_0()
         .relative()
-        .child(div().id(id.clone()).size_full().px(px(10.)).pt(px(8.)).pb(px(10.)).flex().flex_col().gap(px(8.)).overflow_y_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(cards))
+        .child(div().id(id.clone()).size_full().px(px(10.)).pt(px(16.)).pb(px(10.)).flex().flex_col().gap(px(8.)).overflow_y_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(cards))
         .child(kit::scrollbar(id.into(), scroll));
     div()
         .flex_none()
@@ -504,10 +513,10 @@ mod tests {
     fn four_columns_share_the_room_and_never_get_too_narrow() {
         let at = |room: f32| (f32::from(column_width(px(room))), row_fits(px(room)));
         // 1280 wide, alone and with the people; 1920; the narrowest window; the first that fits.
-        assert_eq!(at(921.), (224., true));
-        assert_eq!(at(656.), (208., false));
-        assert_eq!(at(1100.), (269., true));
-        assert_eq!(at(581.), (208., false));
+        assert_eq!(at(929.), (226., true));
+        assert_eq!(at(664.), (208., false));
+        assert_eq!(at(1108.), (271., true));
+        assert_eq!(at(589.), (208., false));
         assert_eq!((at(856.), at(855.)), ((208., true), (208., false)));
     }
 
