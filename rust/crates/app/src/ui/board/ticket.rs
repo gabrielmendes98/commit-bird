@@ -321,7 +321,7 @@ pub(super) fn page(view: &WorkspaceView, ticket: &Ticket, state: &AppState, wind
     };
     let body = body
         // Without a column at the right the details follow the text.
-        .when(!wide, |d| d.child(kit::divider().my(px(24.))));
+        .when(!wide, |d| d.child(kit::divider().my(px(4.))));
     let (body, column) = if wide {
         (body, Some(kit::scroll_area("ticket-details", &view.board.details_scroll, details.px(px(16.)).pt(px(16.)).pb(px(24.)))))
     } else {
