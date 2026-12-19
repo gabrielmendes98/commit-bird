@@ -361,18 +361,20 @@ fn now() -> SharedString {
     chrono::Local::now().format("%-I:%M %p").to_string().into()
 }
 
-/// What stands above the first words of the transcript, as at the beginning of a channel.
+/// A time marker for the first words in the standalone transcript.
 fn beginning(at: Option<i64>) -> Div {
     div()
         .relative()
         .px(t::PAGE_PAD)
-        .pt(px(16.))
-        .pb(px(16.))
+        .py(px(16.))
         .flex()
-        .flex_col()
-        .child(div().size(px(64.)).rounded_full().bg(t::hover()).flex().items_center().justify_center().child(kit::icon(icons::TRANSCRIPT, 32.).text_color(t::help())))
-        .child(div().mt(px(12.)).type_display().text_color(t::strong()).child("Transcript of this meeting"))
-        .children(at.map(|ms| kit::help(format!("Started {}", super::format_date(ms))).mt(px(4.))))
+        .items_center()
+        .gap(px(12.))
+        .child(kit::section_icon(icons::TRANSCRIPT, 40.))
+        .child(div().flex_none().flex().flex_col()
+            .child(kit::section_title("Meeting transcript"))
+            .children(at.map(|ms| kit::help(format!("Started {}", super::format_date(ms))).whitespace_nowrap())))
+        .child(div().flex_1().h(px(1.)).bg(t::divider()))
         .child(probe::probe("transcriptStart"))
 }
 

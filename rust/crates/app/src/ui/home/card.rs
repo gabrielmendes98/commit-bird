@@ -4,7 +4,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::theme::{self as t, TypeStyles as _};
-use crate::ui::kit::{self, Click, Look};
+use crate::ui::kit::{self, Click, Look, icons};
 
 /// Title and words together: a title of one line leaves two for the words, one of two leaves one.
 const LINES: usize = 3;
@@ -64,9 +64,13 @@ impl RenderOnce for Card {
         let width = self.width - px(35.);
         let (title, lines) = fitted(&self.title, (px(16.), t::WEIGHT_NAME), width, 2, window);
         let (about, _) = fitted(&self.about, (px(14.), t::WEIGHT_TEXT), width, LINES - lines, window);
-        let el = kit::card().id(self.id).min_w_0().flex().flex_col().gap(px(4.));
-        let el = kit::states(el, self.click.is_some(), Look::Rest, |s| s.border_color(t::border()).bg(t::toast()), |s| s.border_color(t::border()).bg(t::panel()))
+        let el = kit::card().id(self.id).min_w_0().rounded(t::RADIUS_12).bg(t::panel()).flex().flex_col().gap(px(12.));
+        let el = kit::states(el, self.click.is_some(), Look::Rest, |s| s.border_color(t::wash_border(t::brand())).bg(t::toast()), |s| s.border_color(t::border()).bg(t::panel()))
             .track_focus(&focus)
+            .child(div().flex().items_center().gap(px(8.))
+                .child(kit::icon(icons::SAVED, 16.).flex_none().text_color(t::brand()))
+                .child(div().flex_1().min_w_0().cut().type_small().text_color(t::help()).child(self.date))
+                .child(kit::icon(icons::FORWARD, 16.).flex_none().text_color(t::muted())))
             .child(
                 div()
                     .when(self.beside, |d| d.h(px(62.)))
@@ -77,8 +81,7 @@ impl RenderOnce for Card {
                     .child(div().flex_none().pb(px(2.)).mb(px(-2.)).line_clamp(2).text_ellipsis().type_heading().text_color(t::strong()).child(title))
                     .when(!about.is_empty(), |d| d.child(div().flex_none().pb(px(2.)).mb(px(-2.)).line_clamp(LINES - lines).text_ellipsis().type_label().text_color(t::help()).child(about))),
             )
-            .child(div().mt(px(4.)).cut().type_small().text_color(t::muted()).child(self.date))
-            .child(div().mt(px(4.)).flex().flex_wrap().gap(px(6.)).children(self.chips))
+            .child(div().pt(px(12.)).border_t_1().border_color(t::divider()).flex().flex_wrap().gap(px(8.)).children(self.chips))
             .when(ringed, |d| d.child(kit::ring(t::RADIUS_8, true)))
             .when_some(self.click, |d, click| d.on_click(click));
         kit::probed(el, self.probe)

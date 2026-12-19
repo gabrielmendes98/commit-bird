@@ -18,6 +18,28 @@ pub fn title(text: impl Into<SharedString>) -> Div {
     div().type_title().text_color(t::strong()).child(text.into())
 }
 
+/// Shared by section headings and empty states. The glyph identifies the page
+/// even when the accent changes with the selected theme.
+pub fn section_icon(name: IconName, size: f32) -> Div {
+    div()
+        .flex_none()
+        .size(px(size))
+        .rounded(px(size / 4.))
+        .border_1()
+        .border_color(t::wash_border(t::brand()))
+        .bg(t::wash(t::brand()))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icon(name, size / 2.).text_color(t::brand()))
+}
+
+pub fn section_intro(name: IconName, heading: impl Into<SharedString>, detail: impl Into<SharedString>) -> Div {
+    div().flex().items_center().gap(px(14.))
+        .child(section_icon(name, 48.))
+        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(title(heading)).child(help(detail)))
+}
+
 /// A sentence that explains: 14/18, in the help colour. `kit::help("You can change this later.")`
 pub fn help(text: impl Into<SharedString>) -> Div {
     div().min_w_0().type_label().text_color(t::help()).child(text.into())
@@ -228,7 +250,7 @@ pub fn empty_state(name: IconName, title: impl Into<SharedString>, sentence: imp
         .flex_col()
         .items_center()
         .gap(px(8.))
-        .child(div().mb(px(8.)).size(px(64.)).rounded_full().bg(t::hover()).flex().items_center().justify_center().child(icon(name, 32.).text_color(t::help())))
+        .child(section_icon(name, 56.).mb(px(8.)))
         .child(div().type_title().text_color(t::strong()).text_center().child(title.into()))
         .child(help(sentence).max_w(px(440.)).text_center().mb(px(8.)))
 }

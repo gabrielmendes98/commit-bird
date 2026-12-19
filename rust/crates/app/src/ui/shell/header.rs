@@ -22,7 +22,7 @@ pub(super) fn header(header: Header) -> Div {
         .border_b_1()
         .border_color(t::divider())
         .children(header.back)
-        .child(kit::icon(header.icon, 20.).flex_none().text_color(t::help()))
+        .child(kit::icon(header.icon, 20.).flex_none().text_color(t::brand()))
         // The line gives way first, then the title; the tools always have their room.
         .child(div().flex_initial().min_w_0().max_w(px(420.)).cut().in_middle().type_heading().text_color(t::strong()).child(header.title))
         .when(!line.is_empty(), |d| d.child(div().flex_none().mx(px(4.)).w(px(1.)).h(px(20.)).bg(t::border())))
@@ -34,15 +34,15 @@ pub(super) fn header(header: Header) -> Div {
 pub fn page_header(page: Page) -> Header {
     let (icon, line) = match page {
         Page::Meeting => (icons::MEETING, "Your screen and conversation add the context."),
-        Page::Transcript => (icons::TRANSCRIPT, "What the copilot has heard in this meeting."),
-        Page::History => (icons::SAVED, "Search your past meetings, read them again, or ask about them."),
-        Page::Context => (icons::CONTEXT, "Give your copilot the bigger picture."),
-        Page::Board => (icons::BOARD, "Draft tickets from your meetings. Approve a ticket before its work starts."),
-        Page::Pulls => (icons::PULL_REQUEST, "The work on your tickets, with its checks and reviews."),
-        Page::Code => (icons::CODE, "Work on a ticket in its own copy of the repository."),
-        Page::Projects => (icons::PROJECTS, "Group the repositories your tickets change or read."),
-        Page::Modes => (icons::MODES, "Tailor your copilot with instructions and reference files."),
-        Page::Settings => (icons::SETTINGS, "Choose how your copilot listens and thinks."),
+        Page::Transcript => (icons::TRANSCRIPT, "Speech from this meeting"),
+        Page::History => (icons::SAVED, "Search or ask a question"),
+        Page::Context => (icons::CONTEXT, "Notes and files for your copilot"),
+        Page::Board => (icons::BOARD, "Approve drafts and track work"),
+        Page::Pulls => (icons::PULL_REQUEST, "Reviews and checks for your tickets"),
+        Page::Code => (icons::CODE, "An isolated workspace for each ticket"),
+        Page::Projects => (icons::PROJECTS, "Repositories available to your tickets"),
+        Page::Modes => (icons::MODES, "Instructions and files for each type of meeting"),
+        Page::Settings => (icons::SETTINGS, "Copilot and workspace preferences"),
     };
     Header::new(icon, page.title(), line)
 }

@@ -32,15 +32,15 @@ fn column() -> Div {
 pub(super) fn setup(view: &WorkspaceView, state: &AppState, ticket: &Ticket, setup: &Setup, cx: &mut Context<WorkspaceView>) -> Div {
     let c = &state.workbench.code;
     let sentence = match setup.phase {
-        Phase::Creating => "The folders of this ticket are being made.",
-        _ => "Nothing is made yet. Starting makes these folders and moves the ticket to In progress.",
+        Phase::Creating => "Creating the workspace for this ticket…",
+        _ => "Starting creates these folders and moves the ticket to In progress.",
     };
     column()
         .pb(px(8.))
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(div().flex().flex_col().gap(px(4.)).child(kit::title(format!("#{} {}", ticket.number, ticket.title))).child(kit::help(sentence)))
+        .child(kit::section_intro(icons::CODE, format!("#{} {}", ticket.number, ticket.title), sentence))
         .children(failed(view, setup))
         .children(setup.problems.iter().enumerate().map(|(n, p)| problem(view, &ticket.id, n, p, cx)))
         // What the person chooses comes first: in a small window the rest is below the fold.
@@ -96,7 +96,7 @@ fn plan_card(plan: &SessionPlan, setup: &Setup) -> Div {
         .flex()
         .flex_col()
         .gap(px(12.))
-        .child(kit::section_title("What will be made"))
+        .child(kit::section_title("Repository setup"))
         .children(plan.trees.iter().enumerate().map(|(n, tree)| planned(tree, made(n))))
         .children(references)
         .when(!plan.notes.is_empty(), |d| d.child(kit::divider()).child(div().flex().flex_col().gap(px(8.)).children(notes)))
@@ -107,7 +107,7 @@ fn planned(tree: &PlannedTree, made: bool) -> Div {
         let commit: String = base.commit.chars().take(7).collect();
         format!("New branch {} from {} at {commit}", tree.branch, base.branch)
     });
-    let tag = if made { kit::icon_tag(icons::CHECK, "Made", Tone::Good) } else { kit::tag("Change", Tone::Plain) };
+    let tag = if made { kit::icon_tag(icons::CHECK, "Created", Tone::Good) } else { kit::tag("Change", Tone::Plain) };
     line(icons::PROJECTS, tree.name.clone(), tag).child(detail(base.unwrap_or_else(|| format!("New branch {}", tree.branch)))).child(detail(tree.path.to_string_lossy().into_owned()).text_color(t::muted()))
 }
 

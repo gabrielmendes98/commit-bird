@@ -231,9 +231,9 @@ pub fn projects(view: &mut WorkspaceView, state: &AppState, window: &mut Window,
         kit::button(id, "New project").primary().probe("newProject").on_click(move |_, window, cx| e.update(cx, |v, cx| new_project(v, window, cx)))
     };
     if w.projects.is_empty() {
-        let text = "A project names the repositories that belong together. Tickets say which of them they change.";
-        let height = window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(48.);
-        return Frame::new(page_header(Page::Projects), kit::empty_page(icons::PROJECTS, "No projects yet", text, vec![create("first-project")]).min_h(height));
+        let text = "Group repositories by project. Each ticket can change some and use others for reference.";
+        let height = crate::ui::shell::body_height(window, state);
+        return Frame::new(page_header(Page::Projects), kit::empty_page(icons::PROJECTS, "Create your first project", text, vec![create("first-project").icon(icons::ADD)]).min_h(height));
     }
     let open = shown(&view.projects.open, w).map(|p| p.id.clone());
     let mut cards = Vec::with_capacity(w.projects.len());
@@ -243,7 +243,7 @@ pub fn projects(view: &mut WorkspaceView, state: &AppState, window: &mut Window,
         cards.push(
             kit::card()
                 .p_0()
-                .border_color(t::border())
+                .border_color(if on { t::wash_border(t::brand()) } else { t::border() })
                 .child(project_band(view, project, on, state, &entity, window, cx))
                 .children(body),
         );
@@ -260,11 +260,17 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
     let id = ElementId::from(SharedString::from(format!("project-{}", project.id)));
     let focus = kit::focus_of(&id, window, cx);
     let ringed = kit::rings(&focus, kit::Look::Rest, window);
-    let missing = project.repositories.iter().filter(|r| state.workbench.is_ready(r) == Some(false)).count();
-    let mut line = count_of(project.repositories.len());
-    if missing > 0 {
-        line = format!("{line}, {missing} not on this PC");
+    let total = project.repositories.len();
+    let mut ready = 0;
+    let mut missing = 0;
+    for repo in &project.repositories {
+        match state.workbench.is_ready(repo) {
+            Some(true) => ready += 1,
+            Some(false) => missing += 1,
+            None => {}
+        }
     }
+    let line = if total == 0 { "Add a repository to get started".into() } else { count_of(total) };
     let toggle = {
         let (e, id) = (entity.clone(), project.id.clone());
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -294,7 +300,7 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
         .flex()
         .items_center()
         .gap(px(12.))
-        .bg(t::toast())
+        .bg(if on { t::wash(t::brand()) } else { t::toast() })
         .cursor_pointer()
         .track_focus(&focus)
         .hover(|s| s.bg(t::menu()))
@@ -307,6 +313,14 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
                 .child(div().cut().type_body().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&project.name)))
                 .child(kit::help(line).cut()),
         )
+        .when(total > 0, |d| {
+            if ready + missing < total {
+                d.child(ready_badge(None))
+            } else {
+                let (icon, tone) = if missing > 0 { (icons::PROJECTS, Tone::Plain) } else { (icons::CHECK, Tone::Good) };
+                d.child(kit::icon_tag(icon, format!("{ready} of {total} ready"), tone))
+            }
+        })
         .child(
             div()
                 .flex_none()
@@ -479,7 +493,7 @@ fn name_dialog(view: &WorkspaceView, window: &mut Window, cx: &mut Context<Works
         let new = view.projects.naming == Some(Naming::New);
         let (e_save, e_close) = (entity.clone(), entity.clone());
         kit::dialog(if new { "New project" } else { "Rename project" })
-            .sentence("A project names the repositories that belong together. Tickets say which of them they change.")
+            .sentence("Group repositories by project. Each ticket can change some and use others for reference.")
             .body(kit::text_field(&view.projects.name).label("Project name").probe("projectName"))
             .focus_first(view.projects.name.read(cx).focus_handle(cx))
             .on_close(move |_, cx| {

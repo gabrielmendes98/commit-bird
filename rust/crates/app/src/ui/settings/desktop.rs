@@ -5,6 +5,25 @@ use crate::theme::{self as t, Appearance};
 use crate::ui::kit;
 use crate::ui::workspace::WorkspaceView;
 
+/// A small workspace with a rail, active page, messages and composer. Use
+/// the preview palette throughout, independently of the running theme.
+fn miniature(mode: Appearance) -> Div {
+    let accent = t::brand_for(mode);
+    let rail = t::chrome_for(mode);
+    let bar = |width: f32, opacity: f32| div().w(px(width)).max_w_full().h(px(4.)).rounded_full().bg(t::with_alpha(accent, opacity));
+    let message = |width| div().flex().items_start().gap(px(6.))
+        .child(div().flex_none().size(px(10.)).rounded_full().bg(t::wash_border(accent)))
+        .child(div().min_w_0().flex().flex_col().gap(px(4.)).child(bar(width, 0.56)).child(bar(width * 0.65, 0.22)));
+    div().h(px(100.)).w_full().flex().bg(t::page_for(mode))
+        .child(div().flex_none().w(px(44.)).bg(rail).flex().flex_col().items_center().pt(px(10.)).gap(px(9.))
+            .child(img(crate::assets::preview(mode)).size(px(26.)))
+            .child(bar(26., 0.86)).child(bar(26., 0.25)).child(bar(26., 0.25)))
+        .child(div().min_w_0().flex_1().p(px(12.)).flex().flex_col().justify_between()
+            .child(message(48.)).child(message(64.))
+            .child(div().h(px(17.)).rounded(t::RADIUS_4).bg(rail).flex().justify_end().items_center().pr(px(4.))
+                .child(div().size(px(10.)).rounded(px(3.)).bg(accent))))
+}
+
 /// Miniatures show the three palettes without applying unsaved settings.
 fn themes(view: &WorkspaceView) -> Div {
     let choices = [
@@ -21,18 +40,14 @@ fn themes(view: &WorkspaceView) -> Div {
                 cx.notify();
             });
         };
-        let bar = |width: f32| div().w(px(width)).h(px(5.)).rounded_full().bg(t::brand_for(mode)).opacity(0.38);
         let preview = div()
             .id(SharedString::from(format!("{id}-preview")))
-            .h(px(82.)).flex().items_center().bg(t::page_for(mode)).rounded(t::RADIUS_8).overflow_hidden()
+            .rounded(t::RADIUS_8).overflow_hidden()
             .cursor_pointer().on_click(pick.clone())
-            .child(div().w(px(52.)).h_full().flex().items_center().justify_center().bg(t::chrome_for(mode))
-                .child(img(crate::assets::preview(mode)).size(px(32.))))
-            .child(div().pl(px(14.)).flex().flex_col().gap(px(7.))
-                .child(bar(73.)).child(bar(54.))
-                .child(div().mt(px(4.)).w(px(42.)).h(px(12.)).rounded(t::RADIUS_4).bg(t::brand_for(mode))));
+            .child(miniature(mode));
         div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).p(px(4.))
             .border_1().border_color(if chosen { t::brand() } else { t::border() }).rounded(t::RADIUS_12)
+            .bg(if chosen { t::wash(t::brand()) } else { t::panel() })
             .child(preview)
             .child(kit::radio_row(id, chosen, label).probe(id).on_pick(pick))
     });

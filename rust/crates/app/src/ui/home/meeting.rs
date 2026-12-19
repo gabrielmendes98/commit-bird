@@ -191,7 +191,7 @@ fn top_bar(view: &WorkspaceView, state: &AppState, top: Top, main: bool, wide: b
 }
 
 /// The answer to what is missing in Settings.
-fn open_settings(view: &WorkspaceView, main: bool) -> kit::Button {
+pub(super) fn open_settings(view: &WorkspaceView, main: bool) -> kit::Button {
     let button = kit::button("banner-settings", "Open settings").probe("bannerSettings").on_click(view.act(Action::OpenPage(Page::Settings)));
     if main { button.primary() } else { button.raised() }
 }
@@ -243,7 +243,7 @@ fn suggestions(cx: &mut Context<WorkspaceView>) -> kit::IconButton {
     })
 }
 
-fn audio_label(source: AudioSource) -> &'static str {
+pub(super) fn audio_label(source: AudioSource) -> &'static str {
     match source {
         AudioSource::System => "System audio",
         AudioSource::Microphone => "Microphone",
@@ -350,6 +350,17 @@ fn waves(levels: Levels) -> impl IntoElement {
     }).size_full()
 }
 
+/// Only the visible page mounts the volume meter.
+pub(super) fn listening_art(view: &WorkspaceView, listening: bool) -> Div {
+    div().relative().w(px(398.)).h(px(80.)).flex().items_center().justify_center()
+        .child(div().absolute().inset_0().child(if listening {
+            view.page_state.waveform.clone().into_any_element()
+        } else {
+            waves(REST).into_any_element()
+        }))
+        .child(img(crate::assets::kite_bird()).w(px(78.)).h(px(77.)))
+}
+
 fn start(view: &WorkspaceView, state: &AppState, primary: bool) -> Div {
     let open = state.session_open();
     let ready = !open && state.listen_problem.is_empty() && state.has_stt_key;
@@ -368,16 +379,9 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool) -> Div {
     } else {
         ("Ready when you are", "Start listening to get a live transcript and ask questions about the conversation.")
     };
-    let art = div().relative().w(px(398.)).h(px(80.)).flex().items_center().justify_center()
-        .child(div().absolute().inset_0().child(if state.listening {
-            view.page_state.waveform.clone().into_any_element()
-        } else {
-            waves(REST).into_any_element()
-        }))
-        .child(img(crate::assets::kite_bird()).w(px(78.)).h(px(77.)));
     // Keep the Kite anchored when the start button disappears.
     div().w_full().min_h(px(298.)).flex().flex_col().items_center()
-        .child(art)
+        .child(listening_art(view, state.listening))
         .child(div().mt(px(20.)).type_welcome().text_color(t::strong()).child(title))
         .child(div().mt(px(10.)).max_w(px(410.)).text_center().type_body().text_color(t::help()).child(detail))
         .when(ready, |d| {

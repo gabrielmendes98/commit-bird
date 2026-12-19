@@ -163,15 +163,18 @@ impl RenderOnce for Row {
             .type_label()
             .font_weight(if self.unread { t::WEIGHT_ATTENTION } else { t::WEIGHT_ROW })
             .text_color(if self.danger { t::red_text() } else if bright { t::strong() } else if self.clear { t::listed_name() } else { t::muted() })
-            .when(self.selected, |d| d.bg(t::selected()))
+            .when(self.selected, |d| d.bg(t::mention()).child(
+                div().absolute().left_0().top(px(7.)).bottom(px(7.)).w(px(3.)).rounded_full().bg(t::brand()),
+            ))
             .when(self.disabled, |d| d.opacity(0.5));
         let (hover, pressed): (fn(StyleRefinement) -> StyleRefinement, fn(StyleRefinement) -> StyleRefinement) = match (self.danger, self.selected) {
             (true, _) => (|s| s.bg(t::wash(t::red_text())), |s| s.bg(t::wash_border(t::red()))),
-            (_, true) => (|s| s.bg(t::selected()), |s| s.bg(t::selected())),
+            (_, true) => (|s| s.bg(t::mention()), |s| s.bg(t::selected())),
             _ => (|s| s.bg(t::hover()).text_color(t::text()), |s| s.bg(t::hover_strong()).text_color(t::strong())),
         };
         let mut el = states(el, acts, self.look, hover, pressed)
-            .when_some(self.icon, |d, name| d.child(icon(name, if self.compact { 16. } else { 20. }).flex_none()))
+            .when_some(self.icon, |d, name| d.child(icon(name, if self.compact { 16. } else { 20. }).flex_none()
+                .when(self.selected && !self.danger, |i| i.text_color(t::brand()))))
             .children(self.leading)
             .child(match self.line {
                 // The letters of a channel name: capitals of 11.

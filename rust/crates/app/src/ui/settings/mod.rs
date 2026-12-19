@@ -293,20 +293,15 @@ impl WorkspaceView {
 
     fn section(&self, state: &AppState, cx: &mut Context<Self>) -> Div {
         let section = self.settings.place.section;
-        let (_, title, _, sentence, _) = section.about();
+        let (_, title, icon, sentence, _) = section.about();
         let entity = cx.entity();
         div()
             .child(
-                div()
-                    .pb(px(24.))
+                kit::section_intro(icon, title, sentence)
+                    .pb(px(20.))
                     .mb(px(24.))
                     .border_b_1()
-                    .border_color(t::divider())
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(kit::title(title))
-                    .child(kit::help(sentence)),
+                    .border_color(t::divider()),
             )
             .child(match section {
                 Section::Agent => agent::section(self, state, cx),

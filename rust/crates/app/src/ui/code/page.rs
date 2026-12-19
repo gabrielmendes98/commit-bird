@@ -69,9 +69,10 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
             Frame::new(header.tool(check), setup::setup(view, state, ticket, plan, cx)).foot(Some(setup::foot(view, c, plan))).full_width()
         }
         _ => {
-            let board = kit::button("code-board", "Open Board").primary().probe("codeOpenBoard").on_click(view.act(Action::OpenPage(Page::Board)));
-            let text = "Approve a ticket on the Board, then start its work. Each ticket gets its own folders.";
-            Frame::new(header, kit::empty_state(icons::CODE, "No ticket is open here", text).child(board))
+            let board = kit::button("code-board", "Open Board").icon(icons::BOARD).primary().probe("codeOpenBoard").on_click(view.act(Action::OpenPage(Page::Board)));
+            let text = "Choose an approved ticket on the Board to set up its repositories, AI tool and terminal.";
+            let height = crate::ui::shell::body_height(window, state);
+            Frame::new(header, kit::empty_page(icons::CODE, "Start from a ticket", text, vec![board]).min_h(height))
         }
     }
 }

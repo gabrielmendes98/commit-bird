@@ -7,7 +7,7 @@ use gpui_kit::*;
 use super::act;
 use crate::controller::{Action, Store};
 use crate::model::{AppState, ContextFile, Page, ReadingFile};
-use crate::theme::{self as t, TypeStyles as _};
+use crate::theme as t;
 use crate::ui::fields;
 use crate::ui::kit::{self, icons};
 use crate::ui::probe::probe;
@@ -27,35 +27,40 @@ pub fn context(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
 
     let none = state.context_files.is_empty() && state.context_reading.is_empty();
     let files = if none {
-        kit::empty_state(icons::CONTEXT, "Add your reference documents", "Drop files here or choose them. The originals stay as they are.")
+        kit::empty_state(icons::CONTEXT, "Drop reference files here", "Choose files from your computer or drag them onto this page.")
             .border_1()
             .border_dashed()
-            .border_color(t::border())
-            .rounded(t::RADIUS_8)
-            .child(kit::button("add-context-empty", "Choose files").primary().disabled(state.busy).probe("chooseFiles").on_click(act(store, Action::AddContext)))
+            .border_color(t::wash_border(t::brand()))
+            .bg(t::panel())
+            .rounded(t::RADIUS_12)
+            .child(kit::button("add-context-empty", "Choose files").icon(icons::ATTACH).primary().disabled(state.busy).probe("chooseFiles").on_click(act(store, Action::AddContext)))
     } else {
         let rows = state.context_files.iter().enumerate().map(|(n, file)| row(n, file, act(store, Action::RemoveContext(file.id.clone()))));
         let reading = state.context_reading.iter().enumerate().map(|(n, file)| reading(n, file, act(store, Action::StopReading(file.id))));
-        // The surface of a row goes 8 beyond the page's text, the line between two rows does not.
         let line = || div().mx(px(8.)).h(px(1.)).bg(t::divider());
         let rows = rows.chain(reading).enumerate().map(|(n, row)| div().when(n > 0, |d| d.child(line())).child(row));
-        div().relative().mx(px(-8.)).flex().flex_col().children(rows).child(probe("contextFiles"))
+        div().relative().p(px(8.)).rounded(t::RADIUS_12).border_1().border_color(t::border_panel())
+            .bg(t::panel()).flex().flex_col().children(rows).child(probe("contextFiles"))
     };
     let add = kit::button("add-context", "Add files").primary().icon(icons::ADD).disabled(state.busy).probe("addContext").on_click(act(store, Action::AddContext));
     let count = state.context_files.len();
     let body = div()
         .w_full()
         .max_w(LIST)
+        .mx_auto()
         .flex()
         .flex_col()
         .child(
             div()
                 .flex()
                 .items_center()
+                .gap(px(8.))
+                .child(kit::icon(icons::FILE_NOTES, 18.).text_color(t::brand()))
                 .child(div().flex_1().child(kit::section_title("Your notes")))
                 .when(saved, |d| d.child(div().relative().flex().items_center().gap(px(4.)).text_color(t::green_text()).child(kit::icon(icons::CHECK, 12.)).child(kit::small("Saved")).child(probe("contextSaved")))),
         )
-        .child(div().mt(px(8.)).child(kit::grow_area(&ps.context_text, "contextText", window, cx)))
+        .child(kit::help("Copilot uses these notes across meeting modes.").mt(px(4.)))
+        .child(div().mt(px(10.)).child(kit::grow_area(&ps.context_text, "contextText", window, cx)))
         .child(
             div()
                 .mt(px(24.))
@@ -64,11 +69,13 @@ pub fn context(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
                 .flex()
                 .items_center()
                 .gap(px(8.))
+                .child(kit::icon(icons::ATTACH, 18.).flex_none().text_color(t::brand()))
                 .child(div().flex_none().child(kit::section_title("Documents")))
                 .when(count > 0, |d| d.child(kit::count(count)))
-                .child(div().flex_1().min_w_0().cut().type_label().text_color(t::muted()).child(KINDS))
+                .child(div().flex_1())
                 .when(!none, |d| d.child(add)),
         )
+        .child(kit::help(KINDS).mb(px(12.)))
         .child(files);
 
     let unsaved = dirty.then(|| {
