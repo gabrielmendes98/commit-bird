@@ -151,6 +151,8 @@ pub fn base_state() -> AppState {
         overlay_opacity: 1.0,
         latest_reply: String::new(),
         transcript: String::new(),
+        heard_at: vec![],
+        listen_problem: String::new(),
         busy: false,
         listening: false,
         live: true,
@@ -177,6 +179,7 @@ pub fn base_state() -> AppState {
         ],
         selected_mode: "general".into(),
         context_files: vec![],
+        context_reading: vec![],
         context_text: String::new(),
         meetings: vec![],
         recent_meetings: vec![],
@@ -192,6 +195,17 @@ const REPLY: &str = "Lead with the rollback: the 2.4 release stays paused until 
 const TRANSCRIPT: &str = "Okay, let's get started. The main thing today is the 2.4 release and the payment retry issue we saw on Tuesday.\n\nPriya, can you walk us through where the fix is? Sure, the retry logic double-charges when the gateway times out, so I have a patch in review and I'd like to test it in staging tomorrow.";
 const CODE: &str = "**Two Sum** — return the indices of the two numbers that add up to `target`. Each input has exactly one solution.\n\nUse a hash map from value to index and check the complement in one pass.\n\n```python\ndef two_sum(nums, target):\n    seen = {}\n    for i, n in enumerate(nums):\n        if target - n in seen:\n            return [seen[target - n], i]\n        seen[n] = i\n```\n\n- **Time:** O(n), one pass over `nums`.\n- **Space:** O(n) for the map.\n\nEdge case: `[3, 3]` with target 6 returns `[0, 1]`.";
 const SHORT_TRANSCRIPT: &str = "Okay, let's get started. The main thing today is the 2.4 release and the payment retry issue we saw on Tuesday. Priya, can you walk us through where the fix is?";
+
+/// A time on this PC in milliseconds: `2026-11-27T10:00`.
+fn at(iso: &str) -> i64 {
+    chrono::NaiveDateTime::parse_from_str(iso, "%Y-%m-%dT%H:%M").map(|d| d.and_local_timezone(chrono::Local).unwrap().timestamp_millis()).unwrap_or(0)
+}
+
+/// A time for every paragraph of a transcript, two minutes apart.
+fn heard(text: &str) -> Vec<(usize, i64)> {
+    let starts = std::iter::once(0).chain(text.match_indices("\n\n").map(|(at, _)| at));
+    starts.enumerate().map(|(n, from)| (from, at("2026-11-27T10:02") + n as i64 * 120_000)).collect()
+}
 
 /// State and window for each shot in `cook/SHOTS.md`.
 pub fn shot(id: &str) -> (AppState, ShotWindow) {
@@ -225,12 +239,14 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.listening = true;
             s.session_started_at = Some(Instant::now() - Duration::from_secs(754));
             s.transcript = TRANSCRIPT.into();
+            s.heard_at = heard(&s.transcript);
             ShotWindow::Workspace
         }
         // A longer talk, as it is after some minutes.
         "P03" => {
             s = shot("S07").0;
             s.transcript = format!("{TRANSCRIPT}\n\nMarco, what do we tell support? I would send a short timeline today, and the long one after the review. The customers who were charged twice have their money back since Wednesday, all but two, and I call those two this afternoon. I also want one page that says what support can answer and what it has to hand over, because last time three people gave three answers. It does not have to be pretty, it has to be there before the weekend.\n\nFine. Then the release stays paused until the retries pass in staging, and we look at it again on Thursday at ten.");
+            s.heard_at = heard(&s.transcript);
             ShotWindow::Workspace
         }
         // Meeting focus with a conversation and a setup that does not work: the least room there is.
@@ -255,11 +271,12 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.page = Page::History;
             s.workbench = workbench();
             let names = ["Checkout redesign kickoff with the payments, support and data platform teams", "Interview: backend engineer", "1:1 with Priya", "Quarterly planning", "Support handover", "Design review"];
+            let lines = ["We keep the old checkout for two more weeks and measure both.", "Strong on distributed systems, wants to see the team before an offer.", "Okay, how did the week go? Better than the last one, the on-call was quiet.", "Three goals for the quarter: fewer retries, one support page, and the new board.", "So, the macros are in the shared folder, and the two open cases are in the list.", "The empty states get one sentence and one button."];
             s.meetings = meetings();
             let first = s.meetings[2].clone();
             s.meetings.extend(names.iter().enumerate().map(|(n, name)| {
                 let started_at = first.started_at - (n as i64 + 1) * 86_400_000;
-                MeetingItem { id: format!("m{n}"), title: name.to_string(), started_at, ended_at: started_at + (n as i64 + 2) * 600_000, has_notes: n % 2 == 0 }
+                MeetingItem { id: format!("m{n}"), title: name.to_string(), started_at, ended_at: started_at + (n as i64 + 2) * 600_000, has_notes: n % 2 == 0, line: lines[n].into() }
             }));
             s.recent_meetings = s.meetings.iter().take(8).cloned().collect();
             ShotWindow::Workspace
@@ -554,11 +571,10 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
 }
 
 fn meetings() -> Vec<MeetingItem> {
-    let at = |iso: &str| chrono::NaiveDateTime::parse_from_str(iso, "%Y-%m-%dT%H:%M").map(|d| d.and_local_timezone(chrono::Local).unwrap().timestamp_millis()).unwrap_or(0);
     vec![
-        MeetingItem { id: "a1".into(), title: "Weekly product sync".into(), started_at: at("2026-11-27T10:00"), ended_at: at("2026-11-27T10:42"), has_notes: true },
-        MeetingItem { id: "a2".into(), title: "Payment retry incident review".into(), started_at: at("2026-11-26T15:30"), ended_at: at("2026-11-26T15:58"), has_notes: true },
-        MeetingItem { id: "a3".into(), title: "Meeting · Nov 24, 2026, 9:05 AM".into(), started_at: at("2026-11-24T09:05"), ended_at: at("2026-11-24T09:17"), has_notes: false },
+        MeetingItem { id: "a1".into(), title: "Weekly product sync".into(), started_at: at("2026-11-27T10:00"), ended_at: at("2026-11-27T10:42"), has_notes: true, line: "The 2.4 release stays paused until the payment retries pass in staging.".into() },
+        MeetingItem { id: "a2".into(), title: "Payment retry incident review".into(), started_at: at("2026-11-26T15:30"), ended_at: at("2026-11-26T15:58"), has_notes: true, line: "Two customers were charged twice; the gateway timed out and the retry did not know.".into() },
+        MeetingItem { id: "a3".into(), title: "Meeting · Nov 24, 2026, 9:05 AM".into(), started_at: at("2026-11-24T09:05"), ended_at: at("2026-11-24T09:17"), has_notes: false, line: "Morning. Short one today, I only want to go through the open reviews.".into() },
     ]
 }
 

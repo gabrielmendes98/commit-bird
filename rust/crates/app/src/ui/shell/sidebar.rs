@@ -72,29 +72,30 @@ fn home_head(view: &WorkspaceView, cx: &mut Context<WorkspaceView>) -> impl Into
 }
 
 fn home(view: &WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> Vec<AnyElement> {
-    let open = view.page_state.selected_meeting.as_deref().filter(|id| state.page == Page::History && state.recent_meetings.iter().any(|m| m.id == *id));
+    let saved = state.page == Page::History;
     let mut rows = vec![
         nav(view, state, "nav-meeting", Page::Meeting, icons::MEETING).into_any_element(),
         nav(view, state, "nav-transcript", Page::Transcript, icons::TRANSCRIPT).into_any_element(),
-        // Like a thread: the open meeting is the place, not the page it lies in.
-        nav(view, state, "nav-history", Page::History, icons::SAVED).selected(state.page == Page::History && open.is_none()).into_any_element(),
+        nav(view, state, "nav-history", Page::History, icons::SAVED).into_any_element(),
         nav(view, state, "nav-context", Page::Context, icons::CONTEXT).count(state.context_files.len()).into_any_element(),
         nav(view, state, "nav-modes", Page::Modes, icons::MODES).into_any_element(),
-        space(),
-        kit::category("Recent meetings").into_any_element(),
     ];
+    // Saved meetings shows them itself.
+    if saved {
+        return rows;
+    }
+    rows.extend([space(), kit::category("Recent meetings").into_any_element()]);
     if state.recent_meetings.is_empty() {
         rows.push(quiet("Meetings with speech appear here."));
     }
     let entity = cx.entity();
-    rows.extend(state.recent_meetings.iter().enumerate().map(|(n, meeting)| recent(&entity, meeting, open == Some(meeting.id.as_str())).probe(format!("recentMeeting{n}")).into_any_element()));
+    rows.extend(state.recent_meetings.iter().enumerate().map(|(n, meeting)| recent(&entity, meeting).probe(format!("recentMeeting{n}")).into_any_element()));
     rows
 }
 
-fn recent(view: &Entity<WorkspaceView>, meeting: &MeetingItem, open: bool) -> kit::Row {
+fn recent(view: &Entity<WorkspaceView>, meeting: &MeetingItem) -> kit::Row {
     let (view, id) = (view.clone(), meeting.id.clone());
-    kit::row(SharedString::from(format!("recent-{}", meeting.id)), meeting.title.clone())
-        .selected(open)
+    kit::row(SharedString::from(format!("recent-{}", meeting.id)), meeting.name())
         .trailing(kit::small(short_date(meeting.started_at)).flex_none())
         .on_press(move |_, cx| view.update(cx, |v, cx| v.open_meeting(&id, cx)))
 }

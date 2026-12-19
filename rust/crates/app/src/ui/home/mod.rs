@@ -17,13 +17,17 @@ mod context;
 mod meeting;
 mod meetings;
 mod modes;
+mod said;
+mod tickets;
 mod transcript;
 
 use chat::{Chat, Of};
-pub use context::context;
-pub use meeting::{answered, ask, meeting, new_question};
+pub use context::{context, takes_files};
+pub use meeting::{answered, ask, meeting, new_question, question_changed};
 pub use meetings::{ask_history, history, history_failed, history_opened, meeting_shown};
 pub use modes::{apply_mode_import, modes, open_mode_editor, open_selected_mode, save_mode};
+use said::Said;
+pub use tickets::follow_projects;
 pub use transcript::transcript;
 
 pub struct PageState {
@@ -33,6 +37,10 @@ pub struct PageState {
     pub meeting_notes: Entity<TextareaState>,
     pub selected_meeting: Option<String>,
     pub meeting_transcript: String,
+    /// The same in paragraphs.
+    pub said: Said,
+    /// Where new tickets of the open meeting go.
+    pub tickets_project: fields::SelectBox,
     /// Title and notes as they are saved.
     pub meeting_saved: (String, String),
     /// The notes are in their field, not shown as text.
@@ -58,6 +66,8 @@ pub struct PageState {
     pub conversation: Entity<Chat>,
     /// What was heard, for the Transcript page.
     pub heard: Entity<Chat>,
+    /// The field of the Meeting page has words in it.
+    pub written: bool,
     /// How high the foot of the page was when it was last drawn.
     foot: Rc<Cell<Pixels>>,
 }
@@ -70,19 +80,21 @@ impl PageState {
             chat::follow(chat, crate::shots::active(), cx);
         }
         Self {
-            history_search: fields::new_input("", "Ask or search anything", false, window, cx),
-            history_question: fields::new_input("", "Which decisions are still open?", false, window, cx),
+            history_search: fields::new_input("", "Search titles, notes and transcripts", false, window, cx),
+            history_question: fields::new_input("", "", false, window, cx),
             meeting_title: fields::new_input("", "", false, window, cx),
-            meeting_notes: fields::new_textarea("", "", window, cx),
+            meeting_notes: growing("", "", 8, window, cx),
             selected_meeting: None,
             meeting_transcript: String::new(),
+            said: Said::default(),
+            tickets_project: fields::new_select(vec![], "", window, cx),
             meeting_saved: Default::default(),
             notes_open: false,
             history_answer: None,
             history_asked: None,
-            context_text: fields::new_textarea(&state.context_text, "What should your copilot know?", window, cx),
+            context_text: growing(&state.context_text, "Background, project details, or what to prepare for", 4, window, cx),
             mode_name: fields::new_input("", "", false, window, cx),
-            mode_instructions: fields::new_textarea("", "", window, cx),
+            mode_instructions: growing("", "", 4, window, cx),
             previewing_mode: None,
             editing_mode: None,
             mode_all_refs: true,
@@ -93,9 +105,20 @@ impl PageState {
             search_generation: 0,
             conversation,
             heard,
+            written: false,
             foot: Rc::new(Cell::new(t::COMPOSER + t::FLOAT)),
         }
     }
+}
+
+/// A field of this many lines that gets higher with its words, see [`kit::grow_area`].
+fn growing(value: &str, placeholder: &'static str, lines: usize, window: &mut Window, cx: &mut App) -> Entity<TextareaState> {
+    let value = value.to_string();
+    cx.new(|cx| {
+        let mut field = TextareaState::new(window, cx).auto_grow(lines, 24).placeholder(placeholder);
+        field.set_value(value, window, cx);
+        field
+    })
 }
 
 fn act(store: &Entity<Store>, action: Action) -> kit::Click {
@@ -118,13 +141,30 @@ pub fn follow(v: &WorkspaceView, cx: &mut App) {
 /// scrolls itself. The frame of the shell scrolls every page as one and pads it; this takes the
 /// padding back and is exactly as high as what is seen, so that the page itself never scrolls.
 fn fill(view: &WorkspaceView, state: &AppState, window: &Window) -> Div {
-    let size = window.viewport_size();
-    // The line of Meeting focus, which is under the header while it is on by hand.
-    let focus = if state.focus_active() && !state.session_open() { px(48.) } else { px(0.) };
-    let height = size.height - t::TITLE_BAR - px(1.) - t::HEADER - focus - view.page_state.foot.get();
+    let (size, height) = (window.viewport_size(), room(view, state, window));
     let width = size.width - t::RAIL - t::SIDEBAR - px(1.);
     let side = (width - crate::ui::shell::body_width(window)) / 2.;
-    div().mt(px(-16.)).mb(px(-24.)).ml(-side).w(width).h(height.max(px(0.))).flex().flex_col()
+    div().mt(px(-16.)).mb(px(-24.)).ml(-side).w(width).h(height).flex().flex_col()
+}
+
+/// What these pages show, for the off-screen checks.
+pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Value {
+    let ps = &view.page_state;
+    serde_json::json!({
+        "chat": ps.conversation.read(cx).json(),
+        "askFirst": meeting::ask_first(view, state, cx),
+        "askName": meetings::ask_name(view, state, cx),
+        "heardAt": state.heard_at,
+        "said": ps.said.json(),
+        "ticketsProject": fields::select_value(&ps.tickets_project, cx),
+    })
+}
+
+/// How high [`fill`] is.
+fn room(view: &WorkspaceView, state: &AppState, window: &Window) -> Pixels {
+    // The line of Meeting focus, which is under the header while it is on by hand.
+    let focus = if state.focus_active() && !state.session_open() { px(48.) } else { px(0.) };
+    (window.viewport_size().height - t::TITLE_BAR - px(1.) - t::HEADER - focus - view.page_state.foot.get()).max(px(0.))
 }
 
 /// Puts something at the foot of a page that uses [`fill`], and notes how high it is.
@@ -139,7 +179,12 @@ fn foot(view: &WorkspaceView, content: impl IntoElement, cx: &mut Context<Worksp
         },
         |_, _, _, _| {},
     );
-    div().relative().child(content).child(measure.absolute().top_0().left_0().size_full())
+    over(content).child(measure.absolute().top_0().left_0().size_full())
+}
+
+/// What stays at the foot of a page: the page ends softly above it.
+fn over(content: impl IntoElement) -> Div {
+    div().relative().child(kit::fade_above()).child(content)
 }
 
 /// Something small in the middle of the room that is left: the page of an empty list.

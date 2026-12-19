@@ -9,7 +9,7 @@ use crate::theme::{self as t, TypeStyles as _};
 ///
 /// `kit::message("answer-3", "Copilot").tag("App").time("12:37").body(text).tools([copy, retry])`
 pub fn message(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Message {
-    Message { id: id.into(), name: name.into(), picture: None, tag: None, time: None, body: vec![], tools: vec![], error: false, look: Look::Rest, probe: None }
+    Message { id: id.into(), name: name.into(), picture: None, tag: None, note: None, time: None, body: vec![], tools: vec![], by_key: false, error: false, look: Look::Rest, probe: None }
 }
 
 #[derive(IntoElement)]
@@ -18,9 +18,11 @@ pub struct Message {
     name: SharedString,
     picture: Option<AnyElement>,
     tag: Option<SharedString>,
+    note: Option<SharedString>,
     time: Option<SharedString>,
     body: Vec<AnyElement>,
     tools: Vec<AnyElement>,
+    by_key: bool,
     error: bool,
     look: Look,
     probe: Option<String>,
@@ -37,6 +39,11 @@ impl Message {
         self.tag = Some(text.into());
         self
     }
+    /// A quiet word after the name, for what is only news now and then: the mode of an answer.
+    pub fn note(mut self, text: impl Into<SharedString>) -> Self {
+        self.note = Some(text.into());
+        self
+    }
     pub fn time(mut self, text: impl Into<SharedString>) -> Self {
         self.time = Some(text.into());
         self
@@ -49,6 +56,13 @@ impl Message {
     /// Icon buttons of the toolbar, left to right.
     pub fn tools<E: IntoElement>(mut self, tools: impl IntoIterator<Item = E>) -> Self {
         self.tools.extend(tools.into_iter().map(IntoElement::into_any_element));
+        self
+    }
+    /// A button of a toolbar that Tab reaches, too: it shows while the keyboard is on it. Who uses
+    /// this says with `Look::Hover` that the pointer is on the message.
+    pub fn tool(mut self, button: impl IntoElement) -> Self {
+        self.by_key = true;
+        self.tools.push(button.into_any_element());
         self
     }
     /// It did not work out: the words are red.
@@ -68,9 +82,10 @@ impl Message {
 }
 
 impl RenderOnce for Message {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let group: SharedString = format!("message-{}", self.id).into();
-        let shown = self.look == Look::Hover;
+        let keys = self.by_key.then(|| super::group_focus(&self.id, window, cx));
+        let shown = self.look == Look::Hover || keys.as_ref().is_some_and(|keys| keys.contains_focused(window, cx));
         let picture = self.picture.unwrap_or_else(|| super::avatar(self.name.clone(), 40.).into_any_element());
         let el = div()
             .id(self.id)
@@ -94,6 +109,7 @@ impl RenderOnce for Message {
                     .when_some(self.tag, |d, tag| {
                         d.child(div().h(px(16.)).px(px(4.)).rounded(t::RADIUS_4).bg(t::brand()).text_color(t::on_fill()).type_small().font_weight(t::WEIGHT_TAG).child(tag))
                     })
+                    .when_some(self.note, |d, note| d.child(super::small(note)))
                     .when_some(self.time, |d, time| d.child(super::small(time))),
             )
             .child(div().min_w_0().flex().flex_col().gap(px(8.)).type_body().text_color(if self.error { Tone::Bad.ink() } else { t::text() }).children(self.body))
@@ -110,7 +126,12 @@ impl RenderOnce for Message {
                         .bg(t::card())
                         .border_1()
                         .border_color(t::border())
-                        .when(!shown, |d| d.invisible().group_hover(group, |s| s.visible()))
+                        .map(|d| match &keys {
+                            // What is not painted has no place for Tab, so this one is folded to
+                            // nothing instead, where no pointer finds it.
+                            Some(keys) => d.track_focus(keys).when(!shown, |d| d.size(px(0.)).p(px(0.)).border_0().overflow_hidden()),
+                            None => d.when(!shown, |d| d.invisible().group_hover(group, |s| s.visible())),
+                        })
                         .children(self.tools),
                 )
             });

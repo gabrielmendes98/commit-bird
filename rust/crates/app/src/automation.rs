@@ -59,6 +59,11 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
         "protect" => Action::ToggleScreenShareProtection,
         "toggle-overlay" => Action::ToggleOverlay,
         "ask-shortcut" => Action::AskShortcut,
+        // hear <text>: what a speech provider would send for the part since the last pause, `\n` for a new line
+        "hear" => {
+            store.update(cx, |s, cx| s.heard(&arg.replace("\\n", "\n"), cx));
+            return;
+        }
         "screenshot-file" => {
             if let Ok(png) = std::fs::read(&arg) {
                 store.update(cx, |s, cx| s.ask_about_png(png, cx));
@@ -658,6 +663,7 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         "selectedMode": s.selected_mode,
         "modes": s.modes.iter().map(|m| m.id.clone()).collect::<Vec<_>>(),
         "contextFiles": s.context_files.iter().map(|f| serde_json::json!({"name": f.name, "available": f.available, "error": f.error})).collect::<Vec<_>>(),
+        "contextReading": s.context_reading.iter().map(|f| f.name.clone()).collect::<Vec<_>>(),
         "contextText": s.context_text,
         "meetings": s.meetings.iter().map(|m| serde_json::json!({"title": m.title, "hasNotes": m.has_notes})).collect::<Vec<_>>(),
         "notice": s.notice.as_ref().map(|n| serde_json::json!({"text": n.text, "error": n.error, "link": n.link.map(|p| format!("{p:?}"))})),
@@ -677,7 +683,9 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
             all.insert("shortcutForm".into(), crate::ui::settings::shortcuts_on_the_form(&view.read(cx).settings));
             all.insert("renders".into(), crate::ui::probe::renders());
             all.insert("times".into(), crate::timing::state());
-            all.insert("chat".into(), view.read(cx).page_state.conversation.read(cx).json());
+            if let serde_json::Value::Object(home) = crate::ui::home::json(view.read(cx), s, cx) {
+                all.extend(home);
+            }
             all.insert("question".into(), crate::ui::fields::textarea_value(&view.read(cx).question, cx).into());
             all.insert("trial".into(), crate::ui::code::trial::state(cx));
             all.insert("probes".into(), serde_json::json!(crate::ui::probe::all()));

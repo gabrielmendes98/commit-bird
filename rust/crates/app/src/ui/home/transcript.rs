@@ -1,5 +1,6 @@
 //! The Transcript page: what was heard, as messages of the meeting. Nothing is written here, so the
-//! foot says where the listening is started.
+//! foot is one plain line that says what happens.
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::controller::Action;
@@ -24,14 +25,22 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
         chat.clone().into_any_element()
     };
     let copy = kit::icon_button("copy-transcript", icons::COPY, "Copy transcript").disabled(empty).probe("copyTranscript").on_click(view.act(Action::CopyTranscript));
-    let line = match (state.listening, state.live) {
-        (true, true) => "Listening. New words appear at the end.",
-        (true, false) => "Recording. The words appear when you pause or stop.",
-        _ => "Listening is started and stopped on the Meeting page.",
+    let (sign, ink, line) = match (state.listening, state.live) {
+        (true, true) => (icons::AUDIO, t::green_text(), "Listening. New words appear here."),
+        (true, false) => (icons::RECORD, t::green_text(), "Recording. The words appear when you pause or stop."),
+        _ if state.session_open() => (icons::PAUSE, t::yellow(), "Listening is paused."),
+        _ => (icons::LISTEN, t::muted(), "Listening starts on the Meeting page."),
     };
-    let bar = kit::composer()
-        .child(div().flex_1().min_w_0().pl(px(4.)).child(kit::help(line).text_color(t::placeholder())))
-        .child(kit::button("open-meeting", "Open Meeting").icon(icons::MEETING).probe("openMeeting").on_click(view.act(Action::OpenPage(Page::Meeting))));
+    // As high as the panel beside it, without a surface: nothing can be written here.
+    let bar = div()
+        .h(t::COMPOSER)
+        .px(t::FLOAT)
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(kit::icon(sign, 16.).flex_none().text_color(ink))
+        .child(div().flex_1().min_w_0().child(kit::help(line)))
+        .when(!state.session_open(), |d| d.child(kit::button("open-meeting", "Open Meeting").icon(icons::MEETING).probe("openMeeting").on_click(view.act(Action::OpenPage(Page::Meeting)))));
     let body = super::fill(view, state, window).child(div().flex_1().min_h_0().relative().child(words).child(probe("transcript")));
     Frame::new(page_header(Page::Transcript).tool(copy), body).foot(Some(super::foot(view, bar, cx)))
 }

@@ -5,19 +5,24 @@ use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{Click, Look, floating, focus_of, probed, ring, rings, states};
+use super::{Click, Look, field_box, floating, focus_of, probed, ring, rings, states};
 use crate::theme::{self as t, TypeStyles as _};
 
+/// The widest a spoken paragraph gets: longer lines are hard to read back.
+const SPOKEN: Pixels = px(760.);
+
+/// A paragraph of speech. `kit::message("heard", "Meeting audio").body(kit::spoken(words))`
+pub fn spoken(words: impl Into<SharedString>) -> Div {
+    div().max_w(SPOKEN).child(words.into())
+}
+
 /// More of what the same person said: under the words of the message before, without picture and
-/// name. The time shows at the left while the pointer is on it.
+/// name. The time, when there is one, is in the left margin.
 ///
-/// `kit::message_more("heard-3", Some(time)).child(words)`
+/// `kit::message_more("heard-3", Some(time)).child(kit::spoken(words))`
 pub fn message_more(id: impl Into<ElementId>, time: Option<SharedString>) -> Stateful<Div> {
-    let id = id.into();
-    let group: SharedString = format!("more-{id}").into();
     div()
         .id(id)
-        .group(group.clone())
         .relative()
         .w_full()
         .pl(px(72.))
@@ -26,9 +31,7 @@ pub fn message_more(id: impl Into<ElementId>, time: Option<SharedString>) -> Sta
         .type_body()
         .text_color(t::text())
         .hover(|s| s.bg(t::message_hover()))
-        .when_some(time, |d, time| {
-            d.child(div().absolute().left_0().top(px(5.)).w(px(64.)).flex().justify_end().invisible().group_hover(group, |s| s.visible()).child(super::small(time)))
-        })
+        .when_some(time, |d, time| d.child(div().absolute().left_0().top(px(5.)).w(px(64.)).flex().justify_end().child(super::small(time).text_color(t::muted()))))
 }
 
 /// The picture of a message when it is neither a person nor an icon: a circle of 40 around it.
@@ -63,6 +66,163 @@ pub fn bare_field(input: &Entity<InputState>) -> Input {
     Input::new(input).appearance(false).bordered(false).p(px(0.)).text_size(px(16.)).text_color(t::text())
 }
 
+/// The same with a name for what is written there, as long as nothing is: the name can change with
+/// what the field is for. `kit::named_field(&self.question, "Ask these 9 meetings", cx)`
+pub fn named_field(input: &Entity<InputState>, name: impl Into<SharedString>, cx: &App) -> Div {
+    let empty = input.read(cx).value().is_empty();
+    let name = div().absolute().top_0().left_0().size_full().flex().items_center().child(div().cut().type_body().text_color(t::placeholder()).child(name.into()));
+    div().relative().w_full().when(empty, |d| d.child(name)).child(bare_field(input))
+}
+
+/// Several lines that grow with what is written, from the rows its state was made with:
+/// `TextareaState::auto_grow(4, 20)` is 96 high at first.
+///
+/// `kit::labelled("Your notes", kit::grow_area(&self.notes, "notes", window, cx))`
+pub fn grow_area(input: &Entity<TextareaState>, name: impl Into<String>, window: &Window, cx: &App) -> Div {
+    let focused = input.read(cx).focus_handle(cx).is_focused(window);
+    // The component pads its own text by 10 and 8.
+    field_box(focused, false, false)
+        .px(px(2.))
+        .line_height(px(20.))
+        .child(Textarea::new(input).appearance(false).bordered(false).p(px(0.)).text_size(px(14.)).text_color(t::text()))
+        .child(crate::ui::probe::probe(name))
+}
+
+/// A line of the app between the header and the page. Its words start where the title of the page
+/// starts and its buttons end where the tools of the header end.
+///
+/// `kit::header_line(icons::FOCUS, None, "Meeting focus is on.").child(button)`
+pub fn header_line(sign: IconName, tone: Option<super::Tone>, title: impl Into<SharedString>, text: impl Into<SharedString>) -> Div {
+    let (title, text) = (title.into(), text.into());
+    let ink = tone.map_or(t::help(), |tone| tone.ink());
+    div()
+        .flex_none()
+        .w_full()
+        .min_h(px(48.))
+        .pl(t::PAGE_PAD)
+        .pr(t::FLOAT)
+        .py(px(7.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(t::divider())
+        .bg(tone.map_or(t::panel(), |tone| t::wash(tone.accent())))
+        .child(super::icon(sign, 20.).flex_none().text_color(ink))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .type_label()
+                .text_color(t::text())
+                .when(!title.is_empty(), |d| d.child(div().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(title)))
+                .child(text),
+        )
+}
+
+/// What a page says while something is dragged over it that it takes.
+pub fn drop_note(sign: IconName, title: impl Into<SharedString>, line: impl Into<SharedString>) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(8.))
+        .rounded(t::RADIUS_8)
+        .bg(t::toast())
+        .border_1()
+        .border_dashed()
+        .border_color(t::brand())
+        .child(super::icon(sign, 32.).text_color(t::strong()))
+        .child(div().type_title().text_color(t::strong()).child(title.into()))
+        .child(super::help(line))
+}
+
+/// A file in a list, 52 high: what kind it is, its name, a line about it, and what can be done.
+/// The tools are quiet until the pointer is on the row or the keyboard is on one of them.
+///
+/// `kit::file_row("file-3", icons::FILE, "plan.pdf").line("PDF, 243 KB").tool(remove)`
+pub fn file_row(id: impl Into<ElementId>, sign: IconName, name: impl Into<SharedString>) -> FileRow {
+    FileRow { id: id.into(), sign, name: name.into(), line: None, error: None, working: false, tool: None, tip: None }
+}
+
+#[derive(IntoElement)]
+pub struct FileRow {
+    id: ElementId,
+    sign: IconName,
+    name: SharedString,
+    line: Option<SharedString>,
+    error: Option<SharedString>,
+    working: bool,
+    tool: Option<AnyElement>,
+    tip: Option<super::Tip>,
+}
+
+impl FileRow {
+    pub fn line(mut self, text: impl Into<SharedString>) -> Self {
+        self.line = Some(text.into());
+        self
+    }
+    /// Why it is not used, in place of the line.
+    pub fn error(mut self, text: Option<impl Into<SharedString>>) -> Self {
+        self.error = text.map(Into::into);
+        self
+    }
+    /// Something is done with it now.
+    pub fn working(mut self, working: bool) -> Self {
+        self.working = working;
+        self
+    }
+    /// An icon button at the right end.
+    pub fn tool(mut self, button: impl IntoElement) -> Self {
+        self.tool = Some(button.into_any_element());
+        self
+    }
+    pub fn tip(mut self, tip: impl Into<super::Tip>) -> Self {
+        self.tip = Some(tip.into());
+        self
+    }
+}
+
+impl RenderOnce for FileRow {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let group: SharedString = format!("file-{}", self.id).into();
+        let wrong = self.error.is_some();
+        let sign = if self.working { super::spinner(20.).into_any_element() } else { super::icon(self.sign, 20.).text_color(if wrong { t::red_text() } else { t::help() }).into_any_element() };
+        let line = match (self.error, self.line) {
+            (Some(error), _) => div().type_small().text_color(t::red_text()).child(error),
+            (None, line) => div().cut().type_small().text_color(t::muted()).children(line),
+        };
+        let keys = super::group_focus(&self.id, window, cx);
+        let tool = self.tool.map(|button| {
+            let focused = keys.contains_focused(window, cx);
+            div().flex_none().track_focus(&keys).when(!focused, |d| d.opacity(0.35).group_hover(group.clone(), |s| s.opacity(1.))).child(button)
+        });
+        let words = div().id("words").flex_1().min_w_0().flex().flex_col().child(div().cut().type_body().text_color(t::text()).child(self.name)).child(line);
+        let words = match self.tip {
+            Some(tip) => super::with_tip(words, self.id.clone(), tip),
+            None => words,
+        };
+        div()
+            .id(self.id)
+            .group(group)
+            .w_full()
+            .min_h(px(52.))
+            .pl(px(8.))
+            .pr(px(10.))
+            .py(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .rounded(t::RADIUS_8)
+            .hover(|s| s.bg(t::hover()))
+            .child(div().flex_none().size(px(24.)).flex().items_center().justify_center().child(sign))
+            .child(words)
+            .children(tool)
+    }
+}
+
 /// A line across the page with a word in its middle, where a new part begins.
 ///
 /// `kit::divider_with("Transcript")`
@@ -75,13 +235,14 @@ pub fn divider_with(text: impl Into<SharedString>) -> Div {
 ///
 /// `kit::post_card("meeting-3", "Weekly product sync").line("Nov 27, 10:00 AM").chips([kit::chip("Notes")]).on_click(open)`
 pub fn post_card(id: impl Into<ElementId>, title: impl Into<SharedString>) -> PostCard {
-    PostCard { id: id.into(), title: title.into(), line: None, chips: vec![], look: Look::Rest, probe: None, click: None }
+    PostCard { id: id.into(), title: title.into(), about: None, line: None, chips: vec![], look: Look::Rest, probe: None, click: None }
 }
 
 #[derive(IntoElement)]
 pub struct PostCard {
     id: ElementId,
     title: SharedString,
+    about: Option<SharedString>,
     line: Option<SharedString>,
     chips: Vec<AnyElement>,
     look: Look,
@@ -90,6 +251,11 @@ pub struct PostCard {
 }
 
 impl PostCard {
+    /// What it is about: one line under a title of one line. A longer title needs its place.
+    pub fn about(mut self, text: impl Into<SharedString>) -> Self {
+        self.about = Some(text.into()).filter(|text: &SharedString| !text.is_empty());
+        self
+    }
     pub fn line(mut self, text: impl Into<SharedString>) -> Self {
         self.line = Some(text.into());
         self
@@ -115,9 +281,18 @@ impl RenderOnce for PostCard {
         let el = super::card().id(self.id).min_w_0().flex().flex_col().gap(px(4.)).cursor_pointer();
         let el = states(el, self.click.is_some(), self.look, |s| s.border_color(t::border()).bg(t::toast()), |s| s.border_color(t::border()).bg(t::panel()))
             .track_focus(&focus)
-            .child(div().min_h(px(40.)).line_clamp(2).text_ellipsis().type_heading().text_color(t::strong()).child(self.title))
-            .when_some(self.line, |d, line| d.child(div().cut().type_small().text_color(t::help()).child(line)))
-            .child(div().mt(px(8.)).flex().flex_wrap().gap(px(6.)).children(self.chips))
+            .child(
+                // Two lines: a title of two, or one and what it is about, which is then not cut off.
+                div()
+                    .h(px(40.))
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_none().max_h(px(40.)).line_clamp(2).text_ellipsis().type_heading().text_color(t::strong()).child(self.title))
+                    .when_some(self.about, |d, about| d.child(div().flex_none().cut().type_label().line_height(px(20.)).text_color(t::help()).child(about))),
+            )
+            .when_some(self.line, |d, line| d.child(div().mt(px(4.)).cut().type_small().text_color(t::muted()).child(line)))
+            .child(div().mt(px(4.)).flex().flex_wrap().gap(px(6.)).children(self.chips))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, true)))
             .when_some(self.click, |d, click| d.on_click(click));
         probed(el, self.probe)

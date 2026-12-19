@@ -81,6 +81,26 @@ icons! {
     PERSON = User;
     CHOSEN = CircleDot;
     NOT_CHOSEN = Circle;
+    // Kinds of files
+    FILE_WORD = FileType;
+    FILE_SLIDES = Presentation;
+    FILE_TABLE = FileSpreadsheet;
+    FILE_DATA = Braces;
+    FILE_CODE = FileCode;
+    FILE_NOTES = NotebookText;
+    // The modes that come with the app, and one's own
+    MODE_GENERAL = Sparkles;
+    MODE_INTERVIEW = BriefcaseBusiness;
+    MODE_BEHAVIORAL = MessageCircleHeart;
+    MODE_CODING = CodeXml;
+    MODE_DESIGN = Network;
+    MODE_CASE = ChartPie;
+    MODE_SCREEN = PhoneCall;
+    MODE_SALES = BadgeDollarSign;
+    MODE_RECRUITING = UserRoundSearch;
+    MODE_TEAM = Users;
+    MODE_LECTURE = GraduationCap;
+    MODE_OWN = NotebookPen;
     // The window itself
     WINDOW_MIN = WindowMinimize;
     WINDOW_MAX = WindowMaximize;

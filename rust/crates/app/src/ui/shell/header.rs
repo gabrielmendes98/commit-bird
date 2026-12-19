@@ -33,7 +33,7 @@ pub(super) fn header(header: Header) -> Div {
 /// The icon, the title and the line of each page. A page adds its tools.
 pub fn page_header(page: Page) -> Header {
     let (icon, line) = match page {
-        Page::Meeting => (icons::MEETING, "Ask anything. Your screen and conversation add the context."),
+        Page::Meeting => (icons::MEETING, "Your screen and conversation add the context."),
         Page::Transcript => (icons::TRANSCRIPT, "What the copilot has heard in this meeting."),
         Page::History => (icons::SAVED, "Search your past meetings, read them again, or ask about them."),
         Page::Context => (icons::CONTEXT, "Give your copilot the bigger picture."),

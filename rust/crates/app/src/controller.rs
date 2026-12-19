@@ -77,6 +77,8 @@ pub enum Action {
     // Context library (`app-context-*`).
     AddContext,
     RemoveContext(String),
+    /// A file that is still being read.
+    StopReading(u64),
     SaveContextText(String),
     // Permissions (`app-permissions`, `app-request-microphone`).
     CheckPermissions,
@@ -165,6 +167,8 @@ pub struct Store {
     pending_quiet: Option<u64>,
     /// How much of the transcript has been answered (`answeredThrough`).
     answered_through: usize,
+    /// How many files were added so far: the last id of `context_reading`.
+    pub files_seen: u64,
 }
 
 impl EventEmitter<StoreEvent> for Store {}
@@ -185,6 +189,7 @@ impl Store {
             quiet: QuietTurn::default(),
             pending_quiet: None,
             answered_through: 0,
+            files_seen: 0,
         }
     }
 
@@ -206,13 +211,7 @@ impl Store {
     /// Adds files to the context library without the file dialog (automation, drops).
     pub fn dispatch_paths(this: &Entity<Store>, paths: Vec<std::path::PathBuf>, cx: &mut App) {
         this.update(cx, |store, cx| {
-            if let Some(s) = store.services.as_mut() {
-                if let Err(e) = s.context.add_paths(&paths) {
-                    store.notify_user(e, true, cx);
-                }
-            }
-            store.refresh_from_services();
-            cx.notify();
+            store.add_files(&paths, cx);
         });
     }
 
@@ -516,6 +515,7 @@ impl Store {
                 }
                 self.refresh_from_services();
             }
+            Action::StopReading(id) => self.stop_reading(id, cx),
             Action::SaveContextText(text) => match self.svc().context.save_text(&text) {
                 Ok(saved) => {
                     self.notify_user(if saved.trim().is_empty() { "Context text cleared." } else { "Context text saved." }, false, cx);
@@ -618,7 +618,22 @@ impl Store {
 
     fn update_transcript(&mut self, segment: &str) {
         let paused = self.services.as_ref().map(|s| s.paused_transcript.clone()).unwrap_or_default();
-        self.state.transcript = [paused.as_str(), segment.trim()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+        let heard = [paused.as_str(), segment.trim()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+        let before = std::mem::replace(&mut self.state.transcript, heard);
+        let marks = std::mem::take(&mut self.state.heard_at);
+        self.state.heard_at = crate::model::heard_marks(marks, &before, &self.state.transcript, copilot_core::history::now_ms());
+    }
+
+    /// For the off-screen checks, where nobody speaks.
+    pub fn heard(&mut self, segment: &str, cx: &mut Context<Self>) {
+        self.update_transcript(segment);
+        cx.notify();
+    }
+
+    /// Listening did not start, or stopped by itself: the main window says so until it works again.
+    fn listening_failed(&mut self, message: String, cx: &mut Context<Self>) {
+        self.state.listen_problem = message.clone();
+        self.send_state(Status::Error, message, None, cx);
     }
 
     fn begin_session(&mut self) {
@@ -658,13 +673,17 @@ impl Store {
         })();
         let (transcriber, source) = match check {
             Ok(v) => v,
-            Err(e) => return self.send_state(Status::Error, e, None, cx),
+            Err(e) => return self.listening_failed(e, cx),
         };
-        let previous = self.state.transcript.clone();
+        self.state.listen_problem.clear();
+        let previous = (self.state.transcript.clone(), self.state.heard_at.clone());
         let paused = self.svc().paused_transcript.clone();
         self.quiet.cancel();
         self.answered_through = if self.state.session_started_at.is_none() { 0 } else { paused.len() };
         self.state.transcript = if self.state.session_started_at.is_none() { String::new() } else { paused };
+        if self.state.transcript.is_empty() {
+            self.state.heard_at.clear();
+        }
         let hint = self.listening_hint();
         self.send_state(Status::Recording, format!("Listening… {hint}"), None, cx);
         self.state.busy = true;
@@ -677,8 +696,8 @@ impl Store {
             Ok(c) => c,
             Err(e) => {
                 self.state.busy = false;
-                self.state.transcript = previous;
-                return self.send_state(Status::Error, e, None, cx);
+                (self.state.transcript, self.state.heard_at) = previous;
+                return self.listening_failed(e, cx);
             }
         };
         let auto_answer = self.auto_answer_enabled();
@@ -715,7 +734,7 @@ impl Store {
                             let transcript = store.state.transcript.clone();
                             store.svc().paused_transcript = transcript;
                             store.teardown_capture();
-                            store.send_state(Status::Error, message, None, cx);
+                            store.listening_failed(message, cx);
                         }
                     }
                     cx.notify();
@@ -812,6 +831,7 @@ impl Store {
         let transcript = self.state.transcript.trim().to_string();
         let started = self.svc().session_started_ms.take().unwrap_or_else(copilot_core::history::now_ms);
         self.state.session_started_at = None;
+        self.state.listen_problem.clear();
         self.svc().paused_transcript.clear();
         if transcript.is_empty() {
             return;
@@ -1321,6 +1341,8 @@ impl Store {
             Ok(()) => self.notify_user("Settings saved. Your copilot is ready to use them.", false, cx),
             Err(e) => self.notify_user(e, true, cx),
         }
+        // What kept it from listening may be put right now.
+        self.state.listen_problem.clear();
         cx.emit(StoreEvent::SettingsSaved);
     }
 
@@ -1606,14 +1628,7 @@ impl Store {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Add to context library".into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
-                let _ = this.update(cx, |s, cx| {
-                    if let Err(e) = s.svc().context.add_paths(&paths) {
-                        s.notify_user(e, true, cx);
-                    }
-                    s.refresh_from_services();
-                    cx.emit(StoreEvent::ContextImported);
-                    cx.notify();
-                });
+                let _ = this.update(cx, |s, cx| s.add_files(&paths, cx));
             }
         })
         .detach();
@@ -1624,7 +1639,7 @@ impl Store {
 const RECENT_MEETINGS: usize = 8;
 
 fn meeting_item(m: copilot_core::history::MeetingListItem) -> MeetingItem {
-    MeetingItem { id: m.id, title: m.title, started_at: m.started_at, ended_at: m.ended_at, has_notes: m.has_notes }
+    MeetingItem { id: m.id, title: m.title, started_at: m.started_at, ended_at: m.ended_at, has_notes: m.has_notes, line: m.line }
 }
 
 /// The display under the cursor, scaled to 2048 px on the long side (`captureContextDisplay`).

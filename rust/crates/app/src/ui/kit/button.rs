@@ -221,7 +221,7 @@ impl RenderOnce for Button {
             .when(self.working, |d| d.child(spinner(16.)))
             .when_some(self.icon.filter(|_| !self.working), |d, name| d.child(icon(name, 16.)))
             .child(self.label)
-            .when_some(self.shortcut, |d, keys| d.child(div().type_small().opacity(0.7).child(keys)))
+            .when_some(self.shortcut, |d, keys| d.child(div().type_small().when(!filled, |d| d.opacity(0.7)).child(keys)))
             .when(self.menu.is_some(), |d| d.child(icon(super::icons::DOWN, 16.)))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, false)));
         if enabled {

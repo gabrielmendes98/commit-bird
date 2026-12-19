@@ -93,6 +93,7 @@ impl WorkspaceView {
                     this.settings.code.follow(&state, window, cx);
                     board::reload(this, window, cx);
                     projects::reload(this, window, cx);
+                    pages::follow_projects(this, false, window, cx);
                     github_ui::reload(this, window, cx);
                     people_ui::reload(this, window, cx);
                 }
@@ -109,6 +110,7 @@ impl WorkspaceView {
                     pages::meeting_shown(this, cx);
                     if changed {
                         board::meeting_opened(this, window, cx);
+                        pages::follow_projects(this, true, window, cx);
                     }
                     github_ui::reload(this, window, cx);
                     cx.notify();
@@ -132,6 +134,11 @@ impl WorkspaceView {
             let id = fields::select_value(select, cx);
             if !id.is_empty() {
                 Store::dispatch(&this.store, Action::ChooseMode(id), cx);
+            }
+        }));
+        subs.push(cx.subscribe_in(&question, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                pages::question_changed(this, cx);
             }
         }));
         // History search updates as you type, 160 ms after the last key (`workflows.js`).
@@ -262,7 +269,7 @@ impl WorkspaceView {
             Page::Settings => Frame::new(header, div()),
             Page::History => pages::history(self, state, window, cx),
             Page::Context => pages::context(self, state, window, cx),
-            Page::Modes => pages::modes(self, state, cx),
+            Page::Modes => pages::modes(self, state, window, cx),
             Page::Board => board::board(self, state, window, cx),
             Page::Projects => projects::projects(self, state, window, cx),
             Page::Code => code::page(self, state, window, cx),

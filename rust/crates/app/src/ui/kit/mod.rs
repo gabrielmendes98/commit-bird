@@ -191,6 +191,13 @@ pub(crate) fn focus_of(id: &ElementId, window: &mut Window, cx: &mut App) -> Foc
     handle.read(cx).clone()
 }
 
+/// Stands for a group of buttons: `contains_focused` says if the keyboard is on one of them. The
+/// group tracks it, and is no stop of Tab itself.
+pub(crate) fn group_focus(id: &ElementId, window: &mut Window, cx: &mut App) -> FocusHandle {
+    let handle = window.use_keyed_state((id.clone(), "group"), cx, |_, cx| cx.focus_handle());
+    handle.read(cx).clone()
+}
+
 /// The ring shows for the keyboard only, or when the KIT shot asks for it.
 pub(crate) fn rings(focus: &FocusHandle, look: Look, window: &Window) -> bool {
     look == Look::Focus || (focus.is_focused(window) && window.last_input_was_keyboard())

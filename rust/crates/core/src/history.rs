@@ -39,6 +39,33 @@ pub struct MeetingListItem {
     pub started_at: i64,
     pub ended_at: i64,
     pub has_notes: bool,
+    /// What it was about in one line: the first of the notes, else how the transcript begins. Only
+    /// for the window: it is not part of the list as the original app gives it.
+    #[serde(skip)]
+    pub line: String,
+}
+
+/// The longest [`MeetingListItem::line`], in characters.
+const LINE_MAX: usize = 160;
+
+/// One line for a list: the first line of the notes that says something, without the marks of
+/// Markdown, and the transcript when there are no notes.
+fn one_line(notes: &str, transcript: &str) -> String {
+    let words = |text: &str| text.split_whitespace().take(LINE_MAX).collect::<Vec<_>>().join(" ");
+    let said = |line: &str| {
+        let line = line.trim().trim_start_matches(['#', '>', '-', '*', '+', ' ', '\t']);
+        let number = line.bytes().take_while(u8::is_ascii_digit).count();
+        let line = if number > 0 { line[number..].strip_prefix(". ").unwrap_or(line) } else { line };
+        let line = ["[ ] ", "[x] ", "[X] "].iter().find_map(|mark| line.strip_prefix(mark)).unwrap_or(line);
+        words(&line.replace("**", "").replace("__", "").replace('`', ""))
+    };
+    let body = notes.lines().filter(|line| !line.trim_start().starts_with('#')).map(said).find(|line| line.chars().any(char::is_alphanumeric));
+    let heading = || notes.lines().map(said).find(|line| line.chars().any(char::is_alphanumeric));
+    let line = body.or_else(heading).unwrap_or_else(|| words(transcript));
+    match line.char_indices().nth(LINE_MAX) {
+        Some((end, _)) => format!("{}…", line[..end].trim_end()),
+        None => line,
+    }
 }
 
 /// Milliseconds since the Unix epoch (`Date.now()`).
@@ -205,6 +232,7 @@ impl MeetingHistory {
             }
             items.push(MeetingListItem {
                 has_notes: !meeting.notes.is_empty(),
+                line: one_line(&meeting.notes, &meeting.transcript),
                 id: meeting.id,
                 title: meeting.title,
                 started_at: meeting.started_at,
@@ -257,6 +285,19 @@ mod tests {
             regex::Regex::new(r"^Meeting · [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M$")
                 .unwrap();
         assert!(pattern.is_match(&title), "{title}");
+    }
+
+    #[test]
+    fn a_list_shows_one_line_of_the_notes_or_of_the_transcript() {
+        assert_eq!(one_line("## Summary\n\n- **Priya** owns the `retry` fix.\n- Next", "words"), "Priya owns the retry fix.");
+        assert_eq!(one_line("1. [ ] Call the bank", ""), "Call the bank");
+        assert_eq!(one_line("2026 is the year", ""), "2026 is the year");
+        assert_eq!(one_line("# Only a heading\n\n---", "words"), "Only a heading");
+        assert_eq!(one_line(" \n ", "Okay,\n\nlet's  start."), "Okay, let's start.");
+        assert_eq!(one_line("", ""), "");
+        let long = one_line("", &"ä".repeat(500));
+        assert_eq!(long.chars().count(), LINE_MAX + 1);
+        assert!(long.ends_with('…'));
     }
 
     #[test]
