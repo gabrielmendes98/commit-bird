@@ -22,7 +22,7 @@ mod transcript;
 use chat::{Chat, Of};
 pub use context::context;
 pub use meeting::{answered, ask, meeting, new_question};
-pub use meetings::{ask_history, history};
+pub use meetings::{ask_history, history, history_failed, history_opened, meeting_shown};
 pub use modes::{apply_mode_import, modes, open_mode_editor, open_selected_mode, save_mode};
 pub use transcript::transcript;
 
@@ -33,7 +33,13 @@ pub struct PageState {
     pub meeting_notes: Entity<TextareaState>,
     pub selected_meeting: Option<String>,
     pub meeting_transcript: String,
+    /// Title and notes as they are saved.
+    pub meeting_saved: (String, String),
+    /// The notes are in their field, not shown as text.
+    pub notes_open: bool,
     pub history_answer: Option<String>,
+    /// The question of that answer, and the one meeting it was about.
+    pub history_asked: Option<(Option<String>, String)>,
     pub context_text: Entity<TextareaState>,
     pub mode_name: Entity<InputState>,
     pub mode_instructions: Entity<TextareaState>,
@@ -41,8 +47,6 @@ pub struct PageState {
     pub editing_mode: Option<Option<String>>,
     /// "Use all documents in the context library".
     pub mode_all_refs: bool,
-    /// `<details id="history-question-panel">`.
-    pub question_panel_open: bool,
     pub mode_refs: Vec<String>,
     /// `markModeEdited`: the template was changed, so "Use this mode" is hidden.
     pub mode_edited: bool,
@@ -50,7 +54,6 @@ pub struct PageState {
     /// Library document ids before "Add reference files" in the mode editor.
     pub mode_import_from: Option<Vec<String>>,
     pub search_generation: u64,
-    pub meeting_transcript_scroll: ScrollHandle,
     /// The messages of the Meeting page.
     pub conversation: Entity<Chat>,
     /// What was heard, for the Transcript page.
@@ -73,20 +76,21 @@ impl PageState {
             meeting_notes: fields::new_textarea("", "", window, cx),
             selected_meeting: None,
             meeting_transcript: String::new(),
+            meeting_saved: Default::default(),
+            notes_open: false,
             history_answer: None,
+            history_asked: None,
             context_text: fields::new_textarea(&state.context_text, "What should your copilot know?", window, cx),
             mode_name: fields::new_input("", "", false, window, cx),
             mode_instructions: fields::new_textarea("", "", window, cx),
             previewing_mode: None,
             editing_mode: None,
             mode_all_refs: true,
-            question_panel_open: false,
             mode_refs: Vec::new(),
             mode_edited: false,
             mode_import_status: String::new(),
             mode_import_from: None,
             search_generation: 0,
-            meeting_transcript_scroll: ScrollHandle::new(),
             conversation,
             heard,
             foot: Rc::new(Cell::new(t::COMPOSER + t::FLOAT)),

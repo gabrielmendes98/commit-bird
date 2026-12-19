@@ -63,7 +63,7 @@ pub fn open_ticket_for(id: &str) -> Option<&'static str> {
 
 /// The meeting that is open in a still: id, title, notes and transcript.
 pub fn open_meeting_for(id: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
-    (id == "S25").then_some(("a1", "Weekly product sync", NOTES, TRANSCRIPT))
+    matches!(id, "S25" | "P05").then_some(("a1", "Weekly product sync", NOTES, TRANSCRIPT))
 }
 
 pub fn more_open_for(id: &str) -> bool {
@@ -227,6 +227,20 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.recent_meetings = meetings();
             ShotWindow::Workspace
         }
+        // Enough meetings for a page, some with tickets and one with a long name.
+        "P04" => {
+            s.page = Page::History;
+            s.workbench = workbench();
+            let names = ["Checkout redesign kickoff with the payments, support and data platform teams", "Interview: backend engineer", "1:1 with Priya", "Quarterly planning", "Support handover", "Design review"];
+            s.meetings = meetings();
+            let first = s.meetings[2].clone();
+            s.meetings.extend(names.iter().enumerate().map(|(n, name)| {
+                let started_at = first.started_at - (n as i64 + 1) * 86_400_000;
+                MeetingItem { id: format!("m{n}"), title: name.to_string(), started_at, ended_at: started_at + (n as i64 + 2) * 600_000, has_notes: n % 2 == 0 }
+            }));
+            s.recent_meetings = s.meetings.iter().take(8).cloned().collect();
+            ShotWindow::Workspace
+        }
         "KIT" => ShotWindow::Kit,
         // Terminals: `COPILOT_TRIAL` names the file that says which.
         "TERM" => {
@@ -344,7 +358,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             }
             ShotWindow::Workspace
         }
-        "S25" => {
+        "S25" | "P05" => {
             s.page = Page::History;
             s.meetings = meetings();
             s.recent_meetings = meetings();

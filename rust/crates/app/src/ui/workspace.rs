@@ -65,6 +65,7 @@ impl WorkspaceView {
                     this.main_scroll.set_offset(point(px(0.), px(0.)));
                     match page {
                         Page::Modes => pages::open_selected_mode(this, true, window, cx),
+                        Page::History => pages::history_opened(this, cx),
                         Page::Board => board::page_opened(this, cx),
                         _ => {}
                     }
@@ -75,10 +76,7 @@ impl WorkspaceView {
                     Store::dispatch(&this.store, Action::SearchMeetings(query), cx);
                 }
                 StoreEvent::ModeSaved(true) => pages::open_selected_mode(this, false, window, cx),
-                StoreEvent::HistoryAnswerFailed => {
-                    this.page_state.history_answer = None;
-                    cx.notify();
-                }
+                StoreEvent::HistoryAnswerFailed => pages::history_failed(this, window, cx),
                 StoreEvent::AskShortcut(AskTarget::Workspace) => {
                     // `showPage("meeting")`, then the form is submitted.
                     if this.store.read(cx).state.page != Page::Meeting {
@@ -105,6 +103,7 @@ impl WorkspaceView {
                     let (title, notes) = (title.clone(), notes.clone());
                     ps.meeting_title.update(cx, |i, cx| i.set_value(title, window, cx));
                     ps.meeting_notes.update(cx, |i, cx| i.set_value(notes, window, cx));
+                    pages::meeting_shown(this, cx);
                     if changed {
                         board::meeting_opened(this, window, cx);
                     }
@@ -157,7 +156,7 @@ impl WorkspaceView {
                 Store::dispatch(&this.store, Action::OpenMeeting(id), cx);
             }
         }));
-        subs.push(fields::on_enter(&page_state.history_question, window, cx, |this, window, cx| pages::ask_history(this, None, String::new(), window, cx)));
+        subs.push(fields::on_enter(&page_state.history_question, window, cx, |this, window, cx| pages::ask_history(this, this.page_state.selected_meeting.clone(), String::new(), window, cx)));
         subs.push(fields::on_enter(&page_state.meeting_title, window, cx, |this, _, cx| {
             let Some(id) = this.page_state.selected_meeting.clone() else { return };
             let title = fields::input_value(&this.page_state.meeting_title, cx);
@@ -252,14 +251,12 @@ impl WorkspaceView {
 
     /// The open page in its parts.
     fn frame(&mut self, state: &AppState, window: &mut Window, cx: &mut Context<Self>) -> Frame {
-        // `.transcript-body { max-height: min(60vh, 560px) }`
-        let transcript_max = (f32::from(window.viewport_size().height) * 0.6).min(560.);
         let header = shell::page_header(state.page);
         match state.page {
             Page::Meeting => pages::meeting(self, state, window, cx),
             Page::Transcript => pages::transcript(self, state, window, cx),
             Page::Settings => Frame::new(header, self.settings_page(state, cx)).foot(Some(self.save_bar(state))),
-            Page::History => pages::history(self, state, transcript_max, cx),
+            Page::History => pages::history(self, state, window, cx),
             Page::Context => pages::context(self, state, cx),
             Page::Modes => pages::modes(self, state, cx),
             Page::Board => board::board(self, state, window, cx),
