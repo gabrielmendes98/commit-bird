@@ -148,12 +148,12 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
                         windows::open_workspace(cx);
                     }
                 }
-                let in_front = {
+                let (overlay_in_front, workspace_in_front) = {
                     let fg = win::foreground();
                     let w = cx.global::<AppWindows>();
-                    w.workspace.as_ref().is_some_and(|x| x.2 == fg) || w.overlay.as_ref().is_some_and(|x| x.2 == fg)
+                    (w.overlay.as_ref().is_some_and(|x| x.2 == fg), w.workspace.as_ref().is_some_and(|x| x.2 == fg))
                 };
-                store.update(cx, |s, _| s.update_contextual_hotkeys(in_front));
+                store.update(cx, |s, _| s.update_contextual_hotkeys(overlay_in_front, workspace_in_front));
                 store.update(cx, |s, cx| s.resume_quiet_turn(cx));
                 let pressed = store.update(cx, |s, _| s.services.as_mut().and_then(|svc| svc.hotkeys.as_mut()).map(|h| h.poll()).unwrap_or_default());
                 for (name, state) in pressed {
@@ -187,9 +187,10 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
     .detach();
 
     cx.on_app_quit(|cx| {
-        // `before-quit`: save a session that is still open.
+        // `before-quit`: save a session that is still open, then end the terminals. Windows
+        // shutting down comes here too, without the question of `Action::Quit`.
         let store = cx.global::<AppWindows>().store.clone();
-        store.update(cx, |s, _| s.save_on_quit());
+        store.update(cx, |s, _| s.end_on_quit());
         async {}
     })
     .detach();

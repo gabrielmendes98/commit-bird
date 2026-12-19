@@ -89,16 +89,26 @@ pub fn keystroke_accelerator(keystroke: &Keystroke) -> Option<String> {
 
 /// In-window shortcuts (`attachLocalShortcuts`): runs the matching action and reports
 /// whether the key press was consumed.
-pub fn handle_local(store: &gpui_kit::Entity<crate::controller::Store>, keystroke: &Keystroke, cx: &mut gpui_kit::App) -> bool {
+/// With the cursor in a terminal of the workspace (`in_workspace`) the everyday Ctrl
+/// combinations are its keys; the other shortcuts of the app stay as they are.
+pub fn handle_local(store: &gpui_kit::Entity<crate::controller::Store>, keystroke: &Keystroke, in_workspace: bool, cx: &mut gpui_kit::App) -> bool {
     if std::env::var("COPILOT_DEBUG").is_ok() {
         eprintln!("local key {:?} mods ctrl={} alt={} shift={}", keystroke.key, keystroke.modifiers.control, keystroke.modifiers.alt, keystroke.modifiers.shift);
     }
     let Some(accelerator) = keystroke_accelerator(keystroke) else { return false };
+    if belongs_to_terminal(&accelerator, in_workspace && store.read(cx).terminal_has_cursor()) {
+        return false;
+    }
     let settings = store.read(cx).state.settings.clone();
     let focus = store.read(cx).state.workbench.focus_hotkey.clone();
     let Some(action) = local_action(&accelerator, &settings, &focus) else { return false };
     crate::controller::Store::dispatch(store, action, cx);
     true
+}
+
+/// Whether a key press goes to the terminal that has the cursor instead of the app.
+fn belongs_to_terminal(accelerator: &str, terminal_has_cursor: bool) -> bool {
+    terminal_has_cursor && is_contextual(accelerator)
 }
 
 /// The action of a key press inside our windows. Meeting focus comes last: a shortcut of
@@ -155,6 +165,17 @@ mod tests {
         // The meeting assistant keeps its shortcut.
         settings.insert("HOTKEY".into(), "Alt+Shift+M".into());
         assert!(matches!(local_action(&press("alt-shift-m"), &settings, "Alt+Shift+M"), Some(Action::SessionHotkey)));
+    }
+
+    #[test]
+    fn a_terminal_with_the_cursor_gets_the_everyday_keys_and_nothing_else() {
+        for value in ["CommandOrControl+Enter", "CommandOrControl+R", "CommandOrControl+,", "CommandOrControl+Left", "CommandOrControl+Shift+Down"] {
+            assert!(belongs_to_terminal(value, true), "{value}");
+            assert!(!belongs_to_terminal(value, false), "{value}");
+        }
+        for value in ["CommandOrControl+Shift+\\", "CommandOrControl+\\", "Alt+Shift+Space", "Alt+Shift+S", "Alt+Shift+M"] {
+            assert!(!belongs_to_terminal(value, true), "{value}");
+        }
     }
 
     #[test]

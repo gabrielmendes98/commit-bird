@@ -1,0 +1,587 @@
+"""Runs the app on a hidden Windows desktop through a whole code session: from the approval of a
+ticket to IN PROGRESS, with two repositories, real terminals and a fake CLI.
+
+Checks: the plan makes nothing; a cancel leaves nothing; two starts at once give one session; the
+CLI starts in the session folder with the questions on; a ticket moves only after its session was
+made, also a shared one while another GitHub call runs; a failed move leaves the session open and can
+be tried again; commits show up in the work; terminal output never reaches the store; Meeting focus
+holds everything and says it once; closing a tab, a session and the app asks when programs run; a
+Windows shutdown does not ask; and no process of the app stays after it ended.
+
+The real `gh`, `claude` and `codex` are never started: the app is given the fakes through COPILOT_GH,
+COPILOT_CLAUDE and COPILOT_CODEX, and with COPILOT_DATA_DIR set nothing else can be used. Git runs
+with the data folder as its home, the remotes are folders, and no network address is used. Nothing
+appears on the screen, the real mouse and keyboard are never touched (the automation file only).
+
+Limits: a hidden desktop has no foreground window, so which shortcuts are registered while the cursor
+is in a terminal is checked by the unit tests of controller.rs and shortcuts.rs.
+
+The mock answers for the AI and the speech recognition, on this PC only.
+
+usage: python hidden_desktop_code.py <app.exe> <mock.exe> <workdir>
+(copilot-fake-gh.exe and copilot-fake-cli.exe must be next to mock.exe)
+"""
+import ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subprocess, sys, time
+
+app, mock, work = (os.path.abspath(p) for p in sys.argv[1:4])
+user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+user32.CreateDesktopW.restype = wt.HANDLE
+user32.CreateDesktopW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.c_void_p, wt.DWORD, wt.DWORD, ctypes.c_void_p]
+user32.SetThreadDesktop.argtypes = [wt.HANDLE]
+user32.CloseDesktop.argtypes = [wt.HANDLE]
+user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+user32.SendMessageTimeoutW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT, ctypes.c_void_p]
+ENUM = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+user32.EnumDesktopWindows.argtypes = [wt.HANDLE, ENUM, wt.LPARAM]
+kernel32.CreateToolhelp32Snapshot.restype = wt.HANDLE
+kernel32.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
+kernel32.OpenProcess.restype = wt.HANDLE
+kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+kernel32.CloseHandle.argtypes = [wt.HANDLE]
+kernel32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+kernel32.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
+
+
+class STARTUPINFOW(ctypes.Structure):
+    _fields_ = [("cb", wt.DWORD), ("lpReserved", wt.LPWSTR), ("lpDesktop", wt.LPWSTR), ("lpTitle", wt.LPWSTR),
+                ("dwX", wt.DWORD), ("dwY", wt.DWORD), ("dwXSize", wt.DWORD), ("dwYSize", wt.DWORD),
+                ("dwXCountChars", wt.DWORD), ("dwYCountChars", wt.DWORD), ("dwFillAttribute", wt.DWORD),
+                ("dwFlags", wt.DWORD), ("wShowWindow", wt.WORD), ("cbReserved2", wt.WORD),
+                ("lpReserved2", ctypes.c_void_p), ("hStdInput", wt.HANDLE), ("hStdOutput", wt.HANDLE), ("hStdError", wt.HANDLE)]
+
+
+class PROCESS_INFORMATION(ctypes.Structure):
+    _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
+
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [("dwSize", wt.DWORD), ("cntUsage", wt.DWORD), ("pid", wt.DWORD), ("heap", ctypes.c_size_t), ("module", wt.DWORD),
+                ("threads", wt.DWORD), ("parent", wt.DWORD), ("pri", wt.LONG), ("flags", wt.DWORD), ("name", wt.WCHAR * 260)]
+
+
+kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wt.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+
+# The process id keeps two runs at the same time apart.
+DESKTOP = f"copilot-hidden-code-{os.getpid()}"
+BOARD = "acme/board"
+MEETING = "33333333-3333-4333-8333-333333333331"
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append(bool(ok))
+    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if not ok else ""), flush=True)
+
+
+def uuid(n):
+    return f"44444444-4444-4444-8444-{n:012d}"
+
+
+def descendants(root):
+    """Every process started by `root` or below it: {pid: name}."""
+    snapshot, entry, rows = kernel32.CreateToolhelp32Snapshot(2, 0), PROCESSENTRY32W(), []
+    entry.dwSize = ctypes.sizeof(entry)
+    more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+    while more:
+        rows.append((entry.pid, entry.parent, entry.name))
+        more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    kernel32.CloseHandle(snapshot)
+    found, grown = {}, True
+    while grown:
+        grown = False
+        for pid, parent, name in rows:
+            if pid not in found and pid != root and (parent == root or parent in found):
+                found[pid] = name
+                grown = True
+    return found
+
+
+def open_handles(pids):
+    """Handles that keep naming these processes, so that a reused id is not mistaken for one."""
+    return {pid: h for pid in pids if (h := kernel32.OpenProcess(0x00100000, False, pid))}
+
+
+def still_running(handles, timeout):
+    """The ones that did not end in time."""
+    end = time.time() + timeout
+    left = dict(handles)
+    while left and time.time() < end:
+        left = {pid: h for pid, h in left.items() if kernel32.WaitForSingleObject(h, 0) != 0}
+        time.sleep(0.05)
+    return sorted(left)
+
+
+def main():
+    if os.path.exists(work):
+        # Only a folder of an earlier run: git makes its files read-only, so they need a second try.
+        if os.listdir(work) and not os.path.exists(os.path.join(work, "cli.json")):
+            sys.exit(f"{work} is not empty and not from this script")
+        shutil.rmtree(work, onerror=lambda remove, path, _: (os.chmod(path, 0o700), remove(path)))
+    os.makedirs(work)
+    auto, data = os.path.join(work, "auto"), os.path.join(work, "data \u00e9")
+    beside = os.path.dirname(mock)
+    programs = os.path.join(work, "programs")
+    for folder in (auto, data, programs, os.path.join(data, "tickets")):
+        os.makedirs(folder)
+    shutil.copy(os.path.join(beside, "copilot-fake-gh.exe"), os.path.join(programs, "gh.exe"))
+    for name in ("claude", "codex"):
+        shutil.copy(os.path.join(beside, "copilot-fake-cli.exe"), os.path.join(programs, name + ".exe"))
+    scenario = subprocess.run([os.path.join(programs, "gh.exe"), "--dump-scenario", "workbench"], capture_output=True, text=True, check=True).stdout
+    open(os.path.join(programs, "fake-gh-scenario.json"), "w", encoding="utf8").write(scenario)
+    gh_state, gh_log, cli_log = (os.path.join(work, n) for n in ("ghstate.json", "ghlog.jsonl", "clilog.jsonl"))
+    cli_scenario = os.path.join(work, "cli.json")
+    # The first start works and then stays open for a line; a second one waits, floods and stays.
+    commit = {"commit": {"file": "login.txt", "text": "fixed\n", "message": "Repair the sign-in form"}}
+    json.dump({"runs": [
+        {"when": {"call": 1}, "steps": [{"print": "Reading TICKET.md\n"}, {"ask": "Run the tests?", "yes": [{"print": "Tests passed\n"}]}, commit, {"print": "Done\n"}]},
+        {"when": {"call": 2}, "steps": [{"ask": "Flood?", "yes": [{"flood": 3000000}]}, {"echo_lines": True}]},
+        {"steps": [{"print": "Ready\n"}, {"echo_lines": True}]},
+    ]}, open(cli_scenario, "w", encoding="utf8"))
+
+    # ---- git, only in this folder and with its own settings
+    git_home = os.path.join(data, "gitconfig")
+    open(git_home, "w", encoding="utf8").write("[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n")
+    git_env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    git_env.update(HOME=data, USERPROFILE=data, XDG_CONFIG_HOME=data, GIT_CONFIG_GLOBAL=git_home, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_CEILING_DIRECTORIES=work)
+
+    def git(folder, *args):
+        done = subprocess.run(["git", *args], cwd=folder, env=git_env, capture_output=True, text=True, encoding="utf8", stdin=subprocess.DEVNULL)
+        if done.returncode:
+            sys.exit(f"git {args} failed: {done.stdout}{done.stderr}")
+        return done.stdout.strip()
+
+    code = os.path.join(work, "code")
+    os.makedirs(code)
+    for name in ("api", "web"):
+        seed, remote = os.path.join(work, "seeds", name), os.path.join(work, "remotes", name + ".git")
+        os.makedirs(seed)
+        git(seed, "init", "-q", "-b", "main")
+        open(os.path.join(seed, "a.txt"), "w").write("one\n")
+        git(seed, "add", "a.txt")
+        git(seed, "commit", "-q", "-m", "First")
+        git(work, "clone", "-q", "--bare", seed, remote)
+        git(work, "clone", "-q", remote, os.path.join(code, name))
+
+    # ---- the fake GitHub
+    def read_gh():
+        return json.load(open(gh_state, encoding="utf8"))
+
+    def write_gh(content):
+        json.dump(content, open(gh_state + ".tmp", "w", encoding="utf8"))
+        os.replace(gh_state + ".tmp", gh_state)
+
+    write_gh({"clock": 0, "faults": [], "hooks": [], "repos": {BOARD: {"private": True, "permissions": {"alice": "write", "bob": "write"}, "labels": [], "issues": [], "next_number": 1, "seq": 0, "branches": ["main"]}}})
+
+    def fault(**what):
+        content = read_gh()
+        content["faults"].append(dict({"times": 1}, **what))
+        write_gh(content)
+
+    def lines(path):
+        try:
+            return [json.loads(line) for line in open(path, encoding="utf8") if line.strip()]
+        except OSError:
+            return []
+
+    def patches(since=0):
+        return [c for c in lines(gh_log)[since:] if c["args"][0] == "api" and "PATCH" in c["args"]]
+
+    def cli_starts():
+        return [e for e in lines(cli_log) if e["event"] == "start"]
+
+    desktop = user32.CreateDesktopW(DESKTOP, None, None, 0, 0x10000000, None)
+    if not desktop or not user32.SetThreadDesktop(desktop):
+        sys.exit(f"cannot create the hidden desktop: {ctypes.get_last_error()}")
+    pi = PROCESS_INFORMATION()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port), MOCK_DELAY_MS="5"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def alive():
+        return kernel32.WaitForSingleObject(pi.hProcess, 0) != 0
+
+    def start():
+        names = ["HOTKEY", "SCREENSHOT_HOTKEY", "FULL_SCREENSHOT_HOTKEY", "STEALTH_HOTKEY", "SCREEN_ASSIST_HOTKEY", "IMPROVE_SOLUTION_HOTKEY", "CLEAR_CHAT_HOTKEY", "SETTINGS_HOTKEY"]
+        names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
+        settings = dict({n: "" for n in names}, shortcutVersion="2", STEALTH_HOTKEY="Ctrl+Alt+Shift+F24")
+        json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
+        if not os.path.exists(os.path.join(data, "workbench-settings.json")):
+            json.dump({"focusHotkey": "", "repoFolders": [], "shell": "cmd"}, open(os.path.join(data, "workbench-settings.json"), "w"))
+        env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
+                   COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1", COPILOT_GH=os.path.join(programs, "gh.exe"),
+                   COPILOT_CLAUDE=os.path.join(programs, "claude.exe"), COPILOT_CODEX=os.path.join(programs, "codex.exe"), FAKE_GH_STATE=gh_state, FAKE_GH_LOG=gh_log,
+                   FAKE_CLI_SCENARIO=cli_scenario, FAKE_CLI_LOG=cli_log, COPILOT_SHARED_POLL_MS="3600000")
+        block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
+        for name in ("state.json", "commands.txt"):
+            if os.path.exists(os.path.join(auto, name)):
+                os.remove(os.path.join(auto, name))
+        si = STARTUPINFOW()
+        si.cb = ctypes.sizeof(si)
+        si.lpDesktop = DESKTOP
+        if not kernel32.CreateProcessW(app, None, None, None, False, 0x400 | 0x08000000, block, work, ctypes.byref(si), ctypes.byref(pi)):
+            sys.exit(f"cannot start the app: {ctypes.get_last_error()}")
+        s = wait(lambda s: s.get("overlayRect"), 30)
+        check("the app runs on the hidden desktop", bool(s.get("overlayRect")), s)
+        return s
+
+    def cmd(*commands):
+        with open(os.path.join(auto, "commands.txt"), "a", encoding="utf8") as f:
+            f.write("".join(line + "\n" for line in commands))
+
+    def state():
+        for _ in range(40):
+            try:
+                return json.load(open(os.path.join(auto, "state.json"), encoding="utf8"))
+            except Exception:
+                time.sleep(0.05)
+        return {}
+
+    def wait(pred, timeout=15):
+        end = time.time() + timeout
+        while time.time() < end:
+            s = state()
+            try:
+                if pred(s):
+                    return s
+            except Exception:
+                pass
+            time.sleep(0.05)
+        return state()
+
+    def expect(name, pred, timeout=15, detail=None):
+        """Waits for a state and reports whether it came."""
+        s = wait(pred, timeout)
+        try:
+            good = bool(pred(s))
+        except Exception as error:
+            good = False
+            detail = detail or (lambda _: repr(error))
+        check(name, good, detail(s) if detail else (notice(s), s.get("code")))
+        return s
+
+    def notice(s):
+        return (s.get("notice") or {}).get("text", "")
+
+    def ticket(s, n):
+        return next(t for t in s["tickets"] if t["number"] == n)
+
+    def status(s, n):
+        return ticket(s, n)["status"]
+
+    def setup(s):
+        return s["code"]["setup"] or {}
+
+    def tabs(s):
+        return s["code"]["tabs"]
+
+    def session_of(s, n):
+        return next((x for x in s["code"]["sessions"] if x["ticket"] == n and not x["closed"]), None)
+
+    def settled(s):
+        return all(not t["starting"] for t in tabs(s)) and all(not w["loading"] for w in s["code"]["work"].values())
+
+    def commands_done():
+        """Two states written after the last command."""
+        path = os.path.join(auto, "state.json")
+        for _ in range(2):
+            before, end = os.stat(path).st_mtime_ns, time.time() + 5
+            while os.stat(path).st_mtime_ns == before and time.time() < end:
+                time.sleep(0.02)
+
+    try:
+        # ================= a workspace, a project with two repositories, the tickets
+        start()
+        cmd("add-workspace org acme alice")
+        wait(lambda s: any(w["name"] == "acme" for w in s["workspaces"]))
+        cmd("page projects", "add-project Platform")
+        wait(lambda s: s["projects"])
+        cmd("board-repository " + BOARD, "add-folder " + code, "find-repositories")
+        wait(lambda s: s.get("found"))
+        cmd("add-found")
+        s = expect("the two repositories are in the project", lambda s: {r["name"] for r in s["projects"][0]["repositories"]} == {"api", "web"} and all(r["ready"] for r in s["projects"][0]["repositories"]))
+        check("no terminal: Quit does not ask", s["code"]["tabs"] == [] and s["code"]["quit"] is None)
+        cmd("quit")
+        check("... it ends at once, as before", kernel32.WaitForSingleObject(pi.hProcess, 10000) == 0)
+
+        projects = json.load(open(os.path.join(data, "projects.json"), encoding="utf8"))
+        project = (projects["projects"] if isinstance(projects, dict) else projects)[0]
+        repositories = [{"repositoryId": r["id"], "purpose": "change"} for r in project["repositories"]]
+        for n, title, approved in [(1, "Fix the date filter", False), (2, "Add an export", True), (3, "Speed up search", True), (4, "Taken by bob", True)]:
+            json.dump({"id": uuid(n), "number": n, "title": title, "description": "Text", "acceptance": ["Works"], "questions": [], "excerpt": f"EXCERPT-{n}", "status": "todo", "workspace": project["workspace"],
+                       "projectId": project["id"], "repositories": repositories, "meetingId": MEETING, "meetingTitle": "Weekly", "createdAt": 1764234000000, "updatedAt": 1764234000000, "revision": 1,
+                       "approval": {"at": 1, "revision": 1} if approved else None}, open(os.path.join(data, "tickets", uuid(n) + ".json"), "w"))
+
+        # ================= the plan
+        start()
+        cmd("code-choose 1")
+        s = expect("a ticket that is not approved shows that problem with its fix", lambda s: s["page"] == "Code" and setup(s).get("phase") == "Failed" and [p["fix"] for p in setup(s)["problems"]] == ["approve"])
+        cmd("code-approve-open 1")
+        s = expect("approving it opens the plan of both repositories", lambda s: setup(s).get("phase") == "Ready" and setup(s)["canStart"] and {t["name"] for t in setup(s)["trees"]} == {"api", "web"})
+        folder = setup(s)["folder"]
+        check("nothing is made yet", not os.path.exists(folder) and s["code"]["sessions"] == [] and status(s, 1) == "TODO" and git(os.path.join(code, "api"), "branch", "--list") == "* main", folder)
+        check("the fakes are the only programs it knows", [c["path"] for c in s["code"]["clis"]] == [os.path.join(programs, n + ".exe") for n in ("claude", "codex")] and setup(s)["cli"] == "claude" and setup(s)["shell"] == "cmd", (s["code"]["clis"], setup(s)))
+
+        # ================= a cancel in the middle
+        hook, mark = os.path.join(code, "api", ".git", "hooks", "post-checkout"), os.path.join(work, "middle")
+        open(hook, "w", newline="\n").write(f"#!/bin/sh\necho x > '{mark.replace(chr(92), '/')}'\nsleep 2\n")
+        cmd("code-start")
+        end = time.time() + 20
+        while not os.path.exists(mark) and time.time() < end:
+            time.sleep(0.02)
+        cmd("code-cancel")
+        s = expect("a cancel in the first repository stops before the second one", lambda s: setup(s).get("phase") == "Failed" and setup(s)["error"] == "The start was cancelled." and setup(s)["left"] == [])
+        check("... and leaves no folder, no session, no terminal and the ticket in TODO", not os.path.exists(folder) and s["code"]["sessions"] == [] and tabs(s) == [] and status(s, 1) == "TODO" and cli_starts() == [], s["code"])
+        os.remove(hook)
+
+        # ================= the start
+        cmd("code-recheck")
+        wait(lambda s: setup(s).get("phase") == "Ready")
+        cmd("code-excerpt on", "code-start", "code-start", "code-start plan")
+        s = expect("the session opens and its ticket moves to IN PROGRESS", lambda s: session_of(s, 1) and status(s, 1) == "IN PROGRESS" and len(tabs(s)) == 1 and not tabs(s)[0]["starting"], 40)
+        session = session_of(s, 1)
+        check("three starts at once made one session and one terminal", len(s["code"]["sessions"]) == 1 and len(tabs(s)) == 1, s["code"]["sessions"])
+        check("both worktrees are there, and TICKET.md with the excerpt the person ticked", all(os.path.exists(os.path.join(t["path"], ".git")) for t in session["trees"]) and len(session["trees"]) == 2 and "EXCERPT-1" in open(os.path.join(session["folder"], "TICKET.md"), encoding="utf8").read())
+        end = time.time() + 20
+        while not cli_starts() and time.time() < end:
+            time.sleep(0.05)
+        first = (cli_starts() or [{}])[0]
+        check("Claude Code (the fake) runs in the session folder, in a terminal", os.path.normcase(first.get("cwd", "")) == os.path.normcase(session["folder"]) and first.get("cli") == "claude" and first.get("stdin_terminal") and not first.get("refused"), first)
+        check("... with its questions on and no text of the ticket in its line", "default" in first.get("args", []) and not any("date filter" in a for a in first.get("args", [])), first.get("args"))
+        check("... and no key of the app in its environment", not any(n.upper().startswith(("COPILOT_", "AGENT_", "STT_")) for n in first.get("env", [])), first.get("env"))
+        s = expect("the CLI is remembered as the author", lambda s: session_of(s, 1)["authorCli"] == "Claude Code")
+        cmd("terminal-cursor 1 on")
+        expect("with the cursor in its grid the terminal has the keys", lambda s: s["code"]["cursor"] is True)
+        cmd("page board")
+        expect("... not on another page", lambda s: s["page"] == "Board" and s["code"]["cursor"] is False)
+        cmd("page code")
+        expect("... and again on this one", lambda s: s["page"] == "Code" and s["code"]["cursor"] is True)
+
+        # ================= the work
+        cmd("terminal-text 1 y")
+        s = expect("the end of the CLI reads the work: one commit in each repository", lambda s: not tabs(s)[0]["program"] and [t["ahead"] for t in s["code"]["work"]["1"]["trees"]] == [1, 1], 40)
+        check("... with the files and their lines", all(t["files"] == [["login.txt", 1, 0]] and t["open"] == [] for t in s["code"]["work"]["1"]["trees"]), s["code"]["work"])
+        check("the shell runs on after its CLI", tabs(s)[0]["running"], tabs(s))
+        open(os.path.join(session["trees"][0]["path"], "open.txt"), "w").write("x\n")
+        cmd("code-refresh 1", "code-no-change 1 web")
+        expect("Refresh shows a file that is not committed, and the switch is kept", lambda s: any(t["open"] == ["open.txt"] for t in s["code"]["work"]["1"]["trees"]) and [t["noChange"] for t in session_of(s, 1)["trees"] if t["name"] == "web"] == [True])
+        os.remove(os.path.join(session["trees"][0]["path"], "open.txt"))
+        cmd("code-no-change 1 web off")
+
+        # ================= more terminals, and a flood
+        cmd("code-open-shell 1")
+        s = expect("a new terminal is a shell in the same session", lambda s: len(tabs(s)) == 2 and not tabs(s)[1]["starting"] and tabs(s)[1]["kind"] == "Shell" and s["code"]["active"] == 2 and not tabs(s)[1]["program"])
+        cmd("terminal-text 2 echo here> here.txt")
+        end = time.time() + 15
+        while not os.path.exists(os.path.join(session["folder"], "here.txt")) and time.time() < end:
+            time.sleep(0.05)
+        check("... it works in the session folder", os.path.exists(os.path.join(session["folder"], "here.txt")))
+        cmd("code-next-tab")
+        expect("the next tab goes round", lambda s: s["code"]["active"] == 1)
+        cmd("code-cli codex", "code-open-cli 1 plan")
+        s = expect("Codex opens as a third terminal, and both are the authors", lambda s: len(tabs(s)) == 3 and not tabs(s)[2]["starting"] and session_of(s, 1)["authorCli"] == "Claude Code, Codex" and len(cli_starts()) == 2, 30)
+        check("... to plan it may only read", "read-only" in cli_starts()[1]["args"], cli_starts()[1]["args"])
+        # Waits until titles, reads and the look at the processes are done.
+        quiet = None
+        for _ in range(40):
+            before = state()["code"]["storeNotified"]
+            time.sleep(1.5)
+            quiet = state()["code"]
+            if quiet["storeNotified"] == before:
+                break
+        cmd("terminal-text 3 y")
+        s = wait(lambda s: tabs(s)[2]["generation"] > quiet["tabs"][2]["generation"] + 30, 30)
+        middle = s["code"]
+        time.sleep(3)
+        after = state()["code"]
+        check("a flood draws its terminal again and again", middle["tabs"][2]["generation"] > quiet["tabs"][2]["generation"] + 30 and after["outputs"] > quiet["outputs"] + 30, (quiet["outputs"], after["outputs"]))
+        check("... and not one notification of the store", after["storeNotified"] == quiet["storeNotified"], (quiet["storeNotified"], middle["storeNotified"], after["storeNotified"]))
+
+        # ================= closing a tab
+        cmd("code-close-tab 3")
+        s = expect("closing a tab with a program asks first", lambda s: s["code"]["closeTab"] == 3 and "is still running" in s["code"]["closeTabText"])
+        cmd("code-dismiss")
+        expect("Keep open keeps it", lambda s: s["code"]["closeTab"] is None and len(tabs(s)) == 3 and tabs(s)[2]["running"])
+        before = open_handles(descendants(pi.dwProcessId))
+        codex = open_handles([e["pid"] for e in cli_starts()[1:]])
+        cmd("code-close-tab 3", "code-close-tab 3 confirmed")
+        expect("closing it for sure takes it away", lambda s: len(tabs(s)) == 2)
+        check("... and its CLI ends", still_running(codex, 10) == [], codex)
+        check("the other terminals run on", len(still_running(before, 0.2)) >= 2 and all(t["running"] for t in tabs(state())))
+        cmd("code-close-tab 2")
+        s = expect("a shell without a program closes without a question", lambda s: len(tabs(s)) == 1 and s["code"]["closeTab"] is None)
+        wait(settled)
+
+        # ================= Meeting focus
+        cmd("code-open-cli 1", "code-open-shell 1")
+        s = expect("a CLI and a shell are open again", lambda s: len(tabs(s)) == 3 and all(not t["starting"] for t in tabs(s)) and tabs(s)[1]["program"] and len(cli_starts()) == 3, 30)
+        wait(settled)
+        cmd("focus")
+        s = expect("Meeting focus leaves the Code page", lambda s: s["focusActive"] and s["page"] != "Code" and s["code"]["cursor"] is False)
+        shells = len(tabs(s))
+        cmd("code-open-shell 1", "code-refresh 1", "code-start")
+        expect("nothing starts during it, and that is held", lambda s: len(tabs(s)) == shells and any("Code sessions wait until it ends" in m for m in s["heldMessages"]))
+        commands_done()
+        reads = state()["code"]["work"]["1"]["at"]
+        notified = state()["code"]["storeNotified"]
+        # The shell writes a lot, the CLI ends, then the shell ends as well.
+        cmd("terminal-text 3 for /l %i in (1,1,3000) do @echo line %i", "terminal-text 2 /exit")
+        wait(lambda s: not tabs(s)[1]["program"], 30)
+        cmd("terminal-text 3 exit")
+        s = expect("the programs go on and end", lambda s: not tabs(s)[2]["running"] and not tabs(s)[1]["program"], 60)
+        commands_done()
+        s = state()
+        check("... without a draw, a read or a message", s["code"]["storeNotified"] == notified and s["code"]["work"]["1"]["at"] == reads and "ended" not in notice(s), (notified, s["code"]["storeNotified"], notice(s)))
+        cmd("leave-focus")
+        s = expect("after it there is one message with all of it", lambda s: not s["focusActive"] and notice(s).startswith("While Meeting focus was on:") and "2 terminals ended." in notice(s) and s["heldMessages"] == [])
+        expect("... and the work is read", lambda s: s["code"]["work"]["1"]["at"] > reads and settled(s))
+        cmd("page code", "code-restart-tab 3")
+        expect("a shell that ended is started again in its tab", lambda s: len(tabs(s)) == 3 and tabs(s)[2]["running"] and not tabs(s)[2]["starting"] and tabs(s)[2]["exit"] is None)
+
+        # ================= shared tickets
+        for n in (2, 3, 4):
+            cmd(f"publish {n}")
+            wait(lambda s: s["shared"]["publish"] and s["shared"]["publish"]["check"] and not s["github"]["work"])
+            cmd("publish-confirm")
+            wait(lambda s: any(t["number"] == n for t in s["shared"]["tickets"]) and not s["github"]["work"], 30)
+        shared = {t["number"]: t for t in state()["shared"]["tickets"]}
+        check("tickets 2 to 4 are shared", sorted(shared) == [2, 3, 4], (notice(state()), shared))
+
+        def issue(n):
+            return next(i for i in read_gh()["repos"][BOARD]["issues"] if i["number"] == shared[n]["issue"])
+
+        # Another call runs while the session is made: the move waits for it.
+        cmd("code-choose 2")
+        expect("ticket 2 has a plan", lambda s: setup(s).get("ticket") == 2 and setup(s)["phase"] == "Ready", 30)
+        wait(settled)
+        for _ in range(3):
+            fault(method="GET", path=f"repos/{BOARD}/issues", phase="before", kind="slow")
+        count = len(lines(gh_log))
+        cmd("refresh-board")
+        wait(lambda s: s["github"]["work"])
+        cmd("code-start")
+        s = wait(lambda s: s["code"]["moves"].get("2") == "Waiting", 30)
+        check("the move of a shared ticket waits for the call that runs", s["code"]["moves"].get("2") == "Waiting" and session_of(s, 2) and s["github"]["work"] == "board" and "Wait for" not in notice(s), (s["code"]["moves"], s["github"]["work"], notice(s)))
+        s = expect("... and follows by itself, with its owner", lambda s: status(s, 2) == "IN PROGRESS" and s["code"]["moves"] == {} and next(t for t in s["shared"]["tickets"] if t["number"] == 2)["owner"] == "alice", 60)
+        check("GitHub got it once", issue(2)["assignees"] == ["alice"] and "copilot: in progress" in issue(2)["labels"] and len(patches(count)) == 1, (issue(2), len(patches(count))))
+
+        content = read_gh()
+        content["faults"] = []
+        write_gh(content)
+        fault(method="PATCH", path=f"repos/{BOARD}/issues/{shared[3]['issue']}", phase="before", kind="http500")
+        cmd("code-choose 3")
+        wait(lambda s: setup(s).get("ticket") == 3 and setup(s)["phase"] == "Ready", 30)
+        cmd("code-start")
+        s = expect("a move that fails leaves the session open and says so", lambda s: s["code"]["moves"].get("3", "").startswith("Failed") and session_of(s, 3) and status(s, 3) == "TODO" and notice(s).startswith("The code session of ticket 3 is open, but the ticket did not move."), 60)
+        check("... with its terminal", any(t["session"] == session_of(s, 3)["id"] for t in tabs(s)) and os.path.exists(session_of(s, 3)["folder"]), tabs(s))
+        check("... and GitHub has the old state", issue(3)["assignees"] == [] and "copilot: todo" in issue(3)["labels"], issue(3))
+        cmd("code-retry-move 3")
+        expect("trying again moves it", lambda s: status(s, 3) == "IN PROGRESS" and s["code"]["moves"] == {}, 30)
+
+        content = read_gh()
+        next(i for i in content["repos"][BOARD]["issues"] if i["number"] == shared[4]["issue"])["assignees"] = ["bob"]
+        write_gh(content)
+        cmd("code-choose 4")
+        wait(lambda s: setup(s).get("ticket") == 4 and setup(s)["phase"] == "Ready", 30)
+        cmd("code-start")
+        s = expect("a ticket that bob has is not taken from him, and the session stays", lambda s: "bob already has this ticket" in s["code"]["moves"].get("4", "") and session_of(s, 4) and s["shared"]["assignedTo"].get("4") == "bob", 60)
+        check("... GitHub still says bob", issue(4)["assignees"] == ["bob"], issue(4))
+
+        # ================= closing a session
+        wait(settled)
+        cmd("code-ask-close 1")
+        s = expect("closing shows what stays: the commits are not pushed", lambda s: s["code"]["close"] and not s["code"]["close"]["checking"] and all(t["check"]["state"] == "stays" and "not pushed" in t["check"]["reason"] for t in s["code"]["close"]["trees"]) and not s["code"]["close"]["canClose"])
+        cmd("code-close-session 1", "code-dismiss")
+        expect("... and nothing is removed", lambda s: session_of(s, 1) and s["code"]["close"] is None and all(os.path.exists(t["path"]) for t in session["trees"]) and any(t["session"] == session["id"] for t in tabs(s)))
+        for tree in session["trees"]:
+            git(tree["path"], "push", "-q", "origin", "HEAD")
+        os.remove(os.path.join(session["folder"], "here.txt"))
+        cmd("code-ask-close 1")
+        wait(lambda s: s["code"]["close"] and s["code"]["close"]["canClose"])
+        cmd("code-close-session 1")
+        s = expect("pushed work can go: the folders are removed and the terminals ended", lambda s: not session_of(s, 1) and not os.path.exists(session["folder"]) and not any(t["session"] == session["id"] for t in tabs(s)), 40)
+        check("... it says that the branches stay", notice(s) == "The code session of ticket 1 is closed. Its branches stay.", notice(s))
+        check("... and they do", all(t["branch"] in git(os.path.join(code, t["name"]), "branch", "--list") for t in session["trees"]))
+
+        # ================= quitting
+        s = wait(lambda s: settled(s) and sum(t["program"] for t in tabs(s)) == 3, 20)
+        count = sum(t["program"] for t in tabs(s))
+        cmd("quit")
+        s = expect("Quit asks when programs run", lambda s: s["code"]["quit"] == count and s["code"]["quitLines"][0] == f"{count} terminals are still running.")
+        cmd("quit", "quit")
+        commands_done()
+        s = state()
+        check("a second Quit neither ends the app nor asks twice", alive() and s["code"]["quit"] == count, s["code"]["quit"])
+        cmd("code-quit no")
+        s = expect("Keep open: everything runs on", lambda s: s["code"]["quit"] is None and sum(t["running"] for t in tabs(s)) == len(tabs(s)))
+        # With a meeting running the question is the only thing that changes.
+        def meeting(s):
+            return tuple(s[k] for k in ("status", "overlayVisible", "overlayShown", "overlayRect", "opacity", "listening", "session", "focusActive"))
+        cmd("capture")
+        s = expect("a meeting starts while programs run in terminals", lambda s: s["listening"] and s["focusActive"] and s["status"] == "Recording")
+        running = meeting(s)
+        cmd("quit")
+        s = expect("Quit during a meeting asks as well and says that the meeting ends", lambda s: s["code"]["quit"] == count and len(s["code"]["quitLines"]) == 3 and s["code"]["quitLines"][2].startswith("The meeting ends too."))
+        check("... the overlay and the listening are untouched", meeting(s) == running, (running, meeting(s)))
+        cmd("code-quit no")
+        s = expect("Keep open: the meeting goes on", lambda s: s["code"]["quit"] is None)
+        check("... as it was", meeting(s) == running, (running, meeting(s)))
+        cmd("end")
+        wait(lambda s: not s["session"] and not s["busy"] and not s["focusActive"], 20)
+        s = wait(settled)
+        check("after the meeting every terminal still runs", sum(t["running"] for t in tabs(s)) == len(tabs(s)) and sum(t["program"] for t in tabs(s)) == count, tabs(s))
+        family = descendants(pi.dwProcessId)
+        handles = open_handles(family)
+        check("the app has shells, consoles and CLIs", sum(n.lower() == "claude.exe" or n.lower() == "codex.exe" for n in family.values()) == count and any(n.lower() == "cmd.exe" for n in family.values()), family)
+        cmd("quit")
+        wait(lambda s: s["code"]["quit"])
+        cmd("code-quit yes")
+        check("Quit ends the app", kernel32.WaitForSingleObject(pi.hProcess, 10000) == 0)
+        left = still_running(handles, 5)
+        check("no process of the app stays", left == [], [(pid, family[pid]) for pid in left])
+
+        # ================= after a restart, and a Windows shutdown
+        s = start()
+        check("the sessions are there again, without terminals", {x["ticket"] for x in s["code"]["sessions"] if not x["closed"]} == {2, 3, 4} and tabs(s) == [], s["code"]["sessions"])
+        cmd("code-choose 2")
+        expect("a ticket with a session opens it instead of a plan", lambda s: s["code"]["ticket"] == 2 and s["code"]["setup"] is None and s["page"] == "Code")
+        cmd("code-open-cli 2")
+        expect("a terminal opens in it", lambda s: len(tabs(s)) == 1 and tabs(s)[0]["program"] and not tabs(s)[0]["starting"])
+        end, starts = time.time() + 20, len(cli_starts())
+        while not any(n.lower() in ("claude.exe", "codex.exe") for n in descendants(pi.dwProcessId).values()) and time.time() < end:
+            time.sleep(0.05)
+        family = descendants(pi.dwProcessId)
+        handles = open_handles(family)
+        found = []
+
+        @ENUM
+        def each(h, _):
+            pid, name = wt.DWORD(), ctypes.create_unicode_buffer(100)
+            user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            user32.GetClassNameW(h, name, 100)
+            if pid.value == pi.dwProcessId and name.value == "Zed::PlatformWindow":
+                found.append(h)
+            return True
+        user32.EnumDesktopWindows(desktop, each, 0)
+        answer = ctypes.c_size_t(0)
+        if found:
+            # What Windows sends when the person signs out. Only to the window of this app.
+            user32.SendMessageTimeoutW(found[0], 0x0011, 0, 0, 2, 5000, ctypes.byref(answer))
+            check("the app lets Windows shut down", answer.value == 1, answer.value)
+            user32.SendMessageTimeoutW(found[0], 0x0016, 1, 0, 2, 5000, ctypes.byref(answer))
+        check("a Windows shutdown ends the app without a question", bool(found) and kernel32.WaitForSingleObject(pi.hProcess, 10000) == 0 and state()["code"]["quit"] is None, (found, state()["code"]["quit"]))
+        left = still_running(handles, 5)
+        check("... and no process stays either", any(n.lower() in ("claude.exe", "codex.exe") for n in family.values()) and left == [], [(pid, family[pid]) for pid in left])
+        check("no CLI was started with a switched off question", not any(e.get("refused") for e in cli_starts()), cli_starts())
+    finally:
+        if pi.hProcess and alive():
+            kernel32.TerminateProcess(pi.hProcess, 0)
+        mock_proc.kill()
+        user32.CloseDesktop(desktop)
+    failed = results.count(False)
+    print(f"\n{results.count(True)} passed, {failed} failed")
+    sys.exit(1 if failed else 0)
+
+
+main()

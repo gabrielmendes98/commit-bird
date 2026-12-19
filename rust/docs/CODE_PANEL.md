@@ -178,3 +178,74 @@ On the PC of the tests (16 threads, Windows 10), with `cargo test -p copilot-ter
 - 200,000 lines, written one by one, take about 29 s in every shell. That is the time of the console. The terminal keeps the last 10,000, with no line missing among them.
 - A resize with a full scrollback shows after 18 to 22 ms.
 - `kill()` returns in less than 0.3 ms, and the end follows in less than 20 ms while a program writes without a pause. Ctrl+C leads back to the prompt in 21 to 33 ms.
+
+## The app side
+
+Status: state, actions and workers, in `crates/app/src/workbench/code.rs` and `code/terminals.rs`. The page that draws them is separate.
+
+Every step has three parts. `begin_*` looks at the state and gives a job or says why not. The job blocks on a worker of the workbench runtime. `finish_*` writes down what happened. So everything but the glue in `impl Store` is tested without a window.
+
+A worker never changes the session store of the app. It gets a clone, and afterwards the app loads the files again and publishes them. While a worker makes or closes the session of a ticket, the ticket is locked: every other change of its record is refused with a sentence.
+
+### What the page reads
+
+`state.workbench.code` is a `CodeState`. It is cloned for every frame, so it holds no live terminal.
+
+| Field | What it is |
+|---|---|
+| `ticket`, `current()` | The ticket on the page, and its open session if there is one |
+| `setup` | Only without a session: phase, checked plan with notes, problems each with a `fix`, `error`, folders that are `left`, the chosen shell and CLI, `include_excerpt`, how many folders are `made`, `cancelling`. `can_start()` switches the two start buttons |
+| `tabs`, `active` | All terminals of all sessions; `tabs_of(session)` are those of one. `program` says that something runs in the shell, `starting` that there is nothing to draw yet |
+| `work` | Per session the last read: branch, commits ahead, files with lines, files that are not committed, "No change needed here", an error per repository |
+| `close`, `close_tab`, `quit` | The open questions. Texts: `close_running_text`, `close_tab_text`, `quit_lines` |
+| `moves` | Tickets whose move to IN PROGRESS waits, runs or failed |
+| `clis`, `shells` | What is installed |
+
+### Drawing a terminal
+
+- `store.terminal(tab)` gives the live `copilot_term::Session`. The view takes its snapshot and sends it keys. It never goes through an action.
+- `store.on_terminal_output(tab, draw)` calls `draw` when there is something new, usually `view.update(cx, |_, cx| cx.notify())`. Keep what it returns in the view: dropping it ends the calls. `draw` must not change the store.
+- `store.terminal_cursor(tab, inside)` is for the grid to say when it gets and loses the keyboard.
+
+Output does not touch the state and does not notify the store. All terminals send into one channel that one task reads. A terminal has at most one output message waiting in it, so a flood cannot fill it. A view is called only while its tab is the one on the open page and Meeting focus is off. Titles are written twice a second at most. An event of a terminal that was closed or started again is dropped, because every start has a number.
+
+Whether a program runs in a shell is not an event. The app counts the processes of each terminal once a second on a worker, while there are terminals. A shell alone is one process, Git Bash is two. A CLI counts as running for its first 15 seconds even when it was not seen yet.
+
+### The move to IN PROGRESS
+
+The ticket moves only after its session is written down. A local ticket moves at once. A shared one goes through `WorkbenchAction::MoveTicket`, with its write and the check of the owner. When another GitHub call runs, the move waits (`TicketMove::Waiting`) and follows when that call is done. A ticket that someone else has is not taken from them.
+
+### Shortcuts
+
+The everyday Ctrl shortcuts of the app are registered system-wide while the overlay shows or a window of the app is in front. They are released while the cursor is in a terminal: the workspace is in front, the Code page is open, Meeting focus is off, and the grid of the open tab has the keyboard. This is worked out anew each time and never stored, so it cannot be left over from a tab that is gone. The overlay in front always has its shortcuts. The other shortcuts stay as they are.
+
+### Quitting
+
+`Action::Quit` asks when a program runs in a terminal: `code.quit` holds how many, and the workspace comes to the front. A second Quit does not ask twice and does not go through. Without a running program the app quits as before. On the way out the open meeting is saved first, then the terminals end. A Windows shutdown goes there directly, without the question.
+
+### When something fails in the middle
+
+| What | Then |
+|---|---|
+| The check is stopped or Meeting focus starts | `Failed` with the reason. After Meeting focus it runs again when the Code page is opened |
+| The ticket or project changed after the check | The start is refused and the plan is checked again |
+| A start is cancelled | The repository it is at is finished, then everything is taken away again. Nothing was started and the ticket did not move. The same plan can be started again |
+| The second repository fails | What was made is taken away when it is clean. `error` and the message name every folder that is still there, and `left` lists them. The ticket did not move. While a folder is left, the next start says that it exists already |
+| The session was made and the terminal does not open | The session stays and the ticket moves. The message says why, and "New terminal" tries again |
+| The CLI is not installed | The session opens with a shell, and a message says so |
+| The move fails | The session and its terminal stay. The message says that GitHub has the old state, or, when no answer came, that the move may have reached it. `RetryMove` tries again |
+| Meeting focus starts while a move waits | It does not follow by itself later. It is offered again with `RetryMove` |
+| Meeting focus starts while folders are made | They are finished and the session is written down. No terminal opens, and a shared ticket is offered to move after it |
+| A repository cannot be read | Its row has the error, the others are shown |
+| Closing cannot remove everything | The session stays open. The message names what stays, its folder and the reason |
+| The app ends while folders are made | Git ends with it. Nothing was written down, so the next start says that the folder exists already. Move it away or delete it |
+
+### Automated runs
+
+With `COPILOT_DATA_DIR` set, git has the data folder as its home (`gitconfig` in it is the only one), sessions are made in it, shells start without the files of the person, and only `COPILOT_CLAUDE` and `COPILOT_CODEX` count as CLIs. The commands start with `code-` (see `code_action` in `automation.rs`), and `terminal-text <n> <text>` types into a terminal. `state.json` has a `code` object with paths, names and states, never the content of a file or a terminal. `storeNotified` in it counts how often the store told the windows to draw.
+
+Tests: `workbench::code::tests` (real git in a temporary folder, terminals without a process), `controller::tests` and `shortcuts::tests` (the everyday shortcuts). `e2e/hidden_desktop_code.py` runs the whole flow on a hidden desktop with a fake GitHub and a fake CLI:
+
+```
+python e2e/hidden_desktop_code.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe <an empty folder>
+```

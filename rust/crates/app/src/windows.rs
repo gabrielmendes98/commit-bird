@@ -225,7 +225,7 @@ pub fn intercept_keys(cx: &mut App) {
         if in_overlay && key.key == "escape" && !key.modifiers.modified() {
             Store::dispatch(&store, Action::DismissOverlay, cx);
             cx.stop_propagation();
-        } else if (in_overlay || in_workspace) && crate::shortcuts::handle_local(&store, key, cx) {
+        } else if (in_overlay || in_workspace) && crate::shortcuts::handle_local(&store, key, in_workspace, cx) {
             cx.stop_propagation();
         }
     })

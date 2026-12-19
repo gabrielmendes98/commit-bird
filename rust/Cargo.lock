@@ -4571,6 +4571,7 @@ dependencies = [
  "copilot-ai",
  "copilot-core",
  "copilot-platform",
+ "copilot-term",
  "global-hotkey",
  "gpui-kit",
  "image",

@@ -92,6 +92,8 @@ pub(super) struct Answer {
     pub(super) changed: bool,
     /// The views that draw their terminal again.
     pub(super) views: Vec<OutputListener>,
+    /// The shell ended.
+    pub(super) ended: bool,
     /// A session whose work is read, because a program in it ended.
     pub(super) read: Option<String>,
     /// [`Terminals::write_titles`] has to be called in half a second.
@@ -219,6 +221,11 @@ impl<T: Terminal> Terminals<T> {
         Some(entry.terminal)
     }
 
+    /// The events of all terminals, for the one task that reads them.
+    pub(super) fn take_events(&mut self) -> Option<async_channel::Receiver<Heard>> {
+        self.receiver.take()
+    }
+
     /// Ends all of them, when the app quits.
     pub(super) fn end_all(&mut self) {
         for entry in self.live.values() {
@@ -289,6 +296,7 @@ impl<T: Terminal> Terminals<T> {
             Signal::Exited(ended) => {
                 (tab.running, tab.program, tab.starting, tab.exit) = (false, false, false, Some(ended));
                 let session = tab.session.clone();
+                answer.ended = true;
                 if focus {
                     self.quiet.ended.insert(id);
                     self.quiet.read.insert(session);
@@ -636,7 +644,7 @@ impl Store {
 
     /// The one task that reads the events of all terminals.
     fn read_events(&mut self, cx: &mut Context<Self>) {
-        let Some(events) = self.terminals.receiver.take() else { return };
+        let Some(events) = self.terminals.take_events() else { return };
         cx.spawn(async move |this, cx| {
             while let Ok(heard) = events.recv().await {
                 let Ok(views) = this.update(cx, |store, cx| store.terminal_event(heard, cx)) else { return };
@@ -662,6 +670,9 @@ impl Store {
                 });
             })
             .detach();
+        }
+        if answer.ended {
+            self.correct_quit(cx);
         }
         if let Some(session) = answer.read {
             let _ = self.read_work(&session, cx);
@@ -702,15 +713,19 @@ impl Store {
         for session in read {
             let _ = self.read_work(&session, cx);
         }
+        self.correct_quit(cx);
+        if changed {
+            self.code_changed(cx);
+        }
+    }
+
+    /// The question before quitting stays right, also during Meeting focus.
+    fn correct_quit(&mut self, cx: &mut Context<Self>) {
         let code = &mut self.state.workbench.code;
         let open = open_programs(code);
-        // The question before quitting stays right, also during Meeting focus.
         if code.quit.is_some_and(|asked| asked != open) {
             code.quit = Some(open);
             cx.notify();
-        }
-        if changed {
-            self.code_changed(cx);
         }
     }
 

@@ -104,6 +104,12 @@ fn ask_target(overlay_in_front: bool, workspace_in_front: bool, stealth: bool) -
     }
 }
 
+/// Whether the everyday Ctrl shortcuts belong to the app: the overlay shows or one of our windows
+/// is in front, and the cursor is not in a terminal. The overlay in front always has them.
+fn contextual_wanted(overlay_visible: bool, overlay_in_front: bool, workspace_in_front: bool, terminal_has_cursor: bool) -> bool {
+    overlay_in_front || ((overlay_visible || workspace_in_front) && !(workspace_in_front && terminal_has_cursor))
+}
+
 #[derive(Clone, Debug)]
 pub enum StoreEvent {
     ChatDone { question: String, ok: bool },
@@ -278,15 +284,25 @@ impl Store {
         if self.state.overlay_visible != visible {
             self.state.overlay_visible = visible;
             cx.emit(StoreEvent::OverlayVisibility(visible));
-            self.sync_contextual_hotkeys(visible);
+            self.sync_contextual_hotkeys(visible && !self.typing_in_terminal());
         }
     }
 
     /// Called from the poll loop: everyday Ctrl shortcuts are live while the overlay is
-    /// visible or one of our windows is in front (`attachLocalShortcuts` equivalent).
-    pub fn update_contextual_hotkeys(&mut self, our_window_in_front: bool) {
-        let want = self.state.overlay_visible || our_window_in_front;
-        self.sync_contextual_hotkeys(want);
+    /// visible or one of our windows is in front (`attachLocalShortcuts` equivalent), except
+    /// while the cursor is in a terminal.
+    pub fn update_contextual_hotkeys(&mut self, overlay_in_front: bool, workspace_in_front: bool) {
+        self.workspace_in_front = workspace_in_front;
+        self.sync_contextual_hotkeys(self.wants_contextual(overlay_in_front));
+    }
+
+    fn wants_contextual(&self, overlay_in_front: bool) -> bool {
+        contextual_wanted(self.state.overlay_visible, overlay_in_front, self.workspace_in_front, self.terminal_has_cursor())
+    }
+
+    /// The keys of the person go to a terminal of the Code page now.
+    fn typing_in_terminal(&self) -> bool {
+        self.workspace_in_front && self.terminal_has_cursor()
     }
 
     fn listening_hint(&self) -> String {
@@ -314,6 +330,9 @@ impl Store {
                 }
                 if page == Page::Projects {
                     self.check_repositories(cx);
+                }
+                if page == Page::Code {
+                    self.code_opened(cx);
                 }
                 cx.emit(StoreEvent::OpenPage(page));
             }
@@ -343,7 +362,7 @@ impl Store {
                 self.state.overlay_opacity = self.default_opacity();
                 cx.emit(StoreEvent::ResetOverlay);
             }
-            Action::Quit => cx.emit(StoreEvent::Quit),
+            Action::Quit => self.ask_quit(cx),
             Action::CheckPermissions => {
                 use copilot_platform::permissions::{microphone_status, PermissionStatus};
                 let status = microphone_status();
@@ -807,6 +826,13 @@ impl Store {
             }
         })
         .detach();
+    }
+
+    /// The last step of the app, also when Windows shuts down: the open meeting first, then the
+    /// terminals with everything that runs in them.
+    pub fn end_on_quit(&mut self) {
+        self.save_on_quit();
+        self.end_terminals();
     }
 
     /// `before-quit`: keep a transcript that was never archived.
@@ -1299,7 +1325,7 @@ impl Store {
     }
 
     fn register_main_hotkeys_from(&mut self, env: &Env) -> Result<(), String> {
-        let overlay_visible = self.state.overlay_visible;
+        let overlay_visible = self.state.overlay_visible && !self.typing_in_terminal();
         let s = self.svc();
         let Some(hotkeys) = s.hotkeys.as_mut() else { return Ok(()) };
         hotkeys.unregister_all();
@@ -1641,7 +1667,100 @@ pub type SharedEnv = Arc<Env>;
 
 #[cfg(test)]
 mod tests {
-    use super::{ask_target, slice_from, utf16_prefix, utf16_suffix, AskTarget};
+    use super::{ask_target, contextual_wanted, slice_from, utf16_prefix, utf16_suffix, AskTarget, Page, Store};
+
+    /// A store whose Code page shows one terminal with the cursor in it, in the window in front.
+    fn typing() -> Store {
+        use crate::workbench::code::{Tab, TabKind};
+        let mut store = Store::new(crate::shots::base_state());
+        store.state.page = Page::Code;
+        store.state.overlay_visible = true;
+        store.workspace_in_front = true;
+        let code = &mut store.state.workbench.code;
+        code.tabs = vec![Tab { id: "a".into(), session: "s".into(), name: "Terminal".into(), title: "Terminal".into(), kind: TabKind::Shell, starting: false, running: true, program: false, exit: None, started_at: 1, bell: false }];
+        code.active = Some("a".into());
+        store.terminal_cursor("a", true);
+        store
+    }
+
+    #[test]
+    fn the_everyday_shortcuts_come_back_when_the_cursor_leaves_the_terminal_in_any_way() {
+        let ways: [(&str, fn(&mut Store)); 7] = [
+            ("the cursor leaves", |s| s.terminal_cursor("a", false)),
+            ("Meeting focus starts", |s| s.state.workbench.focus = true),
+            ("listening starts", |s| s.state.listening = true),
+            ("the tab closes", |s| s.state.workbench.code.tabs.clear()),
+            ("another page opens", |s| s.state.page = Page::Board),
+            ("another tab is chosen", |s| s.state.workbench.code.active = None),
+            ("another app is in front", |s| s.workspace_in_front = false),
+        ];
+        for (way, leave) in ways {
+            let mut store = typing();
+            assert!(store.typing_in_terminal() && !store.wants_contextual(false), "released before: {way}");
+            assert!(store.wants_contextual(true), "the overlay in front always has them");
+            leave(&mut store);
+            assert!(store.wants_contextual(false) && !store.typing_in_terminal(), "{way}");
+        }
+    }
+
+    /// Services in a folder, without the environment or the settings of this PC.
+    fn services(dir: std::path::PathBuf) -> crate::services::Services {
+        use copilot_core as core;
+        crate::services::Services {
+            runtime: tokio::runtime::Builder::new_current_thread().build().unwrap(),
+            env: Default::default(),
+            history: core::history::MeetingHistory::new(dir.join("meetings")),
+            context: core::context::ContextLibrary::new(dir.clone()),
+            settings: core::settings::SettingsStore::new(dir.clone(), std::sync::Arc::new(core::MemorySecretStore::default())),
+            modes: core::modes::MeetingModes::new(dir.join("meeting-modes.json")),
+            data_dir: dir,
+            hotkeys: None,
+            contextual: Vec::new(),
+            contextual_registered: false,
+            provider: None,
+            capture: None,
+            live: None,
+            chat_cancel: None,
+            startup_error: String::new(),
+            paused_transcript: String::new(),
+            context_starts_at: 0,
+            session_started_ms: Some(1),
+            stealth_registered: false,
+        }
+    }
+
+    #[test]
+    fn quitting_saves_the_open_meeting_with_terminals_open() {
+        let dir = std::env::temp_dir().join(format!("copilot-quit-test-{}", copilot_core::workbench::new_id()));
+        let mut store = typing();
+        store.services = Some(services(dir.clone()));
+        store.state.session_started_at = Some(std::time::Instant::now());
+        store.state.listening = true;
+        store.state.transcript = "We ship on Friday.".into();
+        store.end_on_quit();
+        let saved = store.services.as_ref().unwrap().history.list("").unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(store.services.as_ref().unwrap().history.get(&saved[0].id).unwrap().transcript, "We ship on Friday.");
+        // A second call, as when Windows ends the app while it quits, saves nothing twice.
+        store.end_on_quit();
+        assert_eq!(store.services.as_ref().unwrap().history.list("").unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_terminal_with_the_cursor_releases_the_everyday_shortcuts() {
+        for overlay_visible in [false, true] {
+            for overlay_in_front in [false, true] {
+                for workspace_in_front in [false, true] {
+                    let want = |cursor| contextual_wanted(overlay_visible, overlay_in_front, workspace_in_front, cursor);
+                    // Without a terminal it is what it was before there were any.
+                    assert_eq!(want(false), overlay_visible || overlay_in_front || workspace_in_front);
+                    // With the cursor in one, only the workspace in front gives them away.
+                    assert_eq!(want(true), overlay_in_front || (overlay_visible && !workspace_in_front));
+                }
+            }
+        }
+    }
 
     #[test]
     fn text_cuts_count_utf16_units_on_char_boundaries() {

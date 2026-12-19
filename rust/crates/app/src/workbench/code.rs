@@ -428,10 +428,6 @@ impl CodeState {
             self.shells.clone_from(&programs.shells);
         }
     }
-
-    fn programs(&self) -> Programs {
-        Programs { clis: self.clis.clone(), shells: self.shells.clone() }
-    }
 }
 
 // ---------- choices and texts ----------
@@ -477,12 +473,23 @@ pub fn running_text(count: usize) -> String {
 pub fn quit_lines(count: usize, meeting: bool) -> Vec<String> {
     let mut lines = vec![running_text(count)];
     if count > 0 {
-        lines.push("Quitting ends what runs in them. The folders and the commits stay.".into());
+        lines.push("Quitting ends what runs in them, also windows that were opened from them. The folders and the commits stay.".into());
     }
     if meeting {
         lines.push("The meeting ends too. What was said so far is saved.".into());
     }
     lines
+}
+
+/// The question before a tab with a running program is closed.
+pub fn close_tab_text(tab: &Tab) -> String {
+    format!("{} is still running. Closing the terminal ends it, also windows that were opened from it. The files stay.", tab.title)
+}
+
+/// What the question before a session is closed says about its terminals; `None` when no program
+/// runs in them.
+pub fn close_running_text(question: &CloseQuestion) -> Option<String> {
+    (question.running > 0).then(|| format!("{} Closing the session ends what runs in them, also windows that were opened from them.", running_text(question.running)))
 }
 
 /// The problems of a ticket, each with its fix.
@@ -1224,7 +1231,11 @@ impl Store {
                 | CodeAction::RetryMove(_)
         );
         if waits && self.state.focus_active() {
-            return self.workbench_message(Message::info(FOCUS_WAITS), cx);
+            // Held once: more of the same would push out of the summary what happened.
+            if !self.state.workbench.held.iter().any(|m| m.text == FOCUS_WAITS) {
+                self.workbench_message(Message::info(FOCUS_WAITS), cx);
+            }
+            return;
         }
         let result = match action {
             CodeAction::Choose(ticket) => self.choose_ticket(&ticket, cx),
