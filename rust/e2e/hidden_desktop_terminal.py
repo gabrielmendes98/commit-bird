@@ -433,25 +433,19 @@ def main():
         still, _ = count(3)
         check("ten seconds after the last key nothing is drawn any more", still["terminal"] == 0 and still["workspace"] == 0, still)
 
-        # ---- a program that has printed nothing yet
+        # ---- a program that has printed nothing yet: a shell with a blank prompt
         check("a terminal that printed something does not say that it starts", not grid()["waits"])
-        open(os.path.join(work, "silent.py"), "w").write("""import os, sys, time
-os.system("")
-sys.stdin.readline()
-sys.stdout.write("\\x1b[2J\\x1b[3J\\x1b[H")
-sys.stdout.flush()
-time.sleep(600)
-""")
-        opened([{"shell": "cmd", "cwd": work, "run": [f'"{sys.executable}" silent.py']}], "silent.json", prints=False)
+        opened([{"shell": "git-bash", "cwd": work, "env": {"PS1": " "}}], "silent.json", prints=False)
         x, y, w, hh = state()["probes"]["trialGrid0"]
         fits = (int((w - 16) / 8), int((hh - 16) / 18))
         see("one that printed nothing yet says that it starts, and has the size of the slot", lambda g: g["waits"] and not any(r.strip() for r in g["rows"]) and (g["columns"], len(g["rows"])) == fits)
         click(w / 2 + x, hh / 2 + y)
         see("a press on the words gives the terminal the keyboard", lambda g: g["awake"] and g["waits"])
         type_text("abc")
-        see("the first letters end the words, and no key was lost", lambda g: not g["waits"] and g["rows"][0].rstrip() == "abc")
-        key(0x0D)
-        see("a program that clears its screen later does not bring them back", lambda g: not any(r.strip() for r in g["rows"]) and not g["waits"])
+        see("the first letters end the words, and no key was lost", lambda g: not g["waits"] and g["rows"][0].strip() == "abc")
+        key(0x55, CTRL)
+        key(0x4C, CTRL)
+        see("a screen that is empty again later does not bring them back", lambda g: not any(r.strip() for r in g["rows"]) and not g["waits"])
 
     def now():
         t = wt.FILETIME()

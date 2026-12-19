@@ -550,7 +550,7 @@ fn has_text(shot: &Snapshot) -> bool {
 
 /// The line in the middle of a terminal that has printed nothing yet.
 pub(super) fn waiting(name: &str) -> Div {
-    div().size_full().flex().items_center().justify_center().child(kit::help(format!("Starting {name}")))
+    div().relative().size_full().flex().items_center().justify_center().child(kit::help(format!("Starting {name}"))).child(crate::ui::probe::probe("terminalWaits"))
 }
 
 /// While the button is down the pointer counts everywhere, also outside the terminal.
