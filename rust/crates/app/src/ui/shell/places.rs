@@ -75,10 +75,10 @@ pub(super) fn code_sessions(_: &AppState) -> Vec<CodeSession> {
     Vec::new()
 }
 
-/// How many pull requests of the active workspace wait for a look. `None` while there is no page
-/// for them, and then there is no row either.
-pub(super) fn pull_requests(_: &AppState) -> Option<usize> {
-    None
+/// How many pull requests of the active workspace wait for a look: open ones whose checks failed
+/// or where a person asked for changes.
+pub(super) fn pull_requests(state: &AppState) -> Option<usize> {
+    Some(crate::ui::pulls::waiting(&state.workbench.pulls))
 }
 
 fn send(store: &Entity<Store>, action: WorkbenchAction, cx: &mut App) {

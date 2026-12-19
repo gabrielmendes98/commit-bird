@@ -268,7 +268,7 @@ impl WorkspaceView {
             Page::Projects => projects::projects(self, state, cx),
             // Builders of these pages put their own frame here.
             Page::Code => Frame::new(header, code::trial::body(window, cx).unwrap_or_else(div)),
-            Page::Pulls => Frame::new(header, div()),
+            Page::Pulls => crate::ui::pulls::page(self, state, window, cx),
         }
     }
 }
@@ -293,6 +293,7 @@ impl Render for WorkspaceView {
         self.shell.follow(state.page);
         self.follow_reveal(state.page, window, cx);
         shell::add_workspace_dialog(self, &state, window, cx);
+        crate::ui::pulls::begin_frame(self, &state, window, cx);
         let frame = self.frame(&state, window, cx);
         shell::window(self, &state, frame, window, cx)
             .track_focus(&self.focus)
