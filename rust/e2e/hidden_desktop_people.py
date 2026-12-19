@@ -68,6 +68,8 @@ CTRL, SHIFT, ALT = 0x11, 0x10, 0x12
 CTRL_ALT_SHIFT = 0x1 | 0x2 | 0x4
 # The id `global_hotkey` registers for Ctrl+Alt+Shift+F13: modifiers << 16 | key (keyboard-types `Code::F13`).
 TOGGLE_ID = (0x1 | 0x8 | 0x200) << 16 | 172
+# The same for Ctrl+Shift+F13.
+FOCUS_ID = (0x8 | 0x200) << 16 | 172
 results = []
 
 
@@ -936,9 +938,9 @@ def main():
         def recording():
             return state()["recordingShortcut"], state()["shortcutsOff"]
 
-        def free():
+        def free(held=CTRL_ALT_SHIFT):
             """Whether Windows would give the shortcut to somebody else: the app does not hold it."""
-            got = user32.RegisterHotKey(None, 1, CTRL_ALT_SHIFT, F13)
+            got = user32.RegisterHotKey(None, 1, held, F13)
             if got:
                 user32.UnregisterHotKey(None, 1)
             return bool(got)
@@ -1029,14 +1031,14 @@ def main():
         wait(lambda s: s["page"] == "Settings" and "settings:shortcuts" in s["probes"])
         click_fixed("settings:shortcuts")
         click("shortcut:" + CHAT)
-        chord(K, ALT, SHIFT)
+        chord(F13, ALT, SHIFT)
         click_fixed("saveSettings")
         saved = lambda: json.load(open(os.path.join(data, "settings.json"), encoding="utf8"))
         wait(lambda s: saved().get(CHAT))
-        check("Save stores the new keys, and the others as they were", saved()[CHAT] == "Alt+Shift+K" and saved()["STEALTH_HOTKEY"] == "Ctrl+Alt+Shift+F17" and saved()[TOGGLE] == "Ctrl+Alt+Shift+F13" and saved()[REGION] == "", {k: v for k, v in saved().items() if "HOTKEY" in k and v})
+        check("Save stores the new keys, and the others as they were", saved()[CHAT] == "Alt+Shift+F13" and saved()["STEALTH_HOTKEY"] == "Ctrl+Alt+Shift+F17" and saved()[TOGGLE] == "Ctrl+Alt+Shift+F13" and saved()[REGION] == "", {k: v for k, v in saved().items() if "HOTKEY" in k and v})
         works("... and the shortcuts work after it")
         click("shortcut:" + CHAT + "Reset")
-        check("the small button brings the default back, without recording", form(CHAT)["keys"] not in ("", "Alt+Shift+K") and recording() == (None, False) and "shortcut:" + CHAT + "Reset" not in probes(), (form(CHAT), recording()))
+        check("the small button brings the default back, without recording", form(CHAT)["keys"] not in ("", "Alt+Shift+F13") and recording() == (None, False) and "shortcut:" + CHAT + "Reset" not in probes(), (form(CHAT), recording()))
         # ---- the one of Meeting focus, with the same part
         click_fixed("resetSettings")
         click_fixed("settings:meeting")
@@ -1046,6 +1048,25 @@ def main():
         check("... and shown", form("FOCUS_HOTKEY")["keys"] == "Ctrl+Alt+Shift+M", form("FOCUS_HOTKEY"))
         click_fixed("resetSettings")
         check("Reset puts back what is saved", form("FOCUS_HOTKEY")["keys"] == "" and "saveSettings" not in probes(), form("FOCUS_HOTKEY"))
+        before = workbench_file()
+        click("shortcut:FOCUS_HOTKEY")
+        chord(F13, CTRL, SHIFT)
+        click_fixed("saveSettings")
+        s = wait(lambda s: s["focusRegistered"] and "saveSettings" not in s["probes"])
+        check("Save stores it with the settings of the board, and nothing else there", workbench_file() == {**before, "focusHotkey": "Ctrl+Shift+F13"} and s["focusRegistered"], (workbench_file(), notice(s)))
+        user32.PostMessageW(hotkey_window(), 0x0312, FOCUS_ID, 0)
+        on = wait(lambda s: s["focusActive"], 4)["focusActive"]
+        user32.PostMessageW(hotkey_window(), 0x0312, FOCUS_ID, 0)
+        check("... and it switches Meeting focus on and off", on and not free(0x2 | 0x4) and not wait(lambda s: not s["focusActive"], 4)["focusActive"], on)
+        click("shortcut:FOCUS_HOTKEY")
+        check("while it is recorded Windows has it back like the others", recording() == ("FOCUS_HOTKEY", True) and free(0x2 | 0x4) and free(), recording())
+        user32.PostMessageW(hotkey_window(), 0x0312, FOCUS_ID, 0)
+        check("... and does nothing", not wait(lambda s: s["focusActive"], 1)["focusActive"], recording())
+        key(BACKSPACE)
+        click_fixed("saveSettings")
+        s = wait(lambda s: not s["focusRegistered"] and "saveSettings" not in s["probes"])
+        check("Backspace and Save switch it off again", workbench_file() == before and not s["focusRegistered"], (workbench_file(), notice(s)))
+        works("... and the other shortcuts still work")
         click_fixed("settingsClose")
         s = wait(lambda s: s["page"] != "Settings")
         ok_if("the round button leaves Settings", lambda s: s["page"] != "Settings", s)

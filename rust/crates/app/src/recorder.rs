@@ -235,6 +235,29 @@ mod tests {
         AppState { page: Page::Settings, ..shots::base_state() }
     }
 
+    #[test]
+    fn whatever_is_taken_can_be_saved_for_every_action() {
+        // The names GPUI gives to the keys of Windows.
+        let named = ["space", "backspace", "enter", "tab", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "insert", "delete", "escape", "back", "forward", "menu"];
+        let signs = "`-=[]\\;',./~!@#$%^&*()_+{}|:\"<>?";
+        let keys = named.iter().map(|key| key.to_string()).chain((1..=24).map(|n| format!("f{n}"))).chain(('a'..='z').chain('0'..='9').chain(signs.chars()).map(String::from));
+        let none: copilot_core::Env = SHORTCUT_KEYS.iter().map(|key| (key.to_string(), String::new())).collect();
+        let mut count = 0;
+        for key in keys {
+            for held in ["c", "a", "w", "cs", "as", "ws", "ca", "cas"] {
+                let Press::Taken(value) = press(&stroke(held, &key)) else {
+                    assert!(["back", "forward", "menu"].contains(&key.as_str()), "{held} {key} is not taken");
+                    continue;
+                };
+                count += 1;
+                let board = copilot_core::workbench::WorkbenchSettings { focus_hotkey: value.clone(), ..Default::default() };
+                assert_eq!(board.validate(&none).map(|s| s.focus_hotkey), Ok(value.clone()), "{held} {key}");
+                assert!(parse_accelerator(&value).is_ok(), "{value}");
+            }
+        }
+        assert!(count > 700, "{count}");
+    }
+
     fn recorder(key: &'static str) -> Recorder {
         Recorder { key: Some(key), off: Some(Vec::new()), held: None, focus: false }
     }
