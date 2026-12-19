@@ -460,6 +460,8 @@ pub struct WorkbenchServices {
     /// clone (`create_session`, `close_session`), and this one is loaded again after it.
     sessions: SessionStore,
     reviews: ReviewStore,
+    /// The running checks, starts and reads of the Code page.
+    code: code::CodeWork,
     projects: ProjectStore,
     workspaces: WorkspaceStore,
     meeting_workspaces: MeetingWorkspaces,
@@ -540,7 +542,7 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(format!("The reviews could not be read. {e}")),
         }
-        Self { runtime: Some(runtime), dir, tickets, ignored, sessions, reviews, projects, workspaces, meeting_workspaces, settings, gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
+        Self { runtime: Some(runtime), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), projects, workspaces, meeting_workspaces, settings, gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
     }
 
     fn runtime(&self) -> &tokio::runtime::Runtime {
@@ -572,6 +574,7 @@ impl WorkbenchServices {
         }
         state.active_workspace = active;
         people::prune(state);
+        code::prune(state);
         state.github.program = self.gh_program.is_some();
         if state.github.list.as_ref().is_some_and(|l| state.project(&l.project).is_none()) {
             state.github.list = None;
@@ -951,6 +954,8 @@ impl Store {
         let Some(s) = self.services.as_ref() else { return };
         let mut workbench = WorkbenchServices::new(s.data_dir.clone());
         workbench.gh_program = github::locate_here();
+        workbench.code.isolated = std::env::var_os("COPILOT_DATA_DIR").is_some();
+        workbench.code.find = code::terminals::find_programs;
         workbench.publish(&mut self.state.workbench);
         self.workbench = Some(workbench);
     }
@@ -1047,6 +1052,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
                     self.workbench_message(Message::info(text), cx);
                 }
                 self.check_repositories(cx);
+                self.recheck_old_plan(cx);
                 cx.emit(StoreEvent::WorkbenchChanged);
             }
             // Nothing changed: the forms keep what was typed.
@@ -1071,6 +1077,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     /// Reacts to Meeting focus starting or ending. Called after every change of the store,
     /// before the windows are drawn.
     pub fn sync_focus(&mut self, cx: &mut Context<Self>) {
+        self.code_focus(cx);
         let Some(change) = sync_focus(&mut self.state) else { return };
         if change.started {
             self.cancel_github();
@@ -1183,6 +1190,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
                     Ok(value) => done(store, value, cx),
                     Err(error) => store.gh_failed(spot, error, cx),
                 }
+                store.code_after_github(cx);
                 cx.emit(StoreEvent::WorkbenchChanged);
                 cx.notify();
             });

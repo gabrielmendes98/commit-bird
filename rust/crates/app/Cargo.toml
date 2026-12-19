@@ -11,6 +11,7 @@ path = "src/main.rs"
 copilot-core.workspace = true
 copilot-ai.workspace = true
 copilot-platform.workspace = true
+copilot-term.workspace = true
 tokio-util.workspace = true
 serde_json.workspace = true
 gpui-kit = "0.11.0"

@@ -10,6 +10,7 @@ use gpui_kit::*;
 use crate::controller::{Action, AskTarget, Store, StoreEvent};
 use crate::model::{AppState, Page};
 use crate::windows::AppWindows;
+use crate::workbench::code::{CliKind, CodeAction, Fix};
 use crate::workbench::{Filter, WorkbenchAction, WorkbenchState};
 
 pub fn start(store: Entity<Store>, cx: &mut App) {
@@ -17,6 +18,10 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
     let _ = std::fs::create_dir_all(&dir);
     let commands = dir.join("commands.txt");
     let _ = std::fs::write(&commands, "");
+    // How often the store told its windows to draw, to see that terminal output never does.
+    let notified = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    let count = notified.clone();
+    cx.observe(&store, move |_, _| count.set(count.get() + 1)).detach();
     cx.spawn(async move |cx| {
         let mut done = 0usize;
         loop {
@@ -27,7 +32,7 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
                 cx.update(|cx| run(line, &store, cx));
             }
             done = lines.len();
-            cx.update(|cx| write_state(&dir, &store, cx));
+            cx.update(|cx| write_state(&dir, &store, notified.get(), cx));
         }
     })
     .detach();
@@ -86,6 +91,23 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
                         cx.notify();
                     })
                 });
+            }
+            return;
+        }
+        // terminal-text <n> <text>: types text and Enter into the live terminal of tab <n>
+        "terminal-text" => {
+            let Some((n, text)) = arg.split_once(' ') else { return };
+            let store = store.read(cx);
+            if let Some(live) = tab_by_number(&store.state.workbench, n).and_then(|tab| store.terminal(&tab)) {
+                live.write(format!("{text}\r").as_bytes());
+            }
+            return;
+        }
+        // terminal-cursor <n> on|off: what the grid of tab <n> says when it gets or loses the keyboard
+        "terminal-cursor" => {
+            let (n, on) = arg.split_once(' ').unwrap_or((&arg, "on"));
+            if let Some(tab) = tab_by_number(&store.read(cx).state.workbench, n) {
+                store.update(cx, |s, _| s.terminal_cursor(&tab, on != "off"));
             }
             return;
         }
@@ -287,7 +309,150 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
         }
         "cancel-invitation-keep" => WorkbenchAction::KeepInvitation,
         "cancel-invitation-confirm" => WorkbenchAction::CancelInvitationConfirm,
+        _ => WorkbenchAction::Code(code_action(cmd, &arg, w)?),
+    })
+}
+
+/// The commands of the Code page. Tickets are named by their number, a session by the number of
+/// its ticket, a tab by its place among all tabs, counted from 1.
+fn code_action(cmd: &str, arg: &str, w: &WorkbenchState) -> Option<CodeAction> {
+    let ticket = |n: &str| by_number(w, n).map(|t| t.id.clone());
+    let session = |n: &str| w.code.session_of(&ticket(n)?).map(|s| s.id.clone());
+    let first = || arg.split_whitespace().next().unwrap_or("");
+    let second = || arg.split_whitespace().nth(1);
+    // The repository of a session by its name.
+    let repository = |n: &str, name: &str| w.code.session(&session(n)?)?.worktrees.iter().find(|t| t.name == name).map(|t| t.repository_id.clone());
+    Some(match cmd {
+        "code-choose" => CodeAction::Choose(ticket(arg)?),
+        "code-approve-open" => CodeAction::ApproveAndOpen(ticket(arg)?),
+        "code-shell" => CodeAction::SetShell(arg.into()),
+        "code-cli" => CodeAction::SetCli(CliKind::named(arg)?),
+        "code-excerpt" => CodeAction::SetExcerpt(arg != "off"),
+        "code-recheck" => CodeAction::Recheck,
+        // code-start [plan]
+        "code-start" => CodeAction::Start { plan_only: arg == "plan" },
+        "code-cancel" => CodeAction::CancelStart,
+        "code-open-shell" => CodeAction::OpenShell(session(arg)?),
+        // code-open-cli <n> [plan]
+        "code-open-cli" => CodeAction::OpenCli { session: session(first())?, plan_only: second() == Some("plan") },
+        "code-tab" => CodeAction::SelectTab(tab_by_number(w, arg)?),
+        "code-next-tab" => CodeAction::NextTab,
+        "code-previous-tab" => CodeAction::PreviousTab,
+        // code-close-tab <n> [confirmed]
+        "code-close-tab" => CodeAction::CloseTab { id: tab_by_number(w, first())?, confirmed: second() == Some("confirmed") },
+        "code-restart-tab" => CodeAction::RestartTab(tab_by_number(w, arg)?),
+        // code-no-change <n> <repository> [off]
+        "code-no-change" => {
+            let name = second()?;
+            CodeAction::SetNoChange { session: session(first())?, repository: repository(first(), name)?, on: arg.split_whitespace().nth(2) != Some("off") }
+        }
+        "code-refresh" => CodeAction::RefreshWork(session(arg)?),
+        "code-ask-close" => CodeAction::AskClose(session(arg)?),
+        "code-close-session" => CodeAction::CloseSession(session(arg)?),
+        "code-dismiss" => CodeAction::DismissClose,
+        "code-quit" => CodeAction::AnswerQuit(arg == "yes"),
+        "code-retry-move" => CodeAction::RetryMove(ticket(arg)?),
         _ => return None,
+    })
+}
+
+/// The id of the tab at a place, counted from 1.
+fn tab_by_number(w: &WorkbenchState, n: &str) -> Option<String> {
+    let n: usize = n.trim().parse().ok()?;
+    w.code.tabs.get(n.checked_sub(1)?).map(|t| t.id.clone())
+}
+
+/// The Code page. Paths and names only, never the content of a file or of a terminal.
+fn code_json(store: &Store, notified: u64) -> serde_json::Value {
+    let w = &store.state.workbench;
+    let c = &w.code;
+    let number = |id: &str| w.all_tickets.iter().find(|t| t.id == id).map(|t| t.number);
+    let (outputs, generations) = store.terminal_counts();
+    let check = |state: &copilot_platform::git::TreeState| match state {
+        copilot_platform::git::TreeState::Gone => serde_json::json!({"state": "gone"}),
+        copilot_platform::git::TreeState::Removable { ignored } => serde_json::json!({"state": "removable", "ignored": ignored}),
+        copilot_platform::git::TreeState::Stays { reason } => serde_json::json!({"state": "stays", "reason": reason}),
+    };
+    serde_json::json!({
+        "ticket": c.ticket.as_deref().and_then(number),
+        "setup": c.setup.as_ref().map(|s| serde_json::json!({
+            "ticket": number(&s.ticket),
+            "phase": format!("{:?}", s.phase),
+            "canStart": s.can_start(),
+            "folder": s.plan.as_ref().map(|p| p.folder.clone()),
+            "trees": s.plan.as_ref().map(|p| p.trees.iter().map(|t| serde_json::json!({"name": t.name, "branch": t.branch, "path": t.path})).collect::<Vec<_>>()),
+            "notes": s.plan.as_ref().map(|p| p.notes.clone()),
+            "problems": s.problems.iter().map(|p| serde_json::json!({"text": p.text, "fix": match &p.fix {
+                Fix::ChooseFolder { .. } => "folder",
+                Fix::ApproveTicket => "approve",
+                Fix::AddRepository => "ticket",
+                Fix::None => "none",
+            }})).collect::<Vec<_>>(),
+            "error": s.error,
+            "left": s.left,
+            "shell": s.shell,
+            "cli": s.cli.map(|k| k.id()),
+            "excerpt": s.include_excerpt,
+            "made": s.made,
+            "cancelling": s.cancelling,
+        })),
+        "sessions": c.sessions.iter().map(|s| serde_json::json!({
+            "id": s.id,
+            "ticket": s.ticket_number,
+            "folder": s.folder,
+            "closed": s.closed,
+            "authorCli": s.author_cli,
+            "shell": s.shell,
+            "trees": s.worktrees.iter().map(|t| serde_json::json!({"name": t.name, "path": t.path, "branch": t.branch, "noChange": t.no_change})).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "tabs": c.tabs.iter().map(|t| serde_json::json!({
+            "id": t.id,
+            "session": t.session,
+            "name": t.name,
+            "title": t.title,
+            "kind": format!("{:?}", t.kind),
+            "starting": t.starting,
+            "running": t.running,
+            "program": t.program,
+            "exit": t.exit.map(|e| serde_json::json!({"code": e.code, "killed": e.killed})),
+            "bell": t.bell,
+            "generation": generations.get(&t.id),
+        })).collect::<Vec<_>>(),
+        "active": c.active.as_ref().and_then(|id| c.tabs.iter().position(|t| &t.id == id)).map(|at| at + 1),
+        "work": c.work.iter().map(|(id, r)| (c.session(id).map(|s| s.ticket_number.to_string()).unwrap_or_default(), serde_json::json!({
+            "at": r.at,
+            "loading": r.loading,
+            "error": r.error,
+            "trees": r.trees.iter().map(|t| serde_json::json!({
+                "name": t.name,
+                "branch": t.branch,
+                "ahead": t.ahead,
+                "files": t.files.iter().map(|f| serde_json::json!([f.path, f.added, f.removed])).collect::<Vec<_>>(),
+                "open": t.open_files,
+                "noChange": t.no_change,
+                "error": t.error,
+            })).collect::<Vec<_>>(),
+        }))).collect::<std::collections::BTreeMap<_, _>>(),
+        "close": c.close.as_ref().map(|q| serde_json::json!({
+            "ticket": c.session(&q.session).map(|s| s.ticket_number),
+            "checking": q.checking,
+            "closing": q.closing,
+            "canClose": q.can_close(),
+            "running": q.running,
+            "runningText": crate::workbench::code::close_running_text(q),
+            "trees": q.trees.iter().map(|t| serde_json::json!({"name": t.name, "path": t.path, "check": check(&t.state)})).collect::<Vec<_>>(),
+        })),
+        "closeTab": c.close_tab.as_ref().and_then(|id| c.tabs.iter().position(|t| &t.id == id)).map(|at| at + 1),
+        "closeTabText": c.close_tab.as_ref().and_then(|id| c.tab(id)).map(crate::workbench::code::close_tab_text),
+        "quit": c.quit,
+        "quitLines": c.quit.map(|n| crate::workbench::code::quit_lines(n, store.state.session_open())),
+        "clis": c.clis.iter().map(|i| serde_json::json!({"cli": i.kind.id(), "path": i.path})).collect::<Vec<_>>(),
+        "shells": c.shells.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
+        "moves": c.moves.iter().filter_map(|(id, m)| number(id).map(|n| (n.to_string(), format!("{m:?}")))).collect::<std::collections::BTreeMap<_, _>>(),
+        "cursor": store.terminal_has_cursor(),
+        "contextualKeys": store.services.as_ref().is_some_and(|s| s.contextual_registered),
+        "outputs": outputs,
+        "storeNotified": notified,
     })
 }
 
@@ -458,7 +623,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
     })
 }
 
-fn write_state(dir: &std::path::Path, store: &Entity<Store>, cx: &App) {
+fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: &App) {
     let s = &store.read(cx).state;
     let windows = cx.global::<AppWindows>();
     let overlay_rect = windows.overlay.as_ref().map(|o| crate::win::client_rect(o.2));
@@ -496,6 +661,7 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, cx: &App) {
     });
     if let (Some(all), serde_json::Value::Object(workbench)) = (json.as_object_mut(), workbench_json(s)) {
         all.extend(workbench);
+        all.insert("code".into(), code_json(store.read(cx), notified));
         if let Some((_, view, _)) = windows.workspace.as_ref() {
             all.insert("boardLayout".into(), view.read(cx).board.layout(cx, &s.workbench));
             all.insert("probes".into(), serde_json::json!(crate::ui::probe::all()));

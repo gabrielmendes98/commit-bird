@@ -228,7 +228,7 @@ pub fn intercept_keys(cx: &mut App) {
         } else if in_workspace && key.key == "escape" && !key.modifiers.modified() && crate::ui::kit::escape(window, cx) {
             // It closed the menu or the dialog that was open.
             cx.stop_propagation();
-        } else if (in_overlay || in_workspace) && crate::shortcuts::handle_local(&store, key, cx) {
+        } else if (in_overlay || in_workspace) && crate::shortcuts::handle_local(&store, key, in_workspace, cx) {
             cx.stop_propagation();
         }
     })
