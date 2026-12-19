@@ -214,6 +214,17 @@ Output does not touch the state and does not notify the store. All terminals sen
 
 Whether a program runs in a shell is not an event. The app counts the processes of each terminal once a second on a worker, while there are terminals. A shell alone is one process, Git Bash is two. A CLI counts as running for its first 15 seconds even when it was not seen yet.
 
+### Where a terminal is drawn
+
+GPUI draws a view again together with every view it lies in, so a terminal inside the workspace view would build the whole window for every piece of output. The view of the main window is a `Stage` (`ui/code/stage.rs`): it holds the workspace and, next to it, the terminals.
+
+- The page puts `code::slot(view.into(), cx)` where a terminal goes. It fills its parent. A view without a slot is not drawn, and `code::is_shown(id, cx)` says so.
+- `code::open_menu_at(id, position, entries, window, cx)` opens a menu of the kit in a terminal. Menus, dialogs and the message of the app lie over it.
+- While a page has a slot, the workspace is drawn again only when something of its own changes: the store, the workspace view, or an entity that is drawn as a view, like the text fields. Any other entity must notify the workspace view when it changes. The select of the kit does that itself. Pages without a slot are drawn as before.
+- A text field with the focus builds the workspace twice a second, because its cursor blinks.
+
+`e2e/hidden_desktop_stage.py` proves it with a stand-in that draws with every frame. With `COPILOT_KEEP_WORKSPACE=1` in an automated run every page is kept like this, so the other scripts check that no page misses a change.
+
 ### The move to IN PROGRESS
 
 The ticket moves only after its session is written down. A local ticket moves at once. A shared one goes through `WorkbenchAction::MoveTicket`, with its write and the check of the owner. When another GitHub call runs, the move waits (`TicketMove::Waiting`) and follows when that call is done. A ticket that someone else has is not taken from them.

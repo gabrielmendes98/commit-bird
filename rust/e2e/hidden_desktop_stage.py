@@ -60,7 +60,7 @@ def main():
         os.makedirs(folder)
     names = ["HOTKEY", "SCREENSHOT_HOTKEY", "FULL_SCREENSHOT_HOTKEY", "SCREEN_ASSIST_HOTKEY", "IMPROVE_SOLUTION_HOTKEY", "CLEAR_CHAT_HOTKEY", "SETTINGS_HOTKEY"]
     names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
-    settings = {**{n: "" for n in names}, "shortcutVersion": "2", "STEALTH_HOTKEY": "Ctrl+Alt+Shift+F20"}
+    settings = {**{n: "" for n in names}, "shortcutVersion": "2", "STEALTH_HOTKEY": "Ctrl+Alt+Shift+F16"}
     json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
     json.dump({"focusHotkey": "", "repoFolders": []}, open(os.path.join(data, "workbench-settings.json"), "w"))
 
