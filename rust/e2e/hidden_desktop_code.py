@@ -636,7 +636,13 @@ def main():
         s = expect("both ways to start are on the page without scrolling at 940 x 620", lambda s: all(n in s["probes"] for n in ("codeStartPlan", "codeStartWork")))
         check("... inside the window", all(s["probes"][n][1] + s["probes"][n][3] <= 620 and s["probes"][n][0] + s["probes"][n][2] <= 940 for n in ("codeStartPlan", "codeStartWork")), s["probes"])
         check("... and the choices are above that bar", all(s["probes"][n][1] + s["probes"][n][3] < s["probes"]["codeStartWork"][1] - 8 for n in ("codeCli", "codeShell", "codeExcerpt")), s["probes"])
+        check("... as high as other buttons", all(30 <= s["probes"][n][3] <= 32 for n in ("codeStartPlan", "codeStartWork")), s["probes"])
         user32.SetWindowPos(main_window(), None, 0, 0, 1280, 800, 0x2 | 0x4 | 0x10)
+        expect("the ticket stands in the sidebar before it is started", lambda s: "codeSession5" in s["probes"] and not session_of(s, 5))
+        cmd("page board")
+        expect("... and not any more when its page is left", lambda s: s["page"] == "Board" and "codeSession5" not in s["probes"] and "codeSession2" in s["probes"])
+        cmd("code-choose 5")
+        expect("... and again with its page", lambda s: "codeSession5" in s["probes"] and setup(s).get("ticket") == 5 and setup(s)["phase"] == "Ready" and setup(s)["canStart"], 30)
 
         # ---- Check again
         away = os.path.join(code, "web-away")
@@ -659,12 +665,16 @@ def main():
         folder, count = setup(state())["folder"], len(cli_starts())
         nothing = lambda s: not os.path.exists(folder) and not session_of(s, 5) and tabs(s) == [] and status(s, 5) == "TODO" and len(cli_starts()) == count
         os.remove(mark)
-        open(hook, "w", newline="\n").write(f"#!/bin/sh\necho x > '{mark.replace(chr(92), '/')}'\nsleep 4\n")
+        open(hook, "w", newline="\n").write(f"#!/bin/sh\necho x > '{mark.replace(chr(92), '/')}'\nsleep 10\n")
         press("codeStartWork")
         end = time.time() + 20
         while not os.path.exists(mark) and time.time() < end:
             time.sleep(0.02)
         s = expect("while the folders are made there is only Cancel", lambda s: "codeCancel" in s["probes"] and "codeStartWork" not in s["probes"] and "codeStartPlan" not in s["probes"])
+        cmd("page board")
+        expect("... the sidebar keeps the ticket on other pages", lambda s: s["page"] == "Board" and "codeSession5" in s["probes"])
+        press("codeSession5")
+        expect("... and leads back to it", lambda s: s["page"] == "Code" and "codeCancel" in s["probes"])
         press("codeCancel")
         s = expect("Cancel stops the start", lambda s: setup(s).get("phase") == "Failed" and setup(s)["error"] == "The start was cancelled." and setup(s)["left"] == [], 30)
         check("... and leaves nothing behind", nothing(s), s["code"])
@@ -753,11 +763,18 @@ def main():
 
         # ---- what the work changed
         tree = session["trees"][0]
+        s = expect("without work every repository has the switch", lambda s: "codeNoChange0" in s["probes"] and "codeNoChange1" in s["probes"])
+        bottom = {n: s["probes"][n][1] + s["probes"][n][3] for n in ("codeTerminal", "codeCreatePull", "userPanel")}
+        check("the terminal, the button and the panel of the person end on one edge", max(bottom.values()) - min(bottom.values()) <= 1, bottom)
+        press("codeCreatePull")
+        time.sleep(0.5)
+        check("without commits Create pull request is off", state()["pulls"]["create"] is None and "dialog" not in state()["probes"], state()["pulls"]["create"])
         open(os.path.join(tree["path"], "a.txt"), "w").write("one\ntwo\n")
         git(tree["path"], "commit", "-q", "-am", "Second line")
         open(os.path.join(tree["path"], "open.txt"), "w").write("x\n")
         press("codeRefresh")
         expect("Refresh reads the commit and the open file", lambda s: s["code"]["work"]["5"]["trees"][0]["files"] == [["a.txt", 1, 0]] and s["code"]["work"]["5"]["trees"][0]["open"] == ["open.txt"])
+        expect("... and takes the switch of this repository away", lambda s: "codeNoChange0" not in s["probes"] and "codeNoChange1" in s["probes"])
         os.remove(os.path.join(tree["path"], "open.txt"))
         press("codeFile0-0")
         expect("a file shows its changes in a dialog", lambda s: "codeDiff" in s["probes"])
@@ -765,6 +782,21 @@ def main():
         expect("... that closes", gone("codeDiff", "dialog"))
         press("codeNoChange1")
         expect("the switch says that a repository needs no change", lambda s: session_of(s, 5)["trees"][1]["noChange"] is True)
+        later = os.path.join(session["trees"][1]["path"], "later.txt")
+        open(later, "w").write("x\n")
+        press("codeRefresh")
+        expect("a change that comes later is kept out and the page says so", lambda s: "codeNeedsChange1" in s["probes"] and "codeNoChange1" not in s["probes"] and session_of(s, 5)["trees"][1]["noChange"] is True)
+        press("codeNeedsChange1")
+        expect("... until Undo takes the repository in again", lambda s: session_of(s, 5)["trees"][1]["noChange"] is False and gone("codeNeedsChange1", "codeNoChange1")(s))
+        os.remove(later)
+        press("codeRefresh")
+        wait(lambda s: "codeNoChange1" in s["probes"])
+        press("codeNoChange1")
+        wait(lambda s: session_of(s, 5)["trees"][1]["noChange"] is True)
+        press("codeCreatePull")
+        expect("with a commit Create pull request opens its dialog", lambda s: s["pulls"]["create"] and "dialog" in s["probes"])
+        press("dialogCancel")
+        expect("... that closes as well", lambda s: s["pulls"]["create"] is None and gone("dialog")(s))
         # ---- more files than the list shows
         for n in range(35):
             open(os.path.join(tree["path"], f"file-{n:02}.txt"), "w").write("x\n")
@@ -772,6 +804,8 @@ def main():
         git(tree["path"], "commit", "-q", "-m", "Many files")
         press("codeRefresh")
         expect("a long list shows its first 30 files", lambda s: len(s["code"]["work"]["5"]["trees"][0]["files"]) == 36 and "codeFile0-29" in s["probes"] and "codeFile0-30" not in s["probes"] and "codeAllFiles0" in s["probes"])
+        rows = state()["probes"]
+        check("... one under the other every 30 px", rows["codeFile0-0"][3] == 30 and rows["codeFile0-1"][1] - rows["codeFile0-0"][1] == 30, rows)
         wheel_to("codeAllFiles0", "codeChanges", "codeCreatePull")
         press("codeAllFiles0")
         expect("Show more shows the rest", lambda s: "codeFile0-35" in s["probes"] and "codeAllFiles0" not in s["probes"])

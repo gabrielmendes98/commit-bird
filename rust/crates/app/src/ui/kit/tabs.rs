@@ -34,7 +34,7 @@ impl Tab {
         self.icon = Some(name);
         self
     }
-    /// A dot before the words: something runs in there, or it ended.
+    /// A dot on the icon: something runs in there, or it ended.
     pub fn status(mut self, status: Option<Status>) -> Self {
         self.status = status;
         self
@@ -74,7 +74,7 @@ impl RenderOnce for Tab {
         let focus = focus_of(&self.id, window, cx);
         let ringed = rings(&focus, super::Look::Rest, window);
         let bright = self.selected || self.unread;
-        let surface = t::page();
+        let selected = self.selected;
         let el = div()
             .id(self.id.clone())
             .relative()
@@ -95,8 +95,7 @@ impl RenderOnce for Tab {
             if self.selected { (|s| s.bg(t::selected()), |s| s.bg(t::selected())) } else { (|s| s.bg(t::hover()).text_color(t::text()), |s| s.bg(t::hover_strong()).text_color(t::strong())) };
         let mut el = states(el, true, super::Look::Rest, hover, pressed)
             .track_focus(&focus)
-            .when_some(self.icon, |d, name| d.child(icon(name, 16.).flex_none()))
-            .when_some(self.status, |d, status| d.child(status_dot(status, 8., surface)))
+            .when_some(self.icon, |d, name| d.child(div().relative().flex_none().size(px(16.)).child(icon(name, 16.)).children(self.status.map(|status| dot_on_icon(status, selected)))))
             .child(div().flex_initial().cut().child(self.label))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, true)));
         if let Some(press) = self.press {
@@ -123,4 +122,10 @@ impl RenderOnce for Tab {
         }
         probed(el, self.probe)
     }
+}
+
+/// Cut out of the icon with the colour of the tab, which is a wash over the page.
+fn dot_on_icon(status: super::Status, selected: bool) -> Div {
+    let wash = div().p(px(2.)).rounded_full().when(selected, |d| d.bg(t::selected())).child(status_dot(status, 8., t::page()));
+    div().absolute().right(px(-5.)).bottom(px(-4.)).rounded_full().bg(t::page()).child(wash)
 }

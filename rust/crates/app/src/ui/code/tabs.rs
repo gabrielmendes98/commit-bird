@@ -117,10 +117,10 @@ fn surface() -> Div {
 /// The move of the ticket to IN PROGRESS, while it is not there yet.
 fn moved(view: &WorkspaceView, c: &CodeState, ticket: &str) -> Option<kit::Banner> {
     Some(match c.moves.get(ticket)? {
-        TicketMove::Waiting => kit::banner(Tone::Info, "The ticket moves to IN PROGRESS after the current action on GitHub."),
-        TicketMove::Running => kit::banner(Tone::Info, "The ticket is moving to IN PROGRESS…"),
+        TicketMove::Waiting => kit::banner(Tone::Info, "The ticket moves to In progress after the current action on GitHub."),
+        TicketMove::Running => kit::banner(Tone::Info, "The ticket is moving to In progress…"),
         TicketMove::Failed(why) => kit::banner(Tone::Warn, why.clone())
-            .title("The ticket did not move to IN PROGRESS")
+            .title("The ticket did not move to In progress")
             .action(kit::button("code-retry-move", "Try again").raised().probe("codeRetryMove").on_click(view.act(code(CodeAction::RetryMove(ticket.to_string()))))),
     })
 }

@@ -53,12 +53,12 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
         }
         let header = header.tool(menu);
         // The page is exactly as high as the room, less its padding and the line above it.
-        let body = div().h(window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(41.));
+        let body = div().h(window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(17.) - t::FLOAT);
         if instead {
             view.code.views.leave();
-            return Frame::new(header, body.child(changes::column(view, state, session, cx))).full_width();
+            return Frame::new(header, body.child(div().h_full().mx(-t::PAGE_PAD).child(changes::column(view, state, session, false, cx)))).full_width();
         }
-        let people = wide.then(|| changes::column(view, state, session, cx));
+        let people = wide.then(|| changes::column(view, state, session, true, cx));
         return Frame::new(header, body.child(tabs::session(view, state, session, window, cx))).people(people).full_width();
     }
     view.code.views.leave();
@@ -66,7 +66,7 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
         (Some(ticket), Some(plan)) => {
             let busy = matches!(plan.phase, Phase::Checking | Phase::Creating);
             let check = kit::icon_button("code-recheck", icons::REFRESH, "Check again").disabled(busy).probe("codeRecheck").on_click(view.act(code(CodeAction::Recheck)));
-            Frame::new(header.tool(check), setup::setup(view, state, ticket, plan, cx)).foot(Some(setup::foot(view, c, plan)))
+            Frame::new(header.tool(check), setup::setup(view, state, ticket, plan, cx)).foot(Some(setup::foot(view, c, plan))).full_width()
         }
         _ => {
             let board = kit::button("code-board", "Open Board").primary().probe("codeOpenBoard").on_click(view.act(Action::OpenPage(Page::Board)));
