@@ -72,7 +72,9 @@ impl Open {
     /// Waits until the shell takes input: for its prompt, and then for the answer to a sum, so
     /// the echo of the line itself cannot be taken for the answer. A shell drops what was
     /// typed before it reads, for example in the moment a pager ends. Then it is typed again,
-    /// as a person would.
+    /// as a person would. Git Bash can also take the Enter before the text when both come in
+    /// the moment of a new size: then the line stands there, and gets its Enter. Both are
+    /// printed.
     pub fn ready(&self, shell: &Shell, number: u32) {
         let line = match shell.id {
             "cmd" => format!("set /a {number}+1&echo."),
@@ -82,14 +84,19 @@ impl Open {
         let answer = (number + 1).to_string();
         let deadline = Instant::now() + PATIENCE;
         loop {
-            self.see("the prompt", |s| {
+            let prompt = self.see("the prompt", |s| {
                 // A prompt as wide as the screen leaves the cursor in the row below.
                 let row = usize::from(s.cursor.row);
                 let above = row.saturating_sub(usize::from(s.rows[row].runs.is_empty()));
                 let text = s.rows[above].text();
-                text.ends_with('>') || text.ends_with('$')
+                text.ends_with('>') || text.ends_with('$') || text.ends_with(&line)
             });
-            self.type_line(&line);
+            if prompt.rows[usize::from(prompt.cursor.row)].text().ends_with(&line) {
+                println!("note: {} took the Enter before {line:?}", shell.id);
+                self.session.key(Key::Enter, Modifiers::NONE);
+            } else {
+                self.type_line(&line);
+            }
             let again = Instant::now() + Duration::from_secs(5);
             while Instant::now() < again {
                 if self.session.snapshot().rows.iter().any(|r| r.text() == answer) {

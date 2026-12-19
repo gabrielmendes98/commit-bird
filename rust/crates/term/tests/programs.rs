@@ -61,21 +61,107 @@ fn a_pager_is_driven_with_keys_and_the_wheel() {
     pager(&bash, "less long.txt");
     // As `git log` starts it in another shell.
     let Some(cmd) = shell("cmd") else { return };
-    let less = bash.program.ancestors().nth(2).unwrap().join("usr").join("bin").join("less.exe");
-    pager(&cmd, &format!("\"{}\" long.txt", less.display()));
+    pager(&cmd, &less_of(&bash));
 }
 
-fn pager(shell: &Shell, line: &str) {
+/// The `less` of Git can hang when `cmd` or PowerShell started it, the size changed, and `q` is
+/// the next key: it leaves its screen and never ends, so the shell has no prompt to show. The
+/// console of Windows does this without this crate too, and an arrow key before `q` prevents it
+/// (see CODE_PANEL.md). Whether it happens is printed. What has to hold either way: `q` arrives
+/// (the pager leaves its screen), a `less` that ends gives the prompt back, and a terminal with
+/// one that hangs can still be closed, with nothing left running.
+#[cfg(windows)]
+#[test]
+fn a_pager_that_hangs_after_a_resize_is_not_the_terminal() {
+    let Some(bash) = shell("git-bash") else { return };
+    let Some(cmd) = shell("cmd") else { return };
+    let (open, _folder, less) = open_pager(&cmd, &less_of(&bash));
+    taller(&open);
+    open.session.write(b"q");
+    open.see("the pager leaves its screen", screen_is_back);
+    let patience = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while runs(&open, &less) && std::time::Instant::now() < patience {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    if !runs(&open, &less) {
+        println!("less ended after the resize");
+        open.ready(&cmd, 70);
+        return;
+    }
+    println!("less hangs after the resize: it left its screen and still runs");
+    let all = open.session.processes();
+    open.session.kill();
+    assert!(open.ended().1);
+    common::wait("the end of everything", || (!all.iter().any(|id| common::alive(*id))).then_some(()));
+}
+
+/// The line that starts the `less` of Git in `cmd`.
+fn less_of(bash: &Shell) -> String {
+    let less = bash.program.ancestors().nth(2).unwrap().join("usr").join("bin").join("less.exe");
+    format!("\"{}\" long.txt", less.display())
+}
+
+fn first(text: &'static str) -> impl Fn(&Snapshot) -> bool {
+    move |s| s.rows[0].text() == text
+}
+
+/// A shell with `less` open on a file of 200 rows, and the processes of `less`.
+fn open_pager(shell: &Shell, line: &str) -> (Open, tempfile::TempDir, Vec<u32>) {
     let folder = tempfile::tempdir().unwrap();
     let lines: String = (1..=200).map(|n| format!("row {n}\n")).collect();
     std::fs::write(folder.path().join("long.txt"), lines).unwrap();
     let mut start = clean(shell, folder.path());
-    start.size = Size { columns: 60, rows: 12 };
+    // The UI gives the real size a moment after the start. When the console got it too early,
+    // `less` drew for the old height and dropped the first keys in four of ten terminals.
+    start.size = Size { columns: 70, rows: 10 };
     let open = Open::start(start);
+    open.session.resize(60, 12);
     open.ready(shell, 41);
+    let before = open.session.processes();
     open.type_line(line);
-    let first = |text: &'static str| move |s: &Snapshot| s.rows[0].text() == text;
-    let snapshot = open.see("less", first("row 1"));
+    open.see("less", first("row 1"));
+    let less: Vec<u32> = open.session.processes().into_iter().filter(|id| !before.contains(id)).collect();
+    assert!(!less.is_empty());
+    (open, folder, less)
+}
+
+fn taller(open: &Open) {
+    open.session.resize(60, 20);
+    open.see("a taller pager", |s| s.rows.len() == 20 && s.rows[18].text().starts_with("row "));
+}
+
+/// A size that comes before the first text waits for it, but not for ever.
+#[test]
+fn a_shell_that_says_nothing_gets_its_size() {
+    let Some(mut shell) = shells_here() else { return };
+    let folder = tempfile::tempdir().unwrap();
+    shell.program = Probe::put(folder.path(), "silent", json!([{"sleep": 60_000}])).program;
+    let mut start = clean(&shell, folder.path());
+    start.size = Size { columns: 70, rows: 10 };
+    let open = Open::start(start);
+    open.session.resize(60, 12);
+    let snapshot = open.see("the size", |s| (s.columns, s.rows.len()) == (60, 12));
+    assert_eq!(snapshot.text().trim(), "");
+}
+
+/// Any shell, as the frame for a program that takes its place.
+fn shells_here() -> Option<Shell> {
+    common::installed().into_iter().next()
+}
+
+fn runs(open: &Open, program: &[u32]) -> bool {
+    open.session.processes().iter().any(|id| program.contains(id))
+}
+
+/// The screen from before the pager: the line that started it, and none of its rows.
+fn screen_is_back(s: &Snapshot) -> bool {
+    let text = s.text();
+    text.contains("long.txt") && !text.contains("row ")
+}
+
+fn pager(shell: &Shell, line: &str) {
+    let (open, _folder, less) = open_pager(shell, line);
+    let snapshot = open.session.snapshot();
     println!("modes in less: {:?}", snapshot.modes);
     let history = snapshot.scroll.history;
     open.session.key(Key::Down, Modifiers::NONE);
@@ -93,10 +179,17 @@ fn pager(shell: &Shell, line: &str) {
     if open.session.snapshot().modes.alternate_screen {
         open.session.wheel(-3, CellPoint::default());
         open.see("the wheel", first("row 4"));
+        open.session.write(b"g");
+        open.see("the start", first("row 1"));
     }
-    open.session.resize(60, 20);
-    open.see("a taller pager", |s| s.rows.len() == 20 && s.rows[18].text().starts_with("row "));
+    taller(&open);
+    if shell.id == "cmd" {
+        // See the next test.
+        open.session.key(Key::Down, Modifiers::NONE);
+        open.see("a row down after the resize", first("row 2"));
+    }
     open.session.write(b"q");
+    open.see("the end of less", |_| !runs(&open, &less));
     open.ready(shell, 70);
     // Back at the prompt, with what was there before.
     let after = open.session.snapshot();

@@ -46,6 +46,8 @@ const LAST_WORDS: Duration = Duration::from_secs(1);
 const LAST_PAINT: Duration = Duration::from_secs(1);
 /// ...and, when it was ended by force, to be gone. After that the end is reported anyway.
 const CLOSING: Duration = Duration::from_secs(3);
+/// A new size waits for the first text of the shell, but not longer than this.
+const SILENT_START: Duration = Duration::from_secs(2);
 /// The steps of one turn of the wheel that are sent to a program.
 const WHEEL_MAX: u32 = 50;
 
@@ -207,6 +209,8 @@ struct Shared {
     born: Instant,
     /// Milliseconds after `born` of the last output.
     last_output: AtomicU64,
+    /// The shell has written its first text.
+    spoke: AtomicBool,
     #[cfg(windows)]
     job: Mutex<Option<Arc<tree::Job>>>,
 }
@@ -245,6 +249,11 @@ impl Shared {
                 effects.visible
             });
             self.apply(effects, until);
+        }
+        if !self.spoke.load(Ordering::Acquire) && self.core.lock().screen.has_text() {
+            self.spoke.store(true, Ordering::Release);
+            // For a size that was asked for too early.
+            let _ = lock(&self.input).send(Input::Resize);
         }
     }
 
@@ -373,6 +382,7 @@ impl Session {
             input_waiting: AtomicUsize::new(0),
             born: Instant::now(),
             last_output: AtomicU64::new(0),
+            spoke: AtomicBool::new(false),
             #[cfg(windows)]
             job: Mutex::new(Some(Arc::new(job))),
         });
@@ -447,7 +457,8 @@ impl Session {
     }
 
     /// Changes the size. The shell and the screen follow a moment later, with a
-    /// [`Event::Changed`]. While a window is dragged, only the newest size is used.
+    /// [`Event::Changed`]. While a window is dragged, only the newest size is used. A size
+    /// that comes before the first text of the shell waits for it (two seconds at most).
     pub fn resize(&self, columns: u16, rows: u16) {
         let size = Size { columns, rows }.clamped();
         let before = std::mem::replace(&mut *lock(&self.shared.size), size);
@@ -692,7 +703,20 @@ fn write(
     inputs: &Receiver<Input>,
 ) {
     let closing = || shared.closing.load(Ordering::Acquire);
-    while let Ok(input) = inputs.recv() {
+    // A console that changes its size while it starts can keep the old height for its
+    // programs: a pager then draws too few rows and drops the first keys.
+    let early = || !shared.spoke.load(Ordering::Acquire) && shared.born.elapsed() < SILENT_START;
+    let mut held = false;
+    loop {
+        let input = if held {
+            match inputs.recv_timeout(SILENT_START.saturating_sub(shared.born.elapsed())) {
+                Err(RecvTimeoutError::Timeout) => Ok(Input::Resize),
+                other => other.map_err(|_| ()),
+            }
+        } else {
+            inputs.recv().map_err(|_| ())
+        };
+        let Ok(input) = input else { break };
         match input {
             Input::Bytes(bytes) => {
                 for piece in bytes.chunks(4096) {
@@ -703,8 +727,9 @@ fn write(
                 shared.input_waiting.fetch_sub(bytes.len(), Ordering::AcqRel);
             }
             Input::Resize => {
+                held = early();
                 let wanted = *lock(&shared.size);
-                if wanted != size && !closing() {
+                if wanted != size && !held && !closing() {
                     size = wanted;
                     shared.change(|screen| {
                         screen.resize(size);
