@@ -5,7 +5,7 @@ use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{Click, Look, field_box, floating, focus_of, probed, ring, rings, states};
+use super::{field_box, floating};
 use crate::theme::{self as t, TypeStyles as _};
 
 /// The widest a spoken paragraph gets: longer lines are hard to read back.
@@ -229,74 +229,4 @@ impl RenderOnce for FileRow {
 pub fn divider_with(text: impl Into<SharedString>) -> Div {
     let line = || div().flex_1().h(px(1.)).bg(t::divider());
     div().w_full().flex().items_center().gap(px(8.)).child(line()).child(super::small(text).font_weight(t::WEIGHT_NAME)).child(line())
-}
-
-/// One thing of many that opens with a press: a card with a title, a line and some chips.
-///
-/// `kit::post_card("meeting-3", "Weekly product sync").line("Nov 27, 10:00 AM").chips([kit::chip("Notes")]).on_click(open)`
-pub fn post_card(id: impl Into<ElementId>, title: impl Into<SharedString>) -> PostCard {
-    PostCard { id: id.into(), title: title.into(), about: None, line: None, chips: vec![], look: Look::Rest, probe: None, click: None }
-}
-
-#[derive(IntoElement)]
-pub struct PostCard {
-    id: ElementId,
-    title: SharedString,
-    about: Option<SharedString>,
-    line: Option<SharedString>,
-    chips: Vec<AnyElement>,
-    look: Look,
-    probe: Option<String>,
-    click: Option<Click>,
-}
-
-impl PostCard {
-    /// What it is about: one line under a title of one line. A longer title needs its place.
-    pub fn about(mut self, text: impl Into<SharedString>) -> Self {
-        self.about = Some(text.into()).filter(|text: &SharedString| !text.is_empty());
-        self
-    }
-    pub fn line(mut self, text: impl Into<SharedString>) -> Self {
-        self.line = Some(text.into());
-        self
-    }
-    pub fn chips<E: IntoElement>(mut self, chips: impl IntoIterator<Item = E>) -> Self {
-        self.chips.extend(chips.into_iter().map(IntoElement::into_any_element));
-        self
-    }
-    pub fn probe(mut self, name: impl Into<String>) -> Self {
-        self.probe = Some(name.into());
-        self
-    }
-    pub fn on_click(mut self, click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.click = Some(Box::new(click));
-        self
-    }
-}
-
-impl RenderOnce for PostCard {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focus = focus_of(&self.id, window, cx);
-        let ringed = rings(&focus, self.look, window);
-        let el = super::card().id(self.id).min_w_0().flex().flex_col().gap(px(4.)).cursor_pointer();
-        let el = states(el, self.click.is_some(), self.look, |s| s.border_color(t::border()).bg(t::toast()), |s| s.border_color(t::border()).bg(t::panel()))
-            .track_focus(&focus)
-            .child(
-                // Two lines: a title of two, or one and what it is about, which is then not cut off.
-                div()
-                    // With 2 more for the tails of g and y, which reach below their line.
-                    .h(px(44.))
-                    .mb(px(-2.))
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .child(div().flex_none().max_h(px(42.)).pb(px(2.)).mb(px(-2.)).line_clamp(2).text_ellipsis().type_heading().text_color(t::strong()).child(self.title))
-                    .when_some(self.about, |d, about| d.child(div().flex_none().mt(px(4.)).cut().type_label().line_height(px(18.)).text_color(t::help()).child(about))),
-            )
-            .when_some(self.line, |d, line| d.child(div().mt(px(4.)).cut().type_small().text_color(t::muted()).child(line)))
-            .child(div().mt(px(4.)).flex().flex_wrap().gap(px(6.)).children(self.chips))
-            .when(ringed, |d| d.child(ring(t::RADIUS_8, true)))
-            .when_some(self.click, |d, click| d.on_click(click));
-        probed(el, self.probe)
-    }
 }

@@ -109,8 +109,8 @@ impl RenderOnce for Message {
                     .when_some(self.tag, |d, tag| {
                         d.child(div().h(px(16.)).px(px(4.)).rounded(t::RADIUS_4).bg(t::brand()).text_color(t::on_fill()).type_small().font_weight(t::WEIGHT_TAG).child(tag))
                     })
-                    .when_some(self.note, |d, note| d.child(super::small(note)))
-                    .when_some(self.time, |d, time| d.child(super::small(time))),
+                    // On the base line of the name, which is 2 lower than the middle for small letters.
+                    .children(self.note.into_iter().chain(self.time).map(|text| super::small(text).relative().top(px(2.)))),
             )
             .child(div().min_w_0().flex().flex_col().gap(px(8.)).type_body().text_color(if self.error { Tone::Bad.ink() } else { t::text() }).children(self.body))
             .when(!self.tools.is_empty(), |d| {

@@ -362,10 +362,6 @@ impl CodeState {
         self.tabs.iter().filter(|t| t.session == session).collect()
     }
 
-    pub fn installed(&self) -> Vec<&'static str> {
-        self.clis.iter().filter(|c| c.path.is_some()).map(|c| c.kind.id()).collect()
-    }
-
     fn tab_mut(&mut self, id: &str) -> Option<&mut Tab> {
         self.tabs.iter_mut().find(|t| t.id == id)
     }
