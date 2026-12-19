@@ -663,6 +663,7 @@ impl Store {
         cx.notify();
 
         let (tx, rx) = std::sync::mpsc::channel();
+        crate::timing::listening(&tx);
         let capture = copilot_platform::audio::start_capture(source, tx);
         let capture = match capture {
             Ok(c) => c,

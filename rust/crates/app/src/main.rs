@@ -12,6 +12,7 @@ mod services;
 mod shortcuts;
 mod shots;
 mod theme;
+mod timing;
 mod tray;
 mod ui;
 mod win;
@@ -218,6 +219,11 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
             if let Some((id, title, notes, transcript)) = shots::open_meeting_for(&args.id) {
                 let event = StoreEvent::MeetingOpened { id: id.into(), title: title.into(), notes: notes.into(), transcript: transcript.into() };
                 events.update(cx, |_, cx| cx.emit(event));
+            }
+            if let Some(section) = shots::section_for(&args.id) {
+                let unsaved = args.id.starts_with("P08");
+                let opened = cx.windows().into_iter().next();
+                let _ = opened.map(|window| window.update(cx, |_, window, cx| view.update(cx, |v, cx| ui::settings::open_for_still(v, section, unsaved, window, cx))));
             }
             if args.id == "S45" {
                 let opened = cx.windows().into_iter().next();
