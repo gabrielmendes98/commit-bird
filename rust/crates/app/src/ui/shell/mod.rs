@@ -101,6 +101,7 @@ pub(super) fn act(view: &WorkspaceView, action: Action) -> impl Fn(&ClickEvent, 
 
 /// The whole window.
 pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Window, cx: &mut Context<WorkspaceView>) -> Div {
+    crate::ui::probe::rendered(crate::ui::probe::Part::Shell);
     let place = place_of(view, state);
     let wide = window.viewport_size().width >= t::PEOPLE_FROM;
     div()
@@ -174,7 +175,7 @@ fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool) -> Div
                                         .child(div().max_w(BODY_MAX).mx_auto().px(t::PAGE_PAD).pt(px(16.)).pb(px(24.)).child(frame.body)),
                                 )
                                 .child(kit::scrollbar("main".into(), &view.main_scroll))
-                                .children(toast(view, state)),
+                                .children(toast(view, state).map(deferred)),
                         )
                         .when_some(frame.foot, |d, foot| d.child(div().flex_none().px(t::FLOAT).pb(t::FLOAT).child(foot))),
                 )

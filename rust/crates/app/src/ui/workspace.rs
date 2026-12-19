@@ -14,7 +14,7 @@ use crate::ui::people::{self as people_ui, PeopleView};
 use crate::ui::projects::{self, ProjectsView};
 use crate::ui::settings::{Section, SettingsForm};
 use crate::ui::shell::{self, Frame, ShellState};
-use crate::ui::{pages, probe};
+use crate::ui::{code, pages, probe};
 
 pub struct WorkspaceView {
     pub store: Entity<Store>,
@@ -267,7 +267,8 @@ impl WorkspaceView {
             Page::Board => board::board(self, state, window, cx),
             Page::Projects => projects::projects(self, state, cx),
             // Builders of these pages put their own frame here.
-            Page::Code | Page::Pulls => Frame::new(header, div()),
+            Page::Code => Frame::new(header, code::trial::body(window, cx).unwrap_or_else(div)),
+            Page::Pulls => Frame::new(header, div()),
         }
     }
 }
@@ -285,7 +286,9 @@ impl Render for WorkspaceView {
         }
         let state = self.store.read(cx).state.clone();
         probe::clear();
+        probe::rendered(probe::Part::Workspace);
         kit::begin_frame(cx);
+        code::begin_frame(cx);
         t::lend_fields(cx);
         self.shell.follow(state.page);
         self.follow_reveal(state.page, window, cx);

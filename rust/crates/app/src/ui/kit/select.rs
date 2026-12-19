@@ -108,6 +108,9 @@ impl RenderOnce for Select {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = ElementId::from(("select", self.state.entity_id()));
         let focus = focus_of(&id, window, cx);
+        // The state is not a view: the view that shows it has to hear when it changes.
+        let shown = self.state.clone();
+        window.use_keyed_state((id.clone(), "follow"), cx, |_, cx| cx.observe(&shown, |_, _, cx| cx.notify()));
         let ringed = !self.disabled && rings(&focus, self.look, window);
         let open = super::menu_is_open(&id, cx);
         let state = self.state.read(cx);

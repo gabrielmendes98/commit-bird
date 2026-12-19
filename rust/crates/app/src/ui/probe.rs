@@ -2,6 +2,7 @@
 //! desktop has no screen to look at, so the checks click the middle of what was measured.
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui_kit::*;
 
@@ -57,4 +58,25 @@ fn measure(places: &'static Places, name: String) -> impl IntoElement {
     .top_0()
     .left_0()
     .size_full()
+}
+
+/// What the window is made of, for the count of how often each part was built.
+#[derive(Clone, Copy)]
+pub enum Part {
+    Workspace,
+    Shell,
+    Terminal,
+}
+
+static RENDERS: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+
+/// Counts one more build of this part.
+pub fn rendered(part: Part) {
+    RENDERS[part as usize].fetch_add(1, Ordering::Relaxed);
+}
+
+/// How often each part was built since the app started.
+pub fn renders() -> serde_json::Value {
+    let count = |part: Part| RENDERS[part as usize].load(Ordering::Relaxed);
+    serde_json::json!({ "workspace": count(Part::Workspace), "shell": count(Part::Shell), "terminal": count(Part::Terminal) })
 }

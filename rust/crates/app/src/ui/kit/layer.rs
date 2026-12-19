@@ -819,7 +819,11 @@ fn dialog_box(key: SharedString, dialog: Dialog, focus: &FocusHandle, scroll: &S
         .flex()
         .items_center()
         .justify_center()
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| dismiss(&on_scrim, window, cx))
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            dismiss(&on_scrim, window, cx);
+            // The focus went back to where it was. This press must not give it to the layer.
+            window.prevent_default();
+        })
         // The title bar still moves the window; its buttons lie over the scrim (see the shell).
         .child(div().absolute().top_0().left_0().w_full().h(t::TITLE_BAR).window_control_area(WindowControlArea::Drag))
         .child(dialog_card(key, dialog, scroll, width, size.height - px(80.)))

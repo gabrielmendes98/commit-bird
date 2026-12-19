@@ -1,0 +1,288 @@
+"""Runs the app on a hidden Windows desktop and checks the stage: the view of the main window that
+draws the workspace once and terminals over it (`ui/code/stage.rs`).
+
+A stand-in for a terminal draws itself with every frame. The workspace and the shell must not be
+built again for it, and must still be built again for everything of their own: the store, the
+pointer, text fields, menus, dialogs, the size of the window and the focus.
+After each step the script compares what the window showed with a window that is built anew.
+
+Same rules as hidden_desktop.py: nothing appears on the screen, the real mouse and keyboard are
+never touched, everything goes through posted window messages or the automation file.
+Limits: a hidden desktop has no screen capture. What lies on top is checked by what gets the click.
+usage: python hidden_desktop_stage.py <app.exe> <mock.exe> <workdir> [seconds to count]
+"""
+import ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subprocess, sys, threading, time
+
+app, mock, work = (os.path.abspath(p) for p in sys.argv[1:4])
+user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+user32.CreateDesktopW.restype = wt.HANDLE
+user32.CreateDesktopW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.c_void_p, wt.DWORD, wt.DWORD, ctypes.c_void_p]
+user32.SetThreadDesktop.argtypes = [wt.HANDLE]
+user32.CloseDesktop.argtypes = [wt.HANDLE]
+user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+user32.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
+user32.IsWindowVisible.argtypes = [wt.HWND]
+user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+user32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
+user32.ClientToScreen.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
+user32.SendMessageTimeoutW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT, ctypes.c_void_p]
+user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+ENUM = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+user32.EnumDesktopWindows.argtypes = [wt.HANDLE, ENUM, wt.LPARAM]
+
+
+class STARTUPINFOW(ctypes.Structure):
+    _fields_ = [("cb", wt.DWORD), ("lpReserved", wt.LPWSTR), ("lpDesktop", wt.LPWSTR), ("lpTitle", wt.LPWSTR),
+                ("dwX", wt.DWORD), ("dwY", wt.DWORD), ("dwXSize", wt.DWORD), ("dwYSize", wt.DWORD),
+                ("dwXCountChars", wt.DWORD), ("dwYCountChars", wt.DWORD), ("dwFillAttribute", wt.DWORD),
+                ("dwFlags", wt.DWORD), ("wShowWindow", wt.WORD), ("cbReserved2", wt.WORD),
+                ("lpReserved2", ctypes.c_void_p), ("hStdInput", wt.HANDLE), ("hStdOutput", wt.HANDLE), ("hStdError", wt.HANDLE)]
+
+
+class PROCESS_INFORMATION(ctypes.Structure):
+    _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
+
+
+DESKTOP = f"copilot-hidden-stage-{os.getpid()}"
+SECONDS = float(sys.argv[4]) if len(sys.argv) > 4 else 10
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append(bool(ok))
+    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if not ok else ""), flush=True)
+
+
+def main():
+    shutil.rmtree(work, ignore_errors=True)
+    auto, data = (os.path.join(work, n) for n in ("auto", "data"))
+    for folder in (auto, data):
+        os.makedirs(folder)
+    names = ["HOTKEY", "SCREENSHOT_HOTKEY", "FULL_SCREENSHOT_HOTKEY", "SCREEN_ASSIST_HOTKEY", "IMPROVE_SOLUTION_HOTKEY", "CLEAR_CHAT_HOTKEY", "SETTINGS_HOTKEY"]
+    names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
+    settings = {**{n: "" for n in names}, "shortcutVersion": "2", "STEALTH_HOTKEY": "Ctrl+Alt+Shift+F20"}
+    json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
+    json.dump({"focusHotkey": "", "repoFolders": []}, open(os.path.join(data, "workbench-settings.json"), "w"))
+
+    desktop = user32.CreateDesktopW(DESKTOP, None, None, 0, 0x10000000, None)
+    if not desktop or not user32.SetThreadDesktop(desktop):
+        sys.exit(f"cannot create the hidden desktop: {ctypes.get_last_error()}")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
+               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
+    env.pop("COPILOT_KEEP_WORKSPACE", None)
+    block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
+    pi, si = PROCESS_INFORMATION(), STARTUPINFOW()
+    si.cb, si.lpDesktop = ctypes.sizeof(si), DESKTOP
+    if not kernel32.CreateProcessW(app, None, None, None, False, 0x400 | 0x08000000, block, work, ctypes.byref(si), ctypes.byref(pi)):
+        mock_proc.kill()
+        sys.exit(f"cannot start the app: {ctypes.get_last_error()}")
+
+    def cmd(line):
+        with open(os.path.join(auto, "commands.txt"), "a", encoding="utf8") as f:
+            f.write(line + chr(10))
+
+    def state():
+        for _ in range(60):
+            try:
+                return json.load(open(os.path.join(auto, "state.json"), encoding="utf8"))
+            except Exception:
+                time.sleep(0.02)
+        return {}
+
+    def wait(pred, timeout=6):
+        end = time.time() + timeout
+        while time.time() < end:
+            s = state()
+            try:
+                if pred(s):
+                    return s
+            except Exception:
+                pass
+            time.sleep(0.05)
+        return state()
+
+    def workspace():
+        found = []
+
+        @ENUM
+        def cb(h, _):
+            p = wt.DWORD()
+            user32.GetWindowThreadProcessId(h, ctypes.byref(p))
+            if p.value == pi.dwProcessId and user32.IsWindowVisible(h) and not user32.GetWindowLongW(h, -20) & 0x8:
+                found.append(h)
+            return True
+        user32.EnumDesktopWindows(desktop, cb, 0)
+        return found[0] if found else None
+
+    def post(msg, wparam, x, y, pause):
+        user32.PostMessageW(workspace(), msg, wparam, (int(y) & 0xFFFF) << 16 | (int(x) & 0xFFFF))
+        time.sleep(pause)
+
+    def click(x, y, right=False):
+        down, up, button = (0x0204, 0x0205, 2) if right else (0x0201, 0x0202, 1)
+        post(0x0200, 0, x, y, 0.1)
+        post(down, button, x, y, 0.05)
+        post(up, 0, x, y, 0.3)
+
+    def key(vk):
+        user32.PostMessageW(workspace(), 0x0100, vk, 1)
+        time.sleep(0.05)
+        user32.PostMessageW(workspace(), 0x0101, vk, 0xC0000001)
+        time.sleep(0.3)
+
+    def type_text(text):
+        for c in text:
+            user32.PostMessageW(workspace(), 0x0102, ord(c), 1)
+            time.sleep(0.03)
+        time.sleep(0.3)
+
+    def middle(name):
+        x, y, w, h = wait(lambda s: name in s["probes"])["probes"][name]
+        return x + w / 2, y + h / 2
+
+    def settled(quiet=0.35):
+        """The state once the workspace was not built again for this long. The cursor of a text
+        field blinks twice a second, and the workspace is built for it."""
+        last = None
+        for _ in range(40):
+            s = state()
+            if last == s["renders"]["workspace"]:
+                return s
+            last = s["renders"]["workspace"]
+            time.sleep(quiet)
+        return s
+
+    def builds_again(name, act, shows=lambda s: True, least=1, quiet=1.2):
+        """The workspace is built again for this, and shows what a new one would show."""
+        before = settled(quiet)["renders"]
+        act()
+        s = wait(lambda s: s["renders"]["workspace"] >= before["workspace"] + least and shows(s), 3)
+        built, good = s["renders"]["workspace"] - before["workspace"], shows(s)
+        check(f"{name}: the workspace is built again", built >= least and good and s["renders"]["shell"] > before["shell"], (before, s["renders"], s["trial"], list(s["probes"])))
+        kept = settled()
+        cmd("trial refresh")
+        anew = wait(lambda s: s["renders"]["workspace"] > kept["renders"]["workspace"])
+        anew = settled()
+        check(f"{name}: it shows what a new one shows", kept["probes"] == anew["probes"] and kept["trial"] == {**anew["trial"]}, {k: (v, anew["probes"].get(k)) for k, v in kept["probes"].items() if anew["probes"].get(k) != v})
+        return anew
+
+    def count(seconds):
+        a, start = state()["renders"], time.perf_counter()
+        time.sleep(seconds)
+        b, took = state()["renders"], time.perf_counter() - start
+        return {k: b[k] - a[k] for k in a}, took
+
+    try:
+        wait(lambda s: s.get("overlayRect"), 20)
+        h = workspace()
+        check("the app runs on the hidden desktop", h, state().get("status"))
+        user32.SetWindowPos(h, None, 0, 0, 1280, 800, 0x2 | 0x4 | 0x10)
+        # A window that is not the active one draws at half the rate.
+        tid, me = user32.GetWindowThreadProcessId(h, None), kernel32.GetCurrentThreadId()
+        user32.AttachThreadInput(me, tid, True)
+        user32.SetActiveWindow(h)
+        user32.AttachThreadInput(me, tid, False)
+        cmd("page code")
+        cmd("trial open")
+        s = wait(lambda s: s["trial"]["shown"] and "trialSlot" in s["probes"])
+        check("the stand-in is in its slot", s["trial"] and s["trial"]["shown"], s["trial"])
+
+        # ---- what the drawing of a terminal costs the rest of the window
+        settled()
+        idle, took = count(SECONDS)
+        print(f"idle for {took:.1f} s: {idle}", flush=True)
+        cmd("trial run")
+        wait(lambda s: s["renders"]["terminal"] > 30)
+        settled()
+        busy, took = count(SECONDS)
+        print(f"drawing for {took:.1f} s: {busy} ({busy['terminal'] / took:.1f} a second)", flush=True)
+        check("the stand-in draws with every frame", busy["terminal"] / took > 50, busy)
+        check("no build of the workspace is caused by it", busy["workspace"] == 0 and idle["workspace"] == 0, (idle, busy))
+        check("no build of the shell is caused by it", busy["shell"] == 0 and idle["shell"] == 0, (idle, busy))
+
+        # ---- everything below happens while it draws
+        slot = lambda: state()["probes"]["trialSlot"]
+        trial = lambda: state()["trial"]
+        builds_again("the pointer on a button of the sidebar", lambda: post(0x0200, 0, *middle("userSettings"), 0.1))
+        builds_again("the pointer leaves it", lambda: post(0x0200, 0, *middle("trialSlot"), 0.1))
+        builds_again("a click in the terminal, which takes the focus", lambda: click(*middle("trialSlot")), lambda s: s["trial"]["focused"] and s["trial"]["clicks"] == 1)
+        key(0x41)
+        check("its keys reach it", trial()["keys"] == 1, trial())
+        builds_again("only the entity of a select changes", lambda: cmd("trial select"))
+        builds_again("the select opens its menu", lambda: click(*middle("trialSelect")), lambda s: "selectOption1" in s["probes"])
+        builds_again("a choice closes it", lambda: click(*middle("selectOption0")), lambda s: "selectOption1" not in s["probes"])
+        # From here to the menu a text field has the focus, and its cursor blinks.
+        builds_again("a click in a text field takes the focus back", lambda: click(*middle("trialField")), lambda s: not s["trial"]["focused"])
+        builds_again("typing in a text field", lambda: type_text("typed in it"), lambda s: s["trial"]["field"] == "typed in it", least=9, quiet=0.3)
+        check("... and not in the terminal", trial()["keys"] == 1, trial())
+
+        # ---- what floats lies over the terminal
+        clicks = trial()["clicks"]
+        builds_again("a right click in the terminal opens a menu", lambda: click(*middle("trialSlot"), right=True), lambda s: "trialAsk" in s["probes"], quiet=0.3)
+        (x, y, w, hh), (mx, my, mw, mh) = slot(), state()["probes"]["trialAsk"]
+        cx, cy = middle("trialSlot")
+        check("the menu hangs at the pointer, in the terminal", x < mx < x + w and abs(mx - cx) < 20 and 0 < my - cy < 30, (cx, cy, mx, my))
+        builds_again("its row opens a dialog", lambda: click(*middle("trialAsk")), lambda s: s["trial"]["dialog"] and "trialDialogField" in s["probes"])
+        check("the menu got that click, not the terminal under it", trial()["clicks"] == clicks, trial())
+        click(*middle("trialDialogField"))
+        builds_again("typing in the dialog", lambda: type_text("over it"), lambda s: s["trial"]["dialogField"] == "over it", least=5, quiet=0.3)
+        check("the dialog got the click and the keys", trial()["clicks"] == clicks and trial()["keys"] == 1, trial())
+        builds_again("Esc closes the dialog", lambda: key(0x1B), lambda s: not s["trial"]["dialog"] and s["trial"]["focused"], quiet=0.3)
+        check("... the terminal has the focus again, without that key", trial()["keys"] == 1, trial())
+        click(*middle("trialSlot"), right=True)
+        click(*middle("trialAsk"))
+        wait(lambda s: s["trial"]["dialog"])
+        builds_again("a click beside the dialog closes it", lambda: click(x + w - 20, y + hh - 20), lambda s: not s["trial"]["dialog"])
+        check("... and does not reach the terminal", trial()["clicks"] == clicks, trial())
+        check("the terminal has the focus again", trial()["focused"], trial())
+
+        # ---- the store: a project is added, and a message says so
+        builds_again("the store changes", lambda: cmd("add-project Checkout"), lambda s: s["notice"])
+        cmd("add-project Second")
+        told = time.time()
+        wait(lambda s: "Second" in json.dumps(s["projects"]))
+        time.sleep(0.3)
+        px, py, pw, ph = state()["probes"]["page"]
+        at = px + pw / 2, py + ph - 16 - 18
+        check("the message of the app lies over the terminal's slot", x < at[0] < x + w and y < at[1] < y + hh, (at, slot()))
+        click(*at)
+        check("the message gets a click, not the terminal under it", trial()["clicks"] == clicks, trial())
+
+        # ---- size
+        small = slot()
+        builds_again("the window gets another size", lambda: user32.SetWindowPos(h, None, 0, 0, 1500, 900, 0x2 | 0x4 | 0x10), lambda s: s["probes"]["trialSlot"][3] > small[3])
+        x, y, w, hh = slot()
+        click(x + w - 3, y + 3)
+        check("the terminal fills its new slot", trial()["clicks"] == clicks + 1, (trial(), small, slot()))
+
+        # ---- a terminal that is not on the page
+        cmd("page board")
+        s = wait(lambda s: s["page"] == "Board" and not s["trial"]["shown"])
+        time.sleep(0.5)
+        hidden, took = count(2)
+        check("on another page the terminal is not drawn", not s["trial"]["shown"] and hidden["terminal"] == 0, (s["trial"], hidden))
+        cmd("page code")
+        wait(lambda s: s["trial"]["shown"])
+        # The store changes by itself 9.1 seconds after a message, to take it away.
+        time.sleep(max(0, told + 9.6 - time.time()))
+        settled()
+        again, took = count(2)
+        check("back on its page it draws again, alone", again["terminal"] > 50 and again["workspace"] == 0, again)
+        cmd("quit")
+        kernel32.WaitForSingleObject(wt.HANDLE(pi.hProcess), 3000)
+    finally:
+        kernel32.TerminateProcess(wt.HANDLE(pi.hProcess), 0)
+        mock_proc.kill()
+        user32.CloseDesktop(desktop)
+    print(f"{sum(results)}/{len(results)} checks passed", flush=True)
+
+
+# SetThreadDesktop needs a thread that owns no windows.
+t = threading.Thread(target=main)
+t.start()
+t.join()
+sys.exit(0 if results and all(results) else 1)

@@ -1,4 +1,5 @@
 pub mod board;
+pub mod code;
 pub mod fields;
 pub mod github;
 pub mod kit;

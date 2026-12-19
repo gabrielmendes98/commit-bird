@@ -81,7 +81,11 @@ pub fn create_overlay(store: Entity<Store>, backdrop: bool, bounds: Option<(f32,
 
 pub fn create_workspace(store: Entity<Store>, x: f32, y: f32, cx: &mut App) -> anyhow::Result<(AnyWindowHandle, Entity<WorkspaceView>, isize)> {
     let _ = &store;
-    let (handle, view) = gpui_kit::open_window(workspace_options(x, y), cx, |window, cx| cx.new(|cx| WorkspaceView::new(store.clone(), window, cx)))?;
+    let (handle, stage) = gpui_kit::open_window(workspace_options(x, y), cx, |window, cx| {
+        let view = cx.new(|cx| WorkspaceView::new(store.clone(), window, cx));
+        cx.new(|_| crate::ui::code::Stage::new(view))
+    })?;
+    let view = stage.read(cx).workspace.clone();
     let hwnd = handle.update(cx, |_, window, _| win::hwnd_of(window))?.unwrap_or_default();
     Ok((handle, view, hwnd))
 }
