@@ -224,6 +224,11 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.page = Page::Code;
             ShotWindow::Workspace
         }
+        "S40" => {
+            s.page = Page::Code;
+            s.workbench = code_setup();
+            ShotWindow::Workspace
+        }
         "S45" => {
             use copilot_core::workbench::{Workspace, WorkspaceKind};
             s.page = Page::Board;
@@ -511,6 +516,53 @@ fn people(owner: bool) -> crate::workbench::WorkbenchState {
     w
 }
 
+/// A ticket with two repositories that is about to be started; Codex is not installed.
+fn code_setup() -> crate::workbench::WorkbenchState {
+    use crate::workbench::code::{CliInfo, CliKind, Phase, Setup, ShellInfo};
+    use copilot_core::workbench::RepoPurpose;
+    use copilot_core::workbench::sessions::{PlannedBase, PlannedTree, SessionPlan, TicketFolder};
+    let mut w = workbench();
+    let ticket = w.all_tickets.iter().find(|t| t.approved() && t.project_id.is_some()).cloned().expect("an approved ticket");
+    let folder = std::path::PathBuf::from(format!("C:\\Users\\alice\\Meeting Copilot\\sessions\\ticket-{}-checkout-retry", ticket.number));
+    let branch = format!("ticket-{}-checkout-retry", ticket.number);
+    let tree = |name: &str, commit: &str| PlannedTree {
+        repository_id: name.into(),
+        name: name.into(),
+        github: Some(format!("example/{name}")),
+        original: format!("D:\\code\\{name}").into(),
+        path: folder.join(name),
+        default_branch: Some("main".into()),
+        branch: branch.clone(),
+        base: Some(PlannedBase { branch: "main".into(), commit: commit.repeat(6), local: false }),
+    };
+    let plan = SessionPlan {
+        ticket: ticket.clone(),
+        include_excerpt: false,
+        folder: folder.clone(),
+        trees: vec![tree("checkout-api", "8f39f40"), tree("storefront-web", "5476eef")],
+        references: vec![TicketFolder { name: "payments-sdk".into(), purpose: RepoPurpose::Reference, path: None, branch: None, base_branch: None }],
+        notes: vec!["Files git does not track, such as .env, are not in the new folders. Copy what the work needs.".into()],
+    };
+    let code = &mut w.code;
+    code.ticket = Some(ticket.id.clone());
+    code.clis = vec![CliInfo { kind: CliKind::Claude, path: Some("claude.exe".into()) }, CliInfo { kind: CliKind::Codex, path: None }];
+    code.shells = vec![ShellInfo { id: "powershell".into(), name: "Windows PowerShell".into() }, ShellInfo { id: "git-bash".into(), name: "Git Bash".into() }];
+    code.setup = Some(Setup {
+        ticket: ticket.id,
+        phase: Phase::Ready,
+        plan: Some(std::sync::Arc::new(plan)),
+        problems: vec![],
+        error: None,
+        left: vec![],
+        shell: Some("powershell".into()),
+        cli: Some(CliKind::Claude),
+        include_excerpt: false,
+        made: 0,
+        cancelling: false,
+    });
+    w
+}
+
 /// Two projects and eight tickets, for the stills of the WORK pages.
 fn workbench() -> crate::workbench::WorkbenchState {
     use copilot_core::workbench::{Approval, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus};
@@ -680,6 +732,8 @@ mod tests {
         for id in ["S30", "S31", "S33", "S34", "S35"] {
             assert!(!format!("{:?}", state(id).workbench).contains(['\u{2014}', '\u{2013}']), "{id}");
         }
+        let code = state("S40").workbench.code;
+        assert!(code.current().is_none() && code.setup.is_some_and(|s| s.can_start() && s.plan.unwrap().trees.len() == 2));
         // No em dashes in the new sample texts.
         assert!(!format!("{:?} {NOTES}", board.workbench).contains(['\u{2014}', '\u{2013}']));
     }
