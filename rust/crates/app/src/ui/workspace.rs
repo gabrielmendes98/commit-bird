@@ -263,7 +263,7 @@ impl WorkspaceView {
             Page::Context => pages::context(self, state, window, cx),
             Page::Modes => pages::modes(self, state, cx),
             Page::Board => board::board(self, state, window, cx),
-            Page::Projects => projects::projects(self, state, cx),
+            Page::Projects => projects::projects(self, state, window, cx),
             Page::Code => code::page(self, state, window, cx),
             Page::Pulls => crate::ui::pulls::page(self, state, window, cx),
         }

@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn only_drafts_without_an_approval_wait() {
-        let w = crate::shots::shot("S20").0.workbench;
+        let w = crate::shots::shot("S24").0.workbench;
         let drafts = w.tickets.iter().filter(|t| t.status == TicketStatus::Todo && !t.approved()).count();
         assert!(drafts > 0);
         assert_eq!(waiting(&w, copilot_core::workbench::PERSONAL_WORKSPACE), drafts);

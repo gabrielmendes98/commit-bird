@@ -40,8 +40,6 @@ pub enum ShotWindow {
 pub fn scroll_for(id: &str) -> f32 {
     match id {
         "S25" => 430.,
-        "S27" => 360.,
-        "S32" => 620.,
         _ => 0.,
     }
 }
@@ -326,9 +324,10 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.workbench.workspaces = std::sync::Arc::new(all);
             ShotWindow::Workspace
         }
-        "S20" | "S21" => {
+        "S20" | "S20P" | "S21" => {
             s.page = Page::Board;
-            s.workbench = workbench();
+            s.workbench = shared_board(false);
+            s.workbench.people.people = people(true).people.people;
             ShotWindow::Workspace
         }
         "S22" => {
@@ -337,7 +336,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         }
         "S23" => {
             s.page = Page::Projects;
-            s.workbench = workbench();
+            s.workbench = organization();
             ShotWindow::Workspace
         }
         "S24" => {
@@ -580,7 +579,7 @@ fn organization() -> crate::workbench::WorkbenchState {
             p.workspace = acme.id.clone();
             for r in &mut p.repositories {
                 r.github = r.github.as_ref().map(|g| g.replace("example/", "acme-tools/"));
-                r.access = roles.iter().find(|(name, ..)| *name == r.id).map(|(_, role, public)| RepositoryAccess { role: role.to_string(), public: Some(*public), checked_at: 1_764_230_400_000 });
+                r.access = roles.iter().find(|(name, ..)| *name == r.id).map(|(_, role, public)| RepositoryAccess { role: role.to_string(), public: Some(*public), checked_at: crate::workbench::now_ms() - 130_000 });
             }
             p.board_repository = p.board_repository.map(|b| b.replace("example/", "acme-tools/"));
             p
@@ -627,6 +626,8 @@ fn shared_board(conflict: bool) -> crate::workbench::WorkbenchState {
                     Some(shared)
                 }
                 4 => Some(remote(12, Some("bob"), now)),
+                6 => Some(remote(13, None, now)),
+                7 => Some(remote(14, Some("alice"), now)),
                 _ => None,
             };
             t

@@ -112,7 +112,8 @@ pub(super) fn act(view: &WorkspaceView, action: Action) -> impl Fn(&ClickEvent, 
 pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Window, cx: &mut Context<WorkspaceView>) -> Div {
     crate::ui::probe::rendered(crate::ui::probe::Part::Shell);
     let place = place_of(view, state);
-    let wide = window.viewport_size().width >= t::PEOPLE_FROM;
+    // The Board says itself when its people are there: their button works at any size.
+    let wide = window.viewport_size().width >= t::PEOPLE_FROM || state.page == Page::Board;
     div()
         .size_full()
         .relative()
