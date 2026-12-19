@@ -219,6 +219,11 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             ShotWindow::Workspace
         }
         "KIT" => ShotWindow::Kit,
+        // Terminals: `COPILOT_TRIAL` names the file that says which.
+        "TERM" => {
+            s.page = Page::Code;
+            ShotWindow::Workspace
+        }
         "S45" => {
             use copilot_core::workbench::{Workspace, WorkspaceKind};
             s.page = Page::Board;

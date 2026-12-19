@@ -1,4 +1,5 @@
 //! A part that scrolls, with the thin scrollbar.
+use gpui_kit::base::ScrollbarHandle;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::*;
 
@@ -19,7 +20,7 @@ pub fn scroll_area(id: impl Into<ElementId>, handle: &ScrollHandle, content: imp
 }
 
 /// Only the bar, for something that scrolls itself. Both lie in the same `relative()` parent.
-pub fn scrollbar(id: ElementId, handle: &ScrollHandle) -> Div {
+pub fn scrollbar(id: ElementId, handle: &(impl ScrollbarHandle + Clone)) -> Div {
     bar(Scrollbar::vertical(handle), id)
 }
 

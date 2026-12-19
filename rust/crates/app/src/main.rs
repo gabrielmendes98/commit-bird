@@ -223,6 +223,9 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
                 let opened = cx.windows().into_iter().next();
                 let _ = opened.map(|window| window.update(cx, |_, window, cx| open_floats(&view, window, cx)));
             }
+            if args.id == "TERM" {
+                ui::code::bench::open_for_still(&events, cx);
+            }
             let scroll = shots::scroll_for(&args.id);
             if scroll > 0. {
                 view.update(cx, |v, _| v.main_scroll.set_offset(point(px(0.), px(-scroll))));
@@ -234,7 +237,7 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
                 win::set_client_bounds(hwnd, x, y, w, h, true);
             }
             cx.spawn(async move |cx| {
-                cx.background_executor().timer(Duration::from_millis(900)).await;
+                cx.background_executor().timer(Duration::from_millis(if args.id == "TERM" { 5000 } else { 900 })).await;
                 if scroll < 0. {
                     // The end is known once the page was laid out.
                     view.update(cx, |v, cx| {

@@ -1,12 +1,28 @@
 //! The one place that writes to the clipboard.
+use std::sync::Mutex;
+
 use gpui_kit::{App, ClipboardItem};
 
+/// What an automated run has instead of the clipboard.
+static OWN: Mutex<Option<String>> = Mutex::new(None);
+
+fn automated() -> bool {
+    std::env::var_os("COPILOT_AUTOMATION").is_some()
+}
+
 /// Puts text on the clipboard. An automated run (`COPILOT_AUTOMATION`) shares the clipboard with
-/// the person at this PC, so it never writes there.
+/// the person at this PC, so it never writes there and keeps the text to itself.
 pub fn copy(text: String, cx: &mut App) {
-    if std::env::var_os("COPILOT_AUTOMATION").is_none() {
+    if automated() {
+        *OWN.lock().unwrap() = Some(text);
+    } else {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
     }
+}
+
+/// The text to paste. An automated run gets what it copied itself, never what the person has there.
+pub fn text(cx: &App) -> Option<String> {
+    if automated() { OWN.lock().unwrap().clone() } else { cx.read_from_clipboard().and_then(|item| item.text()) }
 }
 
 #[cfg(test)]

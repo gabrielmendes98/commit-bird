@@ -4,6 +4,7 @@
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 
+use super::bench;
 use crate::controller::Store;
 use crate::theme as t;
 use crate::ui::fields::{self, Opt, SelectBox};
@@ -77,14 +78,17 @@ fn ask(window: &mut Window, cx: &mut App) {
 
 /// What the Code page shows during a trial.
 pub fn body(window: &Window, cx: &mut App) -> Option<Div> {
+    let room = window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(48.);
+    if let Some(terminals) = bench::body(room, cx) {
+        return Some(terminals);
+    }
     let Trial { stub, select, input, .. } = cx.try_global::<Trial>()?;
     let (stub, select, input) = (stub.clone(), select.clone(), input.clone());
-    let room = window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(48.);
     let controls = div().flex_none().w(px(220.)).flex().flex_col().gap(px(16.)).child(kit::select(&select).probe("trialSelect")).child(kit::text_field(&input).probe("trialField"));
     Some(div().h(room).flex().gap(px(16.)).child(controls).child(div().relative().flex_1().h_full().child(super::slot(stub.into(), cx)).child(probe("trialSlot"))))
 }
 
-/// `trial open|run|pause|select|refresh`
+/// `trial open|run|pause|select|refresh`, and what [`bench::command`] takes.
 pub fn command(what: &str, store: &Entity<Store>, cx: &mut App) {
     let Some((handle, ..)) = cx.global::<AppWindows>().workspace.clone() else { return };
     let store = store.clone();
@@ -114,11 +118,17 @@ pub fn command(what: &str, store: &Entity<Store>, cx: &mut App) {
         }
         // Everything is built anew: what the window showed before must have been the same.
         "refresh" => window.refresh(),
-        _ => {}
+        _ => {
+            let (what, arg) = what.split_once(' ').unwrap_or((what, ""));
+            bench::command(what, arg, &store, window, cx);
+        }
     });
 }
 
 pub fn state(cx: &App) -> serde_json::Value {
+    if let Some(terminals) = bench::state(cx) {
+        return terminals;
+    }
     let Some(trial) = cx.try_global::<Trial>() else { return serde_json::Value::Null };
     let stub = trial.stub.read(cx);
     serde_json::json!({

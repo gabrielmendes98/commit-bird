@@ -193,6 +193,8 @@ pub const WEIGHT_NAME: FontWeight = FontWeight::SEMIBOLD;
 pub const WEIGHT_BUTTON: FontWeight = FontWeight::SEMIBOLD;
 /// Tags and counts: 600.
 pub const WEIGHT_TAG: FontWeight = FontWeight::SEMIBOLD;
+/// Bold text of a program in a terminal. Consolas has no weight between this and normal.
+pub const WEIGHT_TERMINAL_BOLD: FontWeight = FontWeight::BOLD;
 
 /// The text styles of the contract, for anything that can be styled:
 /// `div().type_body().child("Hello")`. They set size, line height and weight, never a colour.
@@ -217,6 +219,16 @@ pub trait TypeStyles: Styled + Sized {
 }
 
 impl<T: Styled + Sized> TypeStyles for T {}
+
+// ---------- the terminal ----------
+
+/// The 16 colours a program in a terminal names: black, red, green, yellow, blue, magenta, cyan,
+/// white, and the same ones bright. All but black can be read as text on [`chrome`].
+pub fn terminal_palette() -> [Rgba; 16] {
+    [0x1d1d1f, 0xf87e7a, 0x5eb479, 0xea9800, 0x4d96ee, 0xc58af0, 0x3fb8c4, 0xc7c8ce, 0x96979e, 0xff9f9b, 0x84d49b, 0xfdb833, 0x8cbcff, 0xdcb0ff, 0x73dbe6, 0xfbfbfb].map(rgb)
+}
+/// What is selected with the mouse, behind the text.
+pub fn terminal_selection() -> Rgba { at(0x5865f2, 0.45) }
 
 // ---------- the component library ----------
 
