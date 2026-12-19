@@ -47,7 +47,8 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
 
 
-DESKTOP = "copilot-hidden-people"
+# One hidden desktop for each run, so that two scripts can run at the same time.
+DESKTOP = f"copilot-hidden-people-{os.getpid()}"
 ALICE_TOKEN, BOB_TOKEN = "ghp_alice_fake_token_0001", "ghp_bob_fake_token_0002"
 ACCEPT = "Accept: application/vnd.github+json"
 SCOPE_COMMAND = "gh auth refresh -h github.com -s admin:org"
@@ -182,7 +183,8 @@ def main():
     names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
     settings = {n: "" for n in names}
     settings["shortcutVersion"] = "2"
-    settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F24"
+    # Another key than the other scripts: a shortcut belongs to one program at a time.
+    settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F17"
     json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
     json.dump({"focusHotkey": "", "repoFolders": []}, open(os.path.join(data, "workbench-settings.json"), "w"))
 
@@ -325,10 +327,12 @@ def main():
         if name not in probes():
             return None
         _, y, _, h = probes()[name]
-        cmd(f"scroll-main {max(0, y + h / 2 - 390):.0f}")
+        # The visible part of the page: below its header and above what stays at its foot.
+        _, top, _, height = probes()["page"]
+        cmd(f"scroll-main {max(0, y + h / 2 - top - height / 2):.0f}")
         settle()
         x, y, w, h = probes()[name]
-        return (x + w / 2, y + h / 2) if 50 < y + h / 2 < 770 else None
+        return (x + w / 2, y + h / 2) if top < y + h / 2 < top + height else None
 
     def click(name):
         at = reveal(name)

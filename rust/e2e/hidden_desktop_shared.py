@@ -46,7 +46,8 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
 
 
-DESKTOP = "copilot-hidden-shared"
+# One hidden desktop for each run, so that two scripts can run at the same time.
+DESKTOP = f"copilot-hidden-shared-{os.getpid()}"
 ALICE_TOKEN, BOB_TOKEN = "ghp_alice_fake_token_0001", "ghp_bob_fake_token_0002"
 MEETING = "33333333-3333-4333-8333-333333333331"
 # Texts that must never reach GitHub. They sit in the transcript, the notes, the meeting title,
@@ -139,7 +140,8 @@ def main():
         names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
         settings = {n: "" for n in names}
         settings["shortcutVersion"] = "2"
-        settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F24"
+        # Another key than the other scripts: a shortcut belongs to one program at a time.
+        settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F18"
         json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
         if not os.path.exists(os.path.join(data, "workbench-settings.json")):
             json.dump({"focusHotkey": "", "repoFolders": []}, open(os.path.join(data, "workbench-settings.json"), "w"))

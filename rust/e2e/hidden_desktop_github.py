@@ -43,7 +43,8 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
 
 
-DESKTOP = "copilot-hidden-github"
+# One hidden desktop for each run, so that two scripts can run at the same time.
+DESKTOP = f"copilot-hidden-github-{os.getpid()}"
 MEETINGS = ["22222222-2222-4222-8222-222222222221", "22222222-2222-4222-8222-222222222222", "22222222-2222-4222-8222-222222222223"]
 ALICE_TOKEN, BOB_TOKEN = "ghp_alice_fake_token_0001", "ghp_bob_fake_token_0002"
 results = []
@@ -78,7 +79,8 @@ def main():
     names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
     settings = {n: "" for n in names}
     settings["shortcutVersion"] = "2"
-    settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F24"
+    # Another key than the other scripts: a shortcut belongs to one program at a time.
+    settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F19"
     settings_file = os.path.join(data, "settings.json")
     workbench_file = os.path.join(data, "workbench-settings.json")
     json.dump(settings, open(settings_file, "w"))
@@ -291,6 +293,16 @@ def main():
         x, y, w, h = probes()[name]
         return x + w / 2, y + h / 2
 
+    def reveal(name):
+        """Scrolls the page until the element is in its visible part."""
+        cmd("scroll-main 0")
+        time.sleep(0.5)
+        s = wait(lambda s: name in s["probes"] and "page" in s["probes"], 6)
+        _, y, _, h = s["probes"][name]
+        _, top, _, height = s["probes"]["page"]
+        cmd(f"scroll-main {max(0, y + h / 2 - top - height / 2):.0f}")
+        time.sleep(0.5)
+
     secrets = (ALICE_TOKEN, BOB_TOKEN)
 
     try:
@@ -310,6 +322,7 @@ def main():
         check("Ask AI (Personal, nothing assigned) sends all three meetings", base is not None and len(base["messages"]) >= 2 and sent_chars(base) > archive_chars(MEETINGS[:3]), base)
         check("... and nobody has a workspace file yet", not os.path.exists(os.path.join(data, "workspaces.json")) and not os.path.exists(os.path.join(data, "meeting-workspaces.json")), os.listdir(data))
         wait(lambda s: not s["busy"], 20)
+        reveal("ghConnect")
         click(*middle("ghConnect"))
         s = wait(lambda s: gh(s)["connection"] != "unchecked", 8)
         check("a click on Connect asks gh once", gh(s)["connection"] == "notSignedIn" and len(gh_log("not_signed_in")) >= 1 and not state()["busy"], (gh(s), gh_log("not_signed_in")))

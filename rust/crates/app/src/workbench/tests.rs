@@ -619,9 +619,17 @@ fn titles_from_an_ai_become_one_plain_line() {
 
 #[test]
 fn the_workbench_pages_have_no_em_dashes() {
-    let sources = [include_str!("../workbench.rs"), include_str!("../ui/board.rs"), include_str!("../ui/projects.rs"), include_str!("../ui/kit.rs"), include_str!("../github.rs"), include_str!("../ui/github.rs")];
+    let sources = [include_str!("../workbench.rs"), include_str!("../ui/board.rs"), include_str!("../ui/projects.rs"), include_str!("../github.rs"), include_str!("../ui/github.rs")];
     for source in sources {
         assert!(!source.contains(['\u{2014}', '\u{2013}']));
+    }
+    // And everything the new frame and its kit are made of.
+    let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+    for folder in ["kit", "shell"] {
+        for file in std::fs::read_dir(ui.join(folder)).unwrap() {
+            let path = file.unwrap().path();
+            assert!(!std::fs::read_to_string(&path).unwrap().contains(['\u{2014}', '\u{2013}']), "{}", path.display());
+        }
     }
 }
 

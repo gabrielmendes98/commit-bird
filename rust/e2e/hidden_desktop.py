@@ -7,10 +7,11 @@ Limits: a hidden desktop has no foreground window and no screen capture, and pos
 go straight to the window, so this does not prove which window real input would reach.
 usage: python hidden_desktop.py <app.exe> <mock.exe> <workdir> [--baseline]
 """
-import base64, ctypes, ctypes.wintypes as wt, json, os, shutil, subprocess, sys, threading, time
+import base64, ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subprocess, sys, threading, time
 
 app, mock, work = (os.path.abspath(p) for p in sys.argv[1:4])
-PORT = 8799
+# One hidden desktop for each run, so that two scripts can run at the same time.
+DESKTOP = f"copilot-hidden-test-{os.getpid()}"
 user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
 user32.CreateDesktopW.restype = wt.HANDLE
 user32.CreateDesktopW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.c_void_p, wt.DWORD, wt.DWORD, ctypes.c_void_p]
@@ -42,6 +43,12 @@ class GUITHREADINFO(ctypes.Structure):
                 ("hwndMenuOwner", wt.HWND), ("hwndMoveSize", wt.HWND), ("hwndCaret", wt.HWND), ("rcCaret", wt.RECT)]
 
 
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 results = []
 
 
@@ -60,21 +67,23 @@ def main():
     names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
     settings = {n: "" for n in names}
     settings["shortcutVersion"] = "2"
-    settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F24"
+    # Another key than the other scripts: a shortcut belongs to one program at a time.
+    settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F20"
     json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
     # The Meeting focus shortcut has its own file and a default; off here as well.
     json.dump({"focusHotkey": ""}, open(os.path.join(data, "workbench-settings.json"), "w"))
 
-    desktop = user32.CreateDesktopW("copilot-hidden-test", None, None, 0, 0x10000000, None)
+    desktop = user32.CreateDesktopW(DESKTOP, None, None, 0, 0x10000000, None)
     if not desktop or not user32.SetThreadDesktop(desktop):
         sys.exit(f"cannot create the hidden desktop: {ctypes.get_last_error()}")
-    mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(PORT), MOCK_DELAY_MS="5"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    port = free_port()
+    mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port), MOCK_DELAY_MS="5"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
-               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{PORT}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{PORT}/openai/v1")
+               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
     block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
     si = STARTUPINFOW()
     si.cb = ctypes.sizeof(si)
-    si.lpDesktop = "copilot-hidden-test"
+    si.lpDesktop = DESKTOP
     pi = PROCESS_INFORMATION()
     if not kernel32.CreateProcessW(app, None, None, None, False, 0x400 | 0x08000000, block, work, ctypes.byref(si), ctypes.byref(pi)):
         mock_proc.kill()
@@ -171,6 +180,18 @@ def main():
             time.sleep(0.1)
         return last
 
+    def spot(name):
+        """The middle of a part of the overlay, as the app measured it, in whole client pixels."""
+        x, y, w, h = wait(lambda s: name in s["overlayProbes"])["overlayProbes"][name]
+        return int(x + w / 2), int(y + h / 2)
+
+    def toolbar_gap():
+        """Between the app's mark and the first switch of the toolbar, where nothing is."""
+        places = wait(lambda s: {"settings", "screen"} <= set(s["overlayProbes"]))["overlayProbes"]
+        (ax, ay, aw, ah), (bx, _, _, _) = places["settings"], places["screen"]
+        assert bx - (ax + aw) > 20, places
+        return (ax + aw + bx) / 2, ay + ah / 2
+
     def show():
         if not state()["overlayShown"]:
             cmd("toggle-overlay")
@@ -205,23 +226,23 @@ def main():
         # ---- Esc
         h, r = show()
         esc_hides("with nothing focused in it", h)
-        for label, spots in (("after clicking the composer", [(200, 75)]), ("after clicking the header", [(300, 28)]),
-                             ("after clicking a gap in the toolbar", [(180, 133)]), ("after clicking the mode list twice", [(590, 133), (590, 133)])):
+        for label, spots in (("after clicking the composer", [lambda: spot("composer")]), ("after clicking the header", [lambda: spot("header")]),
+                             ("after clicking a gap in the toolbar", [toolbar_gap]), ("after clicking the mode list twice", [lambda: spot("mode")] * 2)):
             h, r = show()
-            for x, y in spots:
-                click(h, x, y)
+            for at in spots:
+                click(h, *at())
                 settled()
             esc_hides(label, h)
         h, r = show()
-        click(h, 590, 133)
+        click(h, *spot("mode"))
         opened = settled()
         check("the mode list opens", opened[3] > r[3] + 20, (r, opened))
         esc_hides("with the mode list open", h)
         h, r = show()
-        click(h, 590, 133)
+        click(h, *spot("mode"))
         closed = settled()
         check("the mode list closes", closed[3] < opened[3] - 20, (opened, closed))
-        click(h, 200, 75)
+        click(h, *spot("composer"))
         type_text(h, "typed question")
         key(h, 0x0D)
         asked = conversation_after(0)
@@ -247,8 +268,6 @@ def main():
         check("stealth off lets a click focus the overlay again", on & 0x08000000 and not off & 0x08000000, (hex(on), hex(off)))
 
         # ---- handle drag
-        hx, hy = 34, 28
-
         def drag(steps, dx, dy):
             """Client coordinates move with the window, so each step is relative to its new place."""
             post(h, 0x0200, 0, lp(hx, hy), 0.1)
@@ -258,6 +277,7 @@ def main():
             post(h, 0x0202, 0, lp(hx, hy), 0.5)
 
         h, r = show()
+        hx, hy = spot("handle")
         drag(10, 10, 5)
         r2 = state()["overlayRect"]
         check("dragging the handle moves the overlay with the cursor", (r2[0] - r[0], r2[1] - r[1]) == (100, 50), (r, r2))
@@ -270,10 +290,11 @@ def main():
         drag(1, -20, -10)
         r4 = state()["overlayRect"]
         check("dragging again works", (r4[0] - r3[0], r4[1] - r3[1]) == (-20, -10), (r3, r4))
-        post(h, 0x0200, 0, lp(400, 75), 0.1)
-        post(h, 0x0201, 1, lp(400, 75), 0.1)
-        post(h, 0x0200, 1, lp(450, 90), 0.2)
-        post(h, 0x0202, 0, lp(450, 90), 0.3)
+        x, y = spot("composer")
+        post(h, 0x0200, 0, lp(x, y), 0.1)
+        post(h, 0x0201, 1, lp(x, y), 0.1)
+        post(h, 0x0200, 1, lp(x + 50, y + 15), 0.2)
+        post(h, 0x0202, 0, lp(x + 50, y + 15), 0.3)
         check("dragging elsewhere does not move it", state()["overlayRect"] == r4, (r4, state()["overlayRect"]))
         cmd("reset-overlay")
         settled()
@@ -300,7 +321,7 @@ def main():
             # Only the target window's question is sent.
             h, r = show()
             for target in ("workspace", "overlay"):
-                click(h, 200, 75)
+                click(h, *spot("composer"))
                 type_text(h, "from the overlay")
                 cmd("type-workspace from the workspace")
                 time.sleep(0.4)
