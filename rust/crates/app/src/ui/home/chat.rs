@@ -360,12 +360,17 @@ struct MessageView {
 }
 
 impl MessageView {
-    /// The message in the list: as it was drawn when that still holds. One with its toolbar is
-    /// built anew, because the tooltips ask in every frame where their buttons are.
+    /// What the names of all buttons in a message begin with.
+    fn names(row: EntityId) -> String {
+        format!("message-{}-", row.as_u64())
+    }
+
+    /// The message in the list: as it was drawn when that still holds. One whose button has its
+    /// tooltip open is built anew, because the tooltip asks in every frame where the button is.
     fn place(row: Entity<Self>, moved: &Rc<Cell<usize>>, cx: &App) -> AnyElement {
         let this = row.read(cx);
         let done = !this.line.kind.pending();
-        let known = this.height.get().filter(|_| !this.pointed && done);
+        let known = this.height.get().filter(|_| done && !kit::tip_is_of(&Self::names(row.entity_id()), cx));
         let (height, at, moved) = (this.height.clone(), this.at.clone(), moved.clone());
         let note = move |bounds: Bounds<Pixels>, _: &mut Window, _: &mut App| {
             height.set(Some(bounds.size.height));
@@ -390,7 +395,7 @@ impl Render for MessageView {
         let line = &self.line;
         probe::message_built(line.kind.pending());
         // Tooltips are found by the name of their control, so no two messages may share one.
-        let key = cx.entity_id().as_u64();
+        let (key, names) = (cx.entity_id().as_u64(), Self::names(cx.entity_id()));
         let (name, picture) = match line.kind {
             Kind::Heard | Kind::HeardMore => ("Meeting audio", kit::avatar("Meeting audio", 40.).icon(icons::AUDIO).into_any_element()),
             Kind::Asked => ("You", kit::avatar("You", 40.).icon(icons::PERSON).into_any_element()),
@@ -399,7 +404,7 @@ impl Render for MessageView {
         let message = kit::message(("message", key), name)
             .picture(picture)
             .when(!line.current && line.kind != Kind::Working && line.kind != Kind::HeardMore, |m| {
-                let copy = kit::icon_button(("copy-message", key), icons::COPY, "Copy").probe("copyMessage").on_click(self.act(Action::CopyText(line.text.to_string())));
+                let copy = kit::icon_button(SharedString::from(format!("{names}copy")), icons::COPY, "Copy").probe("copyMessage").on_click(self.act(Action::CopyText(line.text.to_string())));
                 m.tool(copy).look(if self.pointed { kit::Look::Hover } else { kit::Look::Rest })
             })
             .when_some(self.mode.clone().filter(|_| self.mode_is_new), |m, mode| m.note(mode))
@@ -411,7 +416,7 @@ impl Render for MessageView {
             Kind::Working => message.body(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(line.text.clone())).into_any_element(),
             Kind::Failed => message.error(true).body(div().font_weight(t::WEIGHT_ATTENTION).child("Something needs attention")).body(line.text.clone()).into_any_element(),
             Kind::Answered | Kind::Answering => message
-                .body(markdown::render_at(&line.text, 16., t::text().into(), &format!("message-{key}"), &|code| self.act(Action::CopyText(code))))
+                .body(markdown::render_at(&line.text, 16., t::text().into(), &names, &|code| self.act(Action::CopyText(code))))
                 .when(line.current, |m| {
                     // Always in view under the newest answer: one press, and Tab reaches them.
                     m.body(

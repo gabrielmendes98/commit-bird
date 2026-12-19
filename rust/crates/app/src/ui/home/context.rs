@@ -92,8 +92,7 @@ pub fn takes_files(page: Div, view: &WorkspaceView, state: &AppState) -> AnyElem
         .left_0()
         .size_full()
         .p(px(16.))
-        .invisible()
-        .group_drag_over::<ExternalPaths>("drop-files", |s| s.visible())
+        .when(!crate::shots::files_over_the_page(), |d| d.invisible().group_drag_over::<ExternalPaths>("drop-files", |s| s.visible()))
         .child(kit::drop_note(icons::CONTEXT, "Drop to add to the Context library", KINDS));
     page.id("drop-files")
         .group("drop-files")

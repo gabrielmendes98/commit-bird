@@ -34,6 +34,8 @@ struct Layers {
     tip_left: Option<Instant>,
     /// The tooltip of the control the keyboard is on.
     tip_by_key: Option<(ElementId, Tip)>,
+    /// Whose tooltip that was in the frame before.
+    tip_by_key_before: Option<ElementId>,
     /// A still shows this one without a pointer.
     forced_tip: Option<ElementId>,
     turn: u64,
@@ -47,7 +49,7 @@ impl Global for Layers {}
 pub fn begin_frame(cx: &mut App) {
     let layers = cx.default_global::<Layers>();
     layers.owners.clear();
-    layers.tip_by_key = None;
+    layers.tip_by_key_before = layers.tip_by_key.take().map(|(id, _)| id);
     for dialog in &mut layers.dialogs {
         dialog.wanted = !dialog.by_state;
     }
@@ -181,6 +183,15 @@ pub fn with_tip(el: Stateful<Div>, id: impl Into<ElementId>, tip: impl Into<Tip>
             .left_0()
             .size_full(),
         )
+}
+
+/// If the tooltip that shows, or is about to, belongs to a control whose name begins like this. A
+/// view that is kept between frames must be built while it does: a tooltip asks in every frame
+/// where its control is.
+pub(crate) fn tip_is_of(name: &str, cx: &App) -> bool {
+    let Some(layers) = cx.try_global::<Layers>() else { return false };
+    let owners = [layers.tip.as_ref().map(|tip| &tip.owner), layers.tip_by_key.as_ref().map(|(id, _)| id), layers.tip_by_key_before.as_ref()];
+    owners.into_iter().flatten().any(|owner| owner.to_string().starts_with(name))
 }
 
 /// Shows the tooltip of the control the keyboard is on. Called while that control is drawn.

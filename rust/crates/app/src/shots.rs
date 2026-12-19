@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use crate::model::*;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+static DRAGGED: AtomicBool = AtomicBool::new(false);
 
 pub fn active() -> bool {
     ACTIVE.load(Ordering::Relaxed)
@@ -19,12 +20,18 @@ pub struct ShotArgs {
     pub size: Option<(i32, i32)>,
 }
 
+/// P06D: files are held over the page. A still has no pointer that could.
+pub fn files_over_the_page() -> bool {
+    DRAGGED.load(Ordering::Relaxed)
+}
+
 pub fn parse_args() -> Option<ShotArgs> {
     let args: Vec<String> = std::env::args().collect();
     let id = args.iter().position(|a| a == "--shot").and_then(|i| args.get(i + 1)).cloned()?;
     let out = args.iter().position(|a| a == "--out").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| format!("{id}.png"));
     let size = args.iter().position(|a| a == "--size").and_then(|i| args.get(i + 1)).and_then(|size| size.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
     ACTIVE.store(true, Ordering::Relaxed);
+    DRAGGED.store(id == "P06D", Ordering::Relaxed);
     Some(ShotArgs { id, out, size })
 }
 
@@ -464,7 +471,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             ShotWindow::Workspace
         }
         // Files of every state, and none.
-        "P06" => {
+        "P06" | "P06D" => {
             s = shot("S09").0;
             let file = |id: &str, name: &str, size, error: Option<&str>| ContextFile { id: id.into(), name: name.into(), size, added_at: "2026-11-27T09:00:00.000Z".into(), available: error.is_none(), error: error.map(Into::into) };
             s.context_files.push(file("f3", "Support macros and escalation paths for the new checkout, second half of 2026.docx", 88000, None));

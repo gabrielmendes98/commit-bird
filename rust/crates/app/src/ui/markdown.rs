@@ -602,7 +602,7 @@ pub fn render_at(source: &str, base: f32, ink: Hsla, key: &str, copy: &dyn Fn(St
                         .items_center()
                         .gap(px(4.))
                         .child(div().type_small().text_color(t::muted()).child(lang.clone()))
-                        .child(kit::icon_button(SharedString::from(format!("{key}-code-{index}")), icons::COPY, "Copy code").size(28., 16.).on_click(copy(code.clone()))),
+                        .child(kit::icon_button(SharedString::from(format!("{key}code-{index}")), icons::COPY, "Copy code").size(28., 16.).on_click(copy(code.clone()))),
                 ),
             Block::Rule => div().h(px(1.)).bg(t::divider()),
             Block::Quote(parts) => div()
