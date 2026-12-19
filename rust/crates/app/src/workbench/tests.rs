@@ -1096,3 +1096,16 @@ fn a_form_without_the_sessions_folder_keeps_the_stored_one() {
     // An empty path clears it when the settings are checked.
     assert_eq!(with_stored(form(Some(PathBuf::new())), &stored).validate(&Env::new()).unwrap().sessions_folder, None);
 }
+
+#[test]
+fn an_empty_value_of_the_form_clears_a_stored_one_and_a_missing_one_keeps_it() {
+    let dir = TempDir::new();
+    let mut store = store_with(&dir);
+    let stored = WorkbenchSettings { sessions_folder: Some(dir.0.join("mc")), shell: Some("cmd".into()), code_cli: Some("codex".into()), review_cli: Some("claude".into()), ..WorkbenchSettings::default() };
+    store.workbench.as_mut().unwrap().settings = stored.clone();
+    let checked = |form: WorkbenchSettings| store.check_workbench_settings(Some(form), &Env::new()).unwrap().unwrap();
+    assert_eq!(checked(WorkbenchSettings::default()), stored);
+    let empty = || Some(String::new());
+    let cleared = checked(WorkbenchSettings { sessions_folder: Some(PathBuf::new()), shell: empty(), code_cli: empty(), review_cli: empty(), ..WorkbenchSettings::default() });
+    assert_eq!(cleared, WorkbenchSettings::default());
+}

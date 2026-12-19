@@ -349,6 +349,24 @@ def main():
         click(name)
         return wait(lambda s: idle(s) and (pred(s) if pred else True), timeout)
 
+    def key(vk, times=1):
+        """A key posted to the window, like a press on the keyboard."""
+        for _ in range(times):
+            user32.PostMessageW(window(), 0x0100, vk, 1)
+            time.sleep(0.04)
+            user32.PostMessageW(window(), 0x0101, vk, 0xC0000001)
+            time.sleep(0.04)
+        settle()
+
+    def type_text(text):
+        for c in text:
+            user32.PostMessageW(window(), 0x0102, ord(c), 1)
+            time.sleep(0.02)
+        settle()
+
+    def workbench_file():
+        return json.load(open(os.path.join(data, "workbench-settings.json"), encoding="utf8"))
+
     def workspace_id(name, account):
         return next(w["id"] for w in state()["workspaces"] if w["name"] == name and w["account"] == account)
 
@@ -374,7 +392,10 @@ def main():
         check("nothing calls gh at start", quiet(1.5, 0), gh_log())
         s = do("page settings", lambda s: s["page"] == "Settings")
         ok_if("Personal says that people are per workspace", lambda s: people(s)["personalLine"] == PERSONAL_TEXT and people(s)["place"] is None and not people(s)["loaded"], s)
-        check("... and has no Load people button", "loadPeople" not in probes() and "ghConnect" in probes(), sorted(probes()))
+        click("settings:github")
+        check("the section of GitHub is there, with its button", "ghConnect" in probes(), sorted(probes()))
+        click("settings:members")
+        check("... and has no Load people button", "loadPeople" not in probes() and "settings:members" in probes() and "ghConnect" not in probes(), sorted(probes()))
         s = do("load-people")
         ok_if("asked anyway, it says the same and reads nothing", lambda s: notice(s) == PERSONAL_TEXT and gh_log() == [], s, (notice(s), gh_log()))
 
@@ -384,6 +405,7 @@ def main():
         do("page board", lambda s: s["page"] == "Board")
         do("page settings", lambda s: s["page"] == "Settings")
         check("opening Settings in a GitHub workspace reads nothing", quiet(1.5, 0), gh_log())
+        check("nothing is unsaved yet, so there is no bar", "saveSettings" not in probes(), sorted(probes()))
         s = press("loadPeople", lambda s: people(s)["loaded"])
         ok_if("a click on Load people shows owners and members with their role", lambda s: members(s) == [("alice", "Owner"), ("carol", "Owner"), ("bob", "Member")] and people(s)["more"] is None, s)
         ok_if("... the pending invitations with role, who invited and when", lambda s: [(p["id"], p["who"], p["line"]) for p in people(s)["pending"]] == [
@@ -522,8 +544,24 @@ def main():
         before, n = acme(), len(gh_log())
         s = press("cancelInvitation500", lambda s: people(s)["cancel"])
         ok_if("Cancel invitation asks first and says what stays", lambda s: people(s)["cancel"] == "Cancel the invitation of erin to acme, as alice? Only this invitation is removed. Nobody who already joined is changed.", s)
-        s = press("cancelKeep", lambda s: not people(s)["cancel"])
+        s = press("dialogCancel", lambda s: not people(s)["cancel"])
         ok_if("Keep it closes the question, nothing was called", lambda s: people(s)["cancel"] is None and len(gh_log()) == n, s)
+        press("cancelInvitation500", lambda s: people(s)["cancel"])
+        key(0x1B)
+        s = wait(lambda s: not people(s)["cancel"])
+        ok_if("Esc closes only the question, Settings stays open", lambda s: people(s)["cancel"] is None and s["page"] == "Settings" and len(gh_log()) == n, s)
+        click("inviteTeam")
+        check("a press on Team opens its list", "selectOption0" in probes(), sorted(probes()))
+        key(0x1B)
+        check("Esc closes only the list", "selectOption0" not in probes() and state()["page"] == "Settings", (state()["page"], sorted(probes())))
+        click("inviteWho")
+        type_text("x")
+        key(0x1B)
+        s = wait(lambda s: s["page"] != "Settings")
+        ok_if("Esc with the cursor in a field goes back to the page that was open", lambda s: s["page"] == "Board" and len(gh_log()) == n, s)
+        s = do("page settings", lambda s: s["page"] == "Settings")
+        check("Settings opens where it was", "cancelInvitation500" in probes(), sorted(probes()))
+        do("type-invite ")
         press("cancelInvitation500", lambda s: people(s)["cancel"])
         s = press("cancelConfirm", lambda s: "erin" not in who(s))
         wrote("confirmed: one DELETE of that invitation, without a body", n, ("DELETE", "orgs/acme/invitations/500", None))
@@ -738,6 +776,34 @@ def main():
                 text = open(os.path.join(root, name), "rb").read().decode("utf8", "replace")
                 kept += [(name, word) for word in ("example.com", "heidi", "mona", "carol", "invitation") if word in text]
         check("nothing that was read about people is in the data folder", not kept, kept)
+
+        # ================= Code and reviews, and the bar for what is not saved
+        before = workbench_file()
+        click("settings:code")
+        wait(lambda s: "sessionsFolder" in s["probes"])
+        click("sessionsFolder")
+        type_text("C:" + chr(92) + "mc")
+        check("what was typed shows the bar", {"saveSettings", "resetSettings"} <= set(probes()), sorted(probes()))
+        check("... and is not stored before Save", workbench_file() == before, workbench_file())
+        click("resetSettings")
+        check("Reset takes the bar away and stores nothing", "saveSettings" not in probes() and workbench_file() == before, (sorted(probes()), workbench_file()))
+        click("sessionsFolder")
+        type_text("C:" + chr(92) + "mc")
+        click("reviewCliSelect")
+        click("selectOption2")
+        press("saveSettings", lambda s: "Settings saved" in notice(s))
+        check("Save stores the folder and the CLI, and nothing else changes", workbench_file() == {**before, "sessionsFolder": "C:" + chr(92) + "mc", "reviewCli": "codex"}, (workbench_file(), notice(state())))
+        check("... and the bar is gone, in the same section", "saveSettings" not in probes() and "sessionsFolder" in probes(), sorted(probes()))
+        click("sessionsFolder")
+        key(0x23)
+        key(0x08, 5)
+        click("reviewCliSelect")
+        click("selectOption0")
+        press("saveSettings", lambda s: "sessionsFolder" not in workbench_file())
+        check("an empty field and the first choice clear them again", workbench_file() == before, workbench_file())
+        click("settingsClose")
+        s = wait(lambda s: s["page"] != "Settings")
+        ok_if("the round button leaves Settings", lambda s: s["page"] != "Settings", s)
 
         # ================= the whole run
         calls = gh_log()

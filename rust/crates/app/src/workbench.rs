@@ -213,6 +213,8 @@ pub struct WorkbenchState {
     pub focus_hotkey: String,
     pub focus_registered: bool,
     pub repo_folders: Vec<PathBuf>,
+    /// As they are stored, for the form in Settings.
+    pub settings: WorkbenchSettings,
     pub finding: bool,
     /// The result of the last search; `None` before the first one.
     pub found: Option<Arc<Vec<FoundRepository>>>,
@@ -583,6 +585,7 @@ impl WorkbenchServices {
         }
         state.focus_hotkey = self.settings.focus_hotkey.clone();
         state.repo_folders = self.settings.repo_folders.clone();
+        state.settings = self.settings.clone();
         if matches!(&state.filter, Filter::Project(id) if state.project(id).is_none()) {
             state.filter = Filter::All;
         }
@@ -1401,7 +1404,8 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     pub fn check_workbench_settings(&self, new: Option<WorkbenchSettings>, main: &Env) -> Result<Option<WorkbenchSettings>, String> {
         let Some(w) = self.workbench.as_ref() else { return Ok(None) };
         match new {
-            Some(settings) => settings.validate(main).map(Some),
+            // The stored values first: an empty one clears a setting only while it can still be seen.
+            Some(settings) => with_stored(settings, &w.settings).validate(main).map(Some),
             None if taken_by_main(&w.settings.focus_hotkey, main) => Err(SHORTCUT_TAKEN.into()),
             None => Ok(None),
         }
@@ -1418,12 +1422,11 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         self.bind_focus_hotkey(&value).map_err(|_| format!("Cannot register {value}. Choose a different shortcut."))
     }
 
-    /// Stores the workbench settings after the main settings were saved. The provider is
+    /// Stores what `check_workbench_settings` gave, after the main settings were saved. The provider is
     /// built again from them; a request that is running keeps the one it started with.
     pub fn apply_workbench_settings(&mut self, new: Option<WorkbenchSettings>) -> Result<(), String> {
         let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return Ok(()) };
         w.provider = None;
-        let new = new.map(|form| with_stored(form, &w.settings));
         let saved = match new {
             Some(new) => new.save(&w.dir, &s.env).map(|stored| w.settings = stored).map_err(|e| format!("The main settings were saved, the Board and Meeting focus settings were not. {e}")),
             None => Ok(()),

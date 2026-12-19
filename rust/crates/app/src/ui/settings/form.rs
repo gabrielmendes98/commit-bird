@@ -1,0 +1,225 @@
+//! The form of Settings: its fields, what it compares with, and how it is saved.
+use copilot_core::workbench::WorkbenchSettings;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::*;
+
+use super::agent::{agent_models, model_options};
+use super::code::CodeForm;
+use super::shortcuts::{OVERLAY_SHORTCUT_FIELDS, SHORTCUT_FIELDS};
+use super::{Navigation, Section};
+use crate::controller::{Action, Store};
+use crate::model::AppState;
+use crate::ui::fields::{self, Opt, SelectBox};
+use crate::ui::projects::WorkbenchForm;
+use crate::ui::workspace::WorkspaceView;
+
+pub struct SettingsForm {
+    pub provider: SelectBox,
+    pub model: SelectBox,
+    pub custom_model: Entity<InputState>,
+    pub agent_key: Entity<InputState>,
+    pub stt_provider: SelectBox,
+    pub audio_source: SelectBox,
+    pub auto_answer: bool,
+    pub meeting_language: SelectBox,
+    pub output_language: SelectBox,
+    pub stt_key: Entity<InputState>,
+    pub shortcuts: Vec<(&'static str, &'static str, Entity<InputState>)>,
+    pub opacity: Entity<InputState>,
+    pub display: SelectBox,
+    pub auto_launch: bool,
+    pub workbench: WorkbenchForm,
+    pub code: CodeForm,
+    /// The provider whose models the Model list shows.
+    pub model_provider: String,
+    /// The main settings as the form showed them when it was filled: what is different now is
+    /// not saved. The settings of the workbench are compared with the stored ones instead,
+    /// because folders that are added on the Projects page reach the form by themselves.
+    filled: Vec<(String, String)>,
+    /// Where the person is in Settings. It stays when the form is filled again.
+    pub place: Navigation,
+}
+
+impl WorkspaceView {
+    /// The form's live behaviour. The fields are rebuilt after every save, so these are too.
+    pub(in crate::ui) fn subscribe_settings(f: &SettingsForm, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
+        let mut subs = vec![cx.subscribe_in(&f.provider, window, |this, select, _: &fields::Picked, window, cx| {
+            let provider = fields::select_value(select, cx);
+            if provider == this.settings.model_provider {
+                return;
+            }
+            // `modelSelections`: each provider keeps the model chosen for it.
+            let previous = this.selected_model(cx);
+            this.model_selections.insert(std::mem::replace(&mut this.settings.model_provider, provider.clone()), previous);
+            let choice = this.model_selections.get(&provider).cloned().filter(|m| !m.is_empty()).unwrap_or_else(|| agent_models(&provider)[0].0.to_string());
+            let known = agent_models(&provider).iter().any(|(id, _, _)| *id == choice);
+            fields::set_select(&this.settings.model, Some(model_options(&provider)), if known { &choice } else { "__custom__" }, window, cx);
+            this.settings.custom_model.update(cx, |i, cx| i.set_value(if known { String::new() } else { choice }, window, cx));
+            cx.notify();
+        })];
+        for select in [&f.model, &f.stt_provider, &f.audio_source, &f.meeting_language, &f.output_language, &f.display, &f.code.shell, &f.code.code_cli, &f.code.review_cli] {
+            subs.push(cx.subscribe_in(select, window, |_, _, _: &fields::Picked, _, cx| cx.notify()));
+        }
+        let inputs = [&f.custom_model, &f.agent_key, &f.stt_key, &f.opacity].into_iter().chain(f.shortcuts.iter().map(|(_, _, input)| input)).chain([&f.workbench.hotkey, &f.code.folder]);
+        for input in inputs {
+            // The bar at the foot follows what is typed.
+            subs.push(cx.subscribe_in(input, window, |_, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            }));
+            subs.push(fields::on_enter(input, window, cx, |this, _, cx| this.save_settings(cx)));
+        }
+        subs.extend(f.place.subscriptions(window, cx));
+        subs
+    }
+
+    /// `selectedModel`.
+    fn selected_model(&self, cx: &App) -> String {
+        self.settings.model_value(cx)
+    }
+
+    pub(super) fn save_settings(&mut self, cx: &mut Context<Self>) {
+        let state = &self.store.read(cx).state;
+        if state.busy || state.listening || state.session_started_at.is_some() {
+            return;
+        }
+        let input = self.settings_input(cx);
+        let workbench = self.settings.workbench_input(state, cx);
+        Store::dispatch(&self.store, Action::SaveAllSettings(input, workbench), cx);
+    }
+
+    pub(in crate::ui) fn build_settings(state: &AppState, window: &mut Window, cx: &mut App) -> SettingsForm {
+        let v = |k: &str| state.setting(k);
+        let provider = v("AGENT_PROVIDER");
+        let model = v("AGENT_MODEL");
+        let known = agent_models(&provider).iter().any(|(id, _, _)| *id == model);
+        let languages: Vec<Opt> = state.languages.iter().map(|(code, name)| Opt::new(code.clone(), name.clone())).collect();
+        let mut displays = vec![Opt::new("primary", "Primary display"), Opt::new("cursor", "Display under cursor")];
+        displays.extend(state.displays.iter().map(|(id, label)| Opt::new(id.clone(), label.clone())));
+        let saved_display = v("OVERLAY_DISPLAY");
+        if !displays.iter().any(|o| o.value.as_ref() == saved_display) {
+            displays.push(Opt::new(saved_display.clone(), "Disconnected display"));
+        }
+        let mut form = SettingsForm {
+            provider: fields::new_select(vec![Opt::new("openai", "OpenAI"), Opt::new("cursor", "Cursor")], &provider, window, cx),
+            model: fields::new_select(model_options(&provider), if known { &model } else { "__custom__" }, window, cx),
+            custom_model: fields::new_input(if known { "" } else { &model }, "Enter a model ID supported by the provider", false, window, cx),
+            agent_key: fields::new_input("", "Enter your agent API key", true, window, cx),
+            stt_provider: fields::new_select(
+                vec![
+                    Opt::new("macos", "On-device · Not available on Windows yet"),
+                    Opt::new("openai", "OpenAI · Cloud"),
+                    Opt::new("groq", "Groq · Cloud"),
+                    Opt::new("auto", "Automatic · Based on available API key"),
+                ],
+                &v("STT_PROVIDER"),
+                window,
+                cx,
+            ),
+            audio_source: fields::new_select(
+                vec![Opt::new("system", "System audio"), Opt::new("microphone", "Microphone"), Opt::new("both", "System audio and microphone")],
+                &v("AUDIO_SOURCE"),
+                window,
+                cx,
+            ),
+            auto_answer: v("AUTO_ANSWER") == "on",
+            meeting_language: fields::new_select(languages.clone(), &v("MEETING_AUDIO_LANGUAGE"), window, cx),
+            output_language: fields::new_select(languages, &v("OUTPUT_LANGUAGE"), window, cx),
+            stt_key: fields::new_input("", "Enter your transcription API key", true, window, cx),
+            shortcuts: SHORTCUT_FIELDS
+                .iter()
+                .chain(OVERLAY_SHORTCUT_FIELDS)
+                .map(|(key, label)| (*key, *label, fields::new_input(&v(key), "", false, window, cx)))
+                .collect(),
+            opacity: fields::new_input(&v("OVERLAY_OPACITY"), "", false, window, cx),
+            display: fields::new_select(displays, &saved_display, window, cx),
+            auto_launch: v("AUTO_LAUNCH") == "on",
+            workbench: WorkbenchForm::new(state, window, cx),
+            code: CodeForm::new(state, window, cx),
+            model_provider: provider,
+            filled: Vec::new(),
+            place: Navigation::new(window, cx),
+        };
+        form.filled = form.input(cx);
+        form
+    }
+
+    /// Re-fill the form from saved settings (`populateSettings`).
+    pub fn reload_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.store.read(cx).state.clone();
+        let place = self.settings.place.clone();
+        self.settings = SettingsForm { place, ..Self::build_settings(&state, window, cx) };
+        self._settings_subscriptions = Self::subscribe_settings(&self.settings, window, cx);
+        cx.notify();
+    }
+
+    /// "Reset": everything as it is stored.
+    pub(super) fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.model_selections.clear();
+        self.reload_settings(window, cx);
+    }
+
+    /// The form values as the settings map sent to `save_settings`.
+    pub fn settings_input(&self, cx: &App) -> Vec<(String, String)> {
+        self.settings.input(cx)
+    }
+
+    /// Whether something in the form is not saved.
+    pub(super) fn settings_changed(&self, state: &AppState, cx: &App) -> bool {
+        let f = &self.settings;
+        let workbench = f.workbench_input(state, cx);
+        let stored = &state.workbench;
+        let code = [workbench.shell.is_some(), workbench.code_cli.is_some(), workbench.review_cli.is_some(), workbench.sessions_folder.is_some()].contains(&true);
+        code || workbench.focus_hotkey != stored.focus_hotkey || workbench.repo_folders != stored.repo_folders || f.input(cx) != f.filled
+    }
+
+    /// Opens a section at its top.
+    pub(in crate::ui) fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.settings.place.section = section;
+        self.main_scroll.set_offset(point(px(0.), px(0.)));
+        if section == Section::Code {
+            // Looks for the shells and CLIs once, in the background.
+            self.store.update(cx, |store, cx| store.code_opened(cx));
+        }
+        cx.notify();
+    }
+}
+
+impl SettingsForm {
+    /// The part that is kept with the Board.
+    fn workbench_input(&self, state: &AppState, cx: &App) -> WorkbenchSettings {
+        let mut input = self.workbench.input(cx);
+        self.code.fill(&mut input, &state.workbench.settings, cx);
+        input
+    }
+
+    fn model_value(&self, cx: &App) -> String {
+        let model = fields::select_value(&self.model, cx);
+        if model == "__custom__" { fields::input_value(&self.custom_model, cx) } else { model }
+    }
+
+    fn input(&self, cx: &App) -> Vec<(String, String)> {
+        let f = self;
+        let switch = |on: bool| if on { "on" } else { "off" }.to_string();
+        let model = self.model_value(cx);
+        let mut out = vec![
+            ("AGENT_PROVIDER".to_string(), fields::select_value(&f.provider, cx)),
+            ("AGENT_MODEL".to_string(), model),
+            ("AGENT_API_KEY".to_string(), fields::input_value(&f.agent_key, cx)),
+            ("STT_PROVIDER".to_string(), fields::select_value(&f.stt_provider, cx)),
+            ("AUDIO_SOURCE".to_string(), fields::select_value(&f.audio_source, cx)),
+            ("AUTO_ANSWER".to_string(), switch(f.auto_answer)),
+            ("MEETING_AUDIO_LANGUAGE".to_string(), fields::select_value(&f.meeting_language, cx)),
+            ("OUTPUT_LANGUAGE".to_string(), fields::select_value(&f.output_language, cx)),
+            ("STT_PROVIDER_API_KEY".to_string(), fields::input_value(&f.stt_key, cx)),
+            ("OVERLAY_OPACITY".to_string(), fields::input_value(&f.opacity, cx)),
+            ("OVERLAY_DISPLAY".to_string(), fields::select_value(&f.display, cx)),
+            ("AUTO_LAUNCH".to_string(), switch(f.auto_launch)),
+        ];
+        for (key, _, input) in &f.shortcuts {
+            out.push((key.to_string(), fields::input_value(input, cx)));
+        }
+        out
+    }
+}

@@ -23,12 +23,14 @@ use crate::ui::workspace::WorkspaceView;
 use crate::workbench::WorkbenchAction;
 
 mod foot;
+mod full;
 mod header;
 mod places;
 mod rail;
 mod sidebar;
 mod titlebar;
 
+pub use full::{full_window, session_box};
 pub use header::page_header;
 use places::{Place, place_of};
 pub use places::{ShellState, add_workspace_dialog, workspace_menu};

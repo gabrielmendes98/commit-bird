@@ -140,22 +140,9 @@ pub fn add_body(view: &WorkspaceView, state: &AppState) -> Div {
     let row = |kind: WorkspaceKind, login: &str, note: String, account: &str| {
         let added = exists(kind, login, account);
         let add = kit::button(SharedString::from(format!("add-ws-{login}")), "Add").raised().disabled(blocked(state)).probe(format!("addWs{login}")).on_click(act(store, WorkbenchAction::AddWorkspace { kind, account: account.to_string(), login: login.to_string() }));
-        div()
-            .min_h(px(48.))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .child(kit::avatar(login.to_string(), 32.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().cut().type_label().font_weight(t::WEIGHT_ROW).text_color(t::text()).child(login.to_string()))
-                    .child(div().cut().type_small().text_color(t::muted()).child(note)),
-            )
-            .child(if added { kit::icon_tag(icons::CHECK, "Added", Tone::Good).into_any_element() } else { add.into_any_element() })
+        kit::person_row(kit::avatar(login.to_string(), 40.), login.to_string(), note).child(if added { kit::icon_tag(icons::CHECK, "Added", Tone::Good).into_any_element() } else { add.into_any_element() })
     };
-    let heading = |text: &'static str| kit::small(text).mt(px(16.)).mb(px(4.));
+    let heading = |text: &'static str| div().mt(px(16.)).type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(text);
     div()
         .when(panel.accounts.len() > 1, |d| d.child(kit::select(&view.github.add_account).label("GitHub account")))
         .when(!panel.account.is_empty() && panel.accounts.len() == 1, |d| d.child(kit::help(format!("Account: {}", panel.account))))
@@ -176,59 +163,82 @@ pub fn add_body(view: &WorkspaceView, state: &AppState) -> Div {
 
 // ---------- Settings: GitHub ----------
 
-fn account_row(account: &AccountView) -> Div {
-    let ok = matches!(account.ready, Some(Ok(())));
+/// A command to run in a terminal, with a button that copies it and says so.
+pub(super) fn command(id: &'static str, text: &'static str, probe: &'static str, store: &Entity<Store>) -> Div {
+    let store = store.clone();
     div()
-        .min_h(px(56.))
         .flex()
         .items_center()
-        .gap(px(12.))
-        .border_t_1()
-        .border_color(t::divider())
-        .child(kit::avatar(account.login.clone(), 32.))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(div().cut().type_label().font_weight(t::WEIGHT_ROW).text_color(t::text()).child(account.login.clone()))
-                .child(div().type_small().text_color(if ok { t::muted() } else { t::red_text() }).child(github::ready_text(&account.ready))),
-        )
-        .when(account.active, |d| d.child(kit::tag("Active in gh", Tone::Plain)))
-        .child(if ok { kit::icon_tag(icons::CHECK, "Ready", Tone::Good) } else { kit::icon_tag(icons::WARNING, "Needs attention", Tone::Warn) })
+        .gap(px(8.))
+        .child(div().flex_1().min_w_0().px(px(12.)).py(px(10.)).rounded(t::RADIUS_8).bg(t::code()).border_1().border_color(t::code_border()).type_code().text_color(t::text()).child(text))
+        .child(kit::button(id, "Copy").large().raised().probe(probe).on_click(move |_, _, cx| Store::dispatch(&store, Action::CopyText(text.into()), cx)))
 }
 
-/// The "GitHub" section of the settings page.
+/// An account of `gh`: whether it works, and the workspaces that use it.
+fn account_card(account: &AccountView, view: &WorkspaceView, state: &AppState) -> Div {
+    let ok = matches!(account.ready, Some(Ok(())));
+    let used: Vec<String> = state.workbench.workspaces.iter().filter(|w| w.account.as_deref() == Some(account.login.as_str())).map(|w| w.login.clone().unwrap_or_else(|| w.name.clone())).collect();
+    let tag = match &account.ready {
+        Some(Ok(())) => kit::icon_tag(icons::CHECK, "Ready", Tone::Good),
+        Some(Err(_)) => kit::icon_tag(icons::WARNING, "Needs attention", Tone::Warn),
+        None => kit::tag("Not checked yet", Tone::Plain),
+    };
+    let part = |title: &'static str, text: String, color: Rgba| {
+        div()
+            .py(px(16.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(title))
+            .child(kit::help(text).text_color(color))
+    };
+    let add = kit::button(SharedString::from(format!("add-workspace-{}", account.login)), "Add workspace")
+        .raised()
+        .disabled(blocked(state) || !ok)
+        .on_click(act(&view.store, WorkbenchAction::OpenAddWorkspace { account: Some(account.login.clone()) }));
+    let head = kit::person_row(kit::avatar(account.login.clone(), 40.), account.login.clone(), if account.active { "Active in gh" } else { "Signed in to gh" }).py(px(16.)).child(tag);
+    let body = div()
+        .when(matches!(account.ready, Some(Err(_))), |d| d.child(kit::listed(part("What to do", github::ready_text(&account.ready), t::red_text()))))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(16.))
+                .child(part("Workspaces", if used.is_empty() { "No workspace uses this account yet.".into() } else { used.join(", ") }, t::help()).flex_1().min_w_0())
+                .child(div().flex_none().child(add)),
+        );
+    kit::head_card(head, body)
+}
+
+/// The section "GitHub accounts" of Settings.
 pub fn settings_section(view: &WorkspaceView, state: &AppState) -> Div {
     let g = &state.workbench.github;
     let store = &view.store;
     let connecting = g.work == Some(github::Work::Connect);
-    let label = if connecting { "Connecting" } else if matches!(g.connection, Connection::Unchecked) { "Connect" } else { "Refresh" };
-    let status = github::status_text(g);
+    let unchecked = matches!(g.connection, Connection::Unchecked);
+    let label = if connecting { "Connecting" } else if unchecked { "Connect" } else { "Refresh" };
     let not_signed_in = matches!(g.connection, Connection::Problem(copilot_platform::gh::GhError::NotSignedIn));
-    kit::settings_card()
-        .child(kit::settings_heading(
-            "GitHub",
-            Some("Meeting Copilot uses your gh login and stores no token. It reads when you ask, and changes something on GitHub only when you press a button that says so. The only thing kept is the login of each workspace you use."),
-        ))
+    let accounts = match &g.connection {
+        Connection::Connected(accounts) => accounts.as_slice(),
+        _ => &[],
+    };
+    let says = github::status_text(g).unwrap_or_else(|| match accounts.len() {
+        1 => "1 account is signed in on this PC.".into(),
+        n => format!("{n} accounts are signed in on this PC."),
+    });
+    let connect = kit::button("github-connect", label).icon(if unchecked { icons::GITHUB } else { icons::REFRESH }).working(connecting).disabled(blocked(state)).probe("ghConnect").on_click(act(store, WorkbenchAction::GhConnect));
+    div()
         .child(
-            div()
-                .mb(px(12.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(kit::button("github-connect", label).raised().icon(icons::GITHUB).working(connecting).disabled(blocked(state)).probe("ghConnect").on_click(act(store, WorkbenchAction::GhConnect)))
-                .when(not_signed_in, |d| {
-                    let store = store.clone();
-                    d.child(kit::button("github-copy-login", "Copy command").link().on_click(move |_, _, cx| Store::dispatch(&store, Action::CopyText("gh auth login".into()), cx)))
-                })
-                .when(matches!(g.connection, Connection::Connected(_)), |d| {
-                    d.child(kit::button("github-add-workspace", "Add workspace").link().disabled(blocked(state)).on_click(act(store, WorkbenchAction::OpenAddWorkspace { account: None })))
-                }),
+            kit::card().mb(px(24.)).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(kit::section_title("GitHub CLI")).child(kit::help(says)))
+                    .child(div().flex_none().child(if unchecked { connect.primary() } else { connect.raised() })),
+            )
+            .when(not_signed_in, |d| d.child(div().mt(px(12.)).child(command("github-copy-login", "gh auth login", "copyLogin", store))))
+            .children(inline_error(state, Spot::Settings)),
         )
-        .children(status.map(|text| kit::help(text).id("github-status").mb(px(12.))))
-        .when_some(match &g.connection {
-            Connection::Connected(accounts) => Some(accounts.clone()),
-            _ => None,
-        }, |d, accounts| d.child(div().children(accounts.iter().map(account_row))))
-        .children(inline_error(state, Spot::Settings))
+        .child(div().flex().flex_col().gap(px(16.)).children(accounts.iter().map(|account| account_card(account, view, state))))
 }
