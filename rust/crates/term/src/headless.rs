@@ -1,0 +1,381 @@
+//! One run of a CLI without a terminal, for the review. This is the only place that starts
+//! one, and it can only ask for a review: the message and the flags are fixed in [`crate::cli`].
+
+use std::collections::VecDeque;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use crate::cli::{Cli, review_args};
+use crate::environment;
+#[cfg(windows)]
+use crate::launch::{VARIABLE, is_batch};
+use crate::screen::plain;
+#[cfg(windows)]
+use crate::tree;
+
+const POLL: Duration = Duration::from_millis(10);
+/// The end of the error output that is kept for a message.
+const ERRORS_KEPT: usize = 4 * 1024;
+/// Characters of a message of the CLI.
+const MESSAGE_MAX: usize = 300;
+
+/// Asks a running review to stop. Clones share the flag.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// A review by a CLI that cannot change anything: it reads `REVIEW.md` and the folder
+/// `diffs` in `cwd` and answers with text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeadlessRun {
+    /// From [`crate::find_cli`].
+    pub cli: PathBuf,
+    pub kind: Cli,
+    /// The folder with `REVIEW.md` and `diffs`. It should hold nothing else.
+    pub cwd: PathBuf,
+    pub timeout: Duration,
+    /// Bytes of output after which the run is ended.
+    pub output_limit: usize,
+}
+
+/// Why there is no answer, in one sentence for the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunError {
+    /// The program is not there or could not be started.
+    NotInstalled,
+    /// The folder of the review does not exist.
+    NoFolder,
+    TimedOut,
+    Cancelled,
+    TooLarge,
+    /// The CLI said what went wrong. The text is from the CLI: plain, at most 300 characters.
+    Failed { message: String },
+    /// The CLI ended well, but its output is not what its documentation says.
+    Unreadable,
+}
+
+impl std::fmt::Display for RunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotInstalled => "The program for the review was not found. Check that it is installed.",
+            Self::NoFolder => "The folder of the review does not exist.",
+            Self::TimedOut => "The review took too long and was stopped.",
+            Self::Cancelled => "The review was stopped.",
+            Self::TooLarge => "The review gave too much output and was stopped.",
+            Self::Failed { message } if message.is_empty() => "The review failed, and the program did not say why.",
+            Self::Failed { message } => return write!(f, "The review failed: {message}"),
+            Self::Unreadable => "The answer of the program could not be read.",
+        })
+    }
+}
+
+impl std::error::Error for RunError {}
+
+impl HeadlessRun {
+    /// Runs the CLI and returns the text of its answer. Waits for it: call it from a worker.
+    /// When this returns, the CLI and everything it started have ended.
+    pub fn run(&self, cancel: &Cancel) -> Result<String, RunError> {
+        if cancel.is_cancelled() {
+            return Err(RunError::Cancelled);
+        }
+        if !self.cwd.is_dir() {
+            return Err(RunError::NoFolder);
+        }
+        if !(self.cli.is_absolute() && self.cli.is_file()) {
+            return Err(RunError::NotInstalled);
+        }
+        let scratch = Scratch::new().ok_or(RunError::Failed { message: "no temporary folder".into() })?;
+        let answer = scratch.0.join("answer.txt");
+        let output = self.execute(&answer, cancel)?;
+        let failed = |message: &str| RunError::Failed { message: plain(message.trim(), MESSAGE_MAX) };
+        match self.kind {
+            Cli::ClaudeCode => match claude_answer(&output.stdout) {
+                Some(Ok(_)) if !output.success => Err(failed(&output.errors)),
+                Some(Ok(text)) => Ok(text),
+                Some(Err(message)) => Err(failed(&message)),
+                None if output.success => Err(RunError::Unreadable),
+                None => Err(failed(&output.errors)),
+            },
+            Cli::Codex if !output.success => Err(failed(&output.errors)),
+            Cli::Codex => read_answer(&answer, self.output_limit),
+        }
+    }
+
+    fn execute(&self, answer: &Path, cancel: &Cancel) -> Result<Output, RunError> {
+        let args = review_args(self.kind, answer);
+        let mut command = batch(&self.cli, &args).unwrap_or_else(|| {
+            let mut command = Command::new(&self.cli);
+            command.args(&args);
+            command
+        });
+        for name in environment::not_shared() {
+            command.env_remove(name);
+        }
+        command
+            .current_dir(&self.cwd)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .env("NO_COLOR", "1")
+            // An update that starts in the background would be cut off with the run
+            // (https://code.claude.com/docs/en/setup#disable-auto-updates).
+            .env("DISABLE_AUTOUPDATER", "1");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            use windows::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+            // Suspended until it is in its job, so nothing it starts can be outside.
+            command.creation_flags(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let mut running = Running::start(command)?;
+        let total = Arc::new(AtomicUsize::new(0));
+        let stdout = running.child.stdout.take().map(|s| Pipe::read(s, self.output_limit, Arc::clone(&total)));
+        let stderr = running.child.stderr.take().map(|s| Pipe::read(s, ERRORS_KEPT, Arc::clone(&total)));
+        let deadline = Instant::now() + self.timeout;
+        let success = loop {
+            match running.child.try_wait() {
+                Ok(Some(status)) => break status.success(),
+                Ok(None) => {}
+                Err(_) => return Err(RunError::NotInstalled),
+            }
+            // Dropping `running` ends all of it.
+            if cancel.is_cancelled() {
+                return Err(RunError::Cancelled);
+            }
+            if total.load(Ordering::SeqCst) > self.output_limit {
+                return Err(RunError::TooLarge);
+            }
+            if Instant::now() >= deadline {
+                return Err(RunError::TimedOut);
+            }
+            std::thread::sleep(POLL);
+        };
+        // Whatever the CLI left running is stopped with it, so the pipes end.
+        drop(running);
+        let stdout = stdout.map(Pipe::finish).unwrap_or_default();
+        let errors = stderr.map(Pipe::finish).unwrap_or_default();
+        if total.load(Ordering::SeqCst) > self.output_limit {
+            return Err(RunError::TooLarge);
+        }
+        Ok(Output { stdout, errors: String::from_utf8_lossy(&errors).into_owned(), success })
+    }
+}
+
+/// The command for a CLI that is a batch file, as npm installs it, or `None` for any other.
+/// The standard library can start one too, but a `%` in the path of the file is replaced
+/// then. So the line goes through a variable, as in [`crate::launch`].
+#[cfg(windows)]
+fn batch(cli: &Path, args: &[std::ffi::OsString]) -> Option<Command> {
+    use std::os::windows::process::CommandExt;
+    if !is_batch(cli) {
+        return None;
+    }
+    let mut line = std::ffi::OsString::new();
+    // No path can have a quote in Windows, and no argument of ours has one.
+    for word in std::iter::once(cli.as_os_str()).chain(args.iter().map(|a| a.as_os_str())) {
+        if !line.is_empty() {
+            line.push(" ");
+        }
+        line.push("\"");
+        line.push(word);
+        line.push("\"");
+    }
+    let system = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32");
+    let mut command = Command::new(system.join("cmd.exe"));
+    command.env(VARIABLE, line).raw_arg(format!("/D /V:OFF /S /C \"set {VARIABLE}=&%{VARIABLE}%\""));
+    Some(command)
+}
+
+#[cfg(not(windows))]
+fn batch(_cli: &Path, _args: &[std::ffi::OsString]) -> Option<Command> {
+    None
+}
+
+struct Output {
+    stdout: Vec<u8>,
+    errors: String,
+    success: bool,
+}
+
+/// The process and its children. They end when this is dropped.
+struct Running {
+    child: Child,
+    #[cfg(windows)]
+    job: tree::Job,
+}
+
+impl Running {
+    fn start(mut command: Command) -> Result<Self, RunError> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            let job = tree::Job::new().ok_or(RunError::NotInstalled)?;
+            let child = command.spawn().map_err(|_| RunError::NotInstalled)?;
+            let running = Self { child, job };
+            if !running.job.add(running.child.as_raw_handle()) || !tree::resume(running.child.id()) {
+                return Err(RunError::NotInstalled);
+            }
+            Ok(running)
+        }
+        #[cfg(not(windows))]
+        Ok(Self { child: command.spawn().map_err(|_| RunError::NotInstalled)? })
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        self.job.kill();
+        #[cfg(unix)]
+        // SAFETY: a signal to the process group the child leads.
+        unsafe {
+            libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Reads a pipe on a thread and keeps the last `keep` bytes, so a CLI that writes much is
+/// neither blocked nor kept in memory.
+struct Pipe {
+    kept: Arc<Mutex<VecDeque<u8>>>,
+    thread: JoinHandle<()>,
+}
+
+impl Pipe {
+    fn read(mut source: impl Read + Send + 'static, keep: usize, total: Arc<AtomicUsize>) -> Self {
+        let kept = Arc::new(Mutex::new(VecDeque::new()));
+        let sink = Arc::clone(&kept);
+        let thread = std::thread::spawn(move || {
+            let mut chunk = [0u8; 16 * 1024];
+            while let Ok(n @ 1..) = source.read(&mut chunk) {
+                total.fetch_add(n, Ordering::SeqCst);
+                let mut kept = sink.lock().unwrap_or_else(PoisonError::into_inner);
+                kept.extend(&chunk[..n]);
+                let over = kept.len().saturating_sub(keep);
+                kept.drain(..over);
+            }
+        });
+        Self { kept, thread }
+    }
+
+    /// What was read, waiting a moment for the reader to finish.
+    fn finish(self) -> Vec<u8> {
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while !self.thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner).iter().copied().collect()
+    }
+}
+
+/// A folder of our own for the answer file, removed afterwards.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Option<Self> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+        let name = format!("copilot-review-{}-{}-{time:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let path = std::env::temp_dir().join(name);
+        // Fails when it exists, so nobody else can have prepared it.
+        std::fs::create_dir(&path).ok()?;
+        Some(Self(path))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The answer in the output of `--output-format json`: one object of the type `result`, with
+/// the text in `result`. "check the `is_error` field before you use the `result` field"
+/// (<https://code.claude.com/docs/en/headless>). `None` when there is no such object.
+fn claude_answer(stdout: &[u8]) -> Option<Result<String, String>> {
+    let text = String::from_utf8_lossy(stdout);
+    let text = text.trim();
+    let value: Value = serde_json::from_str(text)
+        .or_else(|_| serde_json::from_str(text.lines().last().unwrap_or_default().trim()))
+        .ok()?;
+    if value.get("type").and_then(Value::as_str) != Some("result") {
+        return None;
+    }
+    let result = value.get("result").and_then(Value::as_str);
+    if value.get("is_error").and_then(Value::as_bool) != Some(false) {
+        let subtype = value.get("subtype").and_then(Value::as_str).unwrap_or_default();
+        return Some(Err(result.unwrap_or(subtype).to_string()));
+    }
+    result.map(|text| Ok(text.to_string()))
+}
+
+/// The last message Codex wrote to the file.
+fn read_answer(path: &Path, limit: usize) -> Result<String, RunError> {
+    let file = std::fs::File::open(path).map_err(|_| RunError::Unreadable)?;
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|_| RunError::Unreadable)?;
+    if bytes.len() > limit {
+        return Err(RunError::TooLarge);
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) if !text.trim().is_empty() => Ok(text),
+        _ => Err(RunError::Unreadable),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_answer_of_claude_code_is_read_strictly() {
+        let ok = r#"{"type":"result","subtype":"success","is_error":false,"result":"{\"verdict\":\"ready\"}","session_id":"x"}"#;
+        assert_eq!(claude_answer(ok.as_bytes()), Some(Ok(r#"{"verdict":"ready"}"#.into())));
+        assert_eq!(claude_answer(format!("a warning\n{ok}\n").as_bytes()), Some(Ok(r#"{"verdict":"ready"}"#.into())));
+        let signed_out = r#"{"type":"result","subtype":"success","is_error":true,"result":"Please run /login"}"#;
+        assert_eq!(claude_answer(signed_out.as_bytes()), Some(Err("Please run /login".into())));
+        let turns = r#"{"type":"result","subtype":"error_max_turns","is_error":true}"#;
+        assert_eq!(claude_answer(turns.as_bytes()), Some(Err("error_max_turns".into())));
+        // Without a clear "no error" it is one.
+        assert!(matches!(claude_answer(br#"{"type":"result","result":"x"}"#), Some(Err(_))));
+        for other in ["", "hello", "[]", "{}", r#"{"type":"assistant"}"#, r#"{"type":"result","is_error":false}"#] {
+            assert_eq!(claude_answer(other.as_bytes()), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn every_error_is_one_sentence() {
+        let failed = RunError::Failed { message: "Not signed in".into() };
+        assert_eq!(failed.to_string(), "The review failed: Not signed in");
+        for error in [RunError::NotInstalled, RunError::NoFolder, RunError::TimedOut, RunError::Cancelled, RunError::TooLarge, RunError::Unreadable, RunError::Failed { message: String::new() }] {
+            assert!(error.to_string().ends_with('.'));
+        }
+    }
+}
