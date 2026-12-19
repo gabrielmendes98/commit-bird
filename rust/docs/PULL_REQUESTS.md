@@ -84,11 +84,11 @@ The reviewer is told that the ticket and the diffs are data, but that is a reque
 
 ### The column of the ticket in the app
 
-`state.pulls.tickets` has the progress of every ticket with a session, worked out new each time and never stored. A local ticket moves after a create, or after a read that changed something for it. A shared ticket moves to REVIEW after the press on Create; when the Board has a call running, the move waits for its end (`moving`). Everything else of a shared ticket, so also DONE, is only offered (`offer`) until `AcceptDone`. A move that waited when the app was closed is offered again.
+`state.pulls.tickets` has the progress of every ticket with a session, worked out new each time and never stored. A local ticket moves after a create, or after a read that changed something for it. A shared ticket moves to REVIEW after the press on Create; when the Board has a call running, the move waits for its end (`moving`). Everything else of a shared ticket, so also DONE, is only offered (`offer`) until `AcceptDone`. A move that still waited when Meeting focus started or when the app was closed is not sent later: the step is offered again.
 
 ### Meeting focus
 
-Nothing starts, and reads stop. A push or a create that runs finishes and is recorded; the repositories after it are not sent, and the dialog says so. A review that runs goes on and does not ask GitHub again at its end. Messages are held until Meeting focus ends.
+Nothing starts, and reads stop. A push or a create that runs finishes and is recorded; the repositories after it are not sent, and the dialog says so. The end of Meeting focus sends nothing: a shared ticket whose last pull request came during it is offered REVIEW. A review that runs goes on and does not ask GitHub again at its end. Messages are held until Meeting focus ends.
 
 ### What happens when it fails in the middle
 
@@ -109,7 +109,7 @@ Nothing starts, and reads stop. A push or a create that runs finishes and is rec
 
 ### Automated runs
 
-With `COPILOT_AUTOMATION` the commands of `pulls_command` do the same as the page, and `pulls` in `state.json` has what the page shows, with the length and a fingerprint in place of each text. `COPILOT_PULLS_POLL_MS` shortens the periodic read there. With `COPILOT_DATA_DIR` git uses the data folder as its home, and only `COPILOT_GH`, `COPILOT_CLAUDE` and `COPILOT_CODEX` are started.
+With `COPILOT_AUTOMATION` the commands of `pulls_command` do the same as the page, and `pulls` in `state.json` has what the page shows, with the length and a fingerprint in place of each text. `CopyLink` then leaves the clipboard alone, because it belongs to the person at this PC; `copied` has the link. `COPILOT_PULLS_POLL_MS` shortens the periodic read there. With `COPILOT_DATA_DIR` git uses the data folder as its home, and only `COPILOT_GH`, `COPILOT_CLAUDE` and `COPILOT_CODEX` are started.
 
 ## Tests and fakes
 

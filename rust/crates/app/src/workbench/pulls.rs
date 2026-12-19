@@ -1816,8 +1816,12 @@ impl Store {
         let focus = self.state.focus_active();
         let on_page = self.state.page == Page::Pulls && !focus;
         let Some(w) = self.workbench.as_mut() else { return };
+        let mut left = Vec::new();
         if w.pulls.paused.swap(focus, Ordering::SeqCst) != focus && focus {
             w.pulls.stop(PullWork::is_read);
+            // A move that waits is a write that did not start. The end of Meeting focus is no
+            // press, so it is not sent then: the step is offered again.
+            left = std::mem::take(&mut w.pulls.pending).into_iter().collect();
         }
         let opened = on_page && !w.pulls.page_open;
         w.pulls.page_open = on_page;
@@ -1825,7 +1829,21 @@ impl Store {
             self.read_pulls(false, cx);
             self.ensure_pull_poll(cx);
         }
+        for (ticket, to) in left {
+            self.move_left(&ticket, to, cx);
+        }
         self.drain_moves(cx);
+    }
+
+    /// Meeting focus came before the move of a shared ticket: it stays offered for a new press.
+    fn move_left(&mut self, ticket: &str, to: TicketStatus, cx: &mut Context<Self>) {
+        if let Some(t) = self.pulls().tickets.get_mut(ticket) {
+            t.moving = false;
+        }
+        if let Some(ticket) = self.pull_ticket(ticket) {
+            self.workbench_message(Message::info(format!("Ticket #{} was not moved to {} because Meeting focus started. Move it there when it ends.", ticket.number, to.label())), cx);
+        }
+        self.pulls_changed(cx);
     }
 
     /// Writes the moves that were pressed, one at a time, as soon as no other call of the Board
@@ -1933,7 +1951,10 @@ impl Store {
             }
             PullAction::CopyLink { repository, number } => match self.pulls().row(&repository, number).map(|row| row.pull.url()) {
                 Some(link) => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                    // In an automated run the clipboard belongs to the person at this PC.
+                    if std::env::var_os("COPILOT_AUTOMATION").is_none() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                    }
                     self.pulls().copied = Some(link);
                     self.workbench_message(Message::info("Link copied. Paste it in your browser."), cx);
                 }
@@ -2230,6 +2251,9 @@ impl Store {
                 self.workbench_message(Message::info(format!("Ticket #{} moved to {}: {why}.", ticket.number, to.label())), cx);
             }
             return;
+        }
+        if self.state.focus_active() {
+            return self.move_left(&ticket.id, to, cx);
         }
         if let Some(w) = self.workbench.as_mut() {
             w.pulls.pending.insert(ticket.id.clone(), to);

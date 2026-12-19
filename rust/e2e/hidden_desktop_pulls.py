@@ -12,7 +12,8 @@ with exactly the text of the dialog, the accounts, and that no meeting text, fol
 The real `gh`, `claude` and `codex` are never started: the app gets the fakes through COPILOT_GH,
 COPILOT_CLAUDE and COPILOT_CODEX, and with COPILOT_DATA_DIR set nothing else can be used. git runs
 with the settings of a folder in <workdir>. Nothing appears on the screen, the real mouse and keyboard
-are never touched (the automation file only), and no network address is used.
+are never touched (the automation file only), the clipboard is left alone (it belongs to the person at
+this PC), and no network address is used.
 usage: python hidden_desktop_pulls.py <app.exe> <copilot-fake-gh.exe> <workdir>
 (copilot-fake-cli.exe must be next to copilot-fake-gh.exe)
 """
@@ -127,6 +128,7 @@ def main():
         git(original(name), "commit", "--quiet", "-m", "first")
         git(original(name), "remote", "add", "origin", bare(name))
         git(original(name), "push", "--quiet", "-u", "origin", "main")
+        git(original(name), "push", "--quiet", "origin", "main:develop")
         # Every push of the app leaves a line here.
         hook = os.path.join(original(name), ".git", "hooks", "pre-push")
         os.makedirs(os.path.dirname(hook), exist_ok=True)
@@ -345,11 +347,11 @@ def main():
         stored = json.load(open(os.path.join(data, "projects.json"), encoding="utf8"))
         projects = {p["workspace"]: p for p in (stored.get("projects", stored) if isinstance(stored, dict) else stored)}
         ids = {w: [r["id"] for r in p["repositories"]] for w, p in projects.items()}
-        for n, w in ((1, "personal"), (2, org), (3, "personal"), (4, org)):
+        for n, w in ((1, "personal"), (2, org), (3, "personal"), (4, org), (5, "personal")):
             make_ticket(n, w, projects[w]["id"], ids[w])
-        for n, w in ((1, "personal"), (2, org), (4, org)):
+        for n, w in ((1, "personal"), (2, org), (4, org), (5, "personal")):  # ticket 3 has none
             make_session(n, w, ids[w])
-        for n in (1, 2, 4):
+        for n in (1, 2, 4, 5):
             for name in NAMES:
                 commit(n, name, f"login{n}.txt", "fixed\n", "Repair the sign-in form")
 
@@ -426,7 +428,9 @@ def main():
         s = do(f"pull-open acme/api {number}", lambda s: s["pulls"]["details"])
         ok_if("the details have the text that was sent", lambda s: s["pulls"]["details"]["body"]["hash"] == text_hash("What changed\n\nMy own words."), s)
         ok_if("the details have the diff", lambda s: s["pulls"]["details"]["diff"] == {"files": 1, "cut": False} and s["pulls"]["details"]["author"] == "alice", s)
+        clipboard = user32.GetClipboardSequenceNumber()
         s = do(f"pull-copy-link acme/api {number}", lambda s: s["pulls"]["copied"])
+        check("an automated run leaves the clipboard of the person alone", user32.GetClipboardSequenceNumber() == clipboard)
         ok_if("the link is copied, no browser", lambda s: s["pulls"]["copied"] == f"https://github.com/acme/api/pull/{number}", s)
         do("pull-close", lambda s: not s["pulls"]["open"])
         s = do("pull-changes 1 web", lambda s: (s["pulls"]["changes"] or {}).get("read"))
@@ -470,6 +474,9 @@ def main():
         s = do("review-post api", lambda s: s["pulls"]["post"])
         ok_if("the dialog names the pull request and the account", lambda s: s["pulls"]["post"]["pull"]["number"] == number and s["pulls"]["post"]["account"] == "alice", s)
         check("opening it sends nothing", writes(n) == [], writes(n))
+        s = do("post-close", lambda s: not s["pulls"]["post"])
+        ok_if("closing it sends nothing", lambda s: not s["pulls"]["post"] and writes(n) == [], s, writes(n))
+        do("review-post api", lambda s: s["pulls"]["post"])
         cmd("post-text An empty name is accepted.\\nSeen in login1.txt.")
         s = wait(lambda s: s["pulls"]["post"]["text"]["hash"] == text_hash("An empty name is accepted.\nSeen in login1.txt."))
         fault("POST", f"repos/acme/api/pulls/{number}/reviews", "after", "unreachable")
@@ -499,7 +506,32 @@ def main():
         s = wait(lambda s: column(s, 1) == "DONE", 15)
         ok_if("the second merge, seen by the periodic read, moves the local ticket to DONE", lambda s: column(s, 1) == "DONE", s)
         check("and nothing was written to GitHub for it", writes(n) == [], writes(n))
+
+        # ================= every choice of the dialog, and an account that is not the active one
+        do("page meeting", lambda s: s["page"] == "Meeting")  # no periodic read in between
+        s = do("pull-create 3", lambda s: "create" in s["pulls"]["errors"])
+        ok_if("a ticket without a code session says so, and no dialog opens", lambda s: "no code session" in s["pulls"]["errors"]["create"] and not s["pulls"]["create"], s)
+        s = do("pull-create 5", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        ok_if("in Personal the accounts of the CLI are there to choose from", lambda s: s["pulls"]["create"]["accounts"] == ["alice", "bob"] and s["pulls"]["create"]["account"] == "alice", s)
+        bob_from = len(gh_log())
+        s = do("pull-account bob", lambda s: s["pulls"]["create"]["account"] == "bob" and not s["pulls"]["create"]["checking"])
+        check("the chosen account reads the repositories, and no other", {c["account"] for c in calls(bob_from)} == {"bob"}, calls(bob_from))
+        s = do("pull-base api|no such branch", lambda s: "create" in s["pulls"]["errors"])
+        ok_if("a base that is no name of a branch is refused", lambda s: part(s, "api")["base"] == "main" and "not a branch" in s["pulls"]["errors"]["create"], s)
+        do("pull-base api|develop", lambda s: part(s, "api")["base"] == "develop" and not s["pulls"]["create"]["checking"])
+        do("pull-title A title of my own", lambda s: s["pulls"]["create"]["title"] == "A title of my own")
+        do("pull-understood web", lambda s: part(s, "web")["understood"])
+        s = do("pull-option ticket-text", lambda s: s["pulls"]["create"]["ticketText"])
+        ok_if("a new warning has to be read again", lambda s: not part(s, "web")["understood"] and part(s, "web")["warnings"], s)
+        check("all of these choices write nothing", writes(bob_from) == [], writes(bob_from))
+        do("pull-understood api")
+        do("pull-understood web")
+        s = do("pull-confirm", lambda s: steps(s) == {"api": "done", "web": "done"})
+        posts = [(c["account"], c["body"]["title"], c["body"]["base"], "Users cannot sign in" in c["body"]["body"]) for c in calls(bob_from) if c["method"] == "POST"]
+        check("the drafts are made by the chosen account, with the title, the base and the text of the dialog", posts == [("bob", "A title of my own", "develop", True), ("bob", "A title of my own", "main", True)], (posts, s["pulls"]["create"], s["pulls"]["errors"]))
+        do("pull-close-create")
         stop()
+        bob_until = len(gh_log())
 
         # ================= a shared ticket
         start()
@@ -551,8 +583,31 @@ def main():
         do("leave-focus", lambda s: not s["focusActive"])
         time.sleep(1)
         check("the end of Meeting focus writes nothing by itself", writes(n) == [("POST", "repos/acme/api/pulls")], writes(n))
-        s = do("pull-confirm", lambda s: steps(s) == {"api": "done", "web": "done"} and column(s, 4) == "REVIEW")
-        ok_if("a new press sends the rest, and then the ticket moves", lambda s: column(s, 4) == "REVIEW" and len(pulls_of("api", 4)) == 1 and len(pulls_of("web", 4)) == 1, s)
+        # A new press sends the rest. Meeting focus starts again while the last one is created.
+        move = ("PATCH", f"repos/{BOARD}/issues/{issue[4]}")
+        fault("POST", "repos/acme/web/pulls", "before", "slow")
+        cmd("pull-confirm")
+        wait(lambda s: steps(s)["web"] == "creating", 10)
+        cmd("focus")
+        s = wait(lambda s: s["focusActive"] and steps(s) == {"api": "done", "web": "done"} and not s["pulls"]["create"]["running"], 15)
+        ok_if("the last one is done, and the shared ticket does not move during Meeting focus, which is said", lambda s: steps(s) == {"api": "done", "web": "done"} and column(s, 4) == "IN PROGRESS" and any("was not moved to REVIEW" in m for m in s["heldMessages"]), s, (steps(s), s["heldMessages"]))
+        s = do("leave-focus", lambda s: not s["focusActive"])
+        time.sleep(2)
+        ok_if("the end of Meeting focus does not send the move: it is offered", lambda s: about(s, 4)["offer"] == "REVIEW" and not about(s, 4)["moving"] and move not in writes(n), None, (about(state(), 4), writes(n)))
+        # The same for a move that waits for the Board when Meeting focus starts.
+        fault("GET", f"repos/{BOARD}/issues", "before", "slow")
+        cmd("refresh-board")
+        wait(lambda s: s["github"]["work"], 3)
+        cmd("pull-accept 4")
+        s = wait(lambda s: about(s, 4)["moving"], 3)
+        ok_if("a pressed move waits for the call of the Board", lambda s: about(s, 4)["moving"] and move not in writes(n), s, about(s, 4))
+        cmd("focus")
+        wait(lambda s: s["focusActive"] and not s["github"]["work"], 10)
+        do("leave-focus", lambda s: not s["focusActive"])
+        time.sleep(2)
+        ok_if("a move that still waited when Meeting focus started is offered again and not sent", lambda s: about(s, 4)["offer"] == "REVIEW" and not about(s, 4)["moving"] and move not in writes(n), None, (about(state(), 4), writes(n)))
+        s = do("pull-accept 4", lambda s: column(s, 4) == "REVIEW")
+        ok_if("a new press moves the ticket, once", lambda s: column(s, 4) == "REVIEW" and writes(n).count(move) == 1 and len(pulls_of("api", 4)) == 1 and len(pulls_of("web", 4)) == 1, s, writes(n))
         do("pull-close-create")
 
         # ---- Meeting focus cancels a read
@@ -590,7 +645,9 @@ def main():
         stop()
 
         # ================= the whole run
-        check("every call to GitHub was made as alice, the active account, and the fake refused nothing", all(c["account"] == "alice" for c in calls()) and not [c for c in gh_log() if c.get("refused")], [c for c in gh_log() if c.get("refused")])
+        strangers = [c for i, c in enumerate(gh_log()) if c["args"][0] == "api" and c["account"] != ("bob" if bob_from <= i < bob_until else "alice")]
+        check("every call to GitHub was made as the account of the workspace, or the one that was chosen", strangers == [], strangers)
+        check("the fake refused nothing", not [c for c in gh_log() if c.get("refused")], [c for c in gh_log() if c.get("refused")])
         check("the active account was never switched", not [c for c in gh_log() if "switch" in c["args"]])
         check("no window was opened for gh", not [c for c in gh_log() if c.get("console_window")])
         found = []
