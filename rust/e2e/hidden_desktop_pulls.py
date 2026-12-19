@@ -12,7 +12,8 @@ with exactly the text of the dialog, the accounts, and that no meeting text, fol
 The real `gh`, `claude` and `codex` are never started: the app gets the fakes through COPILOT_GH,
 COPILOT_CLAUDE and COPILOT_CODEX, and with COPILOT_DATA_DIR set nothing else can be used. git runs
 with the settings of a folder in <workdir>. Nothing appears on the screen, the real mouse and keyboard
-are never touched (the automation file only), the clipboard is left alone (it belongs to the person at
+are never touched (the automation file, and at the end presses that are posted as messages to the window
+on the hidden desktop), the clipboard is left alone (it belongs to the person at
 this PC), and no network address is used.
 usage: python hidden_desktop_pulls.py <app.exe> <copilot-fake-gh.exe> <workdir>
 (copilot-fake-cli.exe must be next to copilot-fake-gh.exe)
@@ -25,6 +26,13 @@ user32.CreateDesktopW.restype = wt.HANDLE
 user32.CreateDesktopW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.c_void_p, wt.DWORD, wt.DWORD, ctypes.c_void_p]
 user32.SetThreadDesktop.argtypes = [wt.HANDLE]
 user32.CloseDesktop.argtypes = [wt.HANDLE]
+user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+user32.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
+user32.IsWindowVisible.argtypes = [wt.HWND]
+user32.ClientToScreen.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
+user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+ENUM = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+user32.EnumDesktopWindows.argtypes = [wt.HANDLE, ENUM, wt.LPARAM]
 
 
 class STARTUPINFOW(ctypes.Structure):
@@ -280,6 +288,74 @@ def main():
             good, detail = False, repr(e)
         check(name, good, detail if detail is not None else (notice(s), s.get("pulls")))
         return s
+
+    # ---------- presses on the window itself, as messages: no real mouse or keyboard
+    def workspace_window():
+        found = []
+
+        @ENUM
+        def each(h, _):
+            owner = wt.DWORD()
+            user32.GetWindowThreadProcessId(h, ctypes.byref(owner))
+            if owner.value == pi.dwProcessId and user32.IsWindowVisible(h) and not user32.GetWindowLongW(h, -20) & 0x8:
+                found.append(h)
+            return True
+        user32.EnumDesktopWindows(desktop, each, 0)
+        return found[0] if found else None
+
+    def post(message, wparam, lparam, pause):
+        user32.PostMessageW(workspace_window(), message, wparam, lparam)
+        time.sleep(pause)
+
+    def place(name):
+        """The middle of an element that the app drew, in client coordinates."""
+        s = wait(lambda s: name in s["probes"], 8)
+        if name not in s["probes"]:
+            raise RuntimeError(f"{name} is not on the page: {sorted(s['probes'])}")
+        x, y, w, h = s["probes"][name]
+        return x + w / 2, y + h / 2
+
+    def reach(name):
+        """Scrolls the page, or the dialog over it, until the element can be pressed."""
+        _, y = place(name)
+        places = state()["probes"]
+        if "dialog" in places:
+            for _ in range(60):
+                left, top, _, height = state()["probes"]["dialog"]
+                _, y = place(name)
+                if name in ("dialogCancel", "createConfirm", "createShow", "postConfirm", "confirmAction") or top + 110 < y < top + height - 110:
+                    return
+                corner = wt.POINT(int(left + 8), int(top + height / 2))
+                user32.ClientToScreen(workspace_window(), ctypes.byref(corner))
+                notch = -120 if y > top + height / 2 else 120
+                post(0x020A, ctypes.c_uint32((notch & 0xFFFF) << 16).value, (corner.y & 0xFFFF) << 16 | (corner.x & 0xFFFF), 0.25)
+        elif "page" in places:
+            _, top, _, height = places["page"]
+            if places[name][0] >= places["page"][0] and not top < y < top + height and y > top:
+                cmd(f"scroll-main {y - top - height / 2:.0f}")
+                time.sleep(0.8)
+
+    def click(name):
+        reach(name)
+        x, y = place(name)
+        at = (int(y) & 0xFFFF) << 16 | (int(x) & 0xFFFF)
+        post(0x0200, 0, at, 0.15)
+        post(0x0201, 1, at, 0.1)
+        post(0x0202, 0, at, 0.4)
+
+    def press(name, pred=None, timeout=20):
+        """A press on a button, then wait until the predicate holds and nothing of this part or the Board runs."""
+        click(name)
+        return wait(lambda s: idle(s) and (pred(s) if pred else True), timeout)
+
+    def key(code):
+        post(0x0100, code, 1, 0.05)
+        post(0x0101, code, 0xC0000001, 0.15)
+
+    def type_text(text):
+        for c in text:
+            post(0x0102, ord(c), 1, 0.02)
+        time.sleep(0.4)
 
     def steps(s):
         return {p["repository"]: p["step"] for p in (s["pulls"]["create"] or {"parts": []})["parts"]}
@@ -642,6 +718,138 @@ def main():
         ok_if("the page says what is missing", lambda s: "Codex" in s["pulls"]["reviewer"]["4"]["reason"], s)
         s = do("review-start 4", lambda s: "review" in s["pulls"]["errors"])
         check("and no CLI is started, least of all the author", (len(starts(claude)), len(starts(codex))) == before and not state()["pulls"]["reviewRun"], starts(claude))
+        stop()
+
+        # ================= the buttons themselves: every step of a ticket with presses on the page
+        make_ticket(6, "personal", projects["personal"]["id"], ids["personal"])
+        make_session(6, "personal", ids["personal"])
+        os.makedirs(os.path.join(tree(6, "api"), "src"))
+        commit(6, "api", "src/login6.txt", "fixed\n", "Repair the sign-in form")
+        commit(6, "web", "login6.txt", "fixed\n", "Repair the sign-in form")
+        github(lambda s: s["repos"]["acme/api"].setdefault("files", {}).update({branch(6): [{"filename": "src/login6.txt", "status": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+fixed"}]}))
+        start()
+        press("rail:personal", lambda s: s["activeWorkspace"] == "personal" and "nav-pulls" in s["probes"])
+        s = press("nav-pulls", lambda s: s["page"] == "Pulls" and s["pulls"]["readAt"])
+        ok_if("the row of the sidebar opens the page", lambda s: s["page"] == "Pulls" and len(s["pulls"]["list"]) == 4, s)
+        s = press("pullsFilterMerged", lambda s: s["pulls"]["filter"] == "Merged")
+        ok_if("a press on a chip filters", lambda s: s["pulls"]["filter"] == "Merged" and len(s["pulls"]["shown"]) == 2, s)
+        press("pullsFilterClosed", lambda s: s["pulls"]["filter"] == "Closed")
+        s = press("pullsShowAll", lambda s: s["pulls"]["filter"] == "All")
+        ok_if("a chip without rows has a way back", lambda s: s["pulls"]["filter"] == "All", s)
+        n = len(gh_log())
+        press("pullsRefresh", lambda s: len(calls(n)) >= 2)
+        check("Refresh reads", len(calls(n)) >= 2 and writes(n) == [], calls(n))
+
+        # ---- the changes before there is a pull request
+        click("pullsChanges6")
+        s = press("pullsChanges-web", lambda s: (s["pulls"]["changes"] or {}).get("read"))
+        ok_if("See changes asks which repository and shows its files", lambda s: s["pulls"]["changes"]["repository"] == "web" and "file-login6.txt" in wait(lambda s: "file-login6.txt" in s["probes"], 5)["probes"], s)
+        s = press("pullBack", lambda s: not s["pulls"]["changes"])
+        ok_if("Back closes them", lambda s: not s["pulls"]["changes"], s)
+
+        # ---- the dialog: typing, the branch, the ticks, a failure and Try again
+        n = len(gh_log())
+        p = len(pushed())
+        s = press("pullsCreate", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        ok_if("with one ticket that waits the button opens its dialog", lambda s: steps(s) == {"api": "ready", "web": "ready"} and "dialog" in wait(lambda s: "dialog" in s["probes"], 5)["probes"], s)
+        s = press("dialogCancel", lambda s: not s["pulls"]["create"])
+        ok_if("Cancel closes it", lambda s: not s["pulls"]["create"] and writes(n) == [], s)
+        press("pullsCreateFor6", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        do("focus", lambda s: s["focusActive"])
+        ok_if("Meeting focus hides the dialog", lambda s: "dialog" not in s["probes"] and s["pulls"]["create"], wait(lambda s: "dialog" not in s["probes"], 5))
+        do("leave-focus", lambda s: not s["focusActive"])
+        ok_if("and it is back after it", lambda s: "dialog" in s["probes"], wait(lambda s: "dialog" in s["probes"], 5))
+        click("createTitle")
+        key(0x23)
+        type_text(" again")
+        ok_if("typing changes the title", lambda s: s["pulls"]["create"]["title"] == "Repair the login again", wait(lambda s: s["pulls"]["create"]["title"].endswith("again"), 5))
+        do("pull-title Another title", lambda s: s["pulls"]["create"]["title"] == "Another title")
+        key(0x23)
+        type_text("!")
+        ok_if("the field has what the state has", lambda s: s["pulls"]["create"]["title"] == "Another title!", wait(lambda s: s["pulls"]["create"]["title"].endswith("!"), 5))
+        click("createBase-api")
+        key(0x23)
+        for _ in "main":
+            key(0x08)
+        before = len(gh_log())
+        type_text("develop")
+        check("a branch that is being typed is not read yet", part(state(), "api")["base"] == "main" and len(gh_log()) == before, part(state(), "api"))
+        key(0x0D)
+        s = wait(lambda s: idle(s) and part(s, "api")["base"] == "develop" and not s["pulls"]["create"]["checking"], 20)
+        ok_if("Enter reads the other branch", lambda s: part(s, "api")["base"] == "develop", s)
+        s = press("createTicketText", lambda s: s["pulls"]["create"]["ticketText"])
+        ok_if("a press on the tick includes the ticket text", lambda s: s["pulls"]["create"]["ticketText"], s)
+        click("createBody-web")
+        type_text("ZZ9 ")
+        s = wait(lambda s: part(s, "web")["edited"], 5)
+        ok_if("typing changes the text of one repository", lambda s: part(s, "web")["edited"] and not part(s, "api")["edited"], s)
+        s = press("createConfirm", lambda s: "create" in s["pulls"]["errors"])
+        ok_if("the button does not send before the warnings are ticked", lambda s: "read the warnings" in s["pulls"]["errors"]["create"] and writes(n) == [] and len(pushed()) == p, s)
+        for name in NAMES:
+            if part(state(), name)["warnings"]:
+                press("understood-" + name, lambda s: part(s, name)["understood"])
+        fault("POST", "repos/acme/web/pulls", "before", "http422")
+        body = part(state(), "web")["body"]
+        s = press("createConfirm", lambda s: steps(s) == {"api": "done", "web": "failed"})
+        ok_if("one is made and one fails", lambda s: steps(s) == {"api": "done", "web": "failed"}, s)
+        s = press("createRetry-web", lambda s: steps(s) == {"api": "done", "web": "done"})
+        sent = {c["path"].split("/")[2]: c["body"] for c in calls(n) if c["method"] == "POST"}
+        ok_if("Try again makes the other one", lambda s: steps(s) == {"api": "done", "web": "done"} and column(s, 6) == "REVIEW", s)
+        check("what was typed is what was sent, as drafts", sent["api"]["base"] == "develop" and sent["web"]["title"] == "Another title!" and "ZZ9" in sent["web"]["body"] and text_hash(sent["web"]["body"]) == body["hash"] and sent["api"]["draft"] and sent["web"]["draft"], sent)
+        s = press("createShow", lambda s: not s["pulls"]["create"] and s["page"] == "Pulls")
+        ok_if("from another page the dialog leads to the list", lambda s: not s["pulls"]["create"] and s["page"] == "Pulls", s)
+
+        # ---- one pull request: its parts, a review, its findings, the post
+        press("pullsRefresh", lambda s: len(s["pulls"]["list"]) == 6)
+        number = pulls_of("api", 6)[0]["number"]
+        s = press(f"pull-api-{number}", lambda s: s["pulls"]["details"])
+        ok_if("a press on a post opens it", lambda s: s["pulls"]["open"] and s["pulls"]["details"], s)
+        click("partFiles")
+        ok_if("Files shows its folders", lambda s: "folder-src" in s["probes"] and "file-src/login6.txt" in s["probes"], wait(lambda s: "folder-src" in s["probes"], 5))
+        click("folder-src")
+        ok_if("a press on a folder closes it", lambda s: "file-src/login6.txt" not in s["probes"], wait(lambda s: "file-src/login6.txt" not in s["probes"], 5))
+        clipboard = user32.GetClipboardSequenceNumber()
+        s = press("pullLink", lambda s: s["pulls"]["copied"])
+        ok_if("Copy link copies, and not in an automated run", lambda s: s["pulls"]["copied"].endswith(f"/acme/api/pull/{number}") and user32.GetClipboardSequenceNumber() == clipboard, s)
+        cli_steps(codex, {"review": {"verdict": "needs_changes", "summary": "One case is missing.", "findings": [{"repository": "api", "path": "src/login6.txt", "line": 1, "severity": "high", "title": "An empty name is accepted", "detail": "Nothing checks it."}]}})
+        click("partReview")
+        had = len(state()["pulls"]["reviews"])
+        n = len(gh_log())
+        s = press("reviewFirst", lambda s: len(s["pulls"]["reviews"]) == had + 1, 40)
+        ok_if("the button runs the review", lambda s: s["pulls"]["reviews"][0]["verdict"] == "Needs changes" and "review" not in s["pulls"]["errors"], s)
+        check("and nothing is written for it", writes(n) == [], writes(n))
+        if state()["pulls"]["reviews"][0]["verdict"] == "Needs changes":
+            click("finding0-0")
+            ok_if("a press on a finding shows its file, also in a closed folder", lambda s: "file-src/login6.txt" in s["probes"], wait(lambda s: "file-src/login6.txt" in s["probes"], 5))
+            click("partReview")
+        s = press("reviewPost", lambda s: s["pulls"]["post"])
+        ok_if("Post opens the dialog and sends nothing", lambda s: s["pulls"]["post"]["pull"]["number"] == number and writes(n) == [], s)
+        click("postText")
+        type_text("ZZ9 ")
+        shown = state()["pulls"]["post"]["text"]["hash"]
+        s = press("postConfirm", lambda s: not s["pulls"]["post"])
+        posts = [c["body"] for c in calls(n) if c["method"] == "POST"]
+        check("exactly the text of the dialog is posted, as a comment", len(posts) == 1 and posts[0]["event"] == "COMMENT" and "ZZ9" in posts[0]["body"] and text_hash(posts[0]["body"]) == shown, (posts, shown))
+        click("reviewDelete")
+        ok_if("Delete asks first", lambda s: "confirmAction" in s["probes"] and len(s["pulls"]["reviews"]) == had + 1, wait(lambda s: "confirmAction" in s["probes"], 5))
+        s = press("confirmAction", lambda s: len(s["pulls"]["reviews"]) == had)
+        ok_if("and then deletes", lambda s: len(s["pulls"]["reviews"]) == had, s)
+        n = len(gh_log())
+        press("pullRefresh", lambda s: len(calls(n)) >= 2)
+        check("Refresh of a pull request reads it", any(c["path"].startswith(f"repos/acme/api/pulls/{number}") for c in calls(n)) and writes(n) == [], calls(n))
+        s = press("pullBack", lambda s: not s["pulls"]["open"])
+        ok_if("Back goes to the list", lambda s: not s["pulls"]["open"] and f"pull-api-{number}" in wait(lambda s: f"pull-api-{number}" in s["probes"], 5)["probes"], s)
+
+        # ---- the step that is offered for a shared ticket
+        do(f"workspace {org}", lambda s: s["activeWorkspace"] == org)
+        merge("api", 4)
+        merge("web", 4)
+        n = len(gh_log())
+        s = press("pullsRefresh", lambda s: about(s, 4)["offer"] == "DONE")
+        ok_if("the page offers DONE and moves nothing", lambda s: "pullStep4" in wait(lambda s: "pullStep4" in s["probes"], 5)["probes"] and writes(n) == [], s)
+        s = press("pullStep4", lambda s: column(s, 4) == "DONE")
+        ok_if("the press on it moves the ticket, once", lambda s: column(s, 4) == "DONE" and writes(n) == [("PATCH", f"repos/{BOARD}/issues/{issue[4]}")], s, writes(n))
+        check("no meeting text, folder or token got out with the presses", leaks() == [], leaks())
         stop()
 
         # ================= the whole run
