@@ -1066,7 +1066,7 @@ impl Store {
             let req = request::ask_with_context_request(&input);
             let (tx, rx) = async_channel::unbounded::<String>();
             let job_cancel = cancel.clone();
-            let job = handle.spawn(async move { provider.answer(&req, move |full| drop(tx.try_send(full.to_string())), job_cancel).await });
+            let job = handle.spawn(async move { provider.answer(&req, &mut move |full: &str| drop(tx.try_send(full.to_string())), job_cancel).await });
             while let Ok(full) = rx.recv().await {
                 if cancel.is_cancelled() {
                     continue;
@@ -1187,7 +1187,7 @@ impl Store {
     }
 
     /// The part of `runScreenshot` after the capture.
-    fn answer_screenshot(&mut self, png: Vec<u8>, full: bool, provider: Arc<copilot_ai::openai::OpenAiProvider>, cx: &mut Context<Self>) {
+    fn answer_screenshot(&mut self, png: Vec<u8>, full: bool, provider: Arc<dyn copilot_ai::service::AgentProvider>, cx: &mut Context<Self>) {
         self.send_state(Status::Thinking, "Reading the screenshot…", None, cx);
         let mode = self.svc().modes.active();
         let reference = match self.svc().context.agent_context(mode.reference_ids.as_deref()) {
@@ -1205,7 +1205,7 @@ impl Store {
         let handle = self.svc().runtime.handle().clone();
         cx.spawn(async move |this, cx| {
             let (tx, rx) = async_channel::unbounded::<String>();
-            let job = handle.spawn(async move { provider.answer(&req, move |full| drop(tx.try_send(full.to_string())), CancellationToken::new()).await });
+            let job = handle.spawn(async move { provider.answer(&req, &mut move |full: &str| drop(tx.try_send(full.to_string())), CancellationToken::new()).await });
             while let Ok(text) = rx.recv().await {
                 let _ = this.update(cx, |s, cx| s.send_state(Status::Answer, text, None, cx));
             }
@@ -1601,7 +1601,7 @@ impl Store {
             language,
         });
         self.state.busy = true;
-        let job = self.svc().runtime.spawn(async move { provider.answer(&req, |_| {}, CancellationToken::new()).await });
+        let job = self.svc().runtime.spawn(async move { provider.answer(&req, &mut |_: &str| {}, CancellationToken::new()).await });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |s, cx| {

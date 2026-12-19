@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use copilot_ai::openai::OpenAiProvider;
+use copilot_ai::service::AgentProvider;
 use copilot_ai::tickets::{RepositoryHint, TicketInput};
 use copilot_core::history::Meeting;
 use copilot_core::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
@@ -431,7 +431,7 @@ struct TicketJob {
     meeting: MeetingRef,
     project: Option<String>,
     input: TicketInput,
-    provider: Arc<OpenAiProvider>,
+    provider: Arc<dyn AgentProvider>,
     cancel: CancellationToken,
 }
 
@@ -472,7 +472,7 @@ pub struct WorkbenchServices {
     /// The GitHub CLI; `None` switches GitHub off. Set by `Store::start_workbench`.
     gh_program: Option<PathBuf>,
     gh_cancel: Option<Cancel>,
-    provider: Option<Arc<OpenAiProvider>>,
+    provider: Option<Arc<dyn AgentProvider>>,
     cancel: Option<CancellationToken>,
     /// Set when the tickets could not be read: adding some could reuse numbers.
     tickets_error: Option<String>,
@@ -786,11 +786,11 @@ impl WorkbenchServices {
     }
 
     /// The workbench's own provider, built from the same configuration as the assistant's.
-    fn provider(&mut self, env: &Env) -> Result<Arc<OpenAiProvider>, String> {
+    fn provider(&mut self, env: &Env) -> Result<Arc<dyn AgentProvider>, String> {
         if let Some(p) = &self.provider {
             return Ok(p.clone());
         }
-        let provider = Arc::new(crate::services::build_provider(env)?);
+        let provider = crate::services::build_provider(env)?;
         self.provider = Some(provider.clone());
         Ok(provider)
     }

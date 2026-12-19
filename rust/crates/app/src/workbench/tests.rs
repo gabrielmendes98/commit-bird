@@ -366,11 +366,18 @@ fn the_provider_is_the_workbenchs_own_and_is_built_again_after_a_save() {
     assert!(Arc::ptr_eq(&a, &w.provider(&env()).unwrap()), "kept between requests");
     let mut changed = env();
     changed.insert("AGENT_MODEL".into(), "gpt-6-luna".into());
-    assert_eq!(w.provider(&changed).unwrap().model(), "gpt-6.2-sol");
+    assert!(Arc::ptr_eq(&a, &w.provider(&changed).unwrap()), "kept until a save");
     w.provider = None;
-    assert_eq!(w.provider(&changed).unwrap().model(), "gpt-6-luna");
+    let b = w.provider(&changed).unwrap();
     // A request that is running keeps its own.
-    assert_eq!(a.model(), "gpt-6.2-sol");
+    assert!(!Arc::ptr_eq(&a, &b) && Arc::ptr_eq(&b, &w.provider(&changed).unwrap()));
+    // It is built from what was saved.
+    w.provider = None;
+    changed.insert("AGENT_API_KEY".into(), " ".into());
+    assert!(w.provider(&changed).is_err_and(|e| e.contains("AGENT_API_KEY")));
+    changed.insert("AGENT_API_KEY".into(), "mock".into());
+    changed.insert("AGENT_PROVIDER".into(), "cursor".into());
+    assert!(w.provider(&changed).is_err_and(|e| e.contains("Cursor")));
 }
 
 // ---------- projects ----------
