@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::cli::{Cli, review_args};
+use crate::cli::{Cli, review_args, windows_sandbox};
 use crate::environment;
 #[cfg(windows)]
 use crate::launch::{VARIABLE, is_batch};
@@ -125,7 +125,7 @@ impl HeadlessRun {
     }
 
     fn execute(&self, answer: &Path, cancel: &Cancel) -> Result<Output, RunError> {
-        let args = review_args(self.kind, answer);
+        let args = review_args(self.kind, answer, windows_sandbox());
         let mut command = batch(&self.cli, &args).unwrap_or_else(|| {
             let mut command = Command::new(&self.cli);
             command.args(&args);

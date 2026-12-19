@@ -105,8 +105,8 @@ pub(crate) fn terminal_args(kind: Cli, task: Task) -> Vec<&'static str> {
 }
 
 /// The arguments of a review without a terminal. `answer` is the file Codex writes its last
-/// message to.
-pub(crate) fn review_args(kind: Cli, answer: &Path) -> Vec<OsString> {
+/// message to, `sandbox` what [`windows_sandbox`] says.
+pub(crate) fn review_args(kind: Cli, answer: &Path, sandbox: Option<&str>) -> Vec<OsString> {
     let own = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
     match kind {
         Cli::ClaudeCode => own(&[
@@ -151,9 +151,17 @@ pub(crate) fn review_args(kind: Cli, answer: &Path) -> Vec<OsString> {
                 // (https://learn.chatgpt.com/docs/agent-approvals-security.md)
                 "--config",
                 "web_search=disabled",
-                // "Write the assistant's final message to a file."
-                "--output-last-message",
             ]);
+            // The connectors of the person's account and their plugins are tools outside of the
+            // sandbox, also without the configuration of the person. A diff is written by others
+            // and must not reach them. A version that does not know one of these names refuses
+            // to start, which is better than a review that has them.
+            args.extend(own(&["--config", "features.apps=false", "--config", "features.plugins=false", "--config", "features.hooks=false"]));
+            if let Some(sandbox) = sandbox {
+                args.extend(["--config".into(), format!("windows.sandbox={sandbox}").into()]);
+            }
+            // "Write the assistant's final message to a file."
+            args.push("--output-last-message".into());
             args.push(answer.into());
             args.push(REVIEW.into());
             args
@@ -180,6 +188,38 @@ fn find(cli: Cli, env: Lookup) -> Option<PathBuf> {
         .chain(desktop_app_folders(cli, env))
         .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
         .find(|program| program.is_file())
+}
+
+/// What Codex uses on Windows to keep a command inside `--sandbox`, `None` elsewhere. Codex
+/// takes it from the configuration of the person, which a review leaves out. Without it every
+/// command, also one that only reads, waits for an approval that nobody can give there.
+pub(crate) fn windows_sandbox() -> Option<&'static str> {
+    cfg!(windows).then(|| sandbox_of(&|name| std::env::var_os(name)))
+}
+
+/// The one the person has set up, else the one that needs no administrator
+/// (<https://learn.chatgpt.com/docs/windows/windows-sandbox>). An automated run does not read
+/// the configuration of this PC.
+fn sandbox_of(env: Lookup) -> &'static str {
+    const FALLBACK: &str = "unelevated";
+    if env("COPILOT_DATA_DIR").is_some() {
+        return FALLBACK;
+    }
+    let home = env("CODEX_HOME").map(PathBuf::from).or_else(|| env("USERPROFILE").map(|home| PathBuf::from(home).join(".codex")));
+    let text = home.and_then(|home| std::fs::read_to_string(home.join("config.toml")).ok()).unwrap_or_default();
+    let mut section = "";
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            section = line;
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if matches!((section, key.trim()), ("[windows]", "sandbox") | ("", "windows.sandbox")) {
+            let value = value.split('#').next().unwrap_or_default().trim().trim_matches(['"', '\'']);
+            return ["mxc", "elevated", FALLBACK].into_iter().find(|known| *known == value).unwrap_or(FALLBACK);
+        }
+    }
+    FALLBACK
 }
 
 /// An older Claude Desktop puts a `Claude.exe` there that opens the desktop app
@@ -274,18 +314,49 @@ mod tests {
         let claude_review = "-p|MESSAGE|--output-format|json|--permission-mode|dontAsk|--tools|Read,Grep,Glob|\
              --disallowedTools|mcp__*|--strict-mcp-config|--setting-sources|user|--no-session-persistence";
         let codex_review = "exec|--sandbox|read-only|--skip-git-repo-check|--ephemeral|--ignore-user-config|\
-             --ignore-rules|--config|web_search=disabled|--output-last-message|answer.txt|MESSAGE";
-        for (cli, expected) in [(ClaudeCode, claude_review), (Codex, codex_review)] {
+             --ignore-rules|--config|web_search=disabled|--config|features.apps=false|--config|features.plugins=false|\
+             --config|features.hooks=false|--output-last-message|answer.txt|MESSAGE";
+        let windows = codex_review.replace("hooks=false|", "hooks=false|--config|windows.sandbox=elevated|");
+        for (cli, sandbox, expected) in
+            [(ClaudeCode, None, claude_review), (ClaudeCode, Some("elevated"), claude_review), (Codex, None, codex_review), (Codex, Some("elevated"), &windows)]
+        {
             let expected: Vec<&str> = expected.split('|').map(|a| if a == "MESSAGE" { REVIEW } else { a }).collect();
-            assert_eq!(review_args(cli, Path::new("answer.txt")), expected);
+            assert_eq!(review_args(cli, Path::new("answer.txt"), sandbox), expected);
         }
+    }
+
+    #[test]
+    fn a_review_names_the_windows_sandbox_the_person_has_set_up() {
+        assert_eq!(windows_sandbox().is_some(), cfg!(windows));
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".codex");
+        std::fs::create_dir_all(&folder).unwrap();
+        let ask = |variable: &str, value: &Path| sandbox_of(&|name| (name == variable).then(|| value.as_os_str().to_os_string()));
+        assert_eq!(ask("USERPROFILE", home.path()), "unelevated", "no file");
+        for (text, expected) in [
+            ("", "unelevated"),
+            ("model = \"x\"\n\n[windows]\nsandbox = \"elevated\"\n", "elevated"),
+            ("[windows]\r\nsandbox='mxc' # mine\r\n[features]\r\n", "mxc"),
+            ("windows.sandbox = \"elevated\"\n", "elevated"),
+            // Another section, another key, and a word that Codex does not know here.
+            ("[tools]\nsandbox = \"elevated\"\n", "unelevated"),
+            ("[windows]\nsandbox_private_desktop = true\n", "unelevated"),
+            ("[windows]\nsandbox = \"off --config x\"\n", "unelevated"),
+        ] {
+            std::fs::write(folder.join("config.toml"), text).unwrap();
+            assert_eq!(ask("USERPROFILE", home.path()), expected, "{text}");
+            assert_eq!(ask("CODEX_HOME", &folder), expected, "{text}");
+        }
+        std::fs::write(folder.join("config.toml"), "[windows]\nsandbox = \"elevated\"\n").unwrap();
+        let automated = sandbox_of(&|name| matches!(name, "COPILOT_DATA_DIR" | "USERPROFILE").then(|| home.path().as_os_str().to_os_string()));
+        assert_eq!(automated, "unelevated");
     }
 
     #[test]
     fn no_argument_switches_the_questions_off() {
         for cli in CLIS {
             let mut all: Vec<String> =
-                review_args(cli, Path::new("answer")).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+                review_args(cli, Path::new("answer"), Some("elevated")).iter().map(|a| a.to_string_lossy().into_owned()).collect();
             all.extend(TASKS.iter().flat_map(|task| terminal_args(cli, *task)).map(String::from));
             for argument in all {
                 let argument = argument.to_lowercase();
