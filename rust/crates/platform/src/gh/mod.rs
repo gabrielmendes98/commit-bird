@@ -659,13 +659,13 @@ mod tests {
         }
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
-        for krate in ["core", "ai", "platform", "app"] {
+        for krate in ["core", "ai", "platform", "app", "term"] {
             for folder in ["src", "examples", "tests"] {
                 rust_files(&crates.join(krate).join(folder), &mut files);
             }
         }
         assert!(files.len() > 20);
-        let needles = ["Command::new(", ".spawn()", "process::Command", "tokio::process", "CreateProcess", "ShellExecute"];
+        let needles = ["Command::new(", "CommandBuilder::new(", ".spawn()", "process::Command", "tokio::process", "CreateProcess", "ShellExecute"];
         let mut starters: Vec<String> = files
             .iter()
             .filter(|file| {
@@ -681,11 +681,21 @@ mod tests {
         // The complete list. The GitHub CLI is started from the first file only; the others
         // are old and unrelated: `permissions.rs` opens a Windows Settings page and
         // `probe_single_instance.rs` (a manual probe, not part of the app) starts itself.
-        // `git/proc.rs` is the one place that starts git. `crates/term` (the terminal and the
-        // review runner) starts programs too and, like `crates/mock`, is not scanned here.
+        // `git/proc.rs` is the one place that starts git. In `crates/term` the terminal
+        // (`session.rs`) and the review runner (`headless.rs`) start programs; `probe.rs` is a
+        // stand-in for its tests and never shipped. `crates/mock` is not scanned.
         assert_eq!(
             starters,
-            ["platform/examples/probe_single_instance.rs", "platform/src/gh/proc.rs", "platform/src/git/proc.rs", "platform/src/permissions.rs"],
+            [
+                "platform/examples/probe_single_instance.rs",
+                "platform/src/gh/proc.rs",
+                "platform/src/git/proc.rs",
+                "platform/src/permissions.rs",
+                "term/src/headless.rs",
+                "term/src/probe.rs",
+                "term/src/session.rs",
+                "term/tests/processes.rs"
+            ],
             "files that start a process"
         );
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
