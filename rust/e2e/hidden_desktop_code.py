@@ -379,6 +379,17 @@ def main():
         while not os.path.exists(os.path.join(session["folder"], "here.txt")) and time.time() < end:
             time.sleep(0.05)
         check("... it works in the session folder", os.path.exists(os.path.join(session["folder"], "here.txt")))
+        # The view the page shows, made from the store.
+        cmd("trial tab")
+        seen = lambda s: "".join(s["trial"]["grids"][0]["rows"])
+        expect("the view of the open terminal shows its screen", lambda s: s["trial"]["grids"][0]["shown"] and "here.txt" in seen(s))
+        cmd("terminal-text 2 echo drawn-by-output")
+        expect("output draws it", lambda s: seen(s).count("drawn-by-output") == 2)
+        cmd("trial focus 0")
+        expect("it tells the store that it has the keyboard", lambda s: s["code"]["cursor"] is True)
+        open(os.path.join(work, "none.json"), "w").write("[]")
+        cmd("trial grids " + os.path.join(work, "none.json"))
+        expect("... and that it has not when it is gone", lambda s: s["trial"]["grids"] == [] and s["code"]["cursor"] is False)
         cmd("code-next-tab")
         expect("the next tab goes round", lambda s: s["code"]["active"] == 1)
         cmd("code-cli codex", "code-open-cli 1 plan")

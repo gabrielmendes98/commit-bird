@@ -233,7 +233,8 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
             // Keep other windows from covering the capture.
             win::show_no_activate(hwnd, true);
             if let Some((w, h)) = args.size {
-                let (x, y, ..) = win::client_rect(hwnd);
+                // A still of a whole screen starts at its corner.
+                let (x, y) = if w >= 1920 { (0, 0) } else { (win::client_rect(hwnd).0, win::client_rect(hwnd).1) };
                 win::set_client_bounds(hwnd, x, y, w, h, true);
             }
             cx.spawn(async move |cx| {

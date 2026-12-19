@@ -225,6 +225,22 @@ GPUI draws a view again together with every view it lies in, so a terminal insid
 
 `e2e/hidden_desktop_stage.py` proves it with a stand-in that draws with every frame. With `COPILOT_KEEP_WORKSPACE=1` in an automated run every page is kept like this, so the other scripts check that no page misses a change.
 
+### The view of a terminal
+
+`ui/code/terminal.rs` draws one session and sends it text, keys and the mouse. The page needs little:
+
+- `TerminalView::open(&store, tab, window, cx)` makes the view of a tab, and gives `None` while the tab starts. It hears of output, tells the store when it has the keyboard, and asks before it pastes. A tab that was started again has a new session and needs a new view.
+- `code::slot(view.clone().into(), cx)` shows it. The slot sets the size, and the shell gets its columns and rows from that. A view without a slot takes no picture and draws nothing.
+- `TerminalEvent::Tab(TabKey)` comes for Ctrl+Shift+T (`New`), Ctrl+Shift+W (`Close`), Ctrl+Page Up (`Previous`) and Ctrl+Page Down (`Next`).
+- `window.focus(&view.read(cx).focus_handle(), cx)` gives it the keyboard, for example after another tab was chosen.
+- `copy`, `paste` and `paste_now` are there for buttons.
+
+With the keyboard in a terminal every key goes to the program, except those four, Ctrl+Shift+C and Ctrl+Shift+V, Ctrl+C while something is selected, and Shift+Page Up and Shift+Page Down. Text comes from Windows as characters, so accents, AltGr and input methods work. A paste of several lines always asks first: the console of Windows 10 removes the marks with which a shell could tell a paste from typing.
+
+A row is laid out once (`grid.rs`) and found again when it moved. Frames and blocks are drawn by `boxes.rs` to the edges of their cells. A colour of the palette (`theme::terminal_palette`) is made lighter or darker when it could not be read on its background; a colour that a program mixed itself stays.
+
+`e2e/hidden_desktop_terminal.py` types, pastes, selects, copies, scrolls and resizes with real shells. With `measure` as its last argument it prints the time of a frame, the CPU and the time from a key to its character. A still is made with `COPILOT_TRIAL=<file> meeting-copilot --shot TERM --out <png> --size 1280x800`; the file is described in `ui/code/bench.rs`.
+
 ### The move to IN PROGRESS
 
 The ticket moves only after its session is written down. A local ticket moves at once. A shared one goes through `WorkbenchAction::MoveTicket`, with its write and the check of the owner. When another GitHub call runs, the move waits (`TicketMove::Waiting`) and follows when that call is done. A ticket that someone else has is not taken from them.

@@ -91,6 +91,8 @@ fn keep(view: Entity<TerminalView>, size: Option<(f32, f32)>, cx: &mut App) {
 pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut App) {
     let Some(Value::Array(wanted)) = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()) else { return };
     cx.set_global(Bench::default());
+    // The slots of the terminals before are given up with the next picture of the page.
+    store.update(cx, |_, cx| cx.notify());
     for spec in wanted {
         let text = |name: &str| spec[name].as_str().map(str::to_string);
         let number = |name: &str| spec[name].as_f64().map(|n| n as f32);
@@ -210,6 +212,7 @@ pub(super) fn state(cx: &App) -> Option<Value> {
         json!({
             "rows": shot.rows.iter().map(|row| row.text()).collect::<Vec<_>>(),
             "columns": shot.columns,
+            "runs": shot.rows.iter().map(|row| row.runs.len()).sum::<usize>(),
             "cursor": [shot.cursor.row, shot.cursor.column],
             "offset": shot.scroll.offset,
             "history": shot.scroll.history,
@@ -221,7 +224,8 @@ pub(super) fn state(cx: &App) -> Option<Value> {
             "cell": place,
             "awake": view.is_awake(),
             "shown": super::is_shown(grid.view.entity_id(), cx),
-            "processes": session.processes(),
+            "shape": format!("{:?}", shot.cursor.shape),
+            "blinking": shot.cursor.blinking,
         })
     });
     Some(json!({ "grids": grids.collect::<Vec<_>>(), "events": bench.events, "clip": clipboard::text(cx) }))

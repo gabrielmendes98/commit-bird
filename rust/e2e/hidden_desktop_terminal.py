@@ -196,8 +196,11 @@ def main():
         return lambda g: text in [r.rstrip() for r in g["rows"]]
 
     def opened(spec, name="grids.json"):
-        path = os.path.join(work, name)
+        path, nothing = os.path.join(work, name), os.path.join(work, "nothing.json")
+        json.dump([], open(nothing, "w"))
         json.dump(spec, open(path, "w", encoding="utf8"))
+        cmd("trial grids " + nothing)
+        wait(lambda s: s["trial"] and s["trial"].get("grids") == [])
         cmd("trial grids " + path)
         return wait(lambda s: len(s["trial"]["grids"]) == len(spec) and all(g["shown"] and any(r.strip() for r in g["rows"]) for g in s["trial"]["grids"]), 15)
 
@@ -492,7 +495,8 @@ def main():
         compiling = lambda: subprocess.run(["tasklist"], capture_output=True, text=True, errors="replace").stdout.count("rustc.exe")
         print(f"rustc processes before: {compiling()}", flush=True)
         flood = os.path.join(work, "flood.py")
-        open(flood, "w").write("""import random, sys
+        open(flood, "w").write("""import os, random, sys
+os.system("")  # the console takes colours from now on
 words = [w * 1 for w in "alpha beta gamma delta warning: error src/main.rs 1024 == => fn let".split()]
 random.seed(1)
 lines = []
@@ -512,11 +516,16 @@ while True:
         idle()
         cpu("the app on the Board, without a terminal")
         cmd("page code")
+        idle()
+        cpu("the empty Code page")
         opened([{"shell": "cmd", "cwd": work}])
         idle()
         cpu("one idle terminal without the keyboard")
+        line(f'"{sys.executable}" -c "import os; os.system(''); print(chr(27) + chr(91) + chr(49) + chr(32) + chr(113))"')
         click(*at(5, 5))
-        cpu("one idle terminal with a blinking cursor", 8)
+        time.sleep(0.5)
+        print(f"the cursor blinks: {grid()['blinking']}", flush=True)
+        cpu("one idle terminal with the keyboard", 8)
         time.sleep(4)
         cpu("the same, after ten seconds without a key")
         latency("from a posted key to the painted character")
@@ -531,6 +540,7 @@ while True:
             s = wait(lambda s: all(any("alpha" in r for r in g["rows"]) for g in s["trial"]["grids"]))
             sizes = [(g["columns"], len(g["rows"])) for g in s["trial"]["grids"]]
             check("both are 200 x 50", sizes == [(200, 50)] * 2, sizes)
+            print(f"  its rows look like this: {ascii(rows(0)[20][:100])}, and have {grid()['runs'] / 50:.0f} pieces of one style each", flush=True)
             frames(name)
             cpu("  the app with both", 5)
             cmd("trial hide 1")

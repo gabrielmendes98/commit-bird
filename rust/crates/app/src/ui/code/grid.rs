@@ -101,7 +101,9 @@ impl Measures {
         let snap = |v: Pixels| px((f32::from(v) * scale).round().max(1.) / scale);
         let (letters, row) = (px(letters), snap(px(row)));
         let advance = system.advance(id, letters, '0').map(|a| a.width).unwrap_or(letters * 0.55);
-        Self { cell: size(snap(advance), row), letters, baseline: snap(system.baseline_offset(id, letters, row)), scale }
+        // The font says its descent below zero on Windows. Only the size of it counts.
+        let (ascent, descent) = (system.ascent(id, letters), system.descent(id, letters).abs());
+        Self { cell: size(snap(advance), row), letters, baseline: snap((row - ascent - descent) / 2. + ascent), scale }
     }
 
     /// How many columns and rows fit. Never less than the terminal can have.
