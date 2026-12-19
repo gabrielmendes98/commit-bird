@@ -1,10 +1,9 @@
-//! The Projects page, and the workbench section of the settings page. A project is a card like an
+//! The Projects page, and the folders of the settings page. A project is a card like an
 //! app among the integrations of a server: its picture and name in a band, and below it, while it
 //! is open, its repositories, what adds more of them, and the repository its board is shared in.
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use copilot_core::workbench::settings::FOCUS_HOTKEY_DEFAULT;
 use copilot_core::workbench::{FoundRepository, Project, Repository, WorkbenchSettings};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -569,20 +568,19 @@ fn found_list(view: &WorkspaceView, project: &Project, found: &[FoundRepository]
 
 /// The fields of the "Board and Meeting focus" section.
 pub struct WorkbenchForm {
-    pub hotkey: Entity<InputState>,
-    folders: Vec<PathBuf>,
+    pub folders: Vec<PathBuf>,
     /// The saved folders this form knows about.
     saved: Vec<PathBuf>,
 }
 
 impl WorkbenchForm {
-    pub fn new(state: &AppState, window: &mut Window, cx: &mut App) -> Self {
+    pub fn new(state: &AppState) -> Self {
         let saved = state.workbench.repo_folders.clone();
-        Self { hotkey: fields::new_input(&state.workbench.focus_hotkey, "", false, window, cx), folders: saved.clone(), saved }
+        Self { folders: saved.clone(), saved }
     }
 
-    pub fn input(&self, cx: &App) -> WorkbenchSettings {
-        WorkbenchSettings { focus_hotkey: fields::input_value(&self.hotkey, cx), repo_folders: self.folders.clone(), ..WorkbenchSettings::default() }
+    pub fn input(&self) -> WorkbenchSettings {
+        WorkbenchSettings { repo_folders: self.folders.clone(), ..WorkbenchSettings::default() }
     }
 
     /// Folders added on the Projects page are saved at once.
@@ -594,70 +592,4 @@ impl WorkbenchForm {
         }
         self.saved = state.workbench.repo_folders.clone();
     }
-}
-
-pub fn settings_section(form: &WorkbenchForm, cx: &Context<WorkspaceView>) -> Div {
-    let entity = cx.entity();
-    let reset = form.hotkey.clone();
-    let changed = form.hotkey.read(cx).value().as_ref() != FOCUS_HOTKEY_DEFAULT;
-    let rows = form.folders.iter().enumerate().map(|(index, folder)| {
-        let e = entity.clone();
-        div()
-            .h(px(40.))
-            .pl(px(12.))
-            .pr(px(4.))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .rounded(t::RADIUS_8)
-            .bg(t::input())
-            .border_1()
-            .border_color(t::border())
-            .child(kit::icon(icons::PROJECTS, 16.).flex_none().text_color(t::muted()))
-            .child(div().flex_1().min_w_0().cut().type_label().text_color(t::text()).child(folder.display().to_string()))
-            .child(kit::icon_button(SharedString::from(format!("remove-folder-{index}")), icons::CLOSE, "Remove").on_click(move |_, _, cx| {
-                e.update(cx, |v, cx| {
-                    if index < v.settings.workbench.folders.len() {
-                        v.settings.workbench.folders.remove(index);
-                    }
-                    cx.notify();
-                })
-            }))
-    });
-    kit::settings_card()
-        .child(kit::settings_heading(
-            "Board and Meeting focus",
-            Some("Meeting focus hides your workspaces and holds their messages. It is on while you listen, and the shortcut switches it on in every app. To disable the shortcut, clear its field."),
-        ))
-        .child(div().mb(px(16.)).child(kit::text_field(&form.hotkey).label("Meeting focus shortcut").when(changed, |field| {
-            field.trailing(
-                kit::icon_button("reset-FOCUS_HOTKEY", icons::RESET, "Reset").size(24., 16.).on_click(move |_, window, cx| reset.update(cx, |i, cx| i.set_value(FOCUS_HOTKEY_DEFAULT, window, cx))),
-            )
-        })))
-        .child(
-            kit::labelled("Repository folders", div().flex().flex_col().gap(px(8.)).children(rows).child(
-                div().flex().child(kit::button("settings-add-folder", "Add folder").raised().icon(icons::ADD).on_click(move |_, window, cx| choose_folders(&entity, window, cx))),
-            ))
-            .help("Find repositories on the Projects page searches these folders."),
-        )
-}
-
-/// Folders chosen here are saved with the page.
-fn choose_folders(entity: &Entity<WorkspaceView>, _: &mut Window, cx: &mut App) {
-    let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Search this folder".into()) });
-    let view = entity.downgrade();
-    cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(chosen))) = rx.await {
-            let _ = view.update(cx, |v, cx| {
-                let folders = &mut v.settings.workbench.folders;
-                for folder in chosen {
-                    if !folders.contains(&folder) {
-                        folders.push(folder);
-                    }
-                }
-                cx.notify();
-            });
-        }
-    })
-    .detach();
 }

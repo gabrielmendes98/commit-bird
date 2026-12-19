@@ -193,9 +193,9 @@ pub fn add_workspace_dialog(view: &WorkspaceView, state: &AppState, window: &mut
         let state = &view.store.read(cx).state;
         let store = store.clone();
         kit::dialog("Add workspace")
-            .sentence("Choose where projects and tickets live. The accounts come from the GitHub CLI on this PC. Adding one never signs you in, switches accounts or changes anything on GitHub.")
+            .sentence("Where projects and tickets live. Nothing changes on GitHub.")
             .body(crate::ui::github::add_body(view, state))
-            .cancel("Close")
+            .done("Done")
             .on_close(move |_, cx| send(&store, WorkbenchAction::CloseAddWorkspace, cx))
     });
 }

@@ -95,6 +95,10 @@ pub fn handle_local(store: &gpui_kit::Entity<crate::controller::Store>, keystrok
     if std::env::var("COPILOT_DEBUG").is_ok() {
         eprintln!("local key {:?} mods ctrl={} alt={} shift={}", keystroke.key, keystroke.modifiers.control, keystroke.modifiers.alt, keystroke.modifiers.shift);
     }
+    // The keys of a shortcut that is recorded in Settings.
+    if in_workspace && store.read(cx).shortcuts_off() && store.update(cx, |s, cx| s.recorder_key(keystroke, cx)) {
+        return true;
+    }
     let Some(accelerator) = keystroke_accelerator(keystroke) else { return false };
     if belongs_to_terminal(&accelerator, in_workspace && store.read(cx).terminal_has_cursor()) {
         return false;
@@ -117,6 +121,11 @@ fn local_action(accelerator: &str, settings: &std::collections::BTreeMap<String,
     let bindings = SHORTCUT_KEYS.iter().map(|k| (*k, settings.get(*k).map(String::as_str).unwrap_or("")));
     let key = match_binding(accelerator, bindings.chain([(crate::workbench::FOCUS_HOTKEY, focus)]))?;
     action_for(key).or_else(|| crate::workbench::hotkey_action(key))
+}
+
+/// Whether two stored shortcuts are the same keys: "Alt+Ctrl+Space" and "Ctrl+Alt+Space".
+pub fn same_keys(a: &str, b: &str) -> bool {
+    normalize_shortcut(a, Platform::Win32) == normalize_shortcut(b, Platform::Win32)
 }
 
 /// The setting whose binding matches a key press.

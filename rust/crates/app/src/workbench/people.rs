@@ -34,7 +34,7 @@ pub(super) fn can_confirm(dialog: &InviteDialog, workspace: &str) -> Result<(), 
         return Err("The workspace changed. Nothing was sent.");
     }
     if !dialog.understood {
-        return Err("Tick \"I understand that GitHub sends this invitation now\" to send it.");
+        return Err("Tick \"I checked who is invited, and where\" to send it.");
     }
     Ok(())
 }

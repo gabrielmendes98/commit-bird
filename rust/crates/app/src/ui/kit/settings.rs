@@ -90,9 +90,14 @@ pub fn person_row(picture: impl IntoElement, name: impl Into<SharedString>, line
                 .flex()
                 .flex_col()
                 .gap(px(2.))
-                .child(div().cut().type_heading().font_weight(t::WEIGHT_ROW).text_color(t::text()).child(name.into()))
+                .child(div().cut().type_heading().text_color(t::text()).child(name.into()))
                 .when(!line.is_empty(), |d| d.child(super::help(line))),
         )
+}
+
+/// The name of a few rows that belong together: 12/16, grey. `kit::group_name("Screenshots")`
+pub fn group_name(text: impl Into<SharedString>) -> Div {
+    div().type_small().font_weight(t::WEIGHT_NAME).text_color(t::muted()).child(text.into())
 }
 
 /// A line under an entry of a list.
@@ -100,10 +105,71 @@ pub fn listed(entry: Div) -> Div {
     entry.border_b_1().border_color(t::divider())
 }
 
-/// A command to run in a terminal, beside a button of the page that copies it and says so.
-pub fn command_line(text: impl Into<SharedString>, copy: impl IntoElement) -> Div {
-    let text = div().flex_1().min_w_0().px(px(12.)).py(px(10.)).rounded(t::RADIUS_8).bg(t::code()).border_1().border_color(t::code_border()).type_code().text_color(t::text()).child(text.into());
-    div().flex().items_center().gap(px(8.)).child(text).child(copy)
+/// One line of a list, 48 high: a picture, the name, and what is added goes to the right.
+///
+/// `kit::name_row(kit::avatar("bob", 32.), "bob", "").child(kit::row_end("Member"))`
+pub fn name_row(picture: impl IntoElement, name: impl Into<SharedString>, line: impl Into<SharedString>) -> Div {
+    let line: SharedString = line.into();
+    div()
+        .w_full()
+        .h(px(48.))
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(picture)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().cut().type_heading().text_color(t::text()).child(name.into()))
+                .when(!line.is_empty(), |d| d.child(super::small(line).cut())),
+        )
+}
+
+/// What stands at the right end of every row of a list, in one column.
+pub fn row_end(text: impl Into<SharedString>) -> Div {
+    div().flex_none().min_w(px(72.)).text_right().type_label().text_color(t::help()).child(text.into())
+}
+
+/// What a row offers at its end, a button or a tag: as wide in every row, so that what stands
+/// before it is in one column too.
+pub fn row_action(el: impl IntoElement) -> Div {
+    div().flex_none().min_w(px(68.)).flex().justify_end().child(el)
+}
+
+/// Facts under each other, 28 high each: the values start in one column right after the labels.
+pub fn facts(rows: impl IntoIterator<Item = (&'static str, String)>) -> Div {
+    div().flex().flex_col().children(rows.into_iter().map(|(label, value)| {
+        div()
+            .min_h(px(28.))
+            .py(px(4.))
+            .flex()
+            .gap(px(12.))
+            .child(super::help(label).w(px(92.)).flex_none())
+            .child(div().flex_1().min_w_0().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(value))
+    }))
+}
+
+/// A command to run in a terminal, as long as it is, with what copies it at its end.
+pub fn command_chip(text: impl Into<SharedString>, copy: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .child(
+            div()
+                .min_w_0()
+                .min_h(px(36.))
+                .pl(px(12.))
+                .pr(px(2.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(t::RADIUS_8)
+                .bg(t::code())
+                .border_1()
+                .border_color(t::code_border())
+                .child(div().min_w_0().type_code().text_color(t::text()).child(text.into()))
+                .child(copy),
+        )
 }
 
 /// A card for one thing with a lighter head, like a connected app: `kit::head_card(head, rows)`.

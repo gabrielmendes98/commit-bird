@@ -25,6 +25,11 @@ mod transcription;
 
 pub use form::SettingsForm;
 
+/// For `state.json`: what the form shows of each shortcut.
+pub fn shortcuts_on_the_form(form: &SettingsForm) -> serde_json::Value {
+    shortcuts::on_the_form(&form.shortcuts)
+}
+
 /// How wide the control at the right of a row is, when it is a select.
 const CONTROL: f32 = 280.;
 /// The rows of the navigation, and the room at their sides.
@@ -52,56 +57,37 @@ const GROUPS: &[(&str, &[Section])] = &[
 ];
 
 impl Section {
-    /// Short name for the checks, name in the navigation, icon, title and sentence of the section,
-    /// and the settings in it for the search.
-    fn about(self) -> (&'static str, &'static str, IconName, &'static str, &'static str, &'static str) {
+    /// Short name for the checks, its name, icon and sentence, and the settings in it for the search.
+    fn about(self) -> (&'static str, &'static str, IconName, &'static str, &'static str) {
         match self {
-            Self::Agent => ("agent", "AI agent", icons::AGENT, "AI agent", "The service that generates your answers and meeting notes.", "provider model api key openai cursor"),
+            Self::Agent => ("agent", "AI agent", icons::AGENT, "Writes your answers and meeting notes. Changes count once you save them.", "provider model api key openai cursor"),
             Self::Transcription => (
                 "transcription",
                 "Transcription",
                 icons::AUDIO,
-                "Transcription",
-                "Choose on-device transcription or a cloud service that receives audio in short segments.",
+                "Turns speech into text, on this PC or with a service that gets short pieces of audio.",
                 "speech provider api key audio source microphone system audio auto-answer language windows permissions groq",
             ),
-            Self::Meeting => ("meeting", "Meeting and overlay", icons::WIDGET, "Meeting and overlay", "How the floating reply panel looks, and what Meeting focus does.", "opacity appearance meeting focus shortcut repository folders board"),
-            Self::Shortcuts => (
-                "shortcuts",
-                "Shortcuts",
-                icons::KEYBOARD,
-                "Keyboard shortcuts",
-                "Use Alt for Option and CommandOrControl for Ctrl. To disable a shortcut, clear its field. Reset restores the default.",
-                "keys hotkey session screen improve new chat screenshot stealth",
-            ),
+            Self::Meeting => ("meeting", "Meeting and overlay", icons::WIDGET, "The floating reply panel, and what Meeting focus hides.", "opacity appearance meeting focus shortcut repository folders board"),
+            Self::Shortcuts => ("shortcuts", "Shortcuts", icons::KEYBOARD, "Click a shortcut, then press the new keys.", "keyboard keys hotkey session screen improve new chat screenshot stealth"),
             Self::OverlayShortcuts => (
                 "overlay-shortcuts",
                 "Overlay shortcuts",
-                icons::KEYBOARD,
-                "Overlay shortcuts",
-                "Control the panel without switching away from your meeting. Hiding it keeps the latest reply and prevents streaming updates from showing it again. These shortcuts also work while an agent is busy.",
-                "keys hotkey show hide center move scroll opacity",
+                icons::MOVE,
+                "They work while another app is in front, and while the copilot is busy.",
+                "keyboard keys hotkey show hide center move scroll opacity",
             ),
-            Self::Stealth => (
-                "stealth",
-                "Stealth mode",
-                icons::STEALTH,
-                "Stealth mode",
-                "Hide the app from the taskbar, Alt+Tab, and the system tray. The floating overlay lets clicks pass through to your meeting, without taking focus. Use keyboard shortcuts to show, hide, move, scroll, and adjust it.",
-                "screen-share protection hide",
-            ),
-            Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Desktop", "How the app sits on this PC.", "overlay display screen monitor open at login start"),
-            Self::Github => (
-                "github",
-                "GitHub accounts",
-                icons::GITHUB,
-                "GitHub accounts",
-                "Meeting Copilot uses your gh login and stores no token. It reads when you ask, and changes something on GitHub only when you press a button that says so. The only thing kept is the login of each workspace you use.",
-                "connect add workspace gh cli sign in",
-            ),
-            Self::People => ("members", "Members", icons::MEMBERS, "Members", "Who is in the active workspace, and invitations. Nothing is read until you ask, and nothing is sent until you confirm it.", "people invite invitation team role collaborators"),
-            Self::Code => ("code", "Code and reviews", icons::CODE, "Code and reviews", "Where the work on a ticket happens, and who writes and reviews the code.", "sessions folder shell terminal cli claude codex review"),
+            Self::Stealth => ("stealth", "Stealth mode", icons::STEALTH, "Hides the app from the taskbar, Alt+Tab and the tray. Clicks go through the overlay.", "screen-share protection hide"),
+            Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "How the app sits on this PC.", "overlay display screen monitor open at login start"),
+            Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your gh login and keeps no token. GitHub changes only with a button that says so.", "connect add workspace gh cli sign in"),
+            Self::People => ("members", "Members", icons::MEMBERS, "Who is in the open workspace. Nothing is read or sent until you ask.", "people invite invitation team role collaborators"),
+            Self::Code => ("code", "Code and reviews", icons::CODE, "Where the work on a ticket happens, and who writes and reviews the code.", "sessions folder shell terminal cli claude codex review"),
         }
+    }
+
+    /// A card comes first under the title: it needs no line above it.
+    fn starts_with_card(self) -> bool {
+        matches!(self, Self::Stealth | Self::People)
     }
 
     #[cfg(test)]
@@ -111,8 +97,8 @@ impl Section {
 
     /// Whether the search finds it: every word is in its name or in a setting of it.
     fn found(self, query: &str) -> bool {
-        let (_, name, _, title, _, settings) = self.about();
-        let text = format!("{name} {title} {settings}").to_lowercase();
+        let (_, name, _, _, settings) = self.about();
+        let text = format!("{name} {settings}").to_lowercase();
         query.to_lowercase().split_whitespace().all(|word| text.contains(word))
     }
 
@@ -176,6 +162,16 @@ fn fields() -> Div {
     div().w_full().flex().flex_col().gap(px(24.))
 }
 
+/// A field with a line under it, one step smaller than what it holds.
+fn field(control: impl IntoElement, help: impl Into<SharedString>) -> Div {
+    div().w_full().flex().flex_col().gap(px(8.)).child(control).child(kit::small(help))
+}
+
+/// Under the field of a key that is kept outside the settings file.
+fn key_help(saved: bool) -> &'static str {
+    if saved { "Leave it empty to keep the saved key." } else { "Windows Credential Manager keeps it on this PC." }
+}
+
 /// Rows with their control at the right, under fields or on their own.
 fn rows() -> Div {
     div().w_full().mt(px(8.))
@@ -235,7 +231,8 @@ impl WorkspaceView {
                 ),
             )
             .children(bar.map(|bar| {
-                let bar = div().absolute().left_0().right_0().bottom(px(20.)).pl(px(20.)).pr(px(60.)).child(div().w_full().max_w(t::SETTINGS + px(40.)).child(bar.occlude()));
+                // As wide as the form.
+                let bar = div().absolute().left_0().right_0().bottom(px(20.)).pl(px(40.)).pr(px(80.)).child(div().w_full().max_w(t::SETTINGS).child(bar.occlude()));
                 if crate::shots::active() {
                     return bar.into_any_element();
                 }
@@ -243,7 +240,7 @@ impl WorkspaceView {
                 bar.with_animation("unsaved-in", slide, |bar, done| bar.bottom(px(20. - 24. * (1. - done))).opacity(done)).into_any_element()
             }));
         let body = div().size_full().flex().child(self.navigation(state, window, cx)).child(content);
-        shell::full_window(self, state, body, room, window).on_key_down(move |event: &KeyDownEvent, _, cx| {
+        shell::full_window(self, state, body, room, window).on_key_up(cx.listener(|this, _, _, cx| this.store.update(cx, |store, cx| store.keys_released(cx)))).on_key_down(move |event: &KeyDownEvent, _, cx| {
             // A menu or a dialog took its Esc before (`windows::intercept_keys`).
             if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
                 cx.stop_propagation();
@@ -298,15 +295,13 @@ impl WorkspaceView {
 
     fn section(&self, state: &AppState, cx: &mut Context<Self>) -> Div {
         let section = self.settings.place.section;
-        let (_, _, _, title, sentence, _) = section.about();
+        let (_, title, _, sentence, _) = section.about();
         let entity = cx.entity();
         div()
             .child(
                 div()
                     .pb(px(24.))
-                    .mb(px(24.))
-                    .border_b_1()
-                    .border_color(t::divider())
+                    .when(!section.starts_with_card(), |d| d.mb(px(24.)).border_b_1().border_color(t::divider()))
                     .flex()
                     .flex_col()
                     .gap(px(8.))
@@ -317,8 +312,8 @@ impl WorkspaceView {
                 Section::Agent => agent::section(self, state, cx),
                 Section::Transcription => transcription::section(self, state, cx),
                 Section::Meeting => meeting::section(self, cx),
-                Section::Shortcuts => shortcuts::section(self, shortcuts::SHORTCUT_FIELDS, cx),
-                Section::OverlayShortcuts => shortcuts::section(self, shortcuts::OVERLAY_SHORTCUT_FIELDS, cx),
+                Section::Shortcuts => shortcuts::section(self, shortcuts::SHORTCUTS, cx),
+                Section::OverlayShortcuts => shortcuts::section(self, shortcuts::OVERLAY_SHORTCUTS, cx),
                 Section::Stealth => stealth::section(self, state),
                 Section::Desktop => desktop::section(self),
                 Section::Github => github::settings_section(self, state),
@@ -350,11 +345,17 @@ impl WorkspaceView {
     }
 }
 
-/// A still: one section, with a key that was typed and not saved when it asks for that.
-pub fn open_for_still(view: &mut WorkspaceView, section: Section, unsaved: bool, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+/// A still: one section. `unsaved`: another model is chosen and not saved. `recording`: a shortcut
+/// waits for its keys, and another one has keys that are taken.
+pub fn open_for_still(view: &mut WorkspaceView, section: Section, unsaved: bool, recording: bool, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     view.show_section(section, cx);
     if unsaved {
-        view.settings.agent_key.update(cx, |i, cx| i.set_value("sk-sample-key-for-the-still", window, cx));
+        fields::set_select(&view.settings.model, None, "gpt-6-luna", window, cx);
+    }
+    if recording {
+        view.shortcut_pressed("CLEAR_CHAT_HOTKEY", &crate::recorder::Press::Taken("Alt+Shift+I".into()), cx);
+        view.shortcut_pressed("SETTINGS_HOTKEY", &crate::recorder::Press::Off, cx);
+        view.store.update(cx, |store, cx| store.record_shortcut("HOTKEY", cx));
     }
 }
 

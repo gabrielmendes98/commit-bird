@@ -49,7 +49,8 @@ pub fn section_for(id: &str) -> Option<crate::ui::settings::Section> {
     let name = match id {
         // P08B: the same while a session is open. P33: 200 people with long names.
         "S03" | "S11" | "P08" | "P08B" => "agent",
-        "P09" => "shortcuts",
+        // P09R: one of them is recorded.
+        "P09" | "P09R" => "shortcuts",
         "S28" => "github",
         "S33" | "S34" | "S35" | "P33" => "members",
         other => other.strip_prefix("SET:")?,
@@ -469,7 +470,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.modes = full_modes();
             ShotWindow::Workspace
         }
-        "S11" | "P08" | "P09" => {
+        "S11" | "P08" | "P09" | "P09R" => {
             s.page = Page::Settings;
             ShotWindow::Workspace
         }

@@ -341,6 +341,32 @@ def main():
         check("alice is active in gh, both are ready", [(a["login"], a["active"], a["ready"]) for a in gh(s)["accounts"]] == [("alice", True, "Ready"), ("bob", False, "Ready")], gh(s)["accounts"])
         calls = api_paths("workbench")
         check("each account was checked with its own token", sorted(calls) == [("user", "alice"), ("user", "bob")], calls)
+
+        # ---- an account whose sign-in stopped working: the command to repair it, and nothing to add
+        wait(lambda s: "settings:github" in s["probes"], 4)
+        click(*middle("settings:github"))
+        s = wait(lambda s: "addWorkspaceForbob" in s["probes"], 4)
+        check("an account that works can add a workspace, and shows no command", {"addWorkspaceForalice", "addWorkspaceForbob"} <= set(s["probes"]) and "copyLoginbob" not in s["probes"], sorted(s["probes"]))
+        scenario = os.path.join(gh_dirs["workbench"], "fake-gh-scenario.json")
+        working = open(scenario, encoding="utf8").read()
+        broken = json.loads(working)
+        for account in broken["auth"]["accounts"]:
+            if account["login"] == "bob":
+                account["state"] = "error"
+        open(scenario, "w", encoding="utf8").write(json.dumps(broken))
+        reveal("ghConnect")
+        click(*middle("ghConnect"))
+        s = wait(lambda s: "copyLoginbob" in s["probes"], 8)
+        check("a broken account shows the command to sign in, and no button to add a workspace", "copyLoginbob" in s["probes"] and "addWorkspaceForbob" not in s["probes"] and "addWorkspaceForalice" in s["probes"], (gh(s)["accounts"], sorted(s["probes"])))
+        reveal("copyLoginbob")
+        click(*middle("copyLoginbob"))
+        s = wait(lambda s: notice(s) == "Copied.", 4)
+        check("its button copies the command and says so", notice(s) == "Copied.", s["notice"])
+        open(scenario, "w", encoding="utf8").write(working)
+        reveal("ghConnect")
+        click(*middle("ghConnect"))
+        s = wait(lambda s: "addWorkspaceForbob" in s["probes"], 8)
+        check("Refresh after the sign-in brings the button back", "addWorkspaceForbob" in s["probes"] and "copyLoginbob" not in s["probes"], (gh(s)["accounts"], sorted(s["probes"])))
         step("page board", lambda s: s["page"] == "Board")
 
         # ---- add two workspaces with different accounts
@@ -350,6 +376,11 @@ def main():
         check("organizations come with the role in them", panel["organizations"] == [{"login": "acme", "role": "Owner"}, {"login": "globex", "role": "Member"}] and panel["account"] == "alice" and panel["accounts"] == ["alice", "bob"], panel)
         check("an owner that shared repositories is listed, the own account and organizations are not repeated", panel["owners"] == ["other"], panel)
         check("the calls were made as alice", {a for p, a in api_paths("workbench", since)} == {"alice"} and [p for p, _ in api_paths("workbench", since)] == ["user/memberships/orgs", "user/repos"], api_paths("workbench", since))
+        wait(lambda s: "dialogCancel" in s["probes"], 4)
+        click(*middle("dialogCancel"))
+        s = wait(lambda s: gh(s)["addWorkspace"] is None and "dialogCancel" not in s["probes"], 4)
+        check("Done closes the dialog and adds nothing", gh(s)["addWorkspace"] is None and "dialogCancel" not in s["probes"] and len(s["workspaces"]) == 1, (gh(s)["addWorkspace"], s["workspaces"]))
+        step("open-add-workspace", lambda s: gh(s)["addWorkspace"] and not gh(s)["addWorkspace"]["loading"] and gh(s)["addWorkspace"]["organizations"] is not None)
         step_check("an organization becomes a workspace and is shown", "add-workspace org acme alice", lambda s: s["activeWorkspace"] != "personal" and gh(s)["addWorkspace"] is None, detail=lambda s: (s["workspaces"], s["notice"]))
         s = state()
         check("its name and account are one line", s["workspaceLine"] == "Organization acme, as alice", s["workspaceLine"])

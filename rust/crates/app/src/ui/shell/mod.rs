@@ -130,7 +130,7 @@ pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Win
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .child(rail::rail(view, state, place))
+                .child(rail::rail(view, state, place, window))
                 .child(
                     // One line at the top and at the left, round where they meet.
                     div()

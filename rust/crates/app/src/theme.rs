@@ -111,11 +111,13 @@ pub fn red_hover() -> Rgba { rgb(0xb3262f) }
 pub fn red_pressed() -> Rgba { rgb(0x971f28) }
 pub fn red_text() -> Rgba { rgb(0xf87e7a) }
 pub fn offline() -> Rgba { rgb(0x9d9ea5) }
-/// A switch that is off, and its edge.
-pub fn switch_off() -> Rgba { at(0x000000, 0.12) }
-pub fn switch_off_edge() -> Rgba { rgb(0x38383d) }
-/// The edge of a checkbox or radio that is off: it has no fill, so the edge carries it.
-pub fn check_edge() -> Rgba { at(0x97979f, 0.44) }
+/// The track of a switch that is off: a grey lighter than what it lies on.
+pub fn switch_off() -> Rgba { at(0x97979f, 0.24) }
+pub fn switch_off_hover() -> Rgba { at(0x97979f, 0.30) }
+pub fn switch_off_pressed() -> Rgba { at(0x97979f, 0.36) }
+/// The edge of a switch, checkbox or radio that is off.
+/// 3:1 on the page, the panel, a card, a bar, and a row of choices on a card.
+pub fn off_edge() -> Rgba { rgb(0x7f808a) }
 /// A mention, and a chip that is ours.
 pub fn mention() -> Rgba { at(0x5865f2, 0.24) }
 pub fn code() -> Rgba { at(0x5865f2, 0.08) }
@@ -136,12 +138,13 @@ pub fn tag(accent: Rgba) -> Rgba { Rgba { a: 0.16, ..accent } }
 pub fn wash_border(accent: Rgba) -> Rgba { Rgba { a: 0.32, ..accent } }
 
 /// The colours a picture without an image can have. All carry white initials.
-const PICTURES: [u32; 8] = [0x4e6fae, 0x8a5cb8, 0xa8506f, 0x2f7d72, 0x9a6324, 0x5f7a35, 0x7462c4, 0xa54c3c];
+const PICTURES: [u32; 14] = [0xb24d42, 0x865eb3, 0xb84a72, 0x277b70, 0x9e6320, 0x5b782f, 0x4e54a7, 0x4073ae, 0x1d6776, 0xa250a0, 0x2d744c, 0x796619, 0x793e84, 0x794f39];
 
-/// The colour of a name: always the same one for the same name.
+/// The colour of a name: always the same one for the same name, on every page.
 pub fn picture(name: &str) -> Rgba {
     let sum = name.to_lowercase().bytes().fold(0x811c_9dc5_u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
-    rgb(PICTURES[(sum >> 8) as usize % PICTURES.len()])
+    // Names that are alike differ in the high bits of the sum, so those are added to the low ones.
+    rgb(PICTURES[(sum ^ (sum >> 16)) as usize % PICTURES.len()])
 }
 
 // ---------- sizes ----------
@@ -290,10 +293,44 @@ pub fn with_alpha(color: Rgba, alpha: f32) -> Hsla {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A colour as it looks on another one.
+    fn over(top: Rgba, under: Rgba) -> Rgba {
+        let mix = |t: f32, u: f32| t * top.a + u * (1. - top.a);
+        Rgba { r: mix(top.r, under.r), g: mix(top.g, under.g), b: mix(top.b, under.b), a: 1. }
+    }
+
+    /// The contrast of WCAG: 4.5 for words, 3 for the edge of a control.
+    fn contrast(a: Rgba, b: Rgba) -> f32 {
+        let part = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        let light = |c: Rgba| 0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b) + 0.05;
+        let (a, b) = (light(a), light(b));
+        a.max(b) / a.min(b)
+    }
+
     #[test]
     fn a_name_always_has_the_same_colour() {
-        assert_eq!(super::picture("Acme-Tools"), super::picture("acme-tools"));
-        let colours: std::collections::HashSet<String> = ["alice", "bob", "acme-tools", "Personal", "carol"].iter().map(|n| format!("{:?}", super::picture(n))).collect();
-        assert!(colours.len() > 2, "{colours:?}");
+        assert_eq!(picture("Acme-Tools"), picture("acme-tools"));
+        let names = ["acme-tools", "globex", "lena-fischer", "octo-labs", "Personal"];
+        for (n, name) in names.iter().enumerate() {
+            assert!(names[..n].iter().all(|other| picture(other) != picture(name)), "{name} looks like another one");
+        }
+    }
+
+    #[test]
+    fn white_letters_can_be_read_on_every_picture() {
+        for (n, color) in PICTURES.iter().enumerate() {
+            assert!(contrast(rgb(*color), on_fill()) >= 4.5, "{color:06x}");
+            assert!(!PICTURES[..n].contains(color), "{color:06x} is there twice");
+        }
+    }
+
+    #[test]
+    fn what_is_off_can_be_seen_on_every_surface() {
+        for surface in [page(), panel(), card(), toast(), over(hover(), card())] {
+            assert!(contrast(off_edge(), surface) >= 3., "{surface:?}");
+            assert!(contrast(over(switch_off(), surface), surface) >= 1.3, "{surface:?}");
+        }
     }
 }

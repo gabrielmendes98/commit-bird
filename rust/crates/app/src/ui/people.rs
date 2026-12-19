@@ -11,7 +11,7 @@ use crate::controller::Store;
 use crate::github::{self, Spot, Work};
 use crate::model::AppState;
 use crate::people::{self, CancelDialog, InviteDialog, Note, Pending, People, Person};
-use crate::theme::{self as t, TypeStyles as _};
+use crate::theme as t;
 use crate::ui::board::{act, send};
 use crate::ui::fields::{self, Opt, SelectBox};
 use crate::ui::github::{self as github_ui, blocked};
@@ -116,7 +116,7 @@ fn group(name: &str, count: Option<usize>) -> Div {
         Some(n) => format!("{name} ({n})"),
         None => name.to_string(),
     };
-    div().mt(px(32.)).child(kit::listed(div().pb(px(8.)).type_small().font_weight(t::WEIGHT_NAME).text_color(t::muted()).child(text)))
+    div().mt(px(24.)).child(kit::listed(kit::group_name(text).pb(px(8.))))
 }
 
 fn line(text: impl Into<SharedString>, color: Rgba) -> Div {
@@ -153,22 +153,20 @@ pub fn dialogs(view: &WorkspaceView, state: &AppState, window: &mut Window, cx: 
 /// Everything the invitation is, the seats, and a tick, before the button can be pressed.
 fn invite_dialog(dialog: &InviteDialog, waits: bool, store: &Entity<Store>) -> kit::Dialog {
     let ready = &dialog.ready;
-    let detail = |label: &'static str, value: String| kit::listed(div().min_h(px(36.)).py(px(8.)).flex().gap(px(16.)).child(kit::help(label).w(px(96.)).flex_none()).child(div().flex_1().min_w_0().text_color(t::text()).child(value)));
     let notes = people::confirm_notes(ready).into_iter().enumerate().map(|(n, text)| {
         let seats = n == 0 && ready.place().is_organization();
         kit::banner(if seats && people::seats_warn(ready) { Tone::Warn } else { Tone::Info }, text)
     });
     let tick = act(store, WorkbenchAction::InviteUnderstood(!dialog.understood));
     let back = act(store, WorkbenchAction::InviteCancel);
-    let sentence = format!("{} will be invited to {}. Nothing is sent before you press the button.", ready.who().text(), ready.place().name());
     kit::dialog("Confirm this invitation")
-        .sentence(sentence)
+        .sentence("GitHub sends it when you press the button.")
         .body(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(16.))
-                .child(div().border_t_1().border_color(t::divider()).children(people::confirm_rows(ready).into_iter().map(|(label, value)| detail(label, value))))
+                .child(kit::facts(people::confirm_rows(ready)))
                 .children(notes)
                 .child(kit::checkbox("invite-understood", dialog.understood, people::TICK_TEXT).probe("inviteTick").on_change(move |_, window, cx| tick(&ClickEvent::default(), window, cx))),
         )
@@ -195,7 +193,7 @@ fn form(view: &WorkspaceView, state: &AppState, read: &People, entity: &Entity<W
     let e = entity.clone();
     let organization = read.place.is_organization();
     div()
-        .mt(px(32.))
+        .mt(px(24.))
         .child(
             div()
                 .flex()
@@ -206,44 +204,27 @@ fn form(view: &WorkspaceView, state: &AppState, read: &People, entity: &Entity<W
                 .when(!organization, |d| d.child(div().w(px(150.)).flex_none().child(kit::select(&view.people.permission).label("Permission"))))
                 .child(kit::button("invite-open", "Invite").primary().large().working(checking).disabled(empty || blocked(state)).probe("inviteOpen").on_click(move |_, _, cx| e.update(cx, |v, cx| invite_pressed(v, cx)))),
         )
-        .child(kit::help(if organization { "Role: Member. The next step shows the invitation before anything is sent." } else { "The next step shows the invitation before anything is sent." }).mt(px(8.)))
+        .child(kit::small("You see the whole invitation before it is sent.").mt(px(8.)))
         .when(organization && read.teams.is_err(), |d| d.child(line(format!("The teams could not be read. {}", read.teams.as_ref().err().map(github::error_text).unwrap_or_default()), t::muted())))
         .children(read.teams.as_ref().ok().and_then(|r| people::more_text(r, "teams")).map(|text| line(text, t::yellow())))
 }
 
-/// The name of a group of people, from the role GitHub gives them.
-fn role_group(role: &str, organization: bool) -> String {
-    match (organization, role) {
-        (true, "Owner") => "Owners".into(),
-        (true, "Member") => "Members".into(),
-        (false, role) => format!("{role} access"),
-        (true, role) => role.into(),
-    }
-}
-
-/// The people by role, in the order GitHub gave them.
-fn by_role(rows: &[Person]) -> Vec<(&str, Vec<&Person>)> {
-    let mut groups: Vec<(&str, Vec<&Person>)> = Vec::new();
-    for person in rows {
-        match groups.iter_mut().find(|(role, _)| *role == person.role) {
-            Some((_, group)) => group.push(person),
-            None => groups.push((&person.role, vec![person])),
-        }
-    }
-    groups
+/// The people with those who manage the place first, then in the order GitHub gave them.
+fn owners_first(rows: &[Person]) -> Vec<&Person> {
+    let rank = |role: &str| ["Owner", "Admin", "Maintain", "Write", "Triage", "Read"].iter().position(|r| *r == role).unwrap_or(1);
+    let mut rows: Vec<_> = rows.iter().collect();
+    rows.sort_by_key(|p| rank(&p.role));
+    rows
 }
 
 fn people_list(read: &People) -> Div {
-    let organization = read.place.is_organization();
-    let all = if organization { "Members" } else { "Collaborators" };
+    let all = if read.place.is_organization() { "Members" } else { "Collaborators" };
     match &read.people {
         Err(error) => group(all, None).child(line(github::error_text(error), t::red_text())),
-        Ok(rows) if rows.rows.is_empty() => group(all, Some(0)).child(line("Nobody is listed.", t::muted())),
-        Ok(rows) => div()
-            .children(by_role(&rows.rows).into_iter().map(|(role, people)| {
-                group(&role_group(role, organization), Some(people.len())).children(people.into_iter().map(|p| kit::listed(kit::person_row(kit::avatar(p.login.clone(), 32.), p.login.clone(), ""))))
-            }))
-            .children(people::more_text(rows, if organization { "members" } else { "collaborators" }).map(|text| line(text, t::yellow()))),
+        Ok(rows) => group(all, Some(rows.rows.len()))
+            .when(rows.rows.is_empty(), |d| d.child(line("Nobody is listed.", t::muted())))
+            .children(owners_first(&rows.rows).into_iter().map(|p| kit::listed(kit::name_row(kit::avatar(p.login.clone(), 32.), p.login.clone(), "").child(kit::row_end(p.role.clone())))))
+            .children(people::more_text(rows, &all.to_lowercase()).map(|text| line(text, t::yellow()))),
     }
 }
 
@@ -263,18 +244,18 @@ fn days(seconds: i64) -> String {
 /// GitHub drops an invitation that nobody answered after this many seconds (seven days).
 const EXPIRES: i64 = 7 * 86_400;
 
-/// "Member, invited by alice 3 days ago, expires in 4 days". The state of the checks keeps the
+/// "Invited by alice 3 days ago, expires in 4 days". The state of the checks keeps the
 /// date as GitHub gives it (`people::pending_line`).
 fn pending_words(pending: &Pending, now_ms: u64) -> String {
     let sent = chrono::DateTime::parse_from_rfc3339(&pending.date).ok().map(|d| now_ms as i64 / 1000 - d.timestamp());
-    let mut invited = "invited".to_string();
+    let mut invited = "Invited".to_string();
     if !pending.inviter.is_empty() {
         invited.push_str(&format!(" by {}", pending.inviter));
     }
     if let Some(ago) = sent {
         invited.push_str(&format!(" {}", days(ago.max(0))));
     }
-    let mut parts = vec![pending.role.clone(), invited];
+    let mut parts = vec![invited];
     match sent {
         _ if pending.expired => parts.push("expired".into()),
         Some(ago) if ago < EXPIRES => parts.push(format!("expires {}", days(ago.max(0) - EXPIRES))),
@@ -294,7 +275,7 @@ fn pending_list(view: &WorkspaceView, state: &AppState, read: &People) -> Div {
             .when(rows.rows.is_empty(), |d| d.child(line("No invitation is pending.", t::muted())))
             .children(rows.rows.iter().map(|i| {
                 let open = kit::button(SharedString::from(format!("cancel-invitation-{}", i.id)), "Cancel invitation").disabled(blocked(state)).raised().probe(format!("cancelInvitation{}", i.id)).on_click(act(store, WorkbenchAction::OpenCancelInvitation(i.id)));
-                kit::listed(kit::person_row(kit::avatar(i.who.text().to_string(), 32.), i.who.text().to_string(), pending_words(i, now_ms())).child(div().flex_none().child(open)))
+                kit::listed(kit::name_row(kit::avatar(i.who.text().to_string(), 32.), i.who.text().to_string(), pending_words(i, now_ms())).child(div().flex_none().child(open)).child(kit::row_end(i.role.clone())))
             }))
             .children(people::more_text(rows, "pending invitations").map(|text| line(text, t::yellow()))),
     }
@@ -343,9 +324,8 @@ pub fn settings_section(view: &WorkspaceView, state: &AppState, entity: &Entity<
                 Some(text) => d.child(div().mt(px(16.)).child(kit::banner(Tone::Info, text))),
                 None => d.child(form(view, state, read, entity, cx)),
             })
-            // What waits for an answer comes before a list that can be long.
-            .child(pending_list(view, state, read))
             .child(people_list(read))
+            .child(pending_list(view, state, read))
         })
 }
 
@@ -364,18 +344,17 @@ mod tests {
         }
         let now = 1_767_225_600_000; // 2026-01-01
         let sent = |date: &str, expired: bool| Pending { id: 1, who: Who::Login("dave".into()), role: "Member".into(), inviter: "alice".into(), date: date.into(), expired };
-        assert_eq!(pending_words(&sent("2025-12-29T00:00:00Z", false), now), "Member, invited by alice 3 days ago, expires in 4 days");
-        assert_eq!(pending_words(&sent("2025-12-01T00:00:00Z", true), now), "Member, invited by alice 31 days ago, expired");
-        assert_eq!(pending_words(&sent("2025-12-01T00:00:00Z", false), now), "Member, invited by alice 31 days ago");
-        assert_eq!(pending_words(&Pending { inviter: String::new(), ..sent("soon", false) }, now), "Member, invited");
+        assert_eq!(pending_words(&sent("2025-12-29T00:00:00Z", false), now), "Invited by alice 3 days ago, expires in 4 days");
+        assert_eq!(pending_words(&sent("2025-12-01T00:00:00Z", true), now), "Invited by alice 31 days ago, expired");
+        assert_eq!(pending_words(&sent("2025-12-01T00:00:00Z", false), now), "Invited by alice 31 days ago");
+        assert_eq!(pending_words(&Pending { inviter: String::new(), ..sent("soon", false) }, now), "Invited");
     }
 
     #[test]
-    fn people_are_grouped_by_role_in_the_order_they_came() {
+    fn owners_come_first_and_the_others_in_the_order_they_came() {
         let person = |login: &str, role: &str| Person { login: login.into(), role: role.into(), manages: false };
-        let rows = [person("a", "Owner"), person("b", "Member"), person("c", "Owner")];
-        let groups: Vec<_> = by_role(&rows).into_iter().map(|(role, people)| (role_group(role, true), people.iter().map(|p| p.login.as_str()).collect::<Vec<_>>())).collect();
-        assert_eq!(groups, [("Owners".to_string(), vec!["a", "c"]), ("Members".to_string(), vec!["b"])]);
-        assert_eq!(role_group("Admin", false), "Admin access");
+        let first = |rows: &[Person]| owners_first(rows).iter().map(|p| p.login.clone()).collect::<Vec<_>>();
+        assert_eq!(first(&[person("a", "Member"), person("b", "Owner"), person("c", "Member"), person("d", "Owner")]), ["b", "d", "a", "c"]);
+        assert_eq!(first(&[person("a", "Read"), person("b", "Admin"), person("c", "Write")]), ["b", "c", "a"]);
     }
 }

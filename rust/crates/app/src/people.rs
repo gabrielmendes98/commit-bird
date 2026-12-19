@@ -24,7 +24,7 @@ use crate::workbench::WorkbenchState;
 /// Adds the scope that organization invitations need. The app never runs it: it is shown and
 /// copied only. Never built from anything GitHub says.
 pub const SCOPE_COMMAND: &str = "gh auth refresh -h github.com -s admin:org";
-pub const TICK_TEXT: &str = "I understand that GitHub sends this invitation now";
+pub const TICK_TEXT: &str = "I checked who is invited, and where";
 pub const PERSONAL_TEXT: &str = "People are per GitHub workspace. Personal stays on this PC.";
 /// Names listed in the sentence that says who can invite.
 const NAMES_MAX: usize = 20;
@@ -183,7 +183,7 @@ pub struct InviteDialog {
     /// The workspace it was opened in.
     pub workspace: String,
     pub ready: Ready,
-    /// The tick "I understand that GitHub sends this invitation now".
+    /// The tick "I checked who is invited, and where".
     pub understood: bool,
 }
 
@@ -385,7 +385,7 @@ pub fn confirm_rows(ready: &Ready) -> Vec<(&'static str, String)> {
             rows.push(("Visibility", visibility_text(ready.public).to_string()));
         }
     }
-    rows.push(("Account", ready.account.clone()));
+    rows.push(("Sent by", ready.account.clone()));
     rows
 }
 
@@ -407,9 +407,9 @@ pub fn confirm_notes(ready: &Ready) -> Vec<String> {
     notes
 }
 
-/// Whether the seats line is a warning.
+/// Whether the seats line is a warning: the invitation costs money, or can.
 pub fn seats_warn(ready: &Ready) -> bool {
-    ready.place.is_organization() && (ready.seats == Seats::Unknown || matches!(ready.seats, Seats::Paid { used, seats, .. } if used >= seats))
+    ready.place.is_organization() && ready.seats != Seats::Free
 }
 
 pub fn cancel_text(dialog: &CancelDialog) -> String {
@@ -944,16 +944,17 @@ mod tests {
     fn the_confirm_panel_names_everything() {
         let team = Team { id: 3, name: "Platform".into() };
         let ready = Ready::for_test(acme(), login("dave"), Some(team), Permission::Read, Seats::Paid { plan: "Team".into(), used: 7, seats: 10 }, None, None);
-        assert_eq!(confirm_rows(&ready), [("Organization", "acme-tools".into()), ("Invited", "dave".into()), ("Role", "Member".into()), ("Team", "Platform".into()), ("Account", "alice".into())]);
+        assert_eq!(confirm_rows(&ready), [("Organization", "acme-tools".into()), ("Invited", "dave".into()), ("Role", "Member".into()), ("Team", "Platform".into()), ("Sent by", "alice".into())]);
         assert_eq!(confirm_notes(&ready), ["This uses one paid seat: 7 of 10 used on the Team plan."]);
-        assert!(!seats_warn(&ready));
+        assert!(seats_warn(&ready), "a paid seat costs money");
         let mail = Ready::for_test(acme(), Who::Email("eve@example.com".into()), None, Permission::Read, Seats::Free, None, None);
         assert_eq!((confirm_rows(&mail)[1].1.as_str(), confirm_rows(&mail)[3].1.as_str()), ("eve@example.com", "no team"));
+        assert!(!seats_warn(&mail));
         assert!(confirm_notes(&mail)[0] == "The Free plan has no paid seats." && confirm_notes(&mail)[1].contains("cannot be compared"));
         let unknown = Ready::for_test(acme(), login("dave"), None, Permission::Read, Seats::Unknown, None, None);
         assert!(seats_warn(&unknown) && confirm_notes(&unknown)[0].starts_with("The plan could not be read."));
         let repo = Ready::for_test(lib(), login("dave"), None, Permission::Triage, Seats::Unknown, Some(false), Some(true));
-        assert_eq!(confirm_rows(&repo), [("Repository", "octo/lib".into()), ("Invited", "dave".into()), ("Permission", "Triage".into()), ("Visibility", "Private".into()), ("Account", "alice".into())]);
+        assert_eq!(confirm_rows(&repo), [("Repository", "octo/lib".into()), ("Invited", "dave".into()), ("Permission", "Triage".into()), ("Visibility", "Private".into()), ("Sent by", "alice".into())]);
         assert!(confirm_notes(&repo)[0].contains("may add an existing member directly, without an invitation"));
         assert!(confirm_notes(&Ready::for_test(lib(), login("dave"), None, Permission::Triage, Seats::Unknown, Some(true), Some(false)))[0].contains("personal account"));
         assert!(confirm_notes(&Ready::for_test(lib(), login("dave"), None, Permission::Triage, Seats::Unknown, None, None))[0].contains("may add an existing member directly"));

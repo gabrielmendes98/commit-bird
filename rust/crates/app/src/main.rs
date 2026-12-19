@@ -8,6 +8,7 @@ mod controller;
 mod github;
 mod model;
 mod people;
+mod recorder;
 mod services;
 mod shortcuts;
 mod shots;
@@ -151,6 +152,8 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
                         windows::open_workspace(cx);
                     }
                 }
+                let window_shown = cx.global::<AppWindows>().workspace.as_ref().is_some_and(|x| win::visible(x.2));
+                store.update(cx, |s, cx| s.follow_recording(window_shown, cx));
                 let (overlay_in_front, workspace_in_front) = {
                     let fg = win::foreground();
                     let w = cx.global::<AppWindows>();
@@ -233,9 +236,9 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
                 events.update(cx, |_, cx| cx.emit(event));
             }
             if let Some(section) = shots::section_for(&args.id) {
-                let unsaved = args.id.starts_with("P08");
+                let (unsaved, recording) = (args.id.starts_with("P08"), args.id == "P09R");
                 let opened = cx.windows().into_iter().next();
-                let _ = opened.map(|window| window.update(cx, |_, window, cx| view.update(cx, |v, cx| ui::settings::open_for_still(v, section, unsaved, window, cx))));
+                let _ = opened.map(|window| window.update(cx, |_, window, cx| view.update(cx, |v, cx| ui::settings::open_for_still(v, section, unsaved, recording, window, cx))));
             }
             if args.id == "S45" {
                 let opened = cx.windows().into_iter().next();

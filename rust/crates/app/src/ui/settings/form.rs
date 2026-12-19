@@ -5,13 +5,17 @@ use gpui_kit::*;
 
 use super::agent::{agent_models, model_options};
 use super::code::CodeForm;
-use super::shortcuts::{OVERLAY_SHORTCUT_FIELDS, SHORTCUT_FIELDS};
+use super::shortcuts::Shortcut;
 use super::{Navigation, Section};
 use crate::controller::{Action, Store};
 use crate::model::AppState;
 use crate::ui::fields::{self, Opt, SelectBox};
 use crate::ui::projects::WorkbenchForm;
 use crate::ui::workspace::WorkspaceView;
+use crate::workbench::FOCUS_HOTKEY;
+
+/// In the empty field of a key that is stored.
+const KEY_SAVED: &str = "Key saved";
 
 pub struct SettingsForm {
     pub provider: SelectBox,
@@ -24,7 +28,9 @@ pub struct SettingsForm {
     pub meeting_language: SelectBox,
     pub output_language: SelectBox,
     pub stt_key: Entity<InputState>,
-    pub shortcuts: Vec<(&'static str, &'static str, Entity<InputState>)>,
+    pub shortcuts: Vec<Shortcut>,
+    /// What the last keys lacked, while a shortcut is recorded.
+    pub(super) missing: Option<&'static str>,
     pub opacity: Entity<InputState>,
     pub display: SelectBox,
     pub auto_launch: bool,
@@ -60,7 +66,7 @@ impl WorkspaceView {
         for select in [&f.model, &f.stt_provider, &f.audio_source, &f.meeting_language, &f.output_language, &f.display, &f.code.shell, &f.code.code_cli, &f.code.review_cli] {
             subs.push(cx.subscribe_in(select, window, |_, _, _: &fields::Picked, _, cx| cx.notify()));
         }
-        let inputs = [&f.custom_model, &f.agent_key, &f.stt_key, &f.opacity].into_iter().chain(f.shortcuts.iter().map(|(_, _, input)| input)).chain([&f.workbench.hotkey, &f.code.folder]);
+        let inputs = [&f.custom_model, &f.agent_key, &f.stt_key, &f.opacity].into_iter().chain([&f.code.folder]);
         for input in inputs {
             // The bar at the foot follows what is typed.
             subs.push(cx.subscribe_in(input, window, |_, _, event: &InputEvent, _, cx| {
@@ -70,6 +76,12 @@ impl WorkspaceView {
             }));
             subs.push(fields::on_enter(input, window, cx, |this, _, cx| this.save_settings(cx)));
         }
+        subs.push(cx.observe_window_activation(window, |this, window, cx| {
+            // The keys go to another app now.
+            if !window.is_window_active() {
+                this.stop_recording(cx);
+            }
+        }));
         subs.extend(f.place.subscriptions(window, cx));
         subs
     }
@@ -105,7 +117,7 @@ impl WorkspaceView {
             provider: fields::new_select(vec![Opt::new("openai", "OpenAI"), Opt::new("cursor", "Cursor")], &provider, window, cx),
             model: fields::new_select(model_options(&provider), if known { &model } else { "__custom__" }, window, cx),
             custom_model: fields::new_input(if known { "" } else { &model }, "Enter a model ID supported by the provider", false, window, cx),
-            agent_key: fields::new_input("", "Enter your agent API key", true, window, cx),
+            agent_key: fields::new_input("", if state.has_agent_key { KEY_SAVED } else { "Enter your API key" }, true, window, cx),
             stt_provider: fields::new_select(
                 vec![
                     Opt::new("macos", "On-device · Not available on Windows yet"),
@@ -126,16 +138,13 @@ impl WorkspaceView {
             auto_answer: v("AUTO_ANSWER") == "on",
             meeting_language: fields::new_select(languages.clone(), &v("MEETING_AUDIO_LANGUAGE"), window, cx),
             output_language: fields::new_select(languages, &v("OUTPUT_LANGUAGE"), window, cx),
-            stt_key: fields::new_input("", "Enter your transcription API key", true, window, cx),
-            shortcuts: SHORTCUT_FIELDS
-                .iter()
-                .chain(OVERLAY_SHORTCUT_FIELDS)
-                .map(|(key, label)| (*key, *label, fields::new_input(&v(key), "", false, window, cx)))
-                .collect(),
+            stt_key: fields::new_input("", if state.has_stt_key { KEY_SAVED } else { "Enter your API key" }, true, window, cx),
+            shortcuts: Shortcut::all(state),
+            missing: None,
             opacity: fields::new_input(&v("OVERLAY_OPACITY"), "", false, window, cx),
             display: fields::new_select(displays, &saved_display, window, cx),
             auto_launch: v("AUTO_LAUNCH") == "on",
-            workbench: WorkbenchForm::new(state, window, cx),
+            workbench: WorkbenchForm::new(state),
             code: CodeForm::new(state, window, cx),
             model_provider: provider,
             filled: Vec::new(),
@@ -176,6 +185,7 @@ impl WorkspaceView {
 
     /// Opens a section at its top.
     pub(in crate::ui) fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.stop_recording(cx);
         self.settings.place.section = section;
         self.main_scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
@@ -185,7 +195,8 @@ impl WorkspaceView {
 impl SettingsForm {
     /// The part that is kept with the Board.
     fn workbench_input(&self, state: &AppState, cx: &App) -> WorkbenchSettings {
-        let mut input = self.workbench.input(cx);
+        let mut input = self.workbench.input();
+        input.focus_hotkey = self.shortcuts.iter().find(|s| s.key == FOCUS_HOTKEY).map(Shortcut::stored).unwrap_or_default();
         self.code.fill(&mut input, &state.workbench.settings, cx);
         input
     }
@@ -213,9 +224,7 @@ impl SettingsForm {
             ("OVERLAY_DISPLAY".to_string(), fields::select_value(&f.display, cx)),
             ("AUTO_LAUNCH".to_string(), switch(f.auto_launch)),
         ];
-        for (key, _, input) in &f.shortcuts {
-            out.push((key.to_string(), fields::input_value(input, cx)));
-        }
+        out.extend(f.shortcuts.iter().filter(|s| s.key != FOCUS_HOTKEY).map(|s| (s.key.to_string(), s.stored())));
         out
     }
 }

@@ -68,26 +68,16 @@ impl RenderOnce for Switch {
             .h(px(24.))
             .rounded(px(12.))
             .border_1()
-            .border_color(if on { t::button_edge() } else { t::switch_off_edge() })
+            .border_color(if on { t::button_edge() } else { t::off_edge() })
             .bg(if on { t::brand() } else { t::switch_off() })
             .when(self.disabled, |d| d.opacity(0.5));
         let (hover, pressed): (fn(StyleRefinement) -> StyleRefinement, fn(StyleRefinement) -> StyleRefinement) =
-            if on { (|s| s.bg(t::brand_hover()), |s| s.bg(t::brand_pressed())) } else { (|s| s.bg(t::hover()), |s| s.bg(t::hover_strong())) };
+            if on { (|s| s.bg(t::brand_hover()), |s| s.bg(t::brand_pressed())) } else { (|s| s.bg(t::switch_off_hover()), |s| s.bg(t::switch_off_pressed())) };
         let mut el = states(el, !self.disabled, self.look, hover, pressed)
             .child(
-                // The knob: 18 round, 2 from the edge, with a mark so that on is not only a colour.
-                div()
-                    .absolute()
-                    .top(px(2.))
-                    .left(if on { px(26.) } else { px(2.) })
-                    .size(px(18.))
-                    .rounded_full()
-                    .bg(t::on_fill())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(on, |d| d.child(icon(icons::CHECK, 12.).text_color(t::brand())))
-                    .when(!on, |d| d.child(icon(icons::CLOSE, 12.).text_color(t::offline()))),
+                // The knob: 16 round, 4 from the edge with the line of the track. Its side says on
+                // or off as well, not only the colour.
+                div().absolute().top(px(3.)).left(if on { px(27.) } else { px(3.) }).size(px(16.)).rounded_full().bg(t::on_fill()),
             )
             .when(ringed, |d| d.child(ring(px(13.), false)));
         let by_label = self.change.clone().filter(|_| !self.disabled);
@@ -189,7 +179,7 @@ impl RenderOnce for Checkbox {
                     .items_center()
                     .justify_center()
                     .border_1()
-                    .border_color(if on { t::button_edge() } else { t::check_edge() })
+                    .border_color(if on { t::button_edge() } else { t::off_edge() })
                     .bg(if on { t::brand() } else { t::input() })
                     .when(on, |d| d.child(icon(icons::CHECK, 14.).text_color(t::on_fill())))
                     .when(ringed, |d| d.child(ring(px(5.), false).top(px(-3.)).left(px(-3.)).right(px(-3.)).bottom(px(-3.)))),
@@ -278,7 +268,7 @@ impl RenderOnce for RadioRow {
                     .items_center()
                     .justify_center()
                     .border_1()
-                    .border_color(if self.chosen { t::button_edge() } else { t::check_edge() })
+                    .border_color(if self.chosen { t::button_edge() } else { t::off_edge() })
                     .when(self.chosen, |d| d.bg(t::brand()).child(div().size(px(8.)).rounded_full().bg(t::on_fill()))),
             )
             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().font_weight(t::WEIGHT_ROW).child(self.label)).when_some(self.help, |d, text| d.child(super::help(text))))
