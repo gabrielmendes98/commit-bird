@@ -1,5 +1,6 @@
-//! One run of a CLI without a terminal, for the review. This is the only place that starts
-//! one, and it can only ask for a review: the message and the flags are fixed in [`crate::cli`].
+//! One run of a CLI without a terminal. This is the only place that starts one, for a review
+//! here and for the meeting assistant in [`crate::meeting`]; the flags of both are fixed in
+//! [`crate::cli`].
 
 use std::collections::VecDeque;
 use std::io::Read;
@@ -107,7 +108,7 @@ impl HeadlessRun {
         if !(self.cli.is_absolute() && self.cli.is_file()) {
             return Err(RunError::NotInstalled);
         }
-        let scratch = Scratch::new().ok_or(RunError::Failed { message: "no temporary folder".into() })?;
+        let scratch = Scratch::new("review").ok_or(RunError::Failed { message: "no temporary folder".into() })?;
         let answer = scratch.0.join("answer.txt");
         let output = self.execute(&answer, cancel)?;
         let failed = |message: &str| RunError::Failed { message: plain(message.trim(), MESSAGE_MAX) };
@@ -126,17 +127,37 @@ impl HeadlessRun {
 
     fn execute(&self, answer: &Path, cancel: &Cancel) -> Result<Output, RunError> {
         let args = review_args(self.kind, answer, windows_sandbox());
-        let mut command = batch(&self.cli, &args).unwrap_or_else(|| {
-            let mut command = Command::new(&self.cli);
-            command.args(&args);
+        Job { cli: &self.cli, args, cwd: &self.cwd, timeout: self.timeout, output_limit: self.output_limit, input: None, without: Vec::new() }.execute(cancel)
+    }
+}
+
+/// One start of a CLI without a terminal.
+pub(crate) struct Job<'a> {
+    pub cli: &'a Path,
+    pub args: Vec<std::ffi::OsString>,
+    pub cwd: &'a Path,
+    pub timeout: Duration,
+    pub output_limit: usize,
+    /// What it reads from stdin; `None` for nothing.
+    pub input: Option<Vec<u8>>,
+    /// Variables it is not told, besides those that no started program is told.
+    pub without: Vec<std::ffi::OsString>,
+}
+
+impl Job<'_> {
+    /// When this returns, the CLI and everything it started have ended.
+    pub(crate) fn execute(self, cancel: &Cancel) -> Result<Output, RunError> {
+        let mut command = batch(self.cli, &self.args).unwrap_or_else(|| {
+            let mut command = Command::new(self.cli);
+            command.args(&self.args);
             command
         });
-        for name in environment::not_shared() {
+        for name in environment::not_shared().into_iter().chain(self.without) {
             command.env_remove(name);
         }
         command
-            .current_dir(&self.cwd)
-            .stdin(Stdio::null())
+            .current_dir(self.cwd)
+            .stdin(if self.input.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .env("NO_COLOR", "1")
@@ -156,6 +177,13 @@ impl HeadlessRun {
             command.process_group(0);
         }
         let mut running = Running::start(command)?;
+        if let (Some(input), Some(mut stdin)) = (self.input, running.child.stdin.take()) {
+            // On its own thread: the CLI can write before it has read everything. Its end closes
+            // the pipe, and the end of the CLI ends the thread.
+            std::thread::spawn(move || {
+                let _ = std::io::Write::write_all(&mut stdin, &input);
+            });
+        }
         let total = Arc::new(AtomicUsize::new(0));
         let stdout = running.child.stdout.take().map(|s| Pipe::read(s, self.output_limit, Arc::clone(&total)));
         let stderr = running.child.stderr.take().map(|s| Pipe::read(s, ERRORS_KEPT, Arc::clone(&total)));
@@ -219,10 +247,10 @@ fn batch(_cli: &Path, _args: &[std::ffi::OsString]) -> Option<Command> {
     None
 }
 
-struct Output {
-    stdout: Vec<u8>,
-    errors: String,
-    success: bool,
+pub(crate) struct Output {
+    pub stdout: Vec<u8>,
+    pub errors: String,
+    pub success: bool,
 }
 
 /// The process and its children. They end when this is dropped.
@@ -299,14 +327,14 @@ impl Pipe {
     }
 }
 
-/// A folder of our own for the answer file, removed afterwards.
-struct Scratch(PathBuf);
+/// A folder of our own for the files of one run, removed afterwards.
+pub(crate) struct Scratch(pub PathBuf);
 
 impl Scratch {
-    fn new() -> Option<Self> {
+    pub(crate) fn new(what: &str) -> Option<Self> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-        let name = format!("copilot-review-{}-{}-{time:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let name = format!("copilot-{what}-{}-{}-{time:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let path = std::env::temp_dir().join(name);
         // Fails when it exists, so nobody else can have prepared it.
         std::fs::create_dir(&path).ok()?;
@@ -341,7 +369,7 @@ fn claude_answer(stdout: &[u8]) -> Option<Result<String, String>> {
 }
 
 /// The last message Codex wrote to the file.
-fn read_answer(path: &Path, limit: usize) -> Result<String, RunError> {
+pub(crate) fn read_answer(path: &Path, limit: usize) -> Result<String, RunError> {
     let file = std::fs::File::open(path).map_err(|_| RunError::Unreadable)?;
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|_| RunError::Unreadable)?;

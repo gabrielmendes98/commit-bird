@@ -207,6 +207,34 @@ fn find(cli: Cli, env: Lookup) -> Option<PathBuf> {
         .find(|program| program.is_file())
 }
 
+/// The arguments of an answer for the meeting assistant. The text comes over stdin, which the
+/// last `-` asks for, so nothing of a meeting is in a command line. What was said in a meeting
+/// can contain instructions, so every tool is off: with these names switched off the model has
+/// nothing left that runs a command, reads a file or reaches a service. A version that does not
+/// know one of them refuses to start.
+pub(crate) fn meeting_args(answer: &Path, images: &[PathBuf], model: Option<&str>, sandbox: Option<&str>) -> Vec<OsString> {
+    const OFF: [&str; 9] =
+        ["apps", "plugins", "hooks", "multi_agent", "image_generation", "shell_tool", "unified_exec", "code_mode_host", "view_image"];
+    let mut args: Vec<OsString> = ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--json", "--config", "web_search=disabled"]
+        .map(OsString::from)
+        .into();
+    for feature in OFF {
+        args.extend(["--config".into(), format!("features.{feature}=false").into()]);
+    }
+    if let Some(sandbox) = sandbox {
+        args.extend(["--config".into(), format!("windows.sandbox={sandbox}").into()]);
+    }
+    if let Some(model) = model {
+        args.extend(["--model".into(), model.into()]);
+    }
+    for image in images {
+        args.extend(["--image".into(), image.into()]);
+    }
+    // After the images: their flag takes several values, also a `-`.
+    args.extend(["--output-last-message".into(), answer.into(), "-".into()]);
+    args
+}
+
 /// What Codex uses on Windows to keep a command inside `--sandbox`, `None` elsewhere. Codex
 /// takes it from the configuration of the person, which a review leaves out. Without it every
 /// command, also one that only reads, waits for an approval that nobody can give there.
@@ -340,6 +368,24 @@ mod tests {
             let expected: Vec<&str> = expected.split('|').map(|a| if a == "MESSAGE" { REVIEW } else { a }).collect();
             assert_eq!(review_args(cli, Path::new("answer.txt"), sandbox), expected);
         }
+    }
+
+    #[test]
+    fn the_exact_arguments_of_a_meeting() {
+        let start = "exec|--sandbox|read-only|--skip-git-repo-check|--ephemeral|--ignore-user-config|--ignore-rules|--json|\
+             --config|web_search=disabled|--config|features.apps=false|--config|features.plugins=false|--config|features.hooks=false|\
+             --config|features.multi_agent=false|--config|features.image_generation=false|--config|features.shell_tool=false|\
+             --config|features.unified_exec=false|--config|features.code_mode_host=false|--config|features.view_image=false";
+        let args = |images: &[PathBuf], model, sandbox| {
+            let args = meeting_args(Path::new("answer.txt"), images, model, sandbox);
+            args.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join("|")
+        };
+        assert_eq!(args(&[], None, None), format!("{start}|--output-last-message|answer.txt|-"));
+        assert_eq!(
+            args(&["a b.png".into(), "c.png".into()], Some("gpt-x"), Some("elevated")),
+            format!("{start}|--config|windows.sandbox=elevated|--model|gpt-x|--image|a b.png|--image|c.png|--output-last-message|answer.txt|-")
+        );
+        assert!(FORBIDDEN.iter().all(|word| !args(&[], None, None).contains(word)));
     }
 
     #[test]

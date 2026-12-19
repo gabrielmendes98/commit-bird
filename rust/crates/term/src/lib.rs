@@ -71,6 +71,7 @@
 //! ```
 //!
 //! [`HeadlessRun`] runs one CLI without a terminal, for a review, and returns its answer.
+//! [`MeetingRun`] asks Codex for one answer in a meeting, with no tool at all.
 //!
 //! # What to know when drawing
 //!
@@ -89,6 +90,7 @@ mod environment;
 mod headless;
 mod keys;
 mod launch;
+mod meeting;
 mod screen;
 mod session;
 mod shells;
@@ -98,6 +100,7 @@ mod tree;
 pub use cli::{Cli, Run, Task, find_cli};
 pub use headless::{Cancel, HeadlessRun, RunError};
 pub use keys::{Key, Modifiers};
+pub use meeting::{MeetingError, MeetingRun, is_model_id};
 pub use screen::CellPoint;
 pub use session::{Event, Exit, Session, Size, Start, StartError};
 pub use shells::{Shell, shells};
