@@ -374,6 +374,29 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.context_text = "Project Falcon ships the new checkout on Friday. Priya owns payments; Marco owns support comms.".into();
             ShotWindow::Workspace
         }
+        // Files of every state, and none.
+        "P06" => {
+            s = shot("S09").0;
+            let file = |id: &str, name: &str, size, error: Option<&str>| ContextFile { id: id.into(), name: name.into(), size, added_at: "2026-11-27T09:00:00.000Z".into(), available: error.is_none(), error: error.map(Into::into) };
+            s.context_files.push(file("f3", "Support macros and escalation paths for the new checkout, second half of 2026.docx", 88000, None));
+            s.context_files.push(file("f4", "scanned-contract.pdf", 1900000, Some("No readable text was found. Scanned PDFs require OCR.")));
+            s.context_files.push(file("f5", "metrics.csv", 830, None));
+            ShotWindow::Workspace
+        }
+        "P06E" => {
+            s.page = Page::Context;
+            ShotWindow::Workspace
+        }
+        // A mode of one's own with changes: `main.rs` opens it.
+        "P07" => {
+            s = shot("S09").0;
+            s.page = Page::Modes;
+            s.modes = full_modes();
+            let own = ModeInfo { id: "release-review".into(), title: "Release review".into(), group: None, description: None, built_in: false, reference_ids: Some(vec!["f1".into()]), instructions: "We decide if the release goes out.\nAsk for the state of each open risk, and say what is missing for a decision.".into(), ..s.modes[0].clone() };
+            s.modes.push(own);
+            s.selected_mode = "release-review".into();
+            ShotWindow::Workspace
+        }
         "S10" => {
             s.page = Page::Modes;
             s.modes = full_modes();

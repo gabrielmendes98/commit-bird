@@ -5,61 +5,39 @@ use gpui_kit::*;
 use super::{PageState, act};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, ModeInfo, Page};
-use crate::theme::{self as t, TypeStyles as _};
+use crate::theme as t;
 use crate::ui::fields;
-use crate::ui::kit::{self, icons};
+use crate::ui::kit::{self, Tone, icons};
 use crate::ui::shell::{Frame, page_header};
 use crate::ui::workspace::WorkspaceView;
 
 /// Modes: the list at the left, the editor at the right, its actions at the foot.
-pub fn modes(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> Frame {
-    let entity = cx.entity();
-    let ps = &view.page_state;
-    let open_id = ps.previewing_mode.clone();
-    let editing = ps.editing_mode.is_some();
+pub fn modes(view: &WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> Frame {
+    let (entity, ps) = (cx.entity(), &view.page_state);
+    let open_id = ps.previewing_mode.as_deref().filter(|_| ps.editing_mode.is_some());
 
     // `renderModes`: an optional name of the group, then its modes.
     let mut nav: Vec<AnyElement> = Vec::new();
-    let mut group: Option<String> = None;
+    let mut group = None;
     for mode in &state.modes {
-        if mode.group.is_some() && mode.group != group {
-            nav.push(div().px(px(8.)).pt(px(16.)).pb(px(4.)).child(kit::small(mode.group.clone().unwrap_or_default())).into_any_element());
-        } else if group.is_some() && mode.group.is_none() {
-            nav.push(div().h(px(12.)).into_any_element());
+        let name = mode.group.clone().unwrap_or_else(|| if mode.built_in { "Built in".into() } else { "Your modes".into() });
+        if group.as_ref() != Some(&name) {
+            nav.push(kit::category(name.clone()).when(group.is_some(), |d| d.mt(px(12.))).into_any_element());
+            group = Some(name);
         }
-        group = mode.group.clone();
-        let previewing = editing && open_id.as_deref() == Some(mode.id.as_str());
         let (e, m) = (entity.clone(), mode.clone());
         nav.push(
             kit::row(SharedString::from(format!("mode-{}", mode.id)), mode.title.clone())
                 .icon(if mode.built_in { icons::MODES } else { icons::EDIT })
-                .selected(previewing)
-                .when(mode.id == state.selected_mode, |row| row.trailing(kit::icon(icons::CHECK, 16.).flex_none().text_color(t::green_text())).tip("Active"))
+                .selected(open_id == Some(mode.id.as_str()))
+                .when(mode.id == state.selected_mode, |row| row.trailing(kit::tag("Active", Tone::Good).flex_none()))
+                .probe(format!("mode:{}", mode.id))
                 .on_click(move |_, window, cx| e.update(cx, |v, cx| open_mode_editor(v, Some(&m), window, cx)))
                 .into_any_element(),
         );
     }
-
-    let active_title = state.active_mode().map(|m| m.title.clone()).unwrap_or_else(|| "General".into());
-    let editor = editing.then(|| {
-        let mode = open_id.as_ref().and_then(|id| state.modes.iter().find(|m| &m.id == id)).cloned();
-        let custom_id = ps.editing_mode.clone().flatten();
-        let title = mode.as_ref().map(|m| m.title.clone()).unwrap_or_else(|| "New mode".into());
-        let description = mode.as_ref().and_then(|m| m.description.clone()).unwrap_or_else(|| "Your instructions and reference files, tailored to the conversation.".into());
-        let hint = if mode.is_some() && custom_id.is_none() {
-            "Use this mode as-is, or save your edited instructions and files as a custom mode."
-        } else {
-            "Instructions and selected documents guide AI responses while this mode is active."
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(16.))
-            .child(div().flex().flex_col().gap(px(8.)).child(kit::title(title)).child(kit::help(description)).child(kit::help(hint)))
-            .child(kit::text_field(&ps.mode_name).label("Mode name"))
-            .child(kit::text_area(&ps.mode_instructions, 190.).label("Meeting context"))
-            .child(references_fieldset(state, ps, &entity))
-    });
+    let active = state.active_mode().map(|m| m.title.clone()).unwrap_or_else(|| "General".into());
+    let using = kit::banner(Tone::Good, "Active modes guide your conversations.").title(format!("Using {active}"));
     let create = {
         let e = entity.clone();
         kit::button("create-mode", "New mode").primary().icon(icons::ADD).on_click(move |_, window, cx| e.update(cx, |v, cx| open_mode_editor(v, None, window, cx)))
@@ -68,18 +46,49 @@ pub fn modes(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<Worksp
         .flex()
         .gap(px(24.))
         .child(div().w(px(216.)).flex_none().flex().flex_col().gap(t::ROW_GAP).children(nav))
-        .child(
-            div().flex_1().min_w_0().children(editor).child(
-                div()
-                    .mt(px(24.))
-                    .pt(px(16.))
-                    .border_t_1()
-                    .border_color(t::divider())
-                    .child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(format!("Using {active_title}")))
-                    .child(kit::help("Active modes guide your conversations.")),
-            ),
-        );
+        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(20.)).child(using).children(editor(view, state, &entity)));
     Frame::new(page_header(Page::Modes).tool(create), body).foot(mode_actions(view, state, cx))
+}
+
+/// Name, instructions and files of the mode that is open, and how to delete one's own.
+fn editor(view: &WorkspaceView, state: &AppState, entity: &Entity<WorkspaceView>) -> Option<Div> {
+    let ps = &view.page_state;
+    let custom_id = ps.editing_mode.clone()?;
+    let mode = ps.previewing_mode.as_ref().and_then(|id| state.modes.iter().find(|m| &m.id == id));
+    let title = mode.map(|m| m.title.clone()).unwrap_or_else(|| "New mode".into());
+    let description = mode.and_then(|m| m.description.clone()).unwrap_or_else(|| "Your instructions and reference files, tailored to the conversation.".into());
+    let hint = if mode.is_some() && custom_id.is_none() {
+        "Use this mode as-is, or save your edited instructions and files as a custom mode."
+    } else {
+        "Instructions and selected documents guide AI responses while this mode is active."
+    };
+    let delete = custom_id.map(|id| {
+        let e = entity.clone();
+        kit::icon_button("mode-delete", icons::DELETE, "Delete mode").danger().probe("modeDelete").on_click(kit::confirm("Delete this custom mode?", move |cx| {
+            e.update(cx, |v, cx| {
+                Store::dispatch(&v.store, Action::DeleteMode(id.clone()), cx);
+                v.page_state.editing_mode = None;
+                cx.notify();
+            })
+        }))
+    });
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(20.))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(kit::title(title)).child(kit::help(description)).child(kit::help(hint)))
+                    .children(delete),
+            )
+            .child(kit::text_field(&ps.mode_name).label("Mode name").probe("modeName"))
+            .child(kit::text_area(&ps.mode_instructions, 220.).label("Meeting context").probe("modeInstructions"))
+            .child(kit::divider())
+            .child(references_fieldset(state, ps, entity)),
+    )
 }
 
 /// `openModeEditor`: a built-in opens as an editable copy, a custom mode opens for editing,
@@ -212,34 +221,24 @@ fn references_fieldset(state: &AppState, ps: &PageState, entity: &Entity<Workspa
         })
 }
 
-/// The mode editor's actions, in the bar at the foot of the page.
+/// The mode editor's actions at the foot of the page. With changes they lie in the bar that says so.
 fn mode_actions(view: &WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> Option<Div> {
     let (store, entity, ps) = (&view.store, cx.entity(), &view.page_state);
-    let custom_id = ps.editing_mode.clone()?;
+    ps.editing_mode.as_ref()?;
     let mode = ps.previewing_mode.as_ref().and_then(|id| state.modes.iter().find(|m| &m.id == id));
     let is_active = mode.is_some_and(|m| m.id == state.selected_mode);
-    let (e_save, e_cancel, e_delete) = (entity.clone(), entity.clone(), entity);
+    let (e_save, e_cancel) = (entity.clone(), entity);
+    let bar = if ps.mode_edited { kit::unsaved_bar("You have unsaved changes.") } else { kit::composer().child(div().flex_1()) };
     Some(
-        kit::composer()
-            .when_some(custom_id, |d, id| {
-                d.child(kit::icon_button("mode-delete", icons::DELETE, "Delete mode").danger().on_click(kit::confirm("Delete this custom mode?", move |cx| {
-                    e_delete.update(cx, |v, cx| {
-                        Store::dispatch(&v.store, Action::DeleteMode(id.clone()), cx);
-                        v.page_state.editing_mode = None;
-                        cx.notify();
-                    })
-                })))
+        bar.child(kit::button("mode-cancel", "Cancel").link().probe("modeCancel").on_click(move |_, _, cx| {
+            e_cancel.update(cx, |v, cx| {
+                v.page_state.editing_mode = None;
+                cx.notify()
             })
-            .child(div().flex_1().min_w_0().child(kit::help(if ps.mode_edited { "You have unsaved changes." } else { "" })))
-            .child(kit::button("mode-cancel", "Cancel").link().on_click(move |_, _, cx| {
-                e_cancel.update(cx, |v, cx| {
-                    v.page_state.editing_mode = None;
-                    cx.notify()
-                })
-            }))
-            .when_some(mode.filter(|m| m.built_in && !ps.mode_edited).map(|m| m.id.clone()), |d, id| {
-                d.child(kit::button("mode-use-template", if is_active { "Active" } else { "Use this mode" }).raised().disabled(is_active).on_click(act(store, Action::ChooseMode(id))))
-            })
-            .child(kit::button("mode-save", "Save and activate").save().disabled(state.busy).on_click(move |_, _, cx| e_save.update(cx, save_mode))),
+        }))
+        .when_some(mode.filter(|m| m.built_in && !ps.mode_edited).map(|m| m.id.clone()), |d, id| {
+            d.child(kit::button("mode-use-template", if is_active { "Active" } else { "Use this mode" }).raised().disabled(is_active).probe("modeUse").on_click(act(store, Action::ChooseMode(id))))
+        })
+        .child(kit::button("mode-save", "Save and activate").save().disabled(state.busy).probe("modeSave").on_click(move |_, _, cx| e_save.update(cx, save_mode))),
     )
 }
