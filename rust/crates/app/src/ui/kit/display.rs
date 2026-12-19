@@ -52,7 +52,7 @@ pub fn icon_tag(name: IconName, text: impl Into<SharedString>, tone: Tone) -> Di
     tag_box(tone).child(icon(name, 12.)).child(text.into())
 }
 
-fn tag_box(tone: Tone) -> Div {
+pub(super) fn tag_box(tone: Tone) -> Div {
     div()
         .flex_none()
         .h(px(20.))

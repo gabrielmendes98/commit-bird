@@ -38,6 +38,7 @@ mod rows;
 mod scroll;
 mod select;
 mod settings;
+mod signs;
 mod tabs;
 
 pub use bars::*;
@@ -57,6 +58,7 @@ pub use rows::*;
 pub use scroll::*;
 pub use select::*;
 pub use settings::*;
+pub use signs::*;
 pub use tabs::*;
 
 /// What a press does.

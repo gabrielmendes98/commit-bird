@@ -329,7 +329,7 @@ pub fn board(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx
             if card::has_keyboard(ticket, window, cx) {
                 keyboard = Some((at, n, ticket.id.clone()));
             }
-            cards.push(card::card(ticket, n == 0, w, &view.store, &entity, window, cx));
+            cards.push(card::card(ticket, w, &view.store, &entity, window, cx));
         }
         columns.push(column(status, cards, &view.board.cards_scroll[at]).w(column_width(room)));
     }
@@ -425,7 +425,7 @@ fn column(status: TicketStatus, cards: Vec<Stateful<Div>>, scroll: &ScrollHandle
         .flex_1()
         .min_h_0()
         .relative()
-        .child(div().id(id.clone()).size_full().px(px(10.)).pt(px(8.)).pb(px(10.)).flex().flex_col().gap(px(8.)).overflow_y_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(cards))
+        .child(div().id(id.clone()).size_full().px(px(10.)).pt(px(16.)).pb(px(10.)).flex().flex_col().gap(px(8.)).overflow_y_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(cards))
         .child(kit::scrollbar(id.into(), scroll));
     div()
         .flex_none()
