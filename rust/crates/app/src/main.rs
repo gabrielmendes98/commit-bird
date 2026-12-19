@@ -12,6 +12,7 @@ mod services;
 mod shortcuts;
 mod shots;
 mod theme;
+mod timing;
 mod tray;
 mod ui;
 mod win;
@@ -219,11 +220,20 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
                 let event = StoreEvent::MeetingOpened { id: id.into(), title: title.into(), notes: notes.into(), transcript: transcript.into() };
                 events.update(cx, |_, cx| cx.emit(event));
             }
+            if let Some(section) = shots::section_for(&args.id) {
+                let unsaved = args.id.starts_with("P08");
+                let opened = cx.windows().into_iter().next();
+                let _ = opened.map(|window| window.update(cx, |_, window, cx| view.update(cx, |v, cx| ui::settings::open_for_still(v, section, unsaved, window, cx))));
+            }
             if args.id == "S45" {
                 let opened = cx.windows().into_iter().next();
                 let _ = opened.map(|window| window.update(cx, |_, window, cx| open_floats(&view, window, cx)));
             }
-            if args.id == "TERM" {
+            let terminals = matches!(args.id.as_str(), "TERM" | "S41");
+            if args.id == "S41D" {
+                view.update(cx, |v, _| v.code.changes.show_file(shots::SAMPLE_TICKET, "checkout-api", "src/payments/retry.rs"));
+            }
+            if terminals {
                 ui::code::bench::open_for_still(&events, cx);
             }
             let scroll = shots::scroll_for(&args.id);
@@ -238,7 +248,7 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
                 win::set_client_bounds(hwnd, x, y, w, h, true);
             }
             cx.spawn(async move |cx| {
-                cx.background_executor().timer(Duration::from_millis(if args.id == "TERM" { 5000 } else { 900 })).await;
+                cx.background_executor().timer(Duration::from_millis(if terminals { 5000 } else { 900 })).await;
                 if scroll < 0. {
                     // The end is known once the page was laid out.
                     view.update(cx, |v, cx| {

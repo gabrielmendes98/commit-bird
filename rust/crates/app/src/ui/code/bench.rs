@@ -1,10 +1,11 @@
 //! Real terminals for the checks, the stills and the measurements. Only an automated run
-//! (`trial grids <file>`) or a still (`--shot TERM` with `COPILOT_TRIAL`) can open them.
+//! (`trial grids <file>`) or a still (`--shot TERM` or `S41` with `COPILOT_TRIAL`) can open them.
 //!
 //! The file is a JSON list, one object for each terminal, all fields optional: `shell` (an id),
 //! `cwd`, `env`, `run` (lines that are typed), `letters` and `row` (the type size), `width` and
 //! `height` in pixels, `select` ([row, column, row, column]), `compose` (text of an input
-//! method that is not finished), `awake` (drawn as with the keyboard).
+//! method that is not finished), `awake` (drawn as with the keyboard), `tab` (the tab of the
+//! sample session it belongs to: the page shows it as the terminal of that tab).
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -22,6 +23,8 @@ use crate::ui::probe::probe;
 #[derive(Default)]
 struct Bench {
     grids: Vec<Opened>,
+    /// The terminals of the sample tabs of a still.
+    tabs: BTreeMap<String, Entity<TerminalView>>,
     /// What the views asked the page for.
     events: Vec<String>,
     meter: Option<Vec<Painted>>,
@@ -33,6 +36,8 @@ struct Opened {
     view: Entity<TerminalView>,
     size: Option<(f32, f32)>,
     shown: bool,
+    /// Started here, not a tab of the store.
+    ours: bool,
 }
 
 struct Painted {
@@ -62,7 +67,11 @@ pub(super) fn painted(view: &TerminalView, own: Duration, began: Instant, id: En
 }
 
 pub(super) fn body(room: Pixels, cx: &mut App) -> Option<Div> {
-    let grids = &cx.try_global::<Bench>()?.grids;
+    let bench = cx.try_global::<Bench>()?;
+    if !bench.tabs.is_empty() {
+        return None;
+    }
+    let grids = &bench.grids;
     let grids: Vec<_> = grids.iter().enumerate().filter(|(_, g)| g.shown).map(|(n, g)| (n, g.view.clone(), g.size)).collect();
     let slots = grids.into_iter().map(|(n, view, size)| {
         let place = div().relative().child(super::slot(view.into(), cx)).child(probe(format!("trialGrid{n}")));
@@ -74,7 +83,12 @@ pub(super) fn body(room: Pixels, cx: &mut App) -> Option<Div> {
     Some(div().h(room).flex().flex_col().gap(px(8.)).children(slots.collect::<Vec<_>>()))
 }
 
-fn keep(view: Entity<TerminalView>, size: Option<(f32, f32)>, cx: &mut App) {
+/// The terminal of a sample tab. Only a still has any: the tabs of the store have their own.
+pub(super) fn sample(tab: &str, cx: &App) -> Option<Entity<TerminalView>> {
+    cx.try_global::<Bench>()?.tabs.get(tab).cloned()
+}
+
+fn keep(view: Entity<TerminalView>, size: Option<(f32, f32)>, ours: bool, cx: &mut App) {
     cx.subscribe(&view, |_, event: &TerminalEvent, cx| {
         let event = match event {
             TerminalEvent::Cursor(inside) => format!("cursor {inside}"),
@@ -84,12 +98,16 @@ fn keep(view: Entity<TerminalView>, size: Option<(f32, f32)>, cx: &mut App) {
         cx.global_mut::<Bench>().events.push(event);
     })
     .detach();
-    cx.global_mut::<Bench>().grids.push(Opened { view, size, shown: true });
+    cx.global_mut::<Bench>().grids.push(Opened { view, size, shown: true, ours });
 }
 
 /// Opens the terminals of a file. They start on a worker.
 pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut App) {
     let Some(Value::Array(wanted)) = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()) else { return };
+    // The task below holds its session for as long as the programs in it print.
+    for before in cx.try_global::<Bench>().iter().flat_map(|bench| &bench.grids).filter(|grid| grid.ours) {
+        before.view.read(cx).session().kill();
+    }
     cx.set_global(Bench::default());
     // The slots of the terminals before are given up with the next picture of the page.
     store.update(cx, |_, cx| cx.notify());
@@ -113,7 +131,7 @@ pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut Ap
         let lines: Vec<String> = serde_json::from_value(spec["run"].clone()).unwrap_or_default();
         let select: Option<[u16; 4]> = serde_json::from_value(spec["select"].clone()).ok();
         let awake = spec["awake"] == true;
-        let compose = text("compose");
+        let (compose, tab) = (text("compose"), text("tab"));
         let store = store.clone();
         window
             .spawn(cx, async move |cx| {
@@ -132,7 +150,10 @@ pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut Ap
                         }
                     });
                     answer_paste(&view, window, cx);
-                    keep(view.clone(), size, cx);
+                    match tab {
+                        Some(tab) => drop(cx.global_mut::<Bench>().tabs.insert(tab, view.clone())),
+                        None => keep(view.clone(), size, true, cx),
+                    }
                     store.update(cx, |_, cx| cx.notify());
                     view
                 });
@@ -171,7 +192,7 @@ pub(super) fn command(what: &str, arg: &str, store: &Entity<Store>, window: &mut
             let tab = store.read(cx).state.workbench.code.active.clone();
             if let Some(view) = tab.and_then(|tab| TerminalView::open(store, &tab, window, cx)) {
                 cx.set_global(Bench::default());
-                keep(view, None, cx);
+                keep(view, None, false, cx);
                 store.update(cx, |_, cx| cx.notify());
             }
         }

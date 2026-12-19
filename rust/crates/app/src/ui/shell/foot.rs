@@ -39,7 +39,7 @@ pub(super) fn panels(view: &WorkspaceView, state: &AppState, place: Place) -> Di
 }
 
 /// Where the call panel is in a chat app: what runs, how long, and how to pause or end it.
-fn session(view: &WorkspaceView, state: &AppState) -> Div {
+pub(super) fn session(view: &WorkspaceView, state: &AppState) -> Div {
     let (word, color, sign) = match (state.listening, state.live) {
         (true, true) => ("Listening", t::green_text(), icons::AUDIO),
         (true, false) => ("Recording", t::green_text(), icons::RECORD),

@@ -184,7 +184,7 @@ On the PC of the tests (16 threads, Windows 10), with `cargo test -p copilot-ter
 
 ## The app side
 
-Status: state, actions and workers, in `crates/app/src/workbench/code.rs` and `code/terminals.rs`. The page that draws them is separate.
+Status: state, actions and workers, in `crates/app/src/workbench/code.rs` and `code/terminals.rs`. The page that draws them is in `crates/app/src/ui/code`.
 
 Every step has three parts. `begin_*` looks at the state and gives a job or says why not. The job blocks on a worker of the workbench runtime. `finish_*` writes down what happened. So everything but the glue in `impl Store` is tested without a window.
 
@@ -240,6 +240,22 @@ With the keyboard in a terminal every key goes to the program, except those four
 A row is laid out once (`grid.rs`) and found again when it moved. Frames and blocks are drawn by `boxes.rs` to the edges of their cells. A colour of the palette (`theme::terminal_palette`) is made lighter or darker when it could not be read on its background; a colour that a program mixed itself stays.
 
 `e2e/hidden_desktop_terminal.py` types, pastes, selects, copies, scrolls and resizes with real shells. With `measure` as its last argument it prints the time of a frame, the CPU and the time from a key to its character. A still is made with `COPILOT_TRIAL=<file> meeting-copilot --shot TERM --out <png> --size 1280x800`; the file is described in `ui/code/bench.rs`.
+
+### The page
+
+| File | What it draws |
+| --- | --- |
+| `page.rs` | Chooses: the ticket before the start, its session, or nothing. Keeps what the page remembers (`CodeView`) |
+| `setup.rs` | The plan, its problems, and the bar at the bottom with "Create a plan" and "Start working" |
+| `tabs.rs` | The tabs, the open terminal, how it ended, the menus of the session |
+| `changes.rs` | The column with the commits and files of every repository, and the dialog with the changes of a file. Under 1100 px it takes turns with the terminal |
+| `questions.rs` | The dialogs before a terminal, a session or the app ends. Called for every page, because Quit asks everywhere |
+
+- A session has all the width of the window (`Frame::full_width`), so a terminal gets more columns.
+- Nothing on the page moves by itself while a terminal is open: no spinner, no running clock, no text field. Each would build the whole window again.
+- A tab keeps its view while it lives. The view of a tab that comes to the page gets the keyboard after that picture was made, not during it: a focus that moves while a picture is made is not told to the view.
+- Tabs follow the title of a program at most twice a second. A program that changes its title all the time builds the page that often, and cmd does so for every line of a `for` loop (19 builds in ten seconds). Output without a new title builds nothing.
+- `e2e/hidden_desktop_code.py` presses the buttons, and counts the builds during ten seconds of output in two tabs.
 
 ### The move to IN PROGRESS
 

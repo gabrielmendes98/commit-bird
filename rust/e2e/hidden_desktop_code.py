@@ -5,13 +5,16 @@ Checks: the plan makes nothing; a cancel leaves nothing; two starts at once give
 CLI starts in the session folder with the questions on; a ticket moves only after its session was
 made, also a shared one while another GitHub call runs; a failed move leaves the session open and can
 be tried again; commits show up in the work; terminal output never reaches the store; Meeting focus
-holds everything and says it once; closing a tab, a session and the app asks when programs run; a
+holds everything and says it once; closing a tab, a session and the app asks when programs run; the
+buttons of the Code page do all of this too, pressed with posted messages; output in two terminals
+for ten seconds builds neither the workspace nor the sidebar (builds are counted, not timed); a
 Windows shutdown does not ask; and no process of the app stays after it ended.
 
 The real `gh`, `claude` and `codex` are never started: the app is given the fakes through COPILOT_GH,
 COPILOT_CLAUDE and COPILOT_CODEX, and with COPILOT_DATA_DIR set nothing else can be used. Git runs
 with the data folder as its home, the remotes are folders, and no network address is used. Nothing
-appears on the screen, the real mouse and keyboard are never touched (the automation file only).
+appears on the screen, the real mouse and keyboard are never touched (the automation file, and
+messages posted to the window of this app on the hidden desktop).
 
 Limits: a hidden desktop has no foreground window, so which shortcuts are registered while the cursor
 is in a terminal is checked by the unit tests of controller.rs and shortcuts.rs.
@@ -32,6 +35,9 @@ user32.CloseDesktop.argtypes = [wt.HANDLE]
 user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
 user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
 user32.SendMessageTimeoutW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT, ctypes.c_void_p]
+user32.ClientToScreen.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
+user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+user32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
 ENUM = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
 user32.EnumDesktopWindows.argtypes = [wt.HANDLE, ENUM, wt.LPARAM]
 kernel32.CreateToolhelp32Snapshot.restype = wt.HANDLE
@@ -207,7 +213,7 @@ def main():
     def start():
         names = ["HOTKEY", "SCREENSHOT_HOTKEY", "FULL_SCREENSHOT_HOTKEY", "STEALTH_HOTKEY", "SCREEN_ASSIST_HOTKEY", "IMPROVE_SOLUTION_HOTKEY", "CLEAR_CHAT_HOTKEY", "SETTINGS_HOTKEY"]
         names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
-        settings = dict({n: "" for n in names}, shortcutVersion="2", STEALTH_HOTKEY="Ctrl+Alt+Shift+F23")
+        settings = dict({n: "" for n in names}, shortcutVersion="2", STEALTH_HOTKEY="Ctrl+Alt+F23")
         json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
         if not os.path.exists(os.path.join(data, "workbench-settings.json")):
             json.dump({"focusHotkey": "", "repoFolders": [], "shell": "cmd"}, open(os.path.join(data, "workbench-settings.json"), "w"))
@@ -284,6 +290,67 @@ def main():
     def settled(s):
         return all(not t["starting"] for t in tabs(s)) and all(not w["loading"] for w in s["code"]["work"].values())
 
+    def windows(kind=None):
+        """The windows of the app, all or the ones of this class."""
+        found = []
+
+        @ENUM
+        def each(h, _):
+            pid, name = wt.DWORD(), ctypes.create_unicode_buffer(100)
+            user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            user32.GetClassNameW(h, name, 100)
+            if pid.value == pi.dwProcessId and kind in (None, name.value):
+                found.append(h)
+            return True
+        user32.EnumDesktopWindows(desktop, each, 0)
+        return found
+
+    def main_window():
+        """The one that is not the overlay, which is always on top."""
+        end = time.time() + 15
+        while time.time() < end:
+            for h in windows():
+                if user32.IsWindowVisible(h) and not user32.GetWindowLongW(h, -20) & 0x8:
+                    return h
+            time.sleep(0.05)
+        sys.exit("the app has no window")
+
+    def press(name, button=1):
+        """Clicks the middle of what the page drew under this name, with posted messages."""
+        place, end = None, time.time() + 15
+        while time.time() < end:
+            now = state().get("probes", {}).get(name)
+            # What still moves is not pressed yet.
+            if now and now == place:
+                break
+            place = now
+            time.sleep(0.15)
+        if not place:
+            check(f"{name} is on the page", False, sorted(state().get("probes", {})))
+            return
+        x, y, w, h = place
+        at, window = int(y + h / 2) << 16 | int(x + w / 2), main_window()
+        for message, held in ((0x0200, 0), (0x0201 if button == 1 else 0x0207, 1 if button == 1 else 0x10), (0x0202 if button == 1 else 0x0208, 0)):
+            user32.PostMessageW(window, message, held, at)
+            time.sleep(0.08)
+
+    def wheel_to(name, over, above):
+        """Turns the wheel over one element until another one is above this height."""
+        for _ in range(60):
+            s = state()
+            place = s["probes"].get(name)
+            if place and place[1] + place[3] < s["probes"][above][1]:
+                return
+            x, y, w, h = s["probes"][over]
+            corner = wt.POINT(int(x + w / 2), int(y + h / 2))
+            user32.ClientToScreen(main_window(), ctypes.byref(corner))
+            user32.PostMessageW(main_window(), 0x020A, (-360 & 0xFFFF) << 16, (corner.y & 0xFFFF) << 16 | (corner.x & 0xFFFF))
+            time.sleep(0.15)
+        check(f"the wheel brings {name} to the page", False, state()["probes"])
+
+    def gone(*names):
+        return lambda s: not any(n in s["probes"] for n in names)
+
     def commands_done():
         """Two states written after the last command."""
         path = os.path.join(auto, "state.json")
@@ -310,7 +377,7 @@ def main():
         projects = json.load(open(os.path.join(data, "projects.json"), encoding="utf8"))
         project = (projects["projects"] if isinstance(projects, dict) else projects)[0]
         repositories = [{"repositoryId": r["id"], "purpose": "change"} for r in project["repositories"]]
-        for n, title, approved in [(1, "Fix the date filter", False), (2, "Add an export", True), (3, "Speed up search", True), (4, "Taken by bob", True)]:
+        for n, title, approved in [(1, "Fix the date filter", False), (2, "Add an export", True), (3, "Speed up search", True), (4, "Taken by bob", True), (5, "Press the buttons", False), (6, "Press them on GitHub", True)]:
             json.dump({"id": uuid(n), "number": n, "title": title, "description": "Text", "acceptance": ["Works"], "questions": [], "excerpt": f"EXCERPT-{n}", "status": "todo", "workspace": project["workspace"],
                        "projectId": project["id"], "repositories": repositories, "meetingId": MEETING, "meetingTitle": "Weekly", "createdAt": 1764234000000, "updatedAt": 1764234000000, "revision": 1,
                        "approval": {"at": 1, "revision": 1} if approved else None}, open(os.path.join(data, "tickets", uuid(n) + ".json"), "w"))
@@ -559,6 +626,270 @@ def main():
         left = still_running(handles, 5)
         check("no process of the app stays", left == [], [(pid, family[pid]) for pid in left])
 
+        # ================= the same with the buttons of the page
+        start()
+        user32.SetWindowPos(main_window(), None, 0, 0, 940, 620, 0x2 | 0x4 | 0x10)
+        cmd("code-choose 5")
+        wait(lambda s: setup(s).get("phase") == "Failed")
+        press("codeFix0")
+        s = expect("Approve on the page approves the ticket and opens its plan", lambda s: setup(s).get("ticket") == 5 and setup(s)["phase"] == "Ready" and setup(s)["canStart"], 30)
+        s = expect("both ways to start are on the page without scrolling at 940 x 620", lambda s: all(n in s["probes"] for n in ("codeStartPlan", "codeStartWork")))
+        check("... inside the window", all(s["probes"][n][1] + s["probes"][n][3] <= 620 and s["probes"][n][0] + s["probes"][n][2] <= 940 for n in ("codeStartPlan", "codeStartWork")), s["probes"])
+        check("... and the choices are above that bar", all(s["probes"][n][1] + s["probes"][n][3] < s["probes"]["codeStartWork"][1] - 8 for n in ("codeCli", "codeShell", "codeExcerpt")), s["probes"])
+        user32.SetWindowPos(main_window(), None, 0, 0, 1280, 800, 0x2 | 0x4 | 0x10)
+
+        # ---- Check again
+        away = os.path.join(code, "web-away")
+        os.rename(os.path.join(code, "web"), away)
+        press("codeRecheck")
+        expect("Check again finds that a repository is gone", lambda s: setup(s)["phase"] == "Failed" and not setup(s)["canStart"])
+        os.rename(away, os.path.join(code, "web"))
+        press("codeRecheck")
+        expect("... and that it is back", lambda s: setup(s)["phase"] == "Ready" and setup(s)["canStart"], 30)
+
+        # ---- the menu of the shells
+        press("codeShell")
+        press("menu-powershell")
+        expect("the shell is chosen in its menu", lambda s: setup(s)["shell"] == "powershell")
+        press("codeShell")
+        press("menu-cmd")
+        expect("... and changed back", lambda s: setup(s)["shell"] == "cmd")
+
+        # ---- Cancel during the start, a start that fails, and both ways to try again
+        folder, count = setup(state())["folder"], len(cli_starts())
+        nothing = lambda s: not os.path.exists(folder) and not session_of(s, 5) and tabs(s) == [] and status(s, 5) == "TODO" and len(cli_starts()) == count
+        os.remove(mark)
+        open(hook, "w", newline="\n").write(f"#!/bin/sh\necho x > '{mark.replace(chr(92), '/')}'\nsleep 4\n")
+        press("codeStartWork")
+        end = time.time() + 20
+        while not os.path.exists(mark) and time.time() < end:
+            time.sleep(0.02)
+        s = expect("while the folders are made there is only Cancel", lambda s: "codeCancel" in s["probes"] and "codeStartWork" not in s["probes"] and "codeStartPlan" not in s["probes"])
+        press("codeCancel")
+        s = expect("Cancel stops the start", lambda s: setup(s).get("phase") == "Failed" and setup(s)["error"] == "The start was cancelled." and setup(s)["left"] == [], 30)
+        check("... and leaves nothing behind", nothing(s), s["code"])
+        open(hook, "w", newline="\n").write("#!/bin/sh\necho broken hook >&2\nexit 1\n")
+        press("codeCheckAgain")
+        expect("Check again under the error makes a new plan", lambda s: setup(s)["phase"] == "Ready" and not setup(s)["error"], 30)
+        press("codeStartWork")
+        s = expect("a start that fails says so on the page", lambda s: setup(s).get("phase") == "Failed" and setup(s)["error"] and "codeCheckAgain" in s["probes"], 30)
+        left = setup(s)["left"]
+        check("... with the folder that git left, and nothing else was made", left == [os.path.join(folder, "api")] and left[0] in setup(s)["error"] and not session_of(s, 5) and tabs(s) == [] and status(s, 5) == "TODO" and len(cli_starts()) == count, (s["code"], setup(s)))
+        os.remove(hook)
+        press("codeCheckAgain")
+        expect("... trying again asks to delete it first", lambda s: setup(s)["phase"] == "Failed" and [p["fix"] for p in setup(s)["problems"]] == ["none"] and "exists already" in setup(s)["problems"][0]["text"], 30)
+        # The person does what the page says. Only the folder of this run.
+        shutil.rmtree(folder, onerror=lambda remove, path, _: (os.chmod(path, 0o700), remove(path)))
+        press("codeFix0")
+        expect("... and then has a plan again", lambda s: setup(s)["phase"] == "Ready" and setup(s)["canStart"], 30)
+        press("codeCli")
+        press("menu-codex")
+        expect("the AI tool is chosen in its menu", lambda s: setup(s)["cli"] == "codex")
+        press("codeExcerpt")
+        expect("the switch takes the excerpt along", lambda s: setup(s)["excerpt"] is True)
+        count = len(cli_starts())
+        press("codeStartPlan")
+        s = expect("Create a plan opens the session with the tool in it", lambda s: session_of(s, 5) and len(tabs(s)) == 1 and not tabs(s)[0]["starting"] and "codeTerminal" in s["probes"], 40)
+        session = session_of(s, 5)
+        end = time.time() + 20
+        while len(cli_starts()) == count and time.time() < end:
+            time.sleep(0.05)
+        check("... for a plan: it may only read", len(cli_starts()) == count + 1 and cli_starts()[-1]["cli"] == "codex" and "read-only" in cli_starts()[-1]["args"], cli_starts()[-1:])
+        check("... in the folder of the ticket", os.path.normcase(cli_starts()[-1]["cwd"]) == os.path.normcase(session["folder"]), cli_starts()[-1:])
+        expect("... and the ticket is IN PROGRESS", lambda s: status(s, 5) == "IN PROGRESS")
+        expect("... the terminal has the keyboard", lambda s: s["code"]["cursor"] is True)
+        expect("... and the column with the changes is beside it", lambda s: "codeChanges" in s["probes"])
+
+        press("codeAdd")
+        press("menuNewTerminal")
+        s = expect("New terminal in the menu opens a shell", lambda s: len(tabs(s)) == 2 and not tabs(s)[1]["starting"] and tabs(s)[1]["kind"] == "Shell" and s["code"]["active"] == 2)
+        press("codeTab1")
+        expect("a tab is opened with a press", lambda s: s["code"]["active"] == 1)
+        wait(lambda s: tabs(s)[0]["program"])
+        press("codeTab1-close")
+        expect("its cross asks while a program runs", lambda s: s["code"]["closeTab"] == 1 and "codeCloseTabNow" in s["probes"])
+        press("dialogCancel")
+        expect("Keep open keeps it", lambda s: s["code"]["closeTab"] is None and len(tabs(s)) == 2 and gone("codeCloseTabNow")(s))
+        press("codeTab2")
+        expect("the second tab is open", lambda s: s["code"]["active"] == 2)
+
+        # Output in two tabs, the one on the page and the one behind it.
+        press("codeAdd")
+        press("menuNewTerminal")
+        expect("a third terminal", lambda s: len(tabs(s)) == 3 and not tabs(s)[2]["starting"])
+        wait(settled)
+        writer, stop = os.path.join(work, "writer.py"), os.path.join(work, "stop")
+        open(writer, "w").write("import itertools, os, sys\nfor n in itertools.count():\n    print(sys.argv[1], n, 'x' * (n % 60))\n    if n % 500 == 0 and os.path.exists(sys.argv[2]):\n        break\n")
+        cmd(*(f'terminal-text {n} "{sys.executable}" "{writer}" {n} "{stop}"' for n in (2, 3)))
+        wait(lambda s: all(t["program"] and t["generation"] > 100 for t in tabs(s)[1:]), 20)
+        # The titles of the tabs change once, when the program starts, and a message on the page
+        # fades after nine seconds. The count begins when nothing was built for ten.
+        a, still, end = state(), 0, time.time() + 60
+        while still < 20 and time.time() < end:
+            time.sleep(0.5)
+            b = state()
+            still = still + 1 if b["renders"]["workspace"] == a["renders"]["workspace"] else 0
+            a = b
+        time.sleep(10)
+        b = state()
+        open(stop, "w").close()
+        drawn = [y["generation"] - x["generation"] for x, y in zip(tabs(a), tabs(b))]
+        built = {k: b["renders"][k] - a["renders"][k] for k in a["renders"]}
+        print(f"ten seconds of output in two tabs: builds {built}, pictures of the terminals {drawn}", flush=True)
+        check("ten seconds of output in two tabs", min(drawn[1:]) > 100 and b["code"]["outputs"] > a["code"]["outputs"] + 100 and "codeTerminal" in b["probes"], (drawn, a["code"]["outputs"], b["code"]["outputs"]))
+        check("... build the workspace 0 times and the sidebar 0 times", built["workspace"] == 0 and built["shell"] == 0, (built, b["code"]["storeNotified"] - a["code"]["storeNotified"], [t["title"] for t in tabs(a) + tabs(b)]))
+        check("... while the terminal is drawn", built["terminal"] > 30, built)
+        wait(lambda s: not any(t["program"] for t in tabs(s)[1:]), 20)
+        # A loop of cmd gives its window a new title with every line. Tabs follow twice a second.
+        cmd("terminal-text 2 for /l %i in (1,1,9000000) do @title %i")
+        wait(lambda s: tabs(s)[1]["title"].split()[-1].isdigit())
+        a = state()["renders"]["workspace"]
+        time.sleep(4)
+        built = state()["renders"]["workspace"] - a
+        check("a title that changes all the time builds the page at most twice a second", 1 <= built <= 9, built)
+        press("codeTab3-close")
+        press("codeTab2", 2)
+        expect("a cross and a middle click close shells without a program at once", lambda s: len(tabs(s)) == 1 and s["code"]["closeTab"] is None)
+
+        # ---- what the work changed
+        tree = session["trees"][0]
+        open(os.path.join(tree["path"], "a.txt"), "w").write("one\ntwo\n")
+        git(tree["path"], "commit", "-q", "-am", "Second line")
+        open(os.path.join(tree["path"], "open.txt"), "w").write("x\n")
+        press("codeRefresh")
+        expect("Refresh reads the commit and the open file", lambda s: s["code"]["work"]["5"]["trees"][0]["files"] == [["a.txt", 1, 0]] and s["code"]["work"]["5"]["trees"][0]["open"] == ["open.txt"])
+        os.remove(os.path.join(tree["path"], "open.txt"))
+        press("codeFile0-0")
+        expect("a file shows its changes in a dialog", lambda s: "codeDiff" in s["probes"])
+        press("dialogCancel")
+        expect("... that closes", gone("codeDiff", "dialog"))
+        press("codeNoChange1")
+        expect("the switch says that a repository needs no change", lambda s: session_of(s, 5)["trees"][1]["noChange"] is True)
+        # ---- more files than the list shows
+        for n in range(35):
+            open(os.path.join(tree["path"], f"file-{n:02}.txt"), "w").write("x\n")
+        git(tree["path"], "add", ".")
+        git(tree["path"], "commit", "-q", "-m", "Many files")
+        press("codeRefresh")
+        expect("a long list shows its first 30 files", lambda s: len(s["code"]["work"]["5"]["trees"][0]["files"]) == 36 and "codeFile0-29" in s["probes"] and "codeFile0-30" not in s["probes"] and "codeAllFiles0" in s["probes"])
+        wheel_to("codeAllFiles0", "codeChanges", "codeCreatePull")
+        press("codeAllFiles0")
+        expect("Show more shows the rest", lambda s: "codeFile0-35" in s["probes"] and "codeAllFiles0" not in s["probes"])
+        wheel_to("codeFile0-35", "codeChanges", "codeCreatePull")
+        press("codeFile0-35")
+        expect("... and the last one opens", lambda s: "codeDiff" in s["probes"])
+        press("dialogCancel")
+        expect("... and closes", gone("codeDiff", "dialog"))
+        for _ in range(12):
+            x, y, w, h = state()["probes"]["codeChanges"]
+            corner = wt.POINT(int(x + w / 2), int(y + h / 2))
+            user32.ClientToScreen(main_window(), ctypes.byref(corner))
+            user32.PostMessageW(main_window(), 0x020A, 1200 << 16, (corner.y & 0xFFFF) << 16 | (corner.x & 0xFFFF))
+        press("codeCopyBranch0")
+        expect("the branch is copied", lambda s: "ranch" in notice(s))
+        user32.SetWindowPos(main_window(), None, 0, 0, 940, 620, 0x2 | 0x4 | 0x10)
+        expect("a narrow window has no room for the column", gone("codeChanges"))
+        press("codeShowChanges")
+        expect("... its button shows it in place of the terminal", lambda s: "codeChanges" in s["probes"] and "codeTerminal" not in s["probes"])
+        press("codeShowChanges")
+        expect("... and back", lambda s: "codeTerminal" in s["probes"] and "codeChanges" not in s["probes"])
+        user32.SetWindowPos(main_window(), None, 0, 0, 1280, 800, 0x2 | 0x4 | 0x10)
+
+        # ---- a shell that ends by itself
+        press("codeAdd")
+        press("menuNewTerminal")
+        wait(lambda s: len(tabs(s)) == 2 and not tabs(s)[1]["starting"])
+        cmd("terminal-text 2 exit")
+        expect("a shell that ended says so on the page", lambda s: not tabs(s)[1]["running"] and "codeRestart" in s["probes"])
+        press("codeRestart")
+        s = expect("Start again starts it in its tab", lambda s: tabs(s)[1]["running"] and not tabs(s)[1]["starting"] and "codeTerminal" in s["probes"] and "codeRestart" not in s["probes"])
+        cmd("terminal-text 2 exit")
+        wait(lambda s: not tabs(s)[1]["running"])
+        press("codeEndedClose")
+        expect("... and Close takes it away", lambda s: len(tabs(s)) == 1)
+
+        # ---- a tool and a plan from the menu of the tabs, and the shell of the next terminals
+        count = len(cli_starts())
+        press("codeAdd")
+        press("menuOpen-claude")
+        expect("a tool row starts that tool in a new tab", lambda s: len(tabs(s)) == 2 and tabs(s)[1]["kind"].startswith("Cli(Claude") and not tabs(s)[1]["starting"] and len(cli_starts()) == count + 1, 30)
+        first = cli_starts()[-1]
+        check("... Claude Code to work, in the folder of the ticket", first["cli"] == "claude" and "default" in first["args"] and os.path.normcase(first["cwd"]) == os.path.normcase(session["folder"]), first)
+        press("codeAdd")
+        press("menuOpenPlan")
+        expect("the plan row starts one for a plan", lambda s: len(tabs(s)) == 3 and not tabs(s)[2]["starting"] and len(cli_starts()) == count + 2, 30)
+        check("... in its plan mode", "plan" in cli_starts()[-1]["args"] and "default" not in cli_starts()[-1]["args"], cli_starts()[-1])
+        press("codeAdd")
+        press("menuShell-powershell")
+        expect("the shell of new terminals is chosen in that menu", lambda s: session_of(s, 5)["shell"] == "powershell" and len(tabs(s)) == 3)
+        press("codeAdd")
+        press("menuShell-cmd")
+        expect("... and changed back", lambda s: session_of(s, 5)["shell"] == "cmd")
+        for n in (3, 2):
+            wait(lambda s: tabs(s)[n - 1]["program"])
+            press(f"codeTab{n}-close")
+            press("codeCloseTabNow")
+            expect(f"Close terminal ends tab {n} with its program", lambda s: len(tabs(s)) == n - 1 and gone("dialog")(s))
+        press("codeSessionMenu")
+        press("menuCopyFolder")
+        expect("the folder is copied", lambda s: "older" in notice(s) and "copied" in notice(s))
+
+        # ---- closing the session
+        press("codeSessionMenu")
+        press("menuCloseSession")
+        s = expect("Close session shows what stays", lambda s: s["code"]["close"] and not s["code"]["close"]["checking"] and s["code"]["close"]["trees"][0]["check"]["state"] == "stays" and "codeCloseSessionNow" in s["probes"])
+        check("... and that a program runs", s["code"]["close"]["running"] == 1, s["code"]["close"])
+        press("dialogCancel")
+        expect("... Keep open changes nothing", lambda s: s["code"]["close"] is None and session_of(s, 5) and len(tabs(s)) == 1)
+        git(tree["path"], "push", "-q", "origin", "HEAD")
+        press("codeSessionMenu")
+        press("menuCloseSession")
+        wait(lambda s: s["code"]["close"] and s["code"]["close"]["canClose"])
+        press("codeCloseSessionNow")
+        expect("pushed work is closed with the button", lambda s: not session_of(s, 5) and tabs(s) == [] and not os.path.exists(session["folder"]) and gone("dialog")(s), 40)
+
+        # ---- Start working on a shared ticket, with a GitHub that does not answer the move
+        cmd("publish 6")
+        wait(lambda s: s["shared"]["publish"] and s["shared"]["publish"]["check"] and not s["github"]["work"])
+        cmd("publish-confirm")
+        s = wait(lambda s: any(t["number"] == 6 for t in s["shared"]["tickets"]) and not s["github"]["work"], 30)
+        shared[6] = next(t for t in s["shared"]["tickets"] if t["number"] == 6)
+        fault(method="PATCH", path=f"repos/{BOARD}/issues/{shared[6]['issue']}", phase="before", kind="http500")
+        cmd("code-choose 6")
+        wait(lambda s: setup(s).get("ticket") == 6 and setup(s)["phase"] == "Ready", 30)
+        press("codeCli")
+        press("menu-claude")
+        wait(lambda s: setup(s)["cli"] == "claude")
+        count = len(cli_starts())
+        press("codeStartWork")
+        s = expect("Start working opens the session with the tool in it", lambda s: session_of(s, 6) and len(tabs(s)) == 1 and not tabs(s)[0]["starting"] and len(cli_starts()) == count + 1, 40)
+        session, first = session_of(s, 6), cli_starts()[-1]
+        check("... Claude Code to work, in the folder of the ticket", first["cli"] == "claude" and "default" in first["args"] and "plan" not in first["args"] and os.path.normcase(first["cwd"]) == os.path.normcase(session["folder"]), first)
+        expect("the page says that the ticket did not move", lambda s: s["code"]["moves"].get("6", "").startswith("Failed") and status(s, 6) == "TODO" and "codeRetryMove" in s["probes"], 60)
+        press("codeRetryMove")
+        expect("Try again moves it to IN PROGRESS", lambda s: status(s, 6) == "IN PROGRESS" and s["code"]["moves"] == {} and "codeRetryMove" not in s["probes"], 30)
+        check("... on GitHub too", issue(6)["assignees"] == ["alice"] and "copilot: in progress" in issue(6)["labels"], issue(6))
+        press("codeSessionMenu")
+        press("menuCloseSession")
+        wait(lambda s: s["code"]["close"] and s["code"]["close"]["canClose"])
+        press("codeCloseSessionNow")
+        expect("its session is closed again", lambda s: not session_of(s, 6) and tabs(s) == [] and gone("dialog")(s), 40)
+
+        # ---- the sidebar, a session without a terminal, and Quit
+        press("codeSession2")
+        expect("a row of the sidebar opens its session", lambda s: s["code"]["ticket"] == 2 and "codeOpenShell" in s["probes"])
+        press("codeOpenCli")
+        expect("... which offers to start the AI tool", lambda s: len(tabs(s)) == 1 and tabs(s)[0]["program"] and not tabs(s)[0]["starting"], 30)
+        cmd("page board", "quit")
+        expect("Quit asks on every page", lambda s: s["page"] == "Board" and s["code"]["quit"] == 1 and "codeQuitNow" in s["probes"])
+        press("dialogCancel")
+        expect("... Keep open goes on", lambda s: s["code"]["quit"] is None and tabs(s)[0]["running"])
+        handles = open_handles(descendants(pi.dwProcessId))
+        cmd("quit")
+        press("codeQuitNow")
+        check("... and Quit ends the app", kernel32.WaitForSingleObject(pi.hProcess, 10000) == 0)
+        check("... with all its processes", still_running(handles, 5) == [])
+
         # ================= after a restart, and a Windows shutdown
         s = start()
         check("the sessions are there again, without terminals", {x["ticket"] for x in s["code"]["sessions"] if not x["closed"]} == {2, 3, 4} and tabs(s) == [], s["code"]["sessions"])
@@ -571,17 +902,7 @@ def main():
             time.sleep(0.05)
         family = descendants(pi.dwProcessId)
         handles = open_handles(family)
-        found = []
-
-        @ENUM
-        def each(h, _):
-            pid, name = wt.DWORD(), ctypes.create_unicode_buffer(100)
-            user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
-            user32.GetClassNameW(h, name, 100)
-            if pid.value == pi.dwProcessId and name.value == "Zed::PlatformWindow":
-                found.append(h)
-            return True
-        user32.EnumDesktopWindows(desktop, each, 0)
+        found = windows("Zed::PlatformWindow")
         answer = ctypes.c_size_t(0)
         if found:
             # What Windows sends when the person signs out. Only to the window of this app.

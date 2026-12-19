@@ -211,7 +211,7 @@ def main():
         names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
         settings = {n: "" for n in names}
         settings["shortcutVersion"] = "2"
-        settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F22"
+        settings["STEALTH_HOTKEY"] = "Ctrl+Alt+F22"
         json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
         if not os.path.exists(os.path.join(data, "workbench-settings.json")):
             json.dump({"focusHotkey": "", "repoFolders": []}, open(os.path.join(data, "workbench-settings.json"), "w"))

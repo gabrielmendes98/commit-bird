@@ -39,17 +39,24 @@ pub enum ShotWindow {
 /// before the end of the page.
 pub fn scroll_for(id: &str) -> f32 {
     match id {
-        "S11" => 1150.,
         "S25" => 430.,
         "S27" => 360.,
-        "S28" => 3400.,
         "S32" => 620.,
-        // People is the last section of Settings: the page stops at its end.
-        "S33" => -30.,
-        "S34" => -76.,
-        "S35" => 9000.,
         _ => 0.,
     }
+}
+
+/// The section of Settings in a still. `SET:code` and so on: any of them, with sample data.
+pub fn section_for(id: &str) -> Option<crate::ui::settings::Section> {
+    let name = match id {
+        // P08B: the same while a session is open. P33: 200 people with long names.
+        "S03" | "S11" | "P08" | "P08B" => "agent",
+        "P09" => "shortcuts",
+        "S28" => "github",
+        "S33" | "S34" | "S35" | "P33" => "members",
+        other => other.strip_prefix("SET:")?,
+    };
+    crate::ui::settings::Section::named(name)
 }
 
 /// The ticket that is open in a still.
@@ -224,6 +231,50 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.page = Page::Code;
             ShotWindow::Workspace
         }
+        "S40" => {
+            s.page = Page::Code;
+            s.workbench = code_setup();
+            ShotWindow::Workspace
+        }
+        // Its terminals are the ones of the file in `COPILOT_TRIAL`, by the name of the tab.
+        "S41" => {
+            s.page = Page::Code;
+            s.workbench = code_session();
+            ShotWindow::Workspace
+        }
+        // The same with the changes of a file, and with more of everything than fits.
+        "S41D" => {
+            s.page = Page::Code;
+            s.workbench = code_session();
+            let diff = std::sync::Arc::new(copilot_core::workbench::pulls::parse_diff(SAMPLE_PATCH.as_bytes()));
+            let read = crate::workbench::pulls::LocalRead { head: "8f39f40".into(), diff, uncommitted: 1, read_at: 1_764_234_000_000 };
+            s.workbench.pulls.changes = Some(crate::workbench::pulls::LocalChanges { ticket: SAMPLE_TICKET.into(), repository: "checkout-api".into(), branch: "ticket-1-checkout-retry".into(), read: Some(read) });
+            ShotWindow::Workspace
+        }
+        // The questions before a session is closed, and before the app quits.
+        "S41C" => {
+            use copilot_platform::git::{TreeCheck, TreeState};
+            s.page = Page::Code;
+            s.workbench = code_session();
+            let code = &mut s.workbench.code;
+            let check = |at: usize, state| TreeCheck { repository_id: code.sessions[0].worktrees[at].repository_id.clone(), name: code.sessions[0].worktrees[at].name.clone(), path: code.sessions[0].worktrees[at].path.clone(), state };
+            let ignored = [".env", "target/", "logs/retry.log"].map(str::to_string).to_vec();
+            let trees = vec![check(0, TreeState::Removable { ignored }), check(1, TreeState::Stays { reason: SAMPLE_STAYS.into() })];
+            code.close = Some(crate::workbench::code::CloseQuestion { session: "s1".into(), trees, running: 1, checking: false, closing: false });
+            ShotWindow::Workspace
+        }
+        "S41Q" => {
+            s.page = Page::Code;
+            s.workbench = code_session();
+            s.workbench.code.quit = Some(1);
+            ShotWindow::Workspace
+        }
+        "S41L" => {
+            s.page = Page::Code;
+            s.workbench = code_session();
+            code_too_much(&mut s.workbench);
+            ShotWindow::Workspace
+        }
         "S45" => {
             use copilot_core::workbench::{Workspace, WorkspaceKind};
             s.page = Page::Board;
@@ -356,8 +407,43 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.modes = full_modes();
             ShotWindow::Workspace
         }
-        "S11" => {
+        "S11" | "P08" | "P09" => {
             s.page = Page::Settings;
+            ShotWindow::Workspace
+        }
+        "P08B" => {
+            s.page = Page::Settings;
+            s.listening = true;
+            s.live = true;
+            s.session_started_at = Some(Instant::now() - Duration::from_secs(754));
+            ShotWindow::Workspace
+        }
+        "P33" => {
+            use crate::people::{Person, Who};
+            s.page = Page::Settings;
+            s.workbench = people(true);
+            if let Some(read) = s.workbench.people.people.as_mut() {
+                let long = "a-contributor-with-the-longest-login-github-allows";
+                if let Ok(people) = read.people.as_mut() {
+                    people.rows.extend((0..196).map(|n| Person { login: format!("{long}-{n}"), role: "Member".into(), manages: false }));
+                }
+                if let Some(Ok(pending)) = read.pending.as_mut() {
+                    pending.rows[1].who = Who::Email(format!("{long}.and.more@a-department.of-a-company-with-a-long-name.example"));
+                    pending.rows[1].inviter = long.into();
+                }
+            }
+            ShotWindow::Workspace
+        }
+        id if id.starts_with("SET:") => {
+            use crate::workbench::code::{CliInfo, CliKind, ShellInfo};
+            s.page = Page::Settings;
+            s.workbench = organization();
+            s.workbench.repo_folders = vec!["C:\\code".into(), "D:\\work\\acme-tools".into()];
+            s.workbench.code.clis = vec![
+                CliInfo { kind: CliKind::Claude, path: Some("C:\\Users\\alice\\.local\\bin\\claude.exe".into()) },
+                CliInfo { kind: CliKind::Codex, path: None },
+            ];
+            s.workbench.code.shells = vec![ShellInfo { id: "powershell".into(), name: "Windows PowerShell".into() }];
             ShotWindow::Workspace
         }
         "S14" => {
@@ -498,9 +584,10 @@ fn people(owner: bool) -> crate::workbench::WorkbenchState {
     w.github.connection = Connection::Connected(vec![AccountView { login: "alice".into(), active: true, ready: Some(Ok(())) }]);
     let person = |login: &str, manages: bool| Person { login: login.into(), role: if manages { "Owner" } else { "Member" }.into(), manages };
     let rows = vec![person(if owner { "alice" } else { "marco-dias" }, true), person("priya-n", true), person(if owner { "marco-dias" } else { "alice" }, false), person("sam-okafor", false)];
+    let days_ago = |days: i64| copilot_core::history::iso_string(crate::workbench::now_ms() as i64 - days * 86_400_000 - 60_000).unwrap_or_default();
     let pending = vec![
-        Pending { id: 41, who: Who::Login("lena-fischer".into()), role: "Member".into(), inviter: "priya-n".into(), date: "2026-11-26T09:12:00Z".into(), expired: false },
-        Pending { id: 42, who: Who::Email("joao@acme.example".into()), role: "Member".into(), inviter: "alice".into(), date: "2026-11-27T14:30:00Z".into(), expired: false },
+        Pending { id: 41, who: Who::Login("lena-fischer".into()), role: "Member".into(), inviter: "priya-n".into(), date: days_ago(3), expired: false },
+        Pending { id: 42, who: Who::Email("joao@acme.example".into()), role: "Member".into(), inviter: "alice".into(), date: days_ago(1), expired: false },
     ];
     w.people.people = Some(People {
         place: Place::Organization("acme-tools".into()),
@@ -513,6 +600,53 @@ fn people(owner: bool) -> crate::workbench::WorkbenchState {
         org_owned: None,
     });
     w.people.read_at = crate::workbench::now_ms();
+    w
+}
+
+/// A ticket with two repositories that is about to be started; Codex is not installed.
+fn code_setup() -> crate::workbench::WorkbenchState {
+    use crate::workbench::code::{CliInfo, CliKind, Phase, Setup, ShellInfo};
+    use copilot_core::workbench::RepoPurpose;
+    use copilot_core::workbench::sessions::{PlannedBase, PlannedTree, SessionPlan, TicketFolder};
+    let mut w = workbench();
+    let ticket = w.all_tickets.iter().find(|t| t.approved() && t.project_id.is_some()).cloned().expect("an approved ticket");
+    let folder = std::path::PathBuf::from(format!("C:\\Users\\alice\\Meeting Copilot\\sessions\\ticket-{}-checkout-retry", ticket.number));
+    let branch = format!("ticket-{}-checkout-retry", ticket.number);
+    let tree = |name: &str, commit: &str| PlannedTree {
+        repository_id: name.into(),
+        name: name.into(),
+        github: Some(format!("example/{name}")),
+        original: format!("D:\\code\\{name}").into(),
+        path: folder.join(name),
+        default_branch: Some("main".into()),
+        branch: branch.clone(),
+        base: Some(PlannedBase { branch: "main".into(), commit: commit.repeat(6), local: false }),
+    };
+    let plan = SessionPlan {
+        ticket: ticket.clone(),
+        include_excerpt: false,
+        folder: folder.clone(),
+        trees: vec![tree("checkout-api", "8f39f40"), tree("storefront-web", "5476eef")],
+        references: vec![TicketFolder { name: "payments-sdk".into(), purpose: RepoPurpose::Reference, path: None, branch: None, base_branch: None }],
+        notes: vec!["Files git does not track, such as .env, are not in the new folders. Copy what the work needs.".into()],
+    };
+    let code = &mut w.code;
+    code.ticket = Some(ticket.id.clone());
+    code.clis = vec![CliInfo { kind: CliKind::Claude, path: Some("claude.exe".into()) }, CliInfo { kind: CliKind::Codex, path: None }];
+    code.shells = vec![ShellInfo { id: "powershell".into(), name: "Windows PowerShell".into() }, ShellInfo { id: "git-bash".into(), name: "Git Bash".into() }];
+    code.setup = Some(Setup {
+        ticket: ticket.id,
+        phase: Phase::Ready,
+        plan: Some(std::sync::Arc::new(plan)),
+        problems: vec![],
+        error: None,
+        left: vec![],
+        shell: Some("powershell".into()),
+        cli: Some(CliKind::Claude),
+        include_excerpt: false,
+        made: 0,
+        cancelling: false,
+    });
     w
 }
 
@@ -749,6 +883,105 @@ index 1dc8e0d..dec6839 100644
    throw new Error("unreachable");
 "#;
 
+/// The ticket of the samples of the Code page.
+pub const SAMPLE_TICKET: &str = "t1";
+
+const SAMPLE_STAYS: &str = "2 files are not committed.";
+
+const SAMPLE_PATCH: &str = "diff --git a/src/payments/retry.rs b/src/payments/retry.rs\nindex 3f1c2aa..91b7d04 100644\n--- a/src/payments/retry.rs\n+++ b/src/payments/retry.rs\n@@ -1,9 +1,12 @@\n use std::time::Duration;\n \n-use crate::gateway::{Charge, Gateway};\n+use crate::gateway::{Charge, Declined, Gateway};\n+\n+/// A card that was declined is not asked again.\n+const MAX_ATTEMPTS: u32 = 4;\n \n pub struct Retry {\n     first_wait: Duration,\n }\n \n impl Retry {\n@@ -54,12 +57,18 @@ impl Retry {\n     pub async fn charge(&self, gateway: &Gateway, charge: &Charge) -> Result<(), Declined> {\n-        loop {\n-            if gateway.charge(charge).await.is_ok() {\n-                return Ok(());\n+        for attempt in 0.. {\n+            match gateway.charge(charge).await {\n+                Ok(()) => return Ok(()),\n+                Err(declined) if declined.is_final() => return Err(declined),\n+                Err(_) if attempt >= MAX_ATTEMPTS => return Err(Declined::GaveUp(attempt)),\n+                Err(_) => {}\n             }\n-            sleep(self.first_wait).await;\n+            let wait = self.first_wait * 2u32.pow(attempt);\n+            tracing::info!(attempt, ?wait, order = %charge.order, \"the card was declined, so the charge waits before it is sent again with the same key\");\n+            sleep(wait).await;\n         }\n+        unreachable!()\n     }\n }\n";
+
+/// Long names, many files and tabs, an error, a move that failed, a terminal that ended.
+fn code_too_much(w: &mut crate::workbench::WorkbenchState) {
+    use crate::workbench::code::{Ended, TicketMove, WorkFile};
+    let long = "Show the retry state on the order page and keep it right while the payment provider answers slowly or not at all";
+    let mut tickets = w.all_tickets.to_vec();
+    tickets.iter_mut().filter(|t| t.id == SAMPLE_TICKET).for_each(|t| t.title = long.into());
+    w.all_tickets = tickets.into();
+    let code = &mut w.code;
+    let first = code.tabs[0].clone();
+    code.tabs.extend((3..12).map(|n| crate::workbench::code::Tab { id: format!("t{n}"), title: format!("npm run build --workspace packages/storefront-{n}"), bell: n == 4, ..first.clone() }));
+    code.tabs[0].running = false;
+    code.tabs[0].program = false;
+    code.tabs[0].exit = Some(Ended { code: 1, killed: false });
+    code.moves.insert(SAMPLE_TICKET.into(), TicketMove::Failed("GitHub did not answer. The session is open, but the ticket is still in TODO.".into()));
+    let work = code.work.get_mut("s1").expect("the work");
+    work.error = Some("The folders could not be read. This is the read before.".into());
+    let mut trees = work.trees.to_vec();
+    trees[0].name = "checkout-api-with-a-name-that-is-much-longer-than-the-column".into();
+    trees[0].branch = "ticket-1-show-the-retry-state-on-the-order-page-and-keep-it-right".into();
+    trees[0].files = (0..200).map(|n| WorkFile { path: format!("src/payments/providers/a_module_with_a_long_name_{n}.rs"), added: Some(n * 13), removed: (n % 3 == 0).then_some(n) }).collect();
+    trees[1].error = Some("The folder is gone.".into());
+    work.trees = trees.into();
+}
+
+/// The session of the same ticket: Claude Code at work in one terminal, a shell in the other.
+fn code_session() -> crate::workbench::WorkbenchState {
+    use crate::workbench::code::{CliKind, Tab, TabKind, TreeRead, WorkFile, WorkRead};
+    use copilot_core::workbench::sessions::{CodeSession, SessionTree};
+    let mut w = code_setup();
+    let plan = w.code.setup.take().and_then(|setup| setup.plan).expect("a plan");
+    let session = CodeSession {
+        id: "s1".into(),
+        ticket_id: plan.ticket.id.clone(),
+        ticket_number: plan.ticket.number,
+        workspace: plan.ticket.workspace.clone(),
+        folder: plan.folder.clone(),
+        created_at: 1_764_234_000_000,
+        updated_at: 1_764_234_000_000,
+        worktrees: plan
+            .trees
+            .iter()
+            .map(|t| SessionTree {
+                repository_id: t.repository_id.clone(),
+                name: t.name.clone(),
+                github: t.github.clone(),
+                original: t.original.clone(),
+                path: t.path.clone(),
+                branch: t.branch.clone(),
+                base_branch: "main".into(),
+                base_commit: "8f39f40".repeat(6),
+                no_change: false,
+                pull: None,
+            })
+            .collect(),
+        author_cli: Some("Claude Code".into()),
+        shell: Some("powershell".into()),
+        closed: false,
+        ticket_file_hash: None,
+    };
+    let tab = |id: &str, title: &str, kind, program| Tab {
+        id: id.into(),
+        session: "s1".into(),
+        name: title.into(),
+        title: title.into(),
+        kind,
+        starting: false,
+        running: true,
+        program,
+        exit: None,
+        started_at: 1_764_234_000_000,
+        bell: false,
+    };
+    let file = |path: &str, added, removed| WorkFile { path: path.into(), added: Some(added), removed: Some(removed) };
+    let tree = |at: usize, ahead, files: Vec<WorkFile>, open: &[&str]| TreeRead {
+        repository: session.worktrees[at].repository_id.clone(),
+        name: session.worktrees[at].name.clone(),
+        branch: session.worktrees[at].branch.clone(),
+        ahead,
+        files,
+        open_files: open.iter().map(|path| path.to_string()).collect(),
+        ..TreeRead::default()
+    };
+    let api = vec![file("src/payments/retry.rs", 84, 12), file("src/payments/mod.rs", 3, 1), file("tests/retry_after_decline.rs", 61, 0)];
+    let trees = vec![tree(0, 2, api, &["src/payments/limits.rs"]), tree(1, 0, vec![], &[])];
+    let code = &mut w.code;
+    code.tabs = vec![tab("t1", "Claude Code", TabKind::Cli(CliKind::Claude), true), tab("t2", "Windows PowerShell", TabKind::Shell, false)];
+    code.active = Some("t1".into());
+    code.work.insert("s1".into(), WorkRead { at: 1_764_234_000_000, loading: false, error: None, trees: trees.into() });
+    code.sessions = vec![session].into();
+    w
+}
+
 /// Two projects and eight tickets, for the stills of the WORK pages.
 fn workbench() -> crate::workbench::WorkbenchState {
     use copilot_core::workbench::{Approval, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus};
@@ -885,6 +1118,10 @@ mod tests {
         assert!(history.page == Page::History && history.meetings.iter().any(|m| m.id == meeting));
         assert!(history.workbench.meeting_count(meeting) > 0);
         // The GitHub stills: which workspace is active, roles as text, accounts, the panel.
+        use crate::ui::settings::Section;
+        assert_eq!([section_for("P08"), section_for("P09"), section_for("S28"), section_for("S33"), section_for("SET:code")], [Section::Agent, Section::Shortcuts, Section::Github, Section::People, Section::Code].map(Some));
+        assert!(section_for("S20").is_none() && section_for("SET:nothing").is_none());
+
         let org = state("S26");
         assert!(org.page == Page::Board && !org.workbench.is_personal());
         assert_eq!(crate::github::workspace_line(&org.workbench.active()), "Organization acme-tools, as alice");
@@ -918,6 +1155,10 @@ mod tests {
         for id in ["S30", "S31", "S33", "S34", "S35"] {
             assert!(!format!("{:?}", state(id).workbench).contains(['\u{2014}', '\u{2013}']), "{id}");
         }
+        let code = state("S40").workbench.code;
+        assert!(code.current().is_none() && code.setup.is_some_and(|s| s.can_start() && s.plan.unwrap().trees.len() == 2));
+        let code = state("S41").workbench.code;
+        assert!(code.current().is_some_and(|s| code.tabs_of(&s.id).len() == 2) && code.tabs.iter().any(|t| t.program));
         // No em dashes in the new sample texts.
         assert!(!format!("{:?} {NOTES}", board.workbench).contains(['\u{2014}', '\u{2013}']));
     }

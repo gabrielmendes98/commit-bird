@@ -28,6 +28,7 @@ pub struct WorkspaceView {
     pub projects: ProjectsView,
     pub github: GithubView,
     pub people: PeopleView,
+    pub code: code::CodeView,
     pub shell: ShellState,
     pub main_scroll: ScrollHandle,
     /// A place on a page to scroll to as soon as it is drawn, by its probe.
@@ -87,6 +88,7 @@ impl WorkspaceView {
                 StoreEvent::WorkbenchChanged => {
                     let state = this.store.read(cx).state.clone();
                     this.settings.workbench.folders_saved(&state);
+                    this.settings.code.follow(&state, window, cx);
                     board::reload(this, window, cx);
                     projects::reload(this, window, cx);
                     github_ui::reload(this, window, cx);
@@ -182,7 +184,7 @@ impl WorkspaceView {
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
+        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
     /// Test automation only.
@@ -215,7 +217,7 @@ impl WorkspaceView {
 
     /// Settings, at one of its sections.
     pub fn open_settings_at(&mut self, section: Section, cx: &mut Context<Self>) {
-        self.reveal = Some((Page::Settings, section.probe()));
+        self.show_section(section, cx);
         Store::dispatch(&self.store, Action::OpenPage(Page::Settings), cx);
     }
 
@@ -260,14 +262,14 @@ impl WorkspaceView {
                 let height = f32::from(window.viewport_size().height - t::TITLE_BAR - t::HEADER) - 48.;
                 Frame::new(header.tool(copy), self.transcript_page(state, height))
             }
-            Page::Settings => Frame::new(header, self.settings_page(state, cx)).foot(Some(self.save_bar(state))),
+            // It has the whole window: `settings_window`.
+            Page::Settings => Frame::new(header, div()),
             Page::History => pages::history(self, state, transcript_max, cx),
             Page::Context => pages::context(self, state, cx),
             Page::Modes => pages::modes(self, state, cx),
             Page::Board => board::board(self, state, window, cx),
             Page::Projects => projects::projects(self, state, cx),
-            // Builders of these pages put their own frame here.
-            Page::Code => Frame::new(header, code::trial::body(window, cx).unwrap_or_else(div)),
+            Page::Code => code::page(self, state, window, cx),
             Page::Pulls => crate::ui::pulls::page(self, state, window, cx),
         }
     }
@@ -291,11 +293,22 @@ impl Render for WorkspaceView {
         code::begin_frame(cx);
         t::lend_fields(cx);
         self.shell.follow(state.page);
+        if self.settings.place.follow(state.page, state.focus_active()) {
+            // Looks for them once, in the background.
+            let store = self.store.clone();
+            cx.defer(move |cx| store.update(cx, |store, cx| store.code_opened(cx)));
+        }
         self.follow_reveal(state.page, window, cx);
         shell::add_workspace_dialog(self, &state, window, cx);
+        code::questions(self, &state, window, cx);
         crate::ui::pulls::begin_frame(self, &state, window, cx);
-        let frame = self.frame(&state, window, cx);
-        shell::window(self, &state, frame, window, cx)
+        let shown = if state.page == Page::Settings {
+            self.settings_window(&state, window, cx)
+        } else {
+            let frame = self.frame(&state, window, cx);
+            shell::window(self, &state, frame, window, cx)
+        };
+        shown
             .track_focus(&self.focus)
             .child(kit::layers())
             // After everything, dialogs with their fields too: the overlay gets its colours back.

@@ -64,15 +64,40 @@ pub(super) fn waiting(w: &WorkbenchState, workspace: &str) -> usize {
 /// A code session that is open in the workspace.
 pub struct CodeSession {
     pub id: String,
-    pub ticket: usize,
+    /// The id of its ticket, and the number people know it by.
+    pub ticket: String,
+    pub number: u64,
     pub title: String,
+    /// A program is open in one of its terminals.
     pub running: bool,
+    /// A terminal rang while another one was on the page.
+    pub bell: bool,
+    /// It is the one on the Code page.
+    pub open: bool,
 }
 
-/// The open code sessions of the active workspace. Nothing starts one yet: the rows and their
-/// category are drawn as soon as this returns something.
-pub(super) fn code_sessions(_: &AppState) -> Vec<CodeSession> {
-    Vec::new()
+/// The open code sessions of the active workspace, oldest first.
+pub(super) fn code_sessions(state: &AppState) -> Vec<CodeSession> {
+    let (w, code) = (&state.workbench, &state.workbench.code);
+    let workspace = w.active().id;
+    let of_workspace = |ticket: &str| w.all_tickets.iter().find(|t| t.id == ticket && t.workspace == workspace);
+    code.sessions
+        .iter()
+        .filter(|s| !s.closed)
+        .filter_map(|s| {
+            let ticket = of_workspace(&s.ticket_id)?;
+            let tabs = code.tabs_of(&s.id);
+            Some(CodeSession {
+                id: s.id.clone(),
+                ticket: ticket.id.clone(),
+                number: ticket.number,
+                title: ticket.title.clone(),
+                running: tabs.iter().any(|t| t.program),
+                bell: tabs.iter().any(|t| t.bell),
+                open: state.page == Page::Code && code.ticket.as_deref() == Some(ticket.id.as_str()),
+            })
+        })
+        .collect()
 }
 
 /// How many pull requests of the active workspace wait for a look: open ones whose checks failed
@@ -177,6 +202,38 @@ mod tests {
         shell.follow(Page::Transcript);
         shell.follow(Page::Settings);
         assert_eq!((shell.place, shell.home_page()), (Place::Home, Page::Transcript));
+    }
+
+    #[test]
+    fn code_sessions_are_the_open_ones_of_this_workspace() {
+        use crate::workbench::code::{Tab, TabKind};
+        let mut state = crate::shots::shot("S20").0;
+        assert!(code_sessions(&state).is_empty());
+        let tickets: Vec<_> = state.workbench.all_tickets.iter().take(3).cloned().collect();
+        let session = |id: &str, ticket: &copilot_core::workbench::tickets::Ticket, closed: bool| copilot_core::workbench::sessions::CodeSession {
+            id: id.into(),
+            ticket_id: ticket.id.clone(),
+            ticket_number: ticket.number,
+            workspace: ticket.workspace.clone(),
+            folder: Default::default(),
+            created_at: 1,
+            updated_at: 1,
+            worktrees: vec![],
+            author_cli: None,
+            shell: None,
+            closed,
+            ticket_file_hash: None,
+        };
+        state.page = Page::Code;
+        let code = &mut state.workbench.code;
+        code.sessions = std::sync::Arc::new(vec![session("a", &tickets[0], false), session("b", &tickets[1], true), session("c", &tickets[2], false)]);
+        code.ticket = Some(tickets[2].id.clone());
+        code.tabs = vec![Tab { id: "t".into(), session: "a".into(), name: "Git Bash".into(), title: "Git Bash".into(), kind: TabKind::Shell, starting: false, running: true, program: true, exit: None, started_at: 1, bell: true }];
+        let rows: Vec<_> = code_sessions(&state).into_iter().map(|s| (s.id, s.number, s.running, s.bell, s.open)).collect();
+        assert_eq!(rows, [("a".to_string(), tickets[0].number, true, true, false), ("c".to_string(), tickets[2].number, false, false, true)]);
+        // The sessions of another workspace are in its own sidebar.
+        state.workbench.all_tickets = std::sync::Arc::new(tickets.into_iter().map(|t| copilot_core::workbench::tickets::Ticket { workspace: "elsewhere".into(), ..t }).collect());
+        assert!(code_sessions(&state).is_empty());
     }
 
     #[test]
