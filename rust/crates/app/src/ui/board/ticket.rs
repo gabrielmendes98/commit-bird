@@ -504,7 +504,7 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
                 .items_start()
                 .gap(px(8.))
                 .child(kit::icon(icons::SAVED, 16.).flex_none().mt(px(1.)).text_color(t::muted()))
-                .child(div().flex_1().min_w_0().type_label().text_color(t::text()).line_clamp(2).child(one_line(&ticket.meeting_title))),
+                .child(div().flex_1().min_w_0().type_label().text_color(t::text()).line_clamp(2).text_ellipsis().child(one_line(&ticket.meeting_title))),
         )
     });
     div()
@@ -609,7 +609,7 @@ fn foot(view: &WorkspaceView, ticket: &Ticket, state: &AppState, dirty: bool, cx
                 }))
                 .child(kit::icon_button("ticket-delete", icons::DELETE, "Delete").danger().probe("ticketDelete").on_click(delete)),
         )
-        .child(kit::help(hint).flex_1().line_clamp(2))
+        .child(kit::help(hint).flex_1().line_clamp(2).text_ellipsis())
         .children(beside)
         .children(main.map(|button| button.large().probe("ticketNext")))
 }

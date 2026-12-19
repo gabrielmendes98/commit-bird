@@ -121,7 +121,7 @@ pub(super) fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, e
                 .child(kit::small(format!("#{}", ticket.number)).flex_none())
                 .when(asks_above, |d| d.child(div().flex_1()).child(approval_tag(false))),
         )
-        .child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).line_clamp(3).child(one_line(&ticket.title)))
+        .child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).line_clamp(3).text_ellipsis().child(one_line(&ticket.title)))
         .when(!tags.is_empty(), |d| d.child(div().flex().flex_wrap().items_center().gap(px(6.)).children(tags)))
         .child(
             div()
@@ -218,6 +218,7 @@ pub(super) fn move_rows(ticket: &Ticket, store: &Entity<Store>) -> Vec<MenuEntry
             let reason = (!here && status != TicketStatus::Todo && !ticket.approved()).then_some("Approve the ticket first.");
             let (store, id) = (store.clone(), ticket.id.clone());
             kit::menu_row(column_name(status))
+                .probe(format!("moveTo{status:?}"))
                 .checked(here)
                 .blocked(reason)
                 .on_pick(move |_, cx| {

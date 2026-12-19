@@ -67,7 +67,7 @@ fn body(store: &Entity<crate::controller::Store>, d: &PublishDialog, w: &Workben
                     .flex()
                     .gap(px(8.))
                     .child(kit::small(format!("#{}", ticket.number)).flex_none().line_height(px(18.)))
-                    .child(div().flex_1().min_w_0().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).line_clamp(2).child(one_line(&ticket.title))),
+                    .child(div().flex_1().min_w_0().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).line_clamp(2).text_ellipsis().child(one_line(&ticket.title))),
             )
             .when(!ticket.excerpt.trim().is_empty(), |row| {
                 let on = d.excerpt.contains(&ticket.id);

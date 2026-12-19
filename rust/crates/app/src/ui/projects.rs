@@ -229,7 +229,7 @@ pub fn projects(view: &mut WorkspaceView, state: &AppState, window: &mut Window,
     repositories::list_dialog(state, window, cx);
     let create = |id: &'static str| {
         let e = entity.clone();
-        kit::button(id, "New project").primary().on_click(move |_, window, cx| e.update(cx, |v, cx| new_project(v, window, cx)))
+        kit::button(id, "New project").primary().probe("newProject").on_click(move |_, window, cx| e.update(cx, |v, cx| new_project(v, window, cx)))
     };
     if w.projects.is_empty() {
         let text = "A project names the repositories that belong together. Tickets say which of them they change.";
@@ -280,9 +280,9 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
         let (store, gone) = (store.clone(), id_of_menu.clone());
         let remove = kit::confirm("Remove this project? Its folders and its tickets stay.", move |cx| send(&store, WorkbenchAction::RemoveProject(gone.clone()), cx));
         vec![
-            kit::menu_row("Rename").icon(icons::EDIT).on_pick(move |window, cx| e.update(cx, |v, cx| name(v, Naming::Rename(rename.clone()), window, cx))).into(),
+            kit::menu_row("Rename").probe("projectRename").icon(icons::EDIT).on_pick(move |window, cx| e.update(cx, |v, cx| name(v, Naming::Rename(rename.clone()), window, cx))).into(),
             kit::menu_separator(),
-            kit::menu_row("Remove project").icon(icons::DELETE).danger().blocked(stealth.then_some("Not while stealth mode is on.")).on_pick(move |window, cx| remove(&ClickEvent::default(), window, cx)).into(),
+            kit::menu_row("Remove project").probe("projectRemove").icon(icons::DELETE).danger().blocked(stealth.then_some("Not while stealth mode is on.")).on_pick(move |window, cx| remove(&ClickEvent::default(), window, cx)).into(),
         ]
     };
     div()
@@ -310,7 +310,7 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
             div()
                 .flex_none()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(kit::icon_button(SharedString::from(format!("project-more-{}", project.id)), icons::MORE, "More").menu(menu)),
+                .child(kit::icon_button(SharedString::from(format!("project-more-{}", project.id)), icons::MORE, "More").probe(format!("projectMore{}", project.name)).menu(menu)),
         )
         .child(kit::icon(if on { icons::DOWN } else { icons::RIGHT }, 20.).flex_none().text_color(t::help()))
         .when(ringed, |d| d.child(kit::ring(t::RADIUS_8, true)))
@@ -534,7 +534,7 @@ fn found_dialog(view: &WorkspaceView, state: &AppState, window: &mut Window, cx:
             )
             .cancel("Close")
             .on_close(move |_, cx| close(cx))
-            .action(kit::button("add-found", add_label(chosen.len())).primary().disabled(chosen.is_empty()).on_click(add))
+            .action(kit::button("add-found", add_label(chosen.len())).probe("addFound").primary().disabled(chosen.is_empty()).on_click(add))
     });
 }
 
