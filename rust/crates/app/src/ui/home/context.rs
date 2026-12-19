@@ -37,7 +37,7 @@ pub fn context(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
         )
         .child(kit::section_title("Direct context").mt(px(24.)))
         .child(kit::help("Paste background information, project details, or meeting preparation notes.").mt(px(4.)).mb(px(12.)))
-        .child(kit::text_area(&ps.context_text, 170.).label("Your notes").help(hint).probe("contextText"))
+        .child(kit::text_area(&ps.context_text, 120.).label("Your notes").help(hint).probe("contextText"))
         .child(div().mt(px(28.)).flex().items_center().gap(px(8.)).child(kit::section_title("Documents")).when(!state.context_files.is_empty(), |d| d.child(kit::count(state.context_files.len()))))
         .child(
             kit::help("PDF, DOCX, PowerPoint (.pptx), text, Markdown, CSV, JSON, and source code, up to 20 MB per file and 120,000 characters across all context. Readable text is saved locally at import. Remove and re-add a document to update it. PowerPoint imports slide text in presentation order; images and speaker notes are excluded. Scanned PDFs require OCR.")
@@ -91,6 +91,6 @@ fn card(file: &ContextFile, remove: kit::Click) -> Div {
                 ),
         )
         .child(
-            div().flex_none().child(kit::icon_button(SharedString::from(format!("remove-{}", file.id)), icons::DELETE, "Remove").line("The original file stays.").danger().on_click(remove)),
+            div().flex_none().child(kit::icon_button(SharedString::from(format!("remove-{}", file.id)), icons::DELETE, "Remove").line("The original file stays.").on_click(remove)),
         )
 }

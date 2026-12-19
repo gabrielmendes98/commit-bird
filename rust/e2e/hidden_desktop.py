@@ -423,6 +423,20 @@ def main():
             s = wait(lambda s: s["chat"]["following"], 4)
             check("Jump to the newest goes to the end and follows again", s["chat"]["following"], s["chat"])
 
+            # The mode is chosen in the composer, at the foot of the window.
+            x, y, width, height = wait(lambda s: "modeSelect" in s["probes"])["probes"]["modeSelect"]
+            click(w, x + width / 2, y + height / 2)
+            s = wait(lambda s: "selectOption1" in s["probes"], 4)
+            rows = [place for name, place in s["probes"].items() if name.startswith("selectOption")]
+            check("the list of modes opens above the composer", len(rows) > 2 and all(top >= 0 and top + high <= y for _, top, _, high in rows), (y, rows))
+            ox, oy, owidth, ohigh = s["probes"]["selectOption1"]
+            mode = s["selectedMode"]
+            click(w, ox + owidth / 2, oy + ohigh / 2)
+            s = wait(lambda s: s["selectedMode"] != mode, 4)
+            check("a click chooses the mode", s["selectedMode"] != mode, s["selectedMode"])
+            cmd(f"mode {mode}")
+            wait(lambda s: s["selectedMode"] == mode, 4)
+
         # ---- a screenshot question with an unreadable context document. Screen capture does
         # not work on a hidden desktop, so the picture comes from a file.
         if not baseline:

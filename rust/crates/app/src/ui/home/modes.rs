@@ -20,7 +20,13 @@ pub fn modes(view: &WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceV
     let mut nav: Vec<AnyElement> = Vec::new();
     let mut group = None;
     for mode in &state.modes {
-        let name = mode.group.clone().unwrap_or_else(|| if mode.built_in { "Built in".into() } else { "Your modes".into() });
+        let name = match &mode.group {
+            Some(name) => name.clone(),
+            None if !mode.built_in => "Your modes".into(),
+            // The one for everything comes first, the others after the named group.
+            None if group.is_none() || group.as_deref() == Some("Built in") => "Built in".into(),
+            None => "More modes".into(),
+        };
         if group.as_ref() != Some(&name) {
             nav.push(kit::category(name.clone()).when(group.is_some(), |d| d.mt(px(12.))).into_any_element());
             group = Some(name);

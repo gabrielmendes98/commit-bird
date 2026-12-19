@@ -221,6 +221,22 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.transcript = TRANSCRIPT.into();
             ShotWindow::Workspace
         }
+        // A longer talk, as it is after some minutes.
+        "P03" => {
+            s = shot("S07").0;
+            s.transcript = format!("{TRANSCRIPT}\n\nMarco, what do we tell support? I would send a short timeline today, and the long one after the review. The customers who were charged twice have their money back since Wednesday, all but two, and I call those two this afternoon. I also want one page that says what support can answer and what it has to hand over, because last time three people gave three answers. It does not have to be pretty, it has to be there before the weekend.\n\nFine. Then the release stays paused until the retries pass in staging, and we look at it again on Thursday at ten.");
+            ShotWindow::Workspace
+        }
+        // Meeting focus with a conversation and a setup that does not work: the least room there is.
+        "P24" => {
+            s = shot("S02").0;
+            s.session_started_at = None;
+            s.listening = false;
+            s.workbench = workbench();
+            s.workbench.focus = true;
+            s.configuration_error = "Add an API key for the agent in Settings before you ask a question.".into();
+            ShotWindow::Workspace
+        }
         "S08" => {
             s.page = Page::History;
             s.meetings = meetings();
