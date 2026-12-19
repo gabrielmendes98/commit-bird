@@ -307,7 +307,14 @@ fn header(view: &WorkspaceView, ticket: &Ticket, dirty: bool, cx: &mut Context<W
     };
     Header::new(icons::BOARD, format!("Ticket #{}", ticket.number), shared::where_text(ticket))
         .back(kit::icon_button("ticket-back", icons::BACK, "Back to the Board").probe("ticketBack").on_click(back))
-        .tool(kit::icon_button("ticket-edit", icons::EDIT, if editing { "Show as text" } else { "Edit" }).on(editing).probe("ticketEdit").on_click(toggle))
+        .tool(
+            kit::icon_button("ticket-edit", icons::EDIT, if editing { "Show as text" } else { "Edit" })
+                .on(editing)
+                // As text the page shows what is stored, so what was typed would seem lost.
+                .blocked((editing && dirty).then_some("Save or reset your changes first."))
+                .probe("ticketEdit")
+                .on_click(toggle),
+        )
 }
 
 /// What has to be known before anything else, above the text.

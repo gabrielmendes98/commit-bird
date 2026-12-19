@@ -368,6 +368,8 @@ def main():
         type_text("X")
         s = wait(lambda s: "ticketSave" in s.get("probes", {}), 4)
         check("a change of the title offers Save changes", "ticketSave" in s.get("probes", {}), s.get("probes"))
+        click(*middle("ticketEdit"))
+        check("... and until then the fields stay, so nothing typed seems lost", "ticketDescription" in probes() and "ticketSave" in probes(), probes())
         click(*middle("ticketSave"))
         s = wait(lambda s: "X" in titles(s)[0], 4)
         check("typing in the title and Save changes stores it", "X" in titles(s)[0] and len(titles(s)[0]) == len("Renew the Apple Pay certificate") + 1, titles(s))
@@ -404,6 +406,31 @@ def main():
         resize(1280, 800)
         s = wait(lambda s: len(s["boardLayout"]["columns"]) == 4 and len({c[1] for c in s["boardLayout"]["columns"]}) == 1, 4)
         check("with room again the four columns are side by side", len({c[1] for c in s["boardLayout"]["columns"]}) == 1 and s["boardLayout"]["overflow"] == 0, s["boardLayout"])
+
+        # ---- a card with the keyboard: Tab to it and into its bar, Enter
+        def tab_to(name, most):
+            """Tab until the ring is on the element. The number of presses, or None."""
+            for n in range(1, most + 1):
+                key(0x09)
+                if ring_on(wait(lambda s: "focusRing" in s["probes"], 2), name):
+                    return n
+        click(*middle("nav-board"))
+        there = tab_to("card3", 20)
+        check("Tab comes to the first card and shows it", there is not None, probes().get("focusRing"))
+        inside = tab_to("cardMore3", 4)
+        check("... and goes on into the bar of that card", inside is not None, (probes().get("focusRing"), probes().get("cardMore3")))
+        key(0x0D)
+        s = wait(lambda s: "moveToTodo" in s["probes"], 4)
+        check("Enter opens the menu there, not the ticket", "moveToTodo" in s["probes"] and not s["boardLayout"]["openTicket"], (sorted(s["probes"]), s["boardLayout"]))
+        key(0x1B)
+        wait(lambda s: "moveToTodo" not in s["probes"], 4)
+        click(*middle("nav-board"))
+        tab_to("card3", 20)
+        key(0x0D)
+        s = wait(lambda s: s["boardLayout"]["openTicket"], 4)
+        check("Enter on a card opens its ticket", s["boardLayout"]["openTicketNumber"] == 3, s["boardLayout"])
+        click(*middle("ticketBack"))
+        wait(lambda s: not s["boardLayout"]["openTicket"], 4)
 
         # ---- Projects with the mouse: the dialogs, and a card with its menu
         click(*middle("nav-projects"))

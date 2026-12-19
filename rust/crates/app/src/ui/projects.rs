@@ -477,8 +477,8 @@ fn name_dialog(view: &WorkspaceView, window: &mut Window, cx: &mut Context<Works
 fn found_dialog(view: &WorkspaceView, state: &AppState, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     let w = &state.workbench;
     let project = shown(&view.projects.open, w).map(|p| p.id.clone());
-    // Without a folder to search the choice of one comes first.
-    let open = view.projects.finding && !w.repo_folders.is_empty() && project.is_some();
+    // Without a folder to search the choice of one comes first, and it can be cancelled.
+    let open = view.projects.finding && (w.finding || w.found.is_some()) && project.is_some();
     let entity = cx.entity();
     kit::dialog_when(open, "found-repositories", window, cx, move |_, cx| {
         let view = entity.read(cx);
