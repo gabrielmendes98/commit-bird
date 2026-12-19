@@ -5,14 +5,16 @@ use copilot_core::workbench::Ticket;
 
 use crate::workbench::one_line;
 
-/// "just now", "5 min ago" for the toolbar.
+/// "just now", "5 min ago", "3 days ago".
 pub fn ago(now: u64, then: u64) -> String {
     let seconds = now.saturating_sub(then) / 1000;
     match seconds {
         0..=9 => "just now".into(),
         10..=59 => format!("{seconds} s ago"),
         60..=3599 => format!("{} min ago", seconds / 60),
-        _ => format!("{} h ago", seconds / 3600),
+        3600..=86_399 => format!("{} h ago", seconds / 3600),
+        86_400..=172_799 => "1 day ago".into(),
+        _ => format!("{} days ago", seconds / 86_400),
     }
 }
 

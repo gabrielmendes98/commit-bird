@@ -41,23 +41,17 @@ pub struct Frame {
     pub body: AnyElement,
     /// The column at the right. Without one, or in a narrow window, the page has the room.
     pub people: Option<AnyElement>,
-    /// It is there in a narrow window too, because the person opened it.
-    pub people_anywhere: bool,
     /// What stays at the bottom: a composer or an action bar, usually in `kit::composer()`.
     pub foot: Option<AnyElement>,
 }
 
 impl Frame {
     pub fn new(header: Header, body: impl IntoElement) -> Self {
-        Self { header, body: body.into_any_element(), people: None, people_anywhere: false, foot: None }
+        Self { header, body: body.into_any_element(), people: None, foot: None }
     }
     #[allow(dead_code)] // No page has one yet.
     pub fn people(mut self, column: Option<impl IntoElement>) -> Self {
         self.people = column.map(IntoElement::into_any_element);
-        self
-    }
-    pub fn people_in_any_window(mut self) -> Self {
-        self.people_anywhere = true;
         self
     }
     pub fn foot(mut self, foot: Option<impl IntoElement>) -> Self {
@@ -109,7 +103,8 @@ pub(super) fn act(view: &WorkspaceView, action: Action) -> impl Fn(&ClickEvent, 
 pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Window, cx: &mut Context<WorkspaceView>) -> Div {
     crate::ui::probe::rendered(crate::ui::probe::Part::Shell);
     let place = place_of(view, state);
-    let wide = window.viewport_size().width >= t::PEOPLE_FROM;
+    // The Board says itself when its people are there: their button works at any size.
+    let wide = window.viewport_size().width >= t::PEOPLE_FROM || state.page == Page::Board;
     div()
         .size_full()
         .relative()
@@ -185,7 +180,7 @@ fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool) -> Div
                         )
                         .when_some(frame.foot, |d, foot| d.child(div().flex_none().px(t::FLOAT).pb(t::FLOAT).child(foot))),
                 )
-                .when_some(frame.people.filter(|_| wide || frame.people_anywhere), |d, people| d.child(div().flex_none().w(t::PEOPLE + px(1.)).h_full().border_l_1().border_color(t::divider()).bg(t::page()).child(people))),
+                .when_some(frame.people.filter(|_| wide), |d, people| d.child(div().flex_none().w(t::PEOPLE + px(1.)).h_full().border_l_1().border_color(t::divider()).bg(t::page()).child(people))),
         )
 }
 

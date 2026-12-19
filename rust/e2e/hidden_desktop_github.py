@@ -367,7 +367,7 @@ def main():
         rows = gh(s)["repositories"]["rows"]
         check("public or private and the role are text, limits are said", [(r["name"], r["visibility"], r["role"], r["limit"]) for r in rows] == [
             ("acme/api", "Private", "Admin", None), ("acme/handbook", "Private", "Triage", "You can move tickets, not push."),
-            ("acme/oss-site", "Public", "Read", "You can read this repository. Changes will need a fork."), ("acme/web", "Private", "Write", None)], rows)
+            ("acme/oss-site", "Public", "Read", "Read only: changes need a fork."), ("acme/web", "Private", "Write", None)], rows)
         check("... read as alice, once", api_paths("workbench", since) == [("orgs/acme/repos", "alice")] and not gh(s)["repositories"]["more"], api_paths("workbench", since))
         step_check("a folder to search is saved", f"add-folder {code}", lambda s: s["repoFolders"] == [code])
         step_check("selected repositories are added with owner/name", "add-github acme/api,acme/oss-site,acme/handbook", lambda s: [r["github"] for r in s["projects"][0]["repositories"]] == ["acme/api", "acme/handbook", "acme/oss-site"], detail=lambda s: (s["projects"], s["notice"]))

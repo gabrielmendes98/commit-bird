@@ -16,8 +16,9 @@ use crate::ui::fields;
 use crate::ui::github::{act, blocked, inline_error};
 use crate::ui::kit::{self, Tone, icons};
 use crate::ui::projects::add_label;
+use crate::ui::shared::ago;
 use crate::ui::workspace::WorkspaceView;
-use crate::workbench::{WorkbenchAction, WorkbenchState, one_line};
+use crate::workbench::{WorkbenchAction, WorkbenchState, now_ms, one_line};
 
 pub struct RepositoriesView {
     search: Entity<InputState>,
@@ -60,16 +61,27 @@ pub fn access_text(repository: &Repository) -> Option<String> {
     Some(format!("{}, {}", github::role_text(role_of(repository)?), github::visibility_text(access.public)))
 }
 
-/// What to know before work is planned there: a fork is needed, or everyone can see it.
-pub fn access_limits(repository: &Repository) -> Vec<&'static str> {
+/// The same as a tag. A public repository says in the tooltip what that means for the work.
+pub fn access_tag(repository: &Repository) -> Option<AnyElement> {
+    let tag = kit::tag(access_text(repository)?, Tone::Plain);
     let public = repository.access.as_ref().is_some_and(|access| access.public == Some(true));
-    role_of(repository).and_then(github::limit_text).into_iter().chain(public.then_some(github::PUBLIC_TEXT)).collect()
+    Some(if public { public_tip(tag, &repository.id) } else { tag.into_any_element() })
 }
 
-/// When the access was read from GitHub: the oldest of the repositories.
-pub fn read_at(project: &Project) -> Option<String> {
+fn public_tip(tag: Div, key: &str) -> AnyElement {
+    let id = ElementId::from(SharedString::from(format!("public-{key}")));
+    kit::with_tip(tag.id(id.clone()), id, github::PUBLIC_TEXT).into_any_element()
+}
+
+/// What the account may not do there, when work is planned: a fork is needed, or no access.
+pub fn access_limit(repository: &Repository) -> Option<&'static str> {
+    role_of(repository).and_then(github::limit_text)
+}
+
+/// "Read 2 min ago": when the access was read from GitHub, the oldest of the repositories.
+pub fn read_line(project: &Project) -> Option<String> {
     let oldest = project.repositories.iter().filter_map(|r| r.access.as_ref()).map(|access| access.checked_at).min()?;
-    chrono::DateTime::from_timestamp_millis(oldest as i64).map(|d| d.with_timezone(&chrono::Local).format("%b %-d, %H:%M").to_string())
+    Some(format!("Read {}", ago(now_ms(), oldest)))
 }
 
 // ---------- in the card of a project ----------
@@ -109,9 +121,43 @@ pub fn errors(state: &AppState) -> Vec<Div> {
 
 // ---------- "Add from GitHub" ----------
 
-/// Rows with a tick, which scroll when there are many.
+/// Every row of a list to tick is as high as the others, with one line or two, so that the names
+/// stand in even steps.
+const TICK_ROW: Pixels = px(44.);
+
+/// One row: the tick with its words, a line of warning below them, and grey tags at the right.
+/// Long words end in dots.
+pub fn tick_row(tick: kit::Checkbox, warning: Option<&'static str>, tags: Vec<AnyElement>) -> Div {
+    div()
+        .flex_none()
+        .h(TICK_ROW)
+        .pt(px(3.))
+        .flex()
+        .items_start()
+        .gap(px(12.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(tick)
+                // In line with the words.
+                .children(warning.map(|text| kit::small(text).pl(px(28.)).text_color(t::yellow()))),
+        )
+        .child(div().flex_none().flex().gap(px(4.)).children(tags))
+}
+
+/// Rows with a tick, which scroll when there are more than seven.
 pub fn tick_list(id: &'static str, handle: &ScrollHandle, rows: Vec<Div>) -> Div {
-    div().relative().child(div().id(id).max_h(px(320.)).overflow_y_scroll().track_scroll(handle).flex().flex_col().gap(px(16.)).pr(px(16.)).children(rows)).child(kit::scrollbar(id.into(), handle))
+    let bar = if rows.len() > 7 { px(16.) } else { px(0.) };
+    // The ring of the keyboard is wider than a tick.
+    div().relative().child(div().id(id).max_h(TICK_ROW * 7.).overflow_y_scroll().track_scroll(handle).flex().flex_col().pl(px(4.)).ml(px(-4.)).pr(bar).children(rows)).child(kit::scrollbar(id.into(), handle))
+}
+
+/// For a repository that the project has already.
+pub fn added_tag(added: bool) -> Option<AnyElement> {
+    added.then(|| kit::tag("In this project", Tone::Plain).into_any_element())
 }
 
 /// The dialog stands for the list that was read.
@@ -154,25 +200,19 @@ fn list_body(view: &WorkspaceView, state: &AppState, panel: &github::RepoPanel, 
             let key = row.full_name.to_lowercase();
             let added = project.repositories.iter().any(|r| r.github.as_deref().is_some_and(|g| g.eq_ignore_ascii_case(&row.full_name)));
             let on = added || this.picked.contains(&key);
-            let mut about = format!("{}, {}", github::role_text(row.role), github::visibility_text(row.public));
-            if let Some(limit) = github::limit_text(row.role) {
-                about = format!("{about}. {limit}");
-            }
-            if added {
-                about = format!("In this project. {about}");
-            }
+            let seen = kit::tag(github::visibility_text(row.public), Tone::Plain);
+            let seen = if row.public == Some(true) { public_tip(seen, &row.full_name) } else { seen.into_any_element() };
+            let tags = added_tag(added).into_iter().chain([kit::tag(github::role_text(row.role), Tone::Plain).into_any_element(), seen]).collect();
             let e = entity.clone();
-            div()
-                .flex_none()
-                .child(kit::checkbox(SharedString::from(format!("gh-repo-{}", row.full_name)), on, one_line(&row.full_name)).help(about).disabled(added).on_change(move |_, _, cx| {
-                    e.update(cx, |v, cx| {
-                        if !v.github.repositories.picked.remove(&key) {
-                            v.github.repositories.picked.insert(key.clone());
-                        }
-                        cx.notify();
-                    })
-                }))
-                .when(row.public == Some(true), |d| d.child(kit::small(github::PUBLIC_TEXT).pl(px(28.)).text_color(t::yellow())))
+            let tick = kit::checkbox(SharedString::from(format!("gh-repo-{}", row.full_name)), on, one_line(&row.full_name)).disabled(added).on_change(move |_, _, cx| {
+                e.update(cx, |v, cx| {
+                    if !v.github.repositories.picked.remove(&key) {
+                        v.github.repositories.picked.insert(key.clone());
+                    }
+                    cx.notify();
+                })
+            });
+            tick_row(tick, github::limit_text(row.role), tags)
         })
         .collect();
     let nothing = if panel.loading {

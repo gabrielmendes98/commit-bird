@@ -318,7 +318,7 @@ pub fn board(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx
     let height = (window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(41.) - foot).floor();
     let body = div().min_h(height).flex().flex_col().children(messages(view, state));
     if w.tickets.is_empty() {
-        return Frame::new(header, body.child(empty_board(view, state))).people(column_of_people).people_in_any_window();
+        return Frame::new(header, body.child(empty_board(view, state))).people(column_of_people);
     }
     let room = columns_room(people, window);
     let mut columns = Vec::new();
@@ -343,7 +343,7 @@ pub fn board(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx
     // A row that is longer than the page ends at its edge, and has its bar in the padding below.
     let sideways = (!row_fits(room)).then(|| div().absolute().top_0().left_0().right_0().bottom(px(-14.)).child(kit::scrollbar_sideways("board-columns".into(), scroll)));
     let row = div().absolute().top_0().bottom_0().left(-t::PAGE_PAD).right(-t::PAGE_PAD).child(row).children(sideways);
-    Frame::new(header, body.child(div().flex_1().min_h(COLUMNS_MIN).relative().child(row))).people(column_of_people).people_in_any_window().foot(selection)
+    Frame::new(header, body.child(div().flex_1().min_h(COLUMNS_MIN).relative().child(row))).people(column_of_people).foot(selection)
 }
 
 /// Icon, title, where the tickets are, and the tools.
@@ -469,7 +469,7 @@ fn empty_board(view: &WorkspaceView, state: &AppState) -> Div {
         )
     };
     let open = kit::button("board-open-history", "Open Saved meetings").primary().on_click(go(Page::History));
-    kit::empty_page(icons::BOARD, "No tickets yet", text, vec![second, open])
+    kit::empty_page(icons::BOARD, "No tickets yet", text, vec![open, second])
 }
 
 /// The bar at the foot while drafts are selected: what Publish would take.

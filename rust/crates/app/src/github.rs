@@ -231,7 +231,7 @@ pub fn role_text(role: RepositoryRole) -> &'static str {
 pub fn limit_text(role: RepositoryRole) -> Option<&'static str> {
     match role {
         RepositoryRole::None => Some("Your account cannot see this repository."),
-        RepositoryRole::Read => Some("You can read this repository. Changes will need a fork."),
+        RepositoryRole::Read => Some("Read only: changes need a fork."),
         RepositoryRole::Triage => Some("You can move tickets, not push."),
         _ => None,
     }
@@ -517,7 +517,7 @@ mod tests {
 
     #[test]
     fn limits_are_said_in_words() {
-        assert_eq!(limit_text(RepositoryRole::Read), Some("You can read this repository. Changes will need a fork."));
+        assert_eq!(limit_text(RepositoryRole::Read), Some("Read only: changes need a fork."));
         assert_eq!(limit_text(RepositoryRole::Triage), Some("You can move tickets, not push."));
         assert_eq!(limit_text(RepositoryRole::None), Some("Your account cannot see this repository."));
         assert_eq!(limit_text(RepositoryRole::Write), None);

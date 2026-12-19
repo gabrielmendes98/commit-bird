@@ -425,7 +425,7 @@ fn organization() -> crate::workbench::WorkbenchState {
             p.workspace = acme.id.clone();
             for r in &mut p.repositories {
                 r.github = r.github.as_ref().map(|g| g.replace("example/", "acme-tools/"));
-                r.access = roles.iter().find(|(name, ..)| *name == r.id).map(|(_, role, public)| RepositoryAccess { role: role.to_string(), public: Some(*public), checked_at: 1_764_230_400_000 });
+                r.access = roles.iter().find(|(name, ..)| *name == r.id).map(|(_, role, public)| RepositoryAccess { role: role.to_string(), public: Some(*public), checked_at: crate::workbench::now_ms() - 130_000 });
             }
             p.board_repository = p.board_repository.map(|b| b.replace("example/", "acme-tools/"));
             p

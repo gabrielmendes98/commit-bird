@@ -281,7 +281,7 @@ pub(super) fn page(view: &WorkspaceView, ticket: &Ticket, state: &AppState, wind
     } else {
         (body.child(details), None)
     };
-    Frame::new(header(view, ticket, dirty, cx), body).people(column).foot(Some(foot(view, ticket, state, dirty, cx)))
+    Frame::new(header(view, ticket, dirty, cx), body).people(column).foot(Some(div().relative().child(kit::fade_above()).child(foot(view, ticket, state, dirty, cx))))
 }
 
 fn header(view: &WorkspaceView, ticket: &Ticket, dirty: bool, cx: &mut Context<WorkspaceView>) -> Header {

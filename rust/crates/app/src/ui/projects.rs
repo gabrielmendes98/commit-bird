@@ -364,10 +364,10 @@ fn repository_row(project: &Project, r: &Repository, ready: Option<bool>, store:
                         .items_center()
                         .gap(px(8.))
                         .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&r.name)))
-                        .children(repositories::access_text(r).map(|text| kit::tag(text, Tone::Plain).flex_none())),
+                        .children(repositories::access_tag(r)),
                 )
                 .child(kit::small(repository_about(r)).cut())
-                .children(repositories::access_limits(r).into_iter().map(|text| kit::small(text).text_color(t::yellow()))),
+                .children(repositories::access_limit(r).map(|text| kit::small(text).text_color(t::yellow()))),
         )
         .child(
             div().flex_none().flex().items_center().gap(px(8.)).children(choose).child(ready_badge(ready)).child(
@@ -416,7 +416,7 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
                         .items_center()
                         .gap(px(8.))
                         .child(kit::section_title("Repositories"))
-                        .child(kit::small(repositories::read_at(project).map(|at| format!("Access read {at}")).unwrap_or_default()).flex_1().min_w_0().cut())
+                        .child(kit::small(repositories::read_line(project).unwrap_or_default()).flex_1().min_w_0().cut())
                         .children(repositories::refresh_button(state, project, store)),
                 )
                 .when(project.repositories.is_empty(), |d| d.child(kit::help("No repositories yet. Add the ones that belong to this project.").py(px(8.))))
@@ -552,17 +552,15 @@ fn found_list(view: &WorkspaceView, project: &Project, found: &[FoundRepository]
         if let Some(github) = &f.github {
             about = format!("{github}, {about}");
         }
-        if added {
-            about = format!("In this project. {about}");
-        }
-        div().flex_none().child(kit::checkbox(SharedString::from(format!("found-{}", f.path.display())), on, one_line(&f.name)).help(about).disabled(added).on_change(move |_, _, cx| {
+        let tick = kit::checkbox(SharedString::from(format!("found-{}", f.path.display())), on, one_line(&f.name)).help(about).disabled(added).on_change(move |_, _, cx| {
             e.update(cx, |v, cx| {
                 if !v.projects.picked.remove(&path) {
                     v.projects.picked.insert(path.clone());
                 }
                 cx.notify();
             })
-        }))
+        });
+        repositories::tick_row(tick, None, repositories::added_tag(added).into_iter().collect())
     });
     repositories::tick_list("found-list", &view.projects.found_scroll, rows.collect())
 }
