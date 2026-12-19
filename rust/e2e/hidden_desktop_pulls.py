@@ -525,6 +525,18 @@ def main():
         check("no meeting text, folder or token is in anything that was sent, logged or shown", leaks() == [], leaks())
         do("pull-close-create", lambda s: not s["pulls"]["create"])
 
+        # ---- the button of the Code page: everything is in a pull request, so it leads there
+        def code_page(ahead):
+            """The Code page of ticket 1, after a read that finds so many commits in api and in web."""
+            do("code-choose 1", lambda s: s["page"] == "Code")
+            return do("code-refresh 1", lambda s: [t["ahead"] for t in s["code"]["work"]["1"]["trees"]] == ahead and not s["code"]["work"]["1"]["loading"])
+
+        n = len(gh_log())
+        code_page([1, 1])
+        s = press("codeCreatePull", lambda s: s["page"] == "Pulls")
+        ok_if("with every pull request there, the button of the Code page leads to them", lambda s: s["page"] == "Pulls" and not s["pulls"]["create"], s)
+        check("... and writes nothing", writes(n) == [], writes(n))
+
         # ================= the list, the filter, one pull request
         do("page pulls")
         s = do("pulls-refresh", lambda s: len(s["pulls"]["list"]) == 2 and all(r["checks"] for r in s["pulls"]["list"]))
@@ -600,6 +612,11 @@ def main():
 
         # ---- a new commit on GitHub makes it out of date
         commit(1, "api", "more.txt", "more\n", "More")
+        code_page([2, 1])
+        s = press("codeCreatePull", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        ok_if("after a new commit the button of the Code page offers to push it, and nothing else", lambda s: steps(s) == {"api": "ready", "web": "done"}, s)
+        do("pull-close-create", lambda s: not s["pulls"]["create"])
+        do("page pulls")
         git(tree(1, "api"), "push", "--quiet", "--no-verify", "origin", branch(1))
         s = do("pulls-refresh", lambda s: s["pulls"]["reviews"][0]["stale"])
         ok_if("a review gets out of date when the branch moves", lambda s: all(r["stale"] for r in s["pulls"]["reviews"]), s)

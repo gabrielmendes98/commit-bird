@@ -252,6 +252,8 @@ pub struct TreeRead {
     pub repository: String,
     pub name: String,
     pub branch: String,
+    /// The last commit in the folder. Empty when it could not be read.
+    pub head: String,
     /// Commits on the branch.
     pub ahead: usize,
     /// The files these commits change, at most 500.
@@ -693,6 +695,7 @@ impl ReadJob {
                 Err(error) => row.error = Some(error),
                 Ok(work) => {
                     row.ahead = work.commits.len();
+                    row.head = work.head;
                     if let Some(branch) = work.status.branch.filter(|b| *b != tree.branch) {
                         row.error = Some(format!("The branch {} is checked out in the folder, not {}.", one_line(&branch), tree.branch));
                     }

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use copilot_core::workbench::pulls::{PullRef, PullState};
 use copilot_core::workbench::sessions::CodeSession;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -76,12 +77,19 @@ pub(super) fn column(view: &WorkspaceView, state: &AppState, session: &CodeSessi
     let words = div().flex_1().min_w_0().flex().items_baseline().gap(px(8.)).child(kit::section_title("Changes")).child(kit::small(read));
     let head = div().flex_none().px(px(16.)).pt(px(12.)).pb(px(8.)).flex().items_center().child(words).child(to_the_edge(refresh));
     let goes_in = goes_in(work);
-    let create = kit::button("code-pull", "Create pull request")
-        .primary()
-        .full()
-        .blocked(goes_in.as_ref().err().copied())
-        .probe("codeCreatePull")
-        .on_click(view.act(pull(PullAction::OpenCreate(session.ticket_id.clone()))));
+    let create = || pull(PullAction::OpenCreate(session.ticket_id.clone()));
+    let (says, label, why_not, press) = match next(session, work) {
+        Next::Create => (in_words(goes_in.clone()), "Create pull request", goes_in.err(), create()),
+        Next::Push => (in_words(Ok(("New commits".into(), "are not in the pull request.".into()))), "Push the new commits", None, create()),
+        Next::Open(pulls) => {
+            let (label, to) = match pulls.as_slice() {
+                [one] => ("Open pull request", pull(PullAction::Open { repository: one.repository.clone(), number: one.number })),
+                _ => ("Open pull requests", Action::OpenPage(Page::Pulls)),
+            };
+            (in_words(Ok((state_of(&pulls), String::new()))), label, None, to)
+        }
+    };
+    let button = kit::button("code-pull", label).primary().full().blocked(why_not).probe("codeCreatePull").on_click(view.act(press));
     let trees = work.trees.iter().enumerate().map(|(n, tree)| repository(view, session, n, tree, cx)).collect::<Vec<_>>();
     let list = div().px(px(16.)).pb(px(16.)).flex().flex_col().gap(px(16.)).children(work.error.clone().map(|e| kit::banner(Tone::Bad, e))).children(trees);
     div()
@@ -106,9 +114,53 @@ pub(super) fn column(view: &WorkspaceView, state: &AppState, session: &CodeSessi
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(div().relative().flex().flex_col().child(probe("codeGoesIn")).child(in_words(goes_in)).children(stays_out(work).map(|text| kit::quiet_state(Some(icons::WARNING), text, Tone::Warn).text_color(Tone::Warn.ink()))))
-                .child(create),
+                .child(div().relative().flex().flex_col().child(probe("codeGoesIn")).child(says).children(stays_out(work).map(|text| kit::quiet_state(Some(icons::WARNING), text, Tone::Warn).text_color(Tone::Warn.ink()))))
+                .child(button),
         )
+}
+
+/// What the button under the list does.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    /// A repository with commits has no pull request, or only a closed one.
+    Create,
+    /// Every repository has its pull request, but not with the last commits.
+    Push,
+    /// Nothing is left to send.
+    Open(Vec<PullRef>),
+}
+
+fn next(session: &CodeSession, work: &WorkRead) -> Next {
+    let (mut pulls, mut new) = (Vec::new(), false);
+    for tree in work.trees.iter().filter(|t| !t.no_change) {
+        let known = session.worktrees.iter().find(|w| w.repository_id == tree.repository).and_then(|w| w.pull.as_ref());
+        match known.filter(|pull| pull.state != PullState::Closed) {
+            Some(pull) => {
+                // A merged one takes no more commits.
+                new |= pull.state == PullState::Open && tree.ahead > 0 && !tree.head.is_empty() && tree.head != pull.head_sha;
+                pulls.push(pull.clone());
+            }
+            None if tree.ahead > 0 => return Next::Create,
+            None => {}
+        }
+    }
+    match (pulls.is_empty(), new) {
+        (true, _) => Next::Create,
+        (false, true) => Next::Push,
+        (false, false) => Next::Open(pulls),
+    }
+}
+
+/// "Pull request #7 is open.", or how many there are.
+fn state_of(pulls: &[PullRef]) -> String {
+    let merged = pulls.iter().filter(|pull| pull.state == PullState::Merged).count();
+    match (pulls, merged) {
+        ([one], 0) => format!("Pull request #{} is open.", one.number),
+        ([one], _) => format!("Pull request #{} is merged.", one.number),
+        (many, 0) => format!("{} pull requests are open.", many.len()),
+        (many, n) if n == many.len() => format!("{n} pull requests are merged."),
+        (many, n) => format!("{n} of {} pull requests merged.", many.len()),
+    }
 }
 
 /// What a pull request of this session takes along, as the name that may be cut and the rest. Or
@@ -316,6 +368,40 @@ mod tests {
         assert_eq!(both(&work(vec![tree("api", 0, 0, true)])), (Err("No repository needs a change."), None));
         assert_eq!(both(&work(vec![])), (Err("The work is being read."), None));
         assert_eq!(both(&WorkRead { error: Some("gone".into()), ..WorkRead::default() }), (Err("The work could not be read."), None));
+    }
+
+    #[test]
+    fn the_button_follows_the_pull_requests_that_are_there() {
+        use copilot_core::workbench::pulls::PullState::{Closed, Merged, Open};
+        let sha = |c: char| c.to_string().repeat(40);
+        let pull = |name: &str, number, state| PullRef::new(&format!("acme/{name}"), number, true, state, &sha('a'), 1).unwrap();
+        // The session of two repositories with these pull requests, and the work read in them.
+        let next = |api: Option<PullRef>, web: Option<PullRef>, work: [(usize, char, bool); 2]| {
+            let tree = |name: &str, pull: Option<PullRef>| serde_json::json!({"repositoryId": name, "name": name, "original": "o", "path": "p", "branch": "b", "baseBranch": "main", "baseCommit": sha('0'), "pull": pull});
+            let session = serde_json::json!({"id": "s", "ticketId": "t", "ticketNumber": 1, "workspace": "personal", "folder": "f", "worktrees": [tree("api", api), tree("web", web)], "createdAt": 1, "updatedAt": 1});
+            let trees = ["api", "web"].into_iter().zip(work).map(|(name, (ahead, head, no_change))| TreeRead { repository: name.into(), ahead, head: sha(head), no_change, ..TreeRead::default() }).collect::<Vec<_>>();
+            super::next(&serde_json::from_value(session).unwrap(), &WorkRead { trees: trees.into(), ..WorkRead::default() })
+        };
+        let (api, web) = (|state| Some(pull("api", 4, state)), |state| Some(pull("web", 9, state)));
+        let (one, none, left_out) = ((1, 'a', false), (0, 'a', false), (1, 'a', true));
+        // Nothing yet, or one of two: the dialog makes what is missing.
+        assert_eq!(next(None, None, [one, one]), Next::Create);
+        assert_eq!(next(None, None, [none, none]), Next::Create);
+        assert_eq!(next(api(Open), None, [one, one]), Next::Create);
+        assert_eq!(next(api(Closed), None, [one, none]), Next::Create);
+        // Everything that has commits has its pull request: the button leads there.
+        assert_eq!(next(api(Open), web(Open), [one, one]), Next::Open(vec![pull("api", 4, Open), pull("web", 9, Open)]));
+        assert_eq!(next(api(Open), None, [one, none]), Next::Open(vec![pull("api", 4, Open)]));
+        assert_eq!(next(api(Open), None, [one, left_out]), Next::Open(vec![pull("api", 4, Open)]));
+        assert_eq!(next(api(Merged), None, [none, none]), Next::Open(vec![pull("api", 4, Merged)]));
+        // Commits after it go into an open one, and not into a merged one.
+        assert_eq!(next(api(Open), web(Open), [one, (2, 'b', false)]), Next::Push);
+        assert_eq!(next(api(Merged), None, [(2, 'b', false), none]), Next::Open(vec![pull("api", 4, Merged)]));
+        assert_eq!(next(api(Open), None, [(2, 'b', false), one]), Next::Create);
+
+        let says = |states: &[PullState]| state_of(&states.iter().zip(4..).map(|(state, n)| pull("api", n, *state)).collect::<Vec<_>>());
+        assert_eq!([says(&[Open]), says(&[Merged])], ["Pull request #4 is open.", "Pull request #4 is merged."]);
+        assert_eq!([says(&[Open, Open]), says(&[Merged, Merged]), says(&[Open, Merged])], ["2 pull requests are open.", "2 pull requests are merged.", "1 of 2 pull requests merged."]);
     }
 
     #[test]
