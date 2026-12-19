@@ -340,7 +340,7 @@ def main():
         click(*middle("modeInstructions"))
         type_text("zqx")
         s = wait(lambda s: "modeUse" not in s["probes"], 4)
-        check("a built-in mode with changes can only be saved as an own one", "modeSave" in s["probes"] and "modeUse" not in s["probes"] and "modeDelete" not in s["probes"], sorted(s["probes"]))
+        check("a built-in mode with changes can only be saved as an own one", "modeSave" in s["probes"] and "modeUse" not in s["probes"] and "modeMore" not in s["probes"], sorted(s["probes"]))
         click(*middle("modeCancel"))
         s = wait(lambda s: "modeSave" not in s["probes"], 4)
         check("Cancel closes the editor and keeps the mode", "modeName" not in s["probes"] and s["selectedMode"] == "general", (s["selectedMode"], sorted(s["probes"])))
