@@ -61,7 +61,7 @@ Measured on public screens of the current app (dark theme). All sizes are logica
 | Offline, off | #9d9ea5 |
 | Code | fill #5865f2 at 8%, border #373845 |
 
-Sizes: rows 32 high with a step of 33 and 8 px at the sides, radius 8. Rail button 44, radius 12, pill 3 wide and 40, 20 or 8 high. Buttons 32 (small) and 40, radius 8. Inputs 40, radius 8. Switch 48 x 24. Dialog 480 wide, 24 of padding, radius 12, two footer buttons of equal width. Settings content 660 wide. Message: picture 40 at 16 from the edge, text at 72, 16/22. People row 42, picture 32. Table row 61. Unsaved bar 54. Badge 16, round. Radii 4, 8, 12, 16. Spacing 4, 6, 8, 12, 16, 20, 24, 32, 40.
+Sizes: rows 32 high with a step of 33 and 8 px at the sides, radius 8. Rail button 44, radius 12, pill 3 wide and 40, 20 or 8 high. Buttons 32 (small) and 40, radius 8. Inputs 40, radius 8. Switch 48 x 24 with a plain round of 16; off, its track is a grey lighter than the surface. The edge of a switch, checkbox or radio that is off is #7f808a, 3:1 on every surface. Dialog 480 wide, 24 of padding, radius 12, two footer buttons of equal width. Settings content 660 wide. Message: picture 40 at 16 from the edge, text at 72, 16/22. People row 42, picture 32. Table row 61. Unsaved bar 54. Badge 16, round. Radii 4, 8, 12, 16. Spacing 4, 6, 8, 12, 16, 20, 24, 32, 40.
 
 Type: Segoe UI. 24/30 and 20/24 semibold for titles, 16/20 semibold for section titles and names, 16/22 for messages and rows, 14/18 for help text, navigation and buttons, 12/16 for time, tags and category headers. Code: Consolas 14/18.
 

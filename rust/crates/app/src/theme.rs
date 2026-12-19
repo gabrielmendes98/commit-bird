@@ -111,11 +111,13 @@ pub fn red_hover() -> Rgba { rgb(0xb3262f) }
 pub fn red_pressed() -> Rgba { rgb(0x971f28) }
 pub fn red_text() -> Rgba { rgb(0xf87e7a) }
 pub fn offline() -> Rgba { rgb(0x9d9ea5) }
-/// A switch that is off, and its edge.
-pub fn switch_off() -> Rgba { at(0x000000, 0.12) }
-pub fn switch_off_edge() -> Rgba { rgb(0x38383d) }
-/// The edge of a checkbox or radio that is off: it has no fill, so the edge carries it.
-pub fn check_edge() -> Rgba { at(0x97979f, 0.44) }
+/// The track of a switch that is off: a grey lighter than what it lies on.
+pub fn switch_off() -> Rgba { at(0x97979f, 0.24) }
+pub fn switch_off_hover() -> Rgba { at(0x97979f, 0.30) }
+pub fn switch_off_pressed() -> Rgba { at(0x97979f, 0.36) }
+/// The edge of a switch, checkbox or radio that is off.
+/// 3:1 on the page, the panel, a card, a bar, and a row of choices on a card.
+pub fn off_edge() -> Rgba { rgb(0x7f808a) }
 /// A mention, and a chip that is ours.
 pub fn mention() -> Rgba { at(0x5865f2, 0.24) }
 pub fn code() -> Rgba { at(0x5865f2, 0.08) }
@@ -285,10 +287,34 @@ pub fn with_alpha(color: Rgba, alpha: f32) -> Hsla {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A colour as it looks on another one.
+    fn over(top: Rgba, under: Rgba) -> Rgba {
+        let mix = |t: f32, u: f32| t * top.a + u * (1. - top.a);
+        Rgba { r: mix(top.r, under.r), g: mix(top.g, under.g), b: mix(top.b, under.b), a: 1. }
+    }
+
+    /// The contrast of WCAG: 4.5 for words, 3 for the edge of a control.
+    fn contrast(a: Rgba, b: Rgba) -> f32 {
+        let part = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        let light = |c: Rgba| 0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b) + 0.05;
+        let (a, b) = (light(a), light(b));
+        a.max(b) / a.min(b)
+    }
+
     #[test]
     fn a_name_always_has_the_same_colour() {
-        assert_eq!(super::picture("Acme-Tools"), super::picture("acme-tools"));
-        let colours: std::collections::HashSet<String> = ["alice", "bob", "acme-tools", "Personal", "carol"].iter().map(|n| format!("{:?}", super::picture(n))).collect();
+        assert_eq!(picture("Acme-Tools"), picture("acme-tools"));
+        let colours: std::collections::HashSet<String> = ["alice", "bob", "acme-tools", "Personal", "carol"].iter().map(|n| format!("{:?}", picture(n))).collect();
         assert!(colours.len() > 2, "{colours:?}");
+    }
+
+    #[test]
+    fn what_is_off_can_be_seen_on_every_surface() {
+        for surface in [page(), panel(), card(), toast(), over(hover(), card())] {
+            assert!(contrast(off_edge(), surface) >= 3., "{surface:?}");
+            assert!(contrast(over(switch_off(), surface), surface) >= 1.3, "{surface:?}");
+        }
     }
 }
