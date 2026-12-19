@@ -270,6 +270,32 @@ def main():
     def resize(w, h):
         user32.SetWindowPos(workspace(), None, 0, 0, w, h, 0x2 | 0x4 | 0x10)
 
+    def wheel(notches, x, y, shift=False):
+        """The wheel over a point, while Shift counts as held in the window or not."""
+        h = workspace()
+        at = wt.POINT(int(x), int(y))
+        user32.ClientToScreen(h, ctypes.byref(at))
+        me, tid = kernel32.GetCurrentThreadId(), user32.GetWindowThreadProcessId(h, None)
+        keys = (ctypes.c_ubyte * 256)()
+        if shift:
+            user32.AttachThreadInput(me, tid, True)
+            keys[0x10] = keys[0xA0] = 0x80
+            user32.SetKeyboardState(keys)
+        post(h, 0x0200, 0, lp(x, y), 0.1)
+        post(h, 0x020A, ctypes.c_uint32((notches * 120 & 0xFFFF) << 16).value, lp(at.x, at.y), 0.3)
+        if shift:
+            user32.SetKeyboardState((ctypes.c_ubyte * 256)())
+            user32.AttachThreadInput(me, tid, False)
+
+    def in_one_row(columns):
+        """Four columns of one size with the same top, each to the right of the one before."""
+        return len(columns) == 4 and len({tuple(c[1:]) for c in columns}) == 1 and all(a[0] + a[2] < b[0] for a, b in zip(columns, columns[1:]))
+
+    def in_page(s, name):
+        """Whether all of an element is in the visible part of the page."""
+        (x, y, w, h), (left, top, width, height) = s["probes"][name], s["probes"]["page"]
+        return left <= x and top <= y and x + w <= left + width and y + h <= top + height
+
     try:
         start()
         s = state()
@@ -397,15 +423,9 @@ def main():
         pick("cardMore2", "moveToTodo")
         s = wait(lambda s: 2 in s["columns"][0], 4)
         check("... and back", s["tickets"][1]["status"] == was and s["tickets"][1]["approved"], (was, s["tickets"][1]))
-        # Narrow: the columns keep their width and wrap, the finished work below the others.
-        resize(940, 620)
-        s = wait(lambda s: len(s["boardLayout"]["columns"]) == 4 and s["boardLayout"]["columns"][3][1] > s["boardLayout"]["columns"][0][1], 4)
-        columns = s["boardLayout"]["columns"]
-        check("in a narrow window the columns wrap instead of squashing", len(columns) == 4 and min(c[2] for c in columns) >= 190 and max(c[2] for c in columns[:3]) - min(c[2] for c in columns[:3]) < 1 and columns[3][1] >= max(c[1] + c[3] for c in columns[:3]), s["boardLayout"])
-        check("... and nothing is beside the page or scrolls sideways", s["boardLayout"]["overflow"] == 0 and max(c[0] + c[2] for c in columns) <= 940, s["boardLayout"])
         resize(1280, 800)
-        s = wait(lambda s: len(s["boardLayout"]["columns"]) == 4 and len({c[1] for c in s["boardLayout"]["columns"]}) == 1, 4)
-        check("with room again the four columns are side by side", len({c[1] for c in s["boardLayout"]["columns"]}) == 1 and s["boardLayout"]["overflow"] == 0, s["boardLayout"])
+        s = wait(lambda s: in_one_row(s["boardLayout"]["columns"]) and s["probes"]["page"][3] < 800, 4)
+        check("at 1280 the four columns are in one row and need no sideways scrolling", in_one_row(s["boardLayout"]["columns"]) and s["boardLayout"]["overflow"] == 0, s["boardLayout"])
 
         # ---- a card with the keyboard: Tab to it and into its bar, Enter
         def tab_to(name, most):
@@ -431,6 +451,53 @@ def main():
         check("Enter on a card opens its ticket", s["boardLayout"]["openTicketNumber"] == 3, s["boardLayout"])
         click(*middle("ticketBack"))
         wait(lambda s: not s["boardLayout"]["openTicket"], 4)
+
+        # ---- a narrow window: still one row, which scrolls sideways, and each column down by itself
+        resize(940, 620)
+        s = wait(lambda s: s["boardLayout"]["overflow"] > 0, 4)
+        board = s["boardLayout"]
+        check("at 940 the four columns stay in one row and keep their width", in_one_row(board["columns"]) and board["columns"][0][2] >= 208 and board["overflow"] > 0, board)
+        check("... and the last card of To do is below the end of the page", not in_page(s, "card1"), (s["probes"]["card1"], s["probes"]["page"]))
+        over_todo = (board["columns"][0][0] + 100, board["columns"][0][1] + 200)
+        wheel(-10, *over_todo)
+        s = wait(lambda s: s["boardLayout"]["cardsScrolled"][0] > 0 and in_page(s, "card1"), 4)
+        check("the wheel scrolls the cards of that column and nothing else", in_page(s, "card1") and s["boardLayout"]["cardsScrolled"][0] > 0 and s["boardLayout"]["cardsScrolled"][1:] == [0, 0, 0] and s["boardLayout"]["scrolled"] == 0, (s["boardLayout"], s["probes"]["card1"]))
+        wheel(10, *over_todo)
+        s = wait(lambda s: s["boardLayout"]["cardsScrolled"][0] == 0, 4)
+        there = tab_to("card1", 30)
+        s = wait(lambda s: in_page(s, "card1"), 4)
+        check("the keyboard brings a card further down into view", there is not None and in_page(s, "card1"), (there, s["boardLayout"], s["probes"]["card1"]))
+        wheel(10, *over_todo)
+        s = wait(lambda s: s["boardLayout"]["cardsScrolled"][0] == 0, 4)
+        check("... once: the wheel can leave it again", s["boardLayout"]["cardsScrolled"][0] == 0 and not in_page(s, "card1"), s["boardLayout"])
+        pick("cardMore2", "moveToDone")
+        s = wait(lambda s: s["columns"][3] == [2] and s["probes"]["card2"][0] > 900, 4)
+        check("a card in Done is beside the page at first", s["columns"][3] == [2] and not in_page(s, "card2"), (s["columns"], s["probes"]["card2"]))
+        wheel(-20, *over_todo, shift=True)
+        s = wait(lambda s: in_page(s, "card2"), 4)
+        check("Shift and the wheel bring Done into view, and no column moves down", in_page(s, "card2") and s["boardLayout"]["scrolled"] == s["boardLayout"]["overflow"] and s["boardLayout"]["cardsScrolled"] == [0, 0, 0, 0], (s["boardLayout"], s["probes"]["card2"]))
+        click(*middle("card2"))
+        s = wait(lambda s: s["boardLayout"]["openTicket"], 4)
+        check("... where a click opens the card", s["boardLayout"]["openTicketNumber"] == 2, s["boardLayout"])
+        click(*middle("ticketBack"))
+        s = wait(lambda s: not s["boardLayout"]["openTicket"] and "card2" in s["probes"], 4)
+        check("the way back shows the same part of the Board", not s["boardLayout"]["openTicket"] and in_page(s, "card2"), (s["boardLayout"], s["probes"].get("card2")))
+        wheel(20, *over_todo, shift=True)
+        s = wait(lambda s: s["boardLayout"]["scrolled"] == 0, 4)
+        away = s["boardLayout"]["scrolled"] == 0 and not in_page(s, "card2")
+        there = tab_to("card2", 30)
+        s = wait(lambda s: in_page(s, "card2"), 4)
+        check("the keyboard brings the column of its card into view", away and there is not None and in_page(s, "card2") and s["boardLayout"]["scrolled"] > 0, (away, there, s["boardLayout"], s["probes"]["card2"]))
+        key(0x0D)
+        s = wait(lambda s: s["boardLayout"]["openTicket"], 4)
+        check("... and Enter opens it", s["boardLayout"]["openTicketNumber"] == 2, s["boardLayout"])
+        click(*middle("ticketBack"))
+        wait(lambda s: not s["boardLayout"]["openTicket"] and "cardMore2" in s["probes"], 4)
+        pick("cardMore2", "moveToTodo")
+        s = wait(lambda s: s["columns"][0] == [3, 2, 1], 4)
+        check("the card goes back to To do", s["columns"] == [[3, 2, 1], [], [], []], s["columns"])
+        resize(1280, 800)
+        wait(lambda s: s["boardLayout"]["overflow"] == 0, 4)
 
         # ---- Projects with the mouse: the dialogs, and a card with its menu
         click(*middle("nav-projects"))

@@ -56,13 +56,22 @@ fn line(name: IconName, text: String) -> Div {
     div().flex().items_center().gap(px(6.)).type_small().text_color(t::muted()).child(kit::icon(name, 14.).flex_none()).child(div().flex_1().cut().child(text))
 }
 
-pub(super) fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    let id = ElementId::from(SharedString::from(format!("ticket-{}", ticket.id)));
+fn card_id(ticket: &Ticket) -> ElementId {
+    SharedString::from(format!("ticket-{}", ticket.id)).into()
+}
+
+/// The keyboard is on the card or on one of its buttons.
+pub(super) fn has_keyboard(ticket: &Ticket, window: &mut Window, cx: &mut App) -> bool {
+    window.last_input_was_keyboard() && kit::focus_of(&card_id(ticket), window, cx).contains_focused(window, cx)
+}
+
+/// `first` is the card at the top of a column: nothing shows above it.
+pub(super) fn card(ticket: &Ticket, first: bool, w: &WorkbenchState, store: &Entity<Store>, entity: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let id = card_id(ticket);
     let group = SharedString::from(format!("card-{}", ticket.id));
     let focus = kit::focus_of(&id, window, cx);
     let ringed = kit::rings(&focus, kit::Look::Rest, window);
-    // The keyboard is on the card or on one of its buttons, or its menu is open.
-    let held = (window.last_input_was_keyboard() && focus.contains_focused(window, cx)) || kit::menu_is_open(&menu_id(ticket), cx);
+    let held = has_keyboard(ticket, window, cx) || kit::menu_is_open(&menu_id(ticket), cx);
     let approved = ticket.approved();
     let selected = w.shared.selected.contains(&ticket.id);
     let open = {
@@ -136,7 +145,7 @@ pub(super) fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, e
         .child(
             own_press(div())
                 .absolute()
-                .top(px(-15.))
+                .top(px(if first { -7. } else { -15. }))
                 .right(px(7.))
                 .when(!held, |d| d.invisible().group_hover(group, |s| s.visible()))
                 .child(tools(ticket, w, store)),

@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::card::{approval_tag, move_rows, owner_of, project_chip};
-use super::{BoardView, NO_PROJECT, act, held, column_icon, column_name, conflict, is_draft, project_options, room_for_people, send};
+use super::{BoardView, NO_PROJECT, act, held, column_icon, column_name, conflict, is_draft, project_options, room_for_details, send};
 use crate::controller::Store;
 use crate::model::AppState;
 use crate::theme::{self as t, TypeStyles as _};
@@ -266,7 +266,7 @@ pub(super) fn page(view: &WorkspaceView, ticket: &Ticket, state: &AppState, wind
     let w = &state.workbench;
     let Some(form) = view.board.form.as_ref() else { return Frame::new(Header::new(icons::BOARD, "Board", ""), div()) };
     let dirty = is_dirty(&view.board, w, cx);
-    let wide = room_for_people(window);
+    let wide = room_for_details(window);
     let details = details(view, ticket, form, state, cx);
     let body = div()
         .flex()

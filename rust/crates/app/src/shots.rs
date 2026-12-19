@@ -233,7 +233,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.workbench.workspaces = std::sync::Arc::new(all);
             ShotWindow::Workspace
         }
-        "S20" | "S21" => {
+        "S20" | "S20P" | "S21" => {
             s.page = Page::Board;
             s.workbench = shared_board(false);
             s.workbench.people.people = people(true).people.people;

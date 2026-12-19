@@ -4,7 +4,6 @@
 use copilot_core::workbench::{Ticket, TicketStatus, WorkspaceKind};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
@@ -13,6 +12,7 @@ use crate::model::{AppState, Page};
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::fields::{self, Opt, SelectBox};
 use crate::ui::kit::{self, Tone, icons};
+use crate::ui::probe::probe;
 use crate::ui::shared::ago;
 use crate::ui::shell::{Frame, Header, body_width, page_header};
 use crate::ui::workspace::WorkspaceView;
@@ -29,13 +29,20 @@ pub use meeting::{create_tickets_row, tickets_line};
 pub use ticket::open_ticket;
 
 /// Narrower than this a column is not readable.
-const COLUMN_MIN: Pixels = px(190.);
+const COLUMN_MIN: Pixels = px(208.);
+const COLUMN_GAP: Pixels = px(8.);
+/// The cards scroll in here even when messages take the room of a small window.
+const COLUMNS_MIN: Pixels = px(240.);
 const FILTER_ALL: &str = "*";
 const NO_PROJECT: &str = "";
 
 pub struct BoardView {
     filter: SelectBox,
     columns_scroll: ScrollHandle,
+    /// The cards of each column scroll by themselves.
+    cards_scroll: [ScrollHandle; 4],
+    /// The card that has the keyboard. It is brought into view once, when the keyboard comes to it.
+    keyboard_at: Option<String>,
     /// Whether the column with the people shows; `None` until the person chose.
     people: Option<bool>,
     people_scroll: ScrollHandle,
@@ -58,6 +65,8 @@ impl BoardView {
         Self {
             filter: fields::new_select(filter_options(w), &filter_value(&w.filter), window, cx),
             columns_scroll: ScrollHandle::new(),
+            cards_scroll: std::array::from_fn(|_| ScrollHandle::new()),
+            keyboard_at: None,
             people: None,
             people_scroll: ScrollHandle::new(),
             form: None,
@@ -93,8 +102,13 @@ impl BoardView {
         ]
     }
 
-    /// Where the columns are, the sideways overflow, and the open ticket, for the off-screen
-    /// checks.
+    /// The people column of a still, as if its button had been pressed.
+    pub fn show_people(&mut self) {
+        self.people = Some(true);
+    }
+
+    /// Where the columns are, how far they and the cards in them scroll, and the open ticket, for
+    /// the off-screen checks.
     pub fn layout(&self, cx: &App, w: &WorkbenchState) -> serde_json::Value {
         let columns: Vec<[f32; 4]> = (0..TicketStatus::ALL.len())
             .filter_map(|i| self.columns_scroll.bounds_for_item(i))
@@ -103,6 +117,8 @@ impl BoardView {
         serde_json::json!({
             "columns": columns,
             "overflow": f32::from(self.columns_scroll.max_offset().x),
+            "scrolled": f32::from(-self.columns_scroll.offset().x),
+            "cardsScrolled": self.cards_scroll.iter().map(|cards| f32::from(-cards.offset().y)).collect::<Vec<_>>(),
             "openTicket": self.form.as_ref().map(|f| f.id.clone()),
             "openTicketNumber": self.form.as_ref().and_then(|f| w.tickets.iter().find(|t| t.id == f.id)).map(|t| t.number),
             "meetingProject": fields::select_value(&self.meeting_project, cx),
@@ -181,6 +197,8 @@ pub fn page_opened(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
     let w = v.store.read(cx).state.workbench.clone();
     if !ticket::is_dirty(&v.board, &w, cx) {
         v.board.form = None;
+        let board = &v.board;
+        board.cards_scroll.iter().chain([&board.columns_scroll]).for_each(|handle| handle.set_offset(Point::default()));
     }
 }
 
@@ -230,33 +248,57 @@ fn column_hint(status: TicketStatus) -> &'static str {
     }
 }
 
-/// How the columns lie on the page.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Grid {
-    /// How many of them are next to each other.
-    across: usize,
-    gap: Pixels,
-    /// The width of one, in whole pixels, so that all are equal.
-    column: Pixels,
+/// The four columns are always next to each other, equal and in whole pixels. They share the room;
+/// with too little of it they keep the width that can be read, and the row scrolls sideways.
+fn column_width(room: Pixels) -> Pixels {
+    ((room - COLUMN_GAP * 3.) / 4.).floor().max(COLUMN_MIN)
 }
 
-/// Four next to each other while they can be read. With less room the finished work goes below
-/// the other three, and then the columns lie two and two: they wrap like the cards of a forum,
-/// and nothing ever scrolls sideways.
-fn grid(width: Pixels) -> Grid {
-    let fit = |across: usize, gap: f32| Grid { across, gap: px(gap), column: ((width - px(gap) * (across - 1) as f32) / across as f32).floor() };
-    [(4, 8.), (4, 4.), (3, 8.), (3, 4.)].into_iter().map(|(across, gap)| fit(across, gap)).find(|g| g.column >= COLUMN_MIN).unwrap_or(fit(2, 8.))
+fn row_fits(room: Pixels) -> bool {
+    column_width(room) * 4. + COLUMN_GAP * 3. <= room
 }
 
-/// The frame has no people column in a narrow window, whatever was chosen.
-fn room_for_people(window: &Window) -> bool {
+/// The frame has no details of a ticket at the right in a narrow window.
+fn room_for_details(window: &Window) -> bool {
     window.viewport_size().width >= t::PEOPLE_FROM
 }
 
 /// The room for the columns. The frame's own number does not know the people column.
-fn columns_width(people: bool, window: &Window) -> Pixels {
+fn columns_room(people: bool, window: &Window) -> Pixels {
     let beside = window.viewport_size().width - t::RAIL - t::SIDEBAR - t::PEOPLE - px(2.) - t::PAGE_PAD * 2.;
     if people { body_width(window).min(beside) } else { body_width(window) }
+}
+
+/// The people are beside the Board from the start only where all four columns stay in view.
+fn people_shown(chosen: Option<bool>, window: &Window) -> bool {
+    chosen.unwrap_or_else(|| row_fits(columns_room(true, window)))
+}
+
+/// The scroll offset that shows an item with some room around it: the same one while it is in view.
+/// All are places before scrolling, along one axis.
+fn in_view(offset: Pixels, view: (Pixels, Pixels), item: (Pixels, Pixels), around: Pixels) -> Pixels {
+    let (start, end) = (item.0 + offset - around, item.1 + offset + around);
+    let moved = if start < view.0 || end - start > view.1 - view.0 {
+        offset + view.0 - start
+    } else if end > view.1 {
+        offset + view.1 - end
+    } else {
+        offset
+    };
+    moved.min(px(0.))
+}
+
+/// The keyboard came to a card: its column and then the card itself come into view.
+fn show_card(board: &BoardView, column: usize, card: usize) {
+    let (row, cards) = (&board.columns_scroll, &board.cards_scroll[column]);
+    if let Some(item) = row.bounds_for_item(column) {
+        let (view, offset) = (row.bounds(), row.offset());
+        row.set_offset(point(in_view(offset.x, (view.left(), view.right()), (item.left(), item.right()), t::PAGE_PAD), offset.y));
+    }
+    if let Some(item) = cards.bounds_for_item(card) {
+        let (view, offset) = (cards.bounds(), cards.offset());
+        cards.set_offset(point(offset.x, in_view(offset.y, (view.top(), view.bottom()), (item.top(), item.bottom()), px(16.))));
+    }
 }
 
 /// Board, or the ticket that is open.
@@ -266,31 +308,46 @@ pub fn board(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx
     if let Some(ticket) = view.board.form.as_ref().and_then(|f| w.tickets.iter().find(|t| t.id == f.id)) {
         return ticket::page(view, ticket, state, window, cx);
     }
-    let people = on_github(w) && room_for_people(window) && view.board.people.unwrap_or(true);
-    let header = header(view, state, people, window, cx);
+    let people = on_github(w) && people_shown(view.board.people, window);
+    let header = header(view, state, people, cx);
     let entity = cx.entity();
-    let column_of_people = people.then(|| owners::column(view, w, &entity));
+    let column_of_people = people.then(|| owners::column(view, w, &entity).child(probe("boardOwners")));
+    let selection = selection(view, state);
+    // From the header to the bar at the foot, without the padding of the page.
+    let foot = if selection.is_some() { t::UNSAVED + t::FLOAT } else { px(0.) };
+    let height = (window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(41.) - foot).floor();
+    let body = div().min_h(height).flex().flex_col().children(messages(view, state));
     if w.tickets.is_empty() {
-        let height = window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(48.);
-        let body = div().min_h(height).flex().flex_col().children(messages(view, state)).child(empty_board(view, state));
-        return Frame::new(header, body).people(column_of_people);
+        return Frame::new(header, body.child(empty_board(view, state))).people(column_of_people).people_in_any_window();
     }
-    let grid = grid(columns_width(people, window));
+    let room = columns_room(people, window);
     let mut columns = Vec::new();
-    for status in TicketStatus::ALL {
-        // Below the others, and as wide as all of them: its cards lie next to each other.
-        let wide = grid.across == 3 && status == TicketStatus::Done;
-        let cards = w.column(status).into_iter().map(|ticket| card::card(ticket, w, &view.store, &entity, window, cx).when(wide, |d| d.w(grid.column - px(16.)))).collect();
-        columns.push(column(status, cards, wide, grid));
+    let mut keyboard = None;
+    for (at, status) in TicketStatus::ALL.into_iter().enumerate() {
+        let mut cards = Vec::new();
+        for (n, ticket) in w.column(status).into_iter().enumerate() {
+            if card::has_keyboard(ticket, window, cx) {
+                keyboard = Some((at, n, ticket.id.clone()));
+            }
+            cards.push(card::card(ticket, n == 0, w, &view.store, &entity, window, cx));
+        }
+        columns.push(column(status, cards, &view.board.cards_scroll[at]).w(column_width(room)));
     }
-    let body = div().children(messages(view, state)).child(
-        div().id("board-columns").flex().flex_wrap().gap(grid.gap).overflow_x_scroll().restrict_scroll_to_axis().track_scroll(&view.board.columns_scroll).children(columns),
-    );
-    Frame::new(header, body).people(column_of_people).foot(selection(view, state))
+    match &keyboard {
+        Some((at, n, id)) if view.board.keyboard_at.as_ref() != Some(id) => show_card(&view.board, *at, *n),
+        _ => {}
+    }
+    view.board.keyboard_at = keyboard.map(|(.., id)| id);
+    let scroll = &view.board.columns_scroll;
+    let row = div().id("board-columns").size_full().px(t::PAGE_PAD).flex().gap(COLUMN_GAP).overflow_x_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(columns);
+    // A row that is longer than the page ends at its edge, and has its bar in the padding below.
+    let sideways = (!row_fits(room)).then(|| div().absolute().top_0().left_0().right_0().bottom(px(-14.)).child(kit::scrollbar_sideways("board-columns".into(), scroll)));
+    let row = div().absolute().top_0().bottom_0().left(-t::PAGE_PAD).right(-t::PAGE_PAD).child(row).children(sideways);
+    Frame::new(header, body.child(div().flex_1().min_h(COLUMNS_MIN).relative().child(row))).people(column_of_people).people_in_any_window().foot(selection)
 }
 
 /// Icon, title, where the tickets are, and the tools.
-fn header(view: &WorkspaceView, state: &AppState, people: bool, window: &Window, cx: &mut Context<WorkspaceView>) -> Header {
+fn header(view: &WorkspaceView, state: &AppState, people: bool, cx: &mut Context<WorkspaceView>) -> Header {
     let w = &state.workbench;
     let mut header = page_header(Page::Board);
     if on_github(w) {
@@ -308,15 +365,13 @@ fn header(view: &WorkspaceView, state: &AppState, people: bool, window: &Window,
                 .probe("boardRefresh")
                 .on_click(act(&view.store, WorkbenchAction::RefreshBoard)),
         );
-        if room_for_people(window) {
-            let entity = cx.entity();
-            header = header.tool(kit::icon_button("board-people", icons::MEMBERS, if people { "Hide who has what" } else { "Show who has what" }).on(people).probe("boardPeople").on_click(move |_, _, cx| {
-                entity.update(cx, |v, cx| {
-                    v.board.people = Some(!people);
-                    cx.notify();
-                })
-            }));
-        }
+        let entity = cx.entity();
+        header = header.tool(kit::icon_button("board-people", icons::MEMBERS, if people { "Hide who has what" } else { "Show who has what" }).on(people).probe("boardPeople").on_click(move |_, _, cx| {
+            entity.update(cx, |v, cx| {
+                v.board.people = Some(!people);
+                cx.notify();
+            })
+        }));
     }
     if w.tickets.is_empty() { header } else { header.tool(div().w(px(200.)).child(kit::select(&view.board.filter).compact().probe("boardFilter"))) }
 }
@@ -360,26 +415,31 @@ fn messages(view: &WorkspaceView, state: &AppState) -> Option<Div> {
     )
 }
 
-/// One column, with its heading and count. A wide one has its cards next to each other, in line
-/// with the ones above.
-fn column(status: TicketStatus, cards: Vec<Stateful<Div>>, wide: bool, grid: Grid) -> Div {
+/// One column from top to bottom, with its heading and count. Its cards scroll below the heading.
+fn column(status: TicketStatus, cards: Vec<Stateful<Div>>, scroll: &ScrollHandle) -> Div {
     let (icon, ink) = column_icon(status);
     let count = cards.len();
-    let cards = div().flex().gap(px(8.)).map(|d| if wide { d.flex_wrap().gap_x(px(16.) + grid.gap) } else { d.flex_col() }).children(cards);
+    let id = SharedString::from(format!("board-cards-{status:?}"));
+    // The bar lies in the padding, so that it covers no card.
+    let cards = div()
+        .flex_1()
+        .min_h_0()
+        .relative()
+        .child(div().id(id.clone()).size_full().px(px(10.)).pt(px(8.)).pb(px(10.)).flex().flex_col().gap(px(8.)).overflow_y_scroll().restrict_scroll_to_axis().track_scroll(scroll).children(cards))
+        .child(kit::scrollbar(id.into(), scroll));
     div()
         .flex_none()
-        .map(|d| if wide { d.w(grid.column * 3. + grid.gap * 2.) } else { d.w(grid.column) })
-        .when(grid.across == 4, |d| d.min_h(px(320.)))
+        .h_full()
         .flex()
         .flex_col()
-        .gap(px(8.))
-        .p(px(8.))
+        .pt(px(8.))
         .rounded(t::RADIUS_12)
         .bg(t::chrome())
         .child(
             div()
+                .flex_none()
                 .h(px(24.))
-                .px(px(4.))
+                .px(px(14.))
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -387,7 +447,7 @@ fn column(status: TicketStatus, cards: Vec<Stateful<Div>>, wide: bool, grid: Gri
                 .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(column_name(status)))
                 .child(kit::small(count.to_string())),
         )
-        .child(if count == 0 { kit::small(column_hint(status)).px(px(4.)).pb(px(8.)) } else { cards })
+        .child(if count == 0 { kit::small(column_hint(status)).px(px(14.)).pt(px(8.)) } else { cards })
 }
 
 /// What to do first, in the middle of the page.
@@ -441,21 +501,25 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
-    fn the_columns_wrap_before_they_get_too_narrow() {
-        let at = |width: f32| {
-            let g = grid(px(width));
-            (g.across, f32::from(g.gap), f32::from(g.column))
-        };
-        // 1280 wide, alone and with the people column; 1920; the narrowest window; 1100 with people.
-        assert_eq!(at(921.), (4, 8., 224.));
-        assert_eq!(at(656.), (3, 8., 213.));
-        assert_eq!(at(1100.), (4, 8., 269.));
-        assert_eq!(at(581.), (3, 4., 191.));
-        assert_eq!(at(476.), (2, 8., 234.));
-        for width in 400..1200 {
-            let g = grid(px(width as f32));
-            assert!(g.column >= COLUMN_MIN && g.column * g.across as f32 + g.gap * (g.across - 1) as f32 <= px(width as f32), "{width}: {g:?}");
-        }
+    fn four_columns_share_the_room_and_never_get_too_narrow() {
+        let at = |room: f32| (f32::from(column_width(px(room))), row_fits(px(room)));
+        // 1280 wide, alone and with the people; 1920; the narrowest window; the first that fits.
+        assert_eq!(at(921.), (224., true));
+        assert_eq!(at(656.), (208., false));
+        assert_eq!(at(1100.), (269., true));
+        assert_eq!(at(581.), (208., false));
+        assert_eq!((at(856.), at(855.)), ((208., true), (208., false)));
+    }
+
+    #[test]
+    fn what_has_the_keyboard_comes_into_view_and_else_nothing_moves() {
+        let at = |offset: f32, item: (f32, f32)| f32::from(in_view(px(offset), (px(100.), px(500.)), (px(item.0), px(item.1)), px(16.)));
+        assert_eq!(at(0., (120., 300.)), 0.);
+        // Below, above, the first one at the very start, and one that is longer than the view.
+        assert_eq!(at(0., (600., 700.)), -216.);
+        assert_eq!(at(-400., (300., 400.)), -184.);
+        assert_eq!(at(-400., (108., 208.)), 0.);
+        assert_eq!(at(0., (600., 1200.)), -484.);
     }
 
     #[test]

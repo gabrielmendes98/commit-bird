@@ -193,6 +193,36 @@ def main():
             time.sleep(0.05)
         return state()
 
+    def main_window():
+        """The main window: the visible one that is not always on top."""
+        found = []
+
+        @ENUM
+        def cb(h, _):
+            p = wt.DWORD()
+            user32.GetWindowThreadProcessId(h, ctypes.byref(p))
+            if p.value == pi.dwProcessId and user32.IsWindowVisible(h) and not user32.GetWindowLongW(h, -20) & 0x8:
+                found.append(h)
+            return True
+        user32.EnumDesktopWindows(desktop, cb, 0)
+        return found[0] if found else None
+
+    def resize(w, h):
+        user32.SetWindowPos(main_window(), None, 0, 0, w, h, 0x2 | 0x4 | 0x10)
+
+    def click(x, y):
+        for msg, held, pause in ((0x0200, 0, 0.15), (0x0201, 1, 0.1), (0x0202, 0, 0.4)):
+            user32.PostMessageW(main_window(), msg, held, (int(y) & 0xFFFF) << 16 | (int(x) & 0xFFFF))
+            time.sleep(pause)
+
+    def middle(name):
+        x, y, w, h = state()["probes"][name]
+        return x + w / 2, y + h / 2
+
+    def in_one_row(columns):
+        """Four columns of one size with the same top, each to the right of the one before."""
+        return len(columns) == 4 and len({tuple(c[1:]) for c in columns}) == 1 and all(a[0] + a[2] < b[0] for a, b in zip(columns, columns[1:]))
+
     def notice(s):
         return (s.get("notice") or {}).get("text", "")
 
@@ -347,6 +377,33 @@ def main():
         check("on GitHub: assignee bob, one status label, still open", issue["assignees"] == ["bob"] and "copilot: in progress" in issue["labels"] and "copilot: todo" not in issue["labels"] and issue["state"] == "open", issue)
         w = writes(n)
         check("one PATCH of that issue, body through stdin", [(c["args"][2], c["args"][-1]) for c in w] == [("PATCH", f"repos/{BOARD}/issues/1")], w)
+
+        # ---- who has what, beside the Board: from the start only where the four columns fit too
+        def board(people, width, act):
+            """The Board after something was done, once it was laid out for this width with the people or without."""
+            act()
+            def right(s):
+                x, _, w, _ = s["probes"]["boardOwners" if people else "page"]
+                return abs(x + w - width) <= 1
+            return wait(lambda s: in_one_row(s["boardLayout"]["columns"]) and ("boardOwners" in s["probes"]) == people and right(s), 4)
+
+        def is_board(people, fits):
+            return lambda s: ("boardOwners" in s["probes"]) == people and in_one_row(s["boardLayout"]["columns"]) and (s["boardLayout"]["overflow"] == 0) == fits
+
+        place = lambda s: (s["boardLayout"], s["probes"].get("boardOwners"))
+        press = lambda: click(*middle("boardPeople"))
+        s = board(True, 1500, lambda: resize(1500, 800))
+        ok_if("in a wide window the people are beside the four columns", is_board(True, True), s, place(s))
+        s = board(False, 1280, lambda: resize(1280, 800))
+        ok_if("at 1280 they are not, and the four columns are in one row", is_board(False, True), s, place(s))
+        s = board(True, 1280, press)
+        ok_if("the button opens them: still one row, which scrolls sideways", lambda s: is_board(True, False)(s) and s["boardLayout"]["columns"][0][2] >= 208, s, place(s))
+        s = board(True, 940, lambda: resize(940, 620))
+        ok_if("they stay open in a narrow window", lambda s: is_board(True, False)(s) and s["probes"]["boardOwners"][0] + s["probes"]["boardOwners"][2] <= 941, s, place(s))
+        s = board(False, 940, press)
+        ok_if("the button closes them there", is_board(False, False), s, place(s))
+        s = board(False, 1500, lambda: resize(1500, 800))
+        ok_if("... and what was chosen stays in a wide window", is_board(False, True), s, place(s))
         stop()
 
         # ================= alice sees the move, and her approval rules
