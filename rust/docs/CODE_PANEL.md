@@ -253,7 +253,7 @@ A row is laid out once (`grid.rs`) and found again when it moved. Frames and blo
 
 - Nothing on the page moves by itself while a terminal is open: no spinner, no running clock, no text field. Each would build the whole window again.
 - A tab keeps its view while it lives. The view of a tab that comes to the page gets the keyboard after that picture was made, not during it: a focus that moves while a picture is made is not told to the view.
-- Tabs follow the title of a program at most twice a second. A program that changes its title all the time builds the page that often; plain output does not.
+- Tabs follow the title of a program at most twice a second. A program that changes its title all the time builds the page that often, and cmd does so for every line of a `for` loop (19 builds in ten seconds). Output without a new title builds nothing.
 - `e2e/hidden_desktop_code.py` presses the buttons, and counts the builds during ten seconds of output in two tabs.
 
 ### The move to IN PROGRESS

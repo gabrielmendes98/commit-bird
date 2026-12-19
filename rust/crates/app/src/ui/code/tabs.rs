@@ -235,9 +235,14 @@ pub(super) fn session_menu(view: &WorkspaceView, session: &CodeSession) -> impl 
 
 fn nothing_open(view: &WorkspaceView, c: &CodeState, session: &CodeSession) -> Div {
     let there = |kind: &CliKind| c.clis.iter().any(|c| c.kind == *kind && c.path.is_some());
-    let tool = c.cli.filter(there).or_else(|| CliKind::ALL.into_iter().find(there)).map(|kind| {
-        let open = code(CodeAction::OpenCli { session: session.id.clone(), plan_only: false });
-        kit::button("code-open-cli", format!("Start {}", kind.label())).probe("codeOpenCli").on_click(view.act(open))
+    let author = session.author_cli.as_deref().and_then(|names| names.split(',').next()).and_then(CliKind::named);
+    let tool = c.cli.or(author).filter(there).or_else(|| CliKind::ALL.into_iter().find(there)).map(|kind| {
+        let (store, id) = (view.store.clone(), session.id.clone());
+        kit::button("code-open-cli", format!("Start {}", kind.label())).probe("codeOpenCli").on_click(move |_, _, cx| {
+            // The tool that the button names, also when another one was used last.
+            send(&store, CodeAction::SetCli(kind), cx);
+            send(&store, CodeAction::OpenCli { session: id.clone(), plan_only: false }, cx);
+        })
     });
     let shell = kit::button("code-open-shell", "New terminal").primary().probe("codeOpenShell").on_click(view.act(code(CodeAction::OpenShell(session.id.clone()))));
     div()
