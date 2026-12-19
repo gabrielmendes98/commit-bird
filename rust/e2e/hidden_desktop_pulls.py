@@ -1,0 +1,616 @@
+"""Runs the app on a hidden Windows desktop against a stateful fake GitHub, local bare repositories and
+fake coding CLIs (the app side of pull requests and reviews, docs/PULL_REQUESTS.md).
+
+Checks: nothing is written without a press (page open, Refresh, the periodic read, Meeting focus on and
+off, a review that says ready), one press makes one draft per Change repository, a second repository
+that fails leaves the first one done and Try again does only what is left, no answer is looked for
+before anything is sent again, the ticket goes to REVIEW and DONE only when every repository is there,
+a shared ticket is only offered DONE, the REVIEW move waits for a running call of the Board, a Board
+refresh and a create do not block each other, reviews by the other CLI, cancel, a post as a comment
+with exactly the text of the dialog, the accounts, and that no meeting text, folder or token gets out.
+
+The real `gh`, `claude` and `codex` are never started: the app gets the fakes through COPILOT_GH,
+COPILOT_CLAUDE and COPILOT_CODEX, and with COPILOT_DATA_DIR set nothing else can be used. git runs
+with the settings of a folder in <workdir>. Nothing appears on the screen, the real mouse and keyboard
+are never touched (the automation file only), and no network address is used.
+usage: python hidden_desktop_pulls.py <app.exe> <copilot-fake-gh.exe> <workdir>
+(copilot-fake-cli.exe must be next to copilot-fake-gh.exe)
+"""
+import ctypes, ctypes.wintypes as wt, json, os, shutil, stat, subprocess, sys, time
+
+app, fake, work = (os.path.abspath(p) for p in sys.argv[1:4])
+user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+user32.CreateDesktopW.restype = wt.HANDLE
+user32.CreateDesktopW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.c_void_p, wt.DWORD, wt.DWORD, ctypes.c_void_p]
+user32.SetThreadDesktop.argtypes = [wt.HANDLE]
+user32.CloseDesktop.argtypes = [wt.HANDLE]
+
+
+class STARTUPINFOW(ctypes.Structure):
+    _fields_ = [("cb", wt.DWORD), ("lpReserved", wt.LPWSTR), ("lpDesktop", wt.LPWSTR), ("lpTitle", wt.LPWSTR),
+                ("dwX", wt.DWORD), ("dwY", wt.DWORD), ("dwXSize", wt.DWORD), ("dwYSize", wt.DWORD),
+                ("dwXCountChars", wt.DWORD), ("dwYCountChars", wt.DWORD), ("dwFillAttribute", wt.DWORD),
+                ("dwFlags", wt.DWORD), ("wShowWindow", wt.WORD), ("cbReserved2", wt.WORD),
+                ("lpReserved2", ctypes.c_void_p), ("hStdInput", wt.HANDLE), ("hStdOutput", wt.HANDLE), ("hStdError", wt.HANDLE)]
+
+
+class PROCESS_INFORMATION(ctypes.Structure):
+    _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
+
+
+DESKTOP = f"copilot-hidden-pulls-{os.getpid()}"
+BOARD = "acme/board"
+NAMES = ("api", "web")
+TOKEN_WORD = "fake_token"  # in both tokens of the standard scenario
+# Texts of the meeting and a word in every folder. None of them may get out.
+EXCERPT, MEETING_TITLE, QUESTION, PATHWORD = "EXCERPT-SECRET-5512", "MEETING-TITLE-SECRET-5512", "QUESTION-SECRET-5512", "PATHSECRET5512"
+MARKS = (EXCERPT, MEETING_TITLE, QUESTION, PATHWORD, TOKEN_WORD)
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append(bool(ok))
+    print(("PASS " if ok else "FAIL ") + name + (f"  [{str(detail)[:1500]}]" if not ok else ""), flush=True)
+
+
+def uuid(n):
+    return f"55555555-5555-4555-8555-{n:012d}"
+
+
+def text_hash(text):
+    """FNV-1a, 64 bit, as `sessions::text_hash`."""
+    value = 0xCBF29CE484222325
+    for byte in text.encode("utf8"):
+        value = ((value ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{value:016x}"
+
+
+def writable(remove, path, _):
+    """git makes its objects read-only, and Windows does not delete such a file."""
+    os.chmod(path, stat.S_IWRITE)
+    remove(path)
+
+
+def main():
+    if os.path.exists(work):
+        shutil.rmtree(work, onerror=writable)
+    data, auto, tools, code = (os.path.join(work, name) for name in ("data", "auto", "tools", PATHWORD))
+    for folder in (data, auto, code, os.path.join(tools, "gh"), os.path.join(tools, "claude"), os.path.join(tools, "codex")):
+        os.makedirs(folder)
+    fake_cli = os.path.join(os.path.dirname(fake), "copilot-fake-cli.exe")
+    gh, claude, codex = (os.path.join(tools, name, name + ".exe") for name in ("gh", "claude", "codex"))
+    shutil.copy(fake, gh)
+    for program in (claude, codex):
+        shutil.copy(fake_cli, program)
+    scenario = subprocess.run([fake, "--dump-scenario", "workbench"], capture_output=True, text=True, check=True).stdout
+    open(os.path.join(tools, "gh", "fake-gh-scenario.json"), "w", encoding="utf8").write(scenario)
+    state_file, log_file = os.path.join(work, "ghstate.json"), os.path.join(work, "ghlog.jsonl")
+    pushes = os.path.join(work, "pushes.txt")
+
+    # ---------- git, with a made-up person and the settings of this folder only
+    home = os.path.join(work, "home")
+    os.makedirs(home)
+    open(os.path.join(home, "gitconfig"), "w").write("[user]\n\tname = Test\n\temail = test@example.invalid\n[commit]\n\tgpgsign = false\n")
+    git_env = dict(os.environ, HOME=home, USERPROFILE=home, XDG_CONFIG_HOME=home, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.path.join(home, "gitconfig"))
+
+    def git(folder, *args):
+        done = subprocess.run(["git", *args], cwd=folder, env=git_env, capture_output=True, text=True)
+        if done.returncode != 0:
+            raise RuntimeError(f"git {args}: {done.stderr}")
+        return done.stdout.strip()
+
+    def original(name):
+        return os.path.join(code, name)
+
+    def bare(name):
+        return os.path.join(code, "remotes", name + ".git")
+
+    def branch(n):
+        return f"ticket-{n}-repair-the-login"
+
+    def tree(n, name):
+        return os.path.join(code, "sessions", f"ticket-{n}", name)
+
+    def commit(n, name, file, text, message):
+        open(os.path.join(tree(n, name), file), "w").write(text)
+        git(tree(n, name), "add", ".")
+        git(tree(n, name), "commit", "--quiet", "-m", message)
+        return git(tree(n, name), "rev-parse", "HEAD")
+
+    for name in NAMES:
+        os.makedirs(original(name))
+        os.makedirs(bare(name))
+        git(bare(name), "init", "--quiet", "--bare", "-b", "main")
+        git(original(name), "init", "--quiet", "-b", "main")
+        open(os.path.join(original(name), "README.md"), "w").write("x\n")
+        git(original(name), "add", ".")
+        git(original(name), "commit", "--quiet", "-m", "first")
+        git(original(name), "remote", "add", "origin", bare(name))
+        git(original(name), "push", "--quiet", "-u", "origin", "main")
+        # Every push of the app leaves a line here.
+        hook = os.path.join(original(name), ".git", "hooks", "pre-push")
+        os.makedirs(os.path.dirname(hook), exist_ok=True)
+        open(hook, "w", newline="\n").write(f"#!/bin/sh\necho {name} >> '{pushes.replace(os.sep, '/')}'\n")
+
+    def pushed():
+        return open(pushes).read().split() if os.path.exists(pushes) else []
+
+    # ---------- the fake GitHub
+    def read_state():
+        return json.load(open(state_file, encoding="utf8"))
+
+    def write_state(new):
+        json.dump(new, open(state_file + ".tmp", "w", encoding="utf8"))
+        os.replace(state_file + ".tmp", state_file)
+
+    def github(change):
+        new = read_state()
+        change(new)
+        write_state(new)
+
+    def fault(method, path, phase, kind):
+        github(lambda s: s["faults"].append({"method": method, "path": path, "phase": phase, "kind": kind, "times": 1}))
+
+    def pulls_of(name, n):
+        return [p for p in read_state()["repos"]["acme/" + name].get("pulls", []) if p["head"] == branch(n)]
+
+    def merge(name, n):
+        def change(s):
+            for p in s["repos"]["acme/" + name]["pulls"]:
+                if p["head"] == branch(n):
+                    p["state"], p["merged_at"] = "closed", "2026-01-02T00:00:00Z"
+        github(change)
+
+    def repo(private, **more):
+        return dict({"private": private, "permissions": {"alice": "write", "bob": "write"}, "labels": [], "issues": [], "next_number": 1, "seq": 0}, **more)
+
+    write_state({"clock": 0, "faults": [], "hooks": [], "repos": {
+        BOARD: repo(True), **{"acme/" + name: repo(name == "api", git=bare(name), next_number=4) for name in NAMES}}})
+
+    def gh_log():
+        found = [json.loads(line) for line in open(log_file, encoding="utf8") if line.strip()] if os.path.exists(log_file) else []
+        for c in found:
+            if isinstance(c.get("body"), str):
+                c["body"] = json.loads(c["body"])
+        return found
+
+    def calls(since=0):
+        return [c for c in gh_log()[since:] if c["args"][0] == "api"]
+
+    def writes(since=0):
+        return [(c["method"], c["path"]) for c in calls(since) if c["method"] != "GET"]
+
+    def cli_steps(program, *steps):
+        json.dump({"steps": list(steps)}, open(os.path.join(os.path.dirname(program), "fake-cli-scenario.json"), "w"))
+
+    def cli_log(program):
+        path = os.path.join(os.path.dirname(program), "fake-cli-log.jsonl")
+        return [json.loads(line) for line in open(path, encoding="utf8")] if os.path.exists(path) else []
+
+    def starts(program):
+        return [e for e in cli_log(program) if e["event"] == "start"]
+
+    # ---------- the app
+    desktop = user32.CreateDesktopW(DESKTOP, None, None, 0, 0x10000000, None)
+    if not desktop or not user32.SetThreadDesktop(desktop):
+        sys.exit(f"cannot create the hidden desktop: {ctypes.get_last_error()}")
+    pi = PROCESS_INFORMATION()
+
+    def start(poll_ms="3600000", clis=("claude", "codex")):
+        names = ["HOTKEY", "SCREENSHOT_HOTKEY", "FULL_SCREENSHOT_HOTKEY", "STEALTH_HOTKEY", "SCREEN_ASSIST_HOTKEY", "IMPROVE_SOLUTION_HOTKEY", "CLEAR_CHAT_HOTKEY", "SETTINGS_HOTKEY"]
+        names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
+        settings = {n: "" for n in names}
+        settings["shortcutVersion"] = "2"
+        settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F24"
+        json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
+        if not os.path.exists(os.path.join(data, "workbench-settings.json")):
+            json.dump({"focusHotkey": "", "repoFolders": []}, open(os.path.join(data, "workbench-settings.json"), "w"))
+        env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
+                   COPILOT_OPENAI_BASE_URL="http://127.0.0.1:9/v1", COPILOT_GROQ_BASE_URL="http://127.0.0.1:9/openai/v1",
+                   COPILOT_GH=gh, FAKE_GH_STATE=state_file, FAKE_GH_LOG=log_file, COPILOT_SHARED_POLL_MS="3600000", COPILOT_PULLS_POLL_MS=poll_ms)
+        for name in ("COPILOT_CLAUDE", "COPILOT_CODEX", "FAKE_CLI_SCENARIO", "FAKE_CLI_LOG"):
+            env.pop(name, None)
+        env.update({"COPILOT_" + name.upper(): program for name, program in (("claude", claude), ("codex", codex)) if name in clis})
+        block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
+        for name in ("state.json", "commands.txt"):
+            if os.path.exists(os.path.join(auto, name)):
+                os.remove(os.path.join(auto, name))
+        si = STARTUPINFOW()
+        si.cb = ctypes.sizeof(si)
+        si.lpDesktop = DESKTOP
+        if not kernel32.CreateProcessW(app, None, None, None, False, 0x400 | 0x08000000, block, work, ctypes.byref(si), ctypes.byref(pi)):
+            sys.exit(f"cannot start the app: {ctypes.get_last_error()}")
+        s = wait(lambda s: s.get("overlayRect"), 20)
+        check("the app runs on the hidden desktop", bool(s.get("overlayRect")), s)
+        return s
+
+    def end_app():
+        """Ends the app this script started, by its handle, if it did not end by itself."""
+        if pi.hProcess and kernel32.WaitForSingleObject(wt.HANDLE(pi.hProcess), 8000) != 0:
+            kernel32.TerminateProcess(wt.HANDLE(pi.hProcess), 0)
+            kernel32.WaitForSingleObject(wt.HANDLE(pi.hProcess), 5000)
+
+    def stop():
+        cmd("quit")
+        end_app()
+
+    def cmd(*lines):
+        with open(os.path.join(auto, "commands.txt"), "a", encoding="utf8") as f:
+            f.write("".join(line + "\n" for line in lines))
+
+    def state():
+        for _ in range(40):
+            try:
+                return json.load(open(os.path.join(auto, "state.json"), encoding="utf8"))
+            except Exception:
+                time.sleep(0.05)
+        return {}
+
+    def wait(pred, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            s = state()
+            try:
+                if pred(s):
+                    return s
+            except Exception:
+                pass
+            time.sleep(0.05)
+        return state()
+
+    def notice(s=None):
+        return ((s or state()).get("notice") or {}).get("text", "")
+
+    def idle(s):
+        return not s["github"]["work"] and not s["pulls"]["work"]
+
+    def do(line, pred=None, timeout=20):
+        """A command, then wait until the predicate holds and nothing of this part or the Board runs."""
+        cmd(line)
+        time.sleep(0.4)
+        return wait(lambda s: idle(s) and (pred(s) if pred else True), timeout)
+
+    def ok_if(name, pred, s=None, detail=None):
+        s = s or state()
+        try:
+            good = bool(pred(s))
+        except Exception as e:
+            good, detail = False, repr(e)
+        check(name, good, detail if detail is not None else (notice(s), s.get("pulls")))
+        return s
+
+    def steps(s):
+        return {p["repository"]: p["step"] for p in (s["pulls"]["create"] or {"parts": []})["parts"]}
+
+    def part(s, name):
+        return next(p for p in s["pulls"]["create"]["parts"] if p["repository"] == name)
+
+    def column(s, n):
+        shared = {t["number"]: t["status"] for t in s["shared"]["tickets"]}
+        return shared.get(n) or next(t["status"] for t in s["tickets"] if t["number"] == n)
+
+    def about(s, n):
+        return s["pulls"]["tickets"].get(str(n), {})
+
+    def make_ticket(n, workspace, project, ids):
+        os.makedirs(os.path.join(data, "tickets"), exist_ok=True)
+        t = {"id": uuid(n), "number": n, "title": "Repair the login", "description": "Users cannot sign in.", "acceptance": ["Sign in works"], "questions": [QUESTION], "excerpt": EXCERPT,
+             "status": "inProgress" if workspace == "personal" else "todo", "workspace": workspace, "projectId": project, "repositories": [{"repositoryId": i, "purpose": "change"} for i in ids],
+             "meetingId": uuid(900), "meetingTitle": MEETING_TITLE, "createdAt": 1764234000000, "updatedAt": 1764234000000, "revision": 1, "approval": {"at": 1, "revision": 1}}
+        json.dump(t, open(os.path.join(data, "tickets", t["id"] + ".json"), "w"))
+
+    def make_session(n, workspace, ids, author="claude"):
+        """Worktrees of a ticket and the session file, as the Code page makes them. A unit test of the app
+        (`a_session_file_of_the_script_is_read`) reads a file of this shape."""
+        os.makedirs(os.path.join(data, "sessions"), exist_ok=True)
+        trees = []
+        for name, i in zip(NAMES, ids):
+            os.makedirs(os.path.dirname(tree(n, name)), exist_ok=True)
+            git(original(name), "worktree", "add", "--quiet", "-b", branch(n), tree(n, name), "main")
+            trees.append({"repositoryId": i, "name": name, "github": "acme/" + name, "original": original(name), "path": tree(n, name), "branch": branch(n),
+                          "baseBranch": "main", "baseCommit": git(original(name), "rev-parse", "main")})
+        session = {"version": 1, "id": uuid(100 + n), "ticketId": uuid(n), "ticketNumber": n, "workspace": workspace, "folder": os.path.dirname(tree(n, "api")),
+                   "createdAt": 1764234000000 + n, "updatedAt": 1764234000000 + n, "worktrees": trees, "authorCli": author}
+        json.dump(session, open(os.path.join(data, "sessions", session["id"] + ".json"), "w"))
+
+    def stored_session(n):
+        return json.load(open(os.path.join(data, "sessions", uuid(100 + n) + ".json"), encoding="utf8"))
+
+    def leaks(s=None):
+        """The marks in what went to GitHub, in what the fake logged, and in the state of this part."""
+        went = json.dumps([r.get("pulls", []) for r in read_state()["repos"].values()])
+        # Publish of the Board sends the open questions on purpose, so its issues are left out here.
+        logged = json.dumps([[c["path"], c.get("body")] for c in calls() if "/issues" not in c["path"]])
+        s = s or state()
+        shown = json.dumps([s["pulls"], s["notice"], s["heldMessages"]])
+        raw = open(log_file, encoding="utf8").read()
+        return [m for m in MARKS if m in went or m in logged or m in shown] + [m for m in (TOKEN_WORD,) if m in raw]
+
+    try:
+        # ================= two workspaces, through the app; then tickets and sessions as files
+        start()
+        for line, pred in (
+            ("add-project Home", lambda s: s["projects"]),
+            ("add-repository acme/api", lambda s: len(s["projects"][0]["repositories"]) == 1),
+            ("add-repository acme/web", lambda s: len(s["projects"][0]["repositories"]) == 2),
+            ("add-workspace org acme alice", lambda s: any(w["name"] == "acme" for w in s["workspaces"]) and s["activeWorkspace"] != "personal"),
+            ("add-project Platform", lambda s: s["projects"]),
+            ("board-repository " + BOARD, lambda s: s["projects"][0]["boardRepository"] == BOARD),
+            ("add-repository acme/api", lambda s: len(s["projects"][0]["repositories"]) == 1),
+            ("add-repository acme/web", lambda s: len(s["projects"][0]["repositories"]) == 2),
+        ):
+            do(line, pred)
+        org = state()["activeWorkspace"]
+        stop()
+        stored = json.load(open(os.path.join(data, "projects.json"), encoding="utf8"))
+        projects = {p["workspace"]: p for p in (stored.get("projects", stored) if isinstance(stored, dict) else stored)}
+        ids = {w: [r["id"] for r in p["repositories"]] for w, p in projects.items()}
+        for n, w in ((1, "personal"), (2, org), (3, "personal"), (4, org)):
+            make_ticket(n, w, projects[w]["id"], ids[w])
+        for n, w in ((1, "personal"), (2, org), (4, org)):
+            make_session(n, w, ids[w])
+        for n in (1, 2, 4):
+            for name in NAMES:
+                commit(n, name, f"login{n}.txt", "fixed\n", "Repair the sign-in form")
+
+        # ================= reading writes nothing
+        s = start(poll_ms="1500")
+        check("nothing calls gh at start", gh_log() == [], gh_log())
+        do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        s = do("page pulls", lambda s: s["pulls"]["readAt"])
+        ok_if("the page opens, reads, and has no pull request yet", lambda s: s["pulls"]["list"] == [] and not s["pulls"]["errors"], s)
+        ok_if("the reviewer is the other CLI", lambda s: s["pulls"]["reviewer"]["1"]["cli"] == "codex" and s["pulls"]["reviewer"]["1"]["label"] == "Codex", s)
+        ok_if("the ticket needs both repositories", lambda s: about(s, 1)["progress"] == "Working" and len(about(s, 1)["notes"]) == 2 and about(s, 1)["offer"] is None, s)
+        s = do("pulls-refresh")
+        n = len(gh_log())
+        s = wait(lambda s: len(calls(n)) >= 4, 10)
+        check("with the page open it reads again by itself", len(calls(n)) >= 4, calls(n))
+        s = do("focus", lambda s: s["focusActive"])
+        ok_if("Meeting focus closes the page", lambda s: s["page"] == "Meeting", s)
+        n = len(gh_log())
+        for line in ("pulls-refresh", "pull-create 1", "review-start 1"):
+            cmd(line)
+        s = wait(lambda s: len(s["heldMessages"]) >= 3, 5)
+        time.sleep(3.2)  # two periods of the read
+        check("in Meeting focus nothing starts and nothing is read", gh_log()[n:] == [] and not state()["pulls"]["create"] and starts(codex) == [], gh_log()[n:])
+        do("leave-focus", lambda s: not s["focusActive"])
+        n = len(gh_log())
+        time.sleep(3.2)
+        check("with another page open it does not read", gh_log()[n:] == [], gh_log()[n:])
+        check("after all of that nothing was written and nothing was pushed", writes() == [] and pushed() == [], (writes(), pushed()))
+
+        # ================= the first press: the second repository fails
+        s = do("pull-create 1", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        ok_if("the dialog has one part per Change repository, the account and the title", lambda s: steps(s) == {"api": "ready", "web": "ready"} and s["pulls"]["create"]["account"] == "alice" and s["pulls"]["create"]["title"] == "Repair the login", s)
+        ok_if("the ticket text is not ticked", lambda s: not s["pulls"]["create"]["ticketText"], s)
+        check("opening the dialog writes nothing", writes() == [] and pushed() == [], writes())
+        s = do("pull-confirm")
+        ok_if("the public repository asks to read its warnings first", lambda s: "web: read the warnings" in s["pulls"]["errors"]["create"] and writes() == [], s)
+        do("pull-understood web")
+        cmd("pull-body api|What changed\\n\\nMy own words.")
+        s = wait(lambda s: part(s, "api")["edited"])
+        body = part(s, "api")["body"]
+        fault("POST", "repos/acme/web/pulls", "before", "http422")
+        s = do("pull-confirm", lambda s: steps(s) == {"api": "done", "web": "failed"})
+        ok_if("the first one is done, the second one says that only the create failed", lambda s: steps(s) == {"api": "done", "web": "failed"} and part(s, "web")["failed"]["text"].startswith("The branch was pushed, but the pull request was not created."), s)
+        ok_if("the message names what worked and what did not", lambda s: "1 pull request is on GitHub. web failed" in notice(s), s)
+        ok_if("the ticket stays in progress", lambda s: column(s, 1) == "IN PROGRESS" and about(s, 1)["offer"] is None, s)
+        check("the pull request of api is in the session file already", (stored_session(1)["worktrees"][0].get("pull") or {}).get("number") == 4 and not stored_session(1)["worktrees"][1].get("pull"), stored_session(1))
+        sent = next(c["body"] for c in calls() if c["method"] == "POST" and c["path"] == "repos/acme/api/pulls")
+        check("a draft was sent with exactly the text of the dialog", sent["draft"] is True and sent["body"] == "What changed\n\nMy own words." and text_hash(sent["body"]) == body["hash"], (sent, body))
+        check("one push each", pushed() == ["api", "web"], pushed())
+
+        # ---- Try again does only the create, also when its first answer gets lost
+        fault("POST", "repos/acme/web/pulls", "after", "unreachable")
+        s = do("pull-retry web", lambda s: (part(s, "web")["failed"] or {}).get("retry") == "ReadFirst")
+        ok_if("without an answer it says that it may be there", lambda s: "it may be on GitHub" in part(s, "web")["failed"]["text"], s)
+        n = len(gh_log())
+        time.sleep(2)
+        check("nothing is tried again by itself", writes(n) == [], writes(n))
+        s = do("pull-retry web", lambda s: steps(s)["web"] == "done")
+        check("the next press finds it: one pull request each, no second push", len(pulls_of("api", 1)) == 1 and len(pulls_of("web", 1)) == 1 and writes(n) == [] and pushed() == ["api", "web"], (writes(), pushed()))
+        ok_if("now the local ticket is in REVIEW, with a message", lambda s: column(s, 1) == "REVIEW" and "moved to REVIEW" in notice(s), s)
+        check("a local ticket writes nothing for that", writes(n) == [], writes(n))
+        check("no meeting text, folder or token is in anything that was sent, logged or shown", leaks() == [], leaks())
+        do("pull-close-create", lambda s: not s["pulls"]["create"])
+
+        # ================= the list, the filter, one pull request
+        do("page pulls")
+        s = do("pulls-refresh", lambda s: len(s["pulls"]["list"]) == 2 and all(r["checks"] for r in s["pulls"]["list"]))
+        ok_if("the list has both drafts with checks, reviews and age", lambda s: {(r["name"], r["pull"]["state"], r["checks"], r["review"]) for r in s["pulls"]["list"]} == {("api", "Draft", "No checks", "No review yet"), ("web", "Draft", "No checks", "No review yet")} and all(r["openedAt"] for r in s["pulls"]["list"]), s)
+        s = do("pulls-filter merged", lambda s: s["pulls"]["filter"] == "Merged")
+        ok_if("a chip shows its rows and the counts stay", lambda s: s["pulls"]["shown"] == [] and s["pulls"]["counts"] == {"All": 2, "Open": 0, "Draft": 2, "Merged": 0, "Closed": 0}, s)
+        do("pulls-filter all")
+        number = pulls_of("api", 1)[0]["number"]
+        github(lambda s: s["repos"]["acme/api"].update(files={branch(1): [{"filename": "login1.txt", "status": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+fixed"}]}))
+        s = do(f"pull-open acme/api {number}", lambda s: s["pulls"]["details"])
+        ok_if("the details have the text that was sent", lambda s: s["pulls"]["details"]["body"]["hash"] == text_hash("What changed\n\nMy own words."), s)
+        ok_if("the details have the diff", lambda s: s["pulls"]["details"]["diff"] == {"files": 1, "cut": False} and s["pulls"]["details"]["author"] == "alice", s)
+        s = do(f"pull-copy-link acme/api {number}", lambda s: s["pulls"]["copied"])
+        ok_if("the link is copied, no browser", lambda s: s["pulls"]["copied"] == f"https://github.com/acme/api/pull/{number}", s)
+        do("pull-close", lambda s: not s["pulls"]["open"])
+        s = do("pull-changes 1 web", lambda s: (s["pulls"]["changes"] or {}).get("read"))
+        ok_if("the changes from git", lambda s: s["pulls"]["changes"]["read"]["diff"]["files"] == 1, s)
+        do("pull-close")
+
+        # ================= reviews
+        check("until now no CLI was started", starts(claude) == [] and starts(codex) == [], starts(codex))
+        cli_steps(codex, {"review": {"verdict": "ready", "summary": "It does what the ticket asks.", "findings": []}})
+        n, p = len(gh_log()), len(pushed())
+        s = do("review-start 1", lambda s: s["pulls"]["reviews"], 40)
+        ok_if("the review is kept with its reviewer, author and verdict", lambda s: [(r["reviewer"], r["author"], r["verdict"], r["stale"]) for r in s["pulls"]["reviews"]] == [("codex", "claude", "Looks ready", False)], s)
+        check("a review that says ready writes nothing and moves nothing", writes(n) == [] and len(pushed()) == p and column(state(), 1) == "REVIEW", writes(n))
+        run = starts(codex)[-1]
+        check("the CLI got its own folder, without a window, and the folder is gone", run["headless"] and not run["console_window"] and "review-runs" in run["cwd"] and not os.path.exists(run["cwd"]), run)
+        check("the author is never the reviewer", starts(claude) == [], starts(claude))
+        cli_steps(codex, {"answer": "Looks good to me!"})
+        s = do("review-start 1", lambda s: "review" in s["pulls"]["errors"], 40)
+        ok_if("an answer that is not the agreed JSON is an error, not a review", lambda s: "was not reviewed" in s["pulls"]["errors"]["review"] and len(s["pulls"]["reviews"]) == 1, s)
+
+        # ---- cancel, with a child that the CLI started
+        cli_steps(codex, {"child": "beat.txt"}, {"wait_ms": 60000})
+        before = len(starts(codex))
+        cmd("review-start 1")
+        wait(lambda s: s["pulls"]["reviewRun"] and len(starts(codex)) > before and os.path.exists(os.path.join(starts(codex)[-1]["cwd"], "beat.txt")), 20)
+        folder = starts(codex)[-1]["cwd"]
+        s = do("focus", lambda s: s["focusActive"] and s["pulls"]["reviewRun"], 3)
+        ok_if("a review goes on during Meeting focus", lambda s: s["pulls"]["reviewRun"]["reviewer"] == "codex", s)
+        cmd("leave-focus", "review-cancel")
+        s = wait(lambda s: not s["pulls"]["reviewRun"] and not s["pulls"]["work"], 15)
+        ok_if("cancel stops it and keeps nothing", lambda s: "was stopped" in notice(s) and len(s["pulls"]["reviews"]) == 1, s)
+        time.sleep(0.5)
+        # The child writes into the folder every 50 ms: Windows keeps the folder of a program that runs.
+        check("the CLI and its child ended, and the folder is gone", not os.path.exists(folder), folder)
+
+        # ---- findings, and the comment
+        cli_steps(codex, {"review": {"verdict": "needs_changes", "summary": "One case is missing.", "findings": [{"repository": "{repository}", "path": "{path}", "line": 1, "severity": "high", "title": "An empty name is accepted", "detail": "Nothing checks it."}]}})
+        do("page pulls")
+        s = do("review-start 1", lambda s: len(s["pulls"]["reviews"]) == 2, 40)
+        n = len(gh_log())
+        s = do("review-post api", lambda s: s["pulls"]["post"])
+        ok_if("the dialog names the pull request and the account", lambda s: s["pulls"]["post"]["pull"]["number"] == number and s["pulls"]["post"]["account"] == "alice", s)
+        check("opening it sends nothing", writes(n) == [], writes(n))
+        cmd("post-text An empty name is accepted.\\nSeen in login1.txt.")
+        s = wait(lambda s: s["pulls"]["post"]["text"]["hash"] == text_hash("An empty name is accepted.\nSeen in login1.txt."))
+        fault("POST", f"repos/acme/api/pulls/{number}/reviews", "after", "unreachable")
+        s = do("post-confirm", lambda s: "post" in s["pulls"]["errors"])
+        ok_if("without an answer it says that it may be there", lambda s: "it may be on the pull request" in s["pulls"]["errors"]["post"] and s["pulls"]["post"], s)
+        s = do("post-confirm", lambda s: not s["pulls"]["post"])
+        posts = [c for c in calls(n) if c["method"] == "POST"]
+        check("it was sent once, as a comment, with exactly the text of the dialog", len(posts) == 1 and posts[0]["body"]["event"] == "COMMENT" and posts[0]["body"]["body"] == "An empty name is accepted.\nSeen in login1.txt.", posts)
+        ok_if("the review knows where it was posted", lambda s: s["pulls"]["reviews"][0]["posted"] == [["acme/api", number]], s)
+        s = do("review-post api", lambda s: "post" in s["pulls"]["errors"])
+        ok_if("it is not posted a second time", lambda s: "already" in s["pulls"]["errors"]["post"] and not s["pulls"]["post"], s)
+
+        # ---- a new commit on GitHub makes it out of date
+        commit(1, "api", "more.txt", "more\n", "More")
+        git(tree(1, "api"), "push", "--quiet", "--no-verify", "origin", branch(1))
+        s = do("pulls-refresh", lambda s: s["pulls"]["reviews"][0]["stale"])
+        ok_if("a review gets out of date when the branch moves", lambda s: all(r["stale"] for r in s["pulls"]["reviews"]), s)
+        s = do("review-delete", lambda s: len(s["pulls"]["reviews"]) == 1)
+        ok_if("a review can be deleted here", lambda s: len(s["pulls"]["reviews"]) == 1, s)
+
+        # ================= merges of a local ticket
+        n = len(gh_log())
+        merge("api", 1)
+        s = do("pulls-refresh", lambda s: any(r["pull"]["state"] == "Merged" for r in s["pulls"]["list"]))
+        ok_if("one merge does not finish the ticket", lambda s: column(s, 1) == "REVIEW" and about(s, 1)["offer"] is None, s)
+        merge("web", 1)
+        s = wait(lambda s: column(s, 1) == "DONE", 15)
+        ok_if("the second merge, seen by the periodic read, moves the local ticket to DONE", lambda s: column(s, 1) == "DONE", s)
+        check("and nothing was written to GitHub for it", writes(n) == [], writes(n))
+        stop()
+
+        # ================= a shared ticket
+        start()
+        do(f"workspace {org}", lambda s: s["activeWorkspace"] == org)
+        do("page board")
+        for t in (2, 4):
+            do(f"publish {t}", lambda s: s["shared"]["publish"] and s["shared"]["publish"]["check"])
+            do("publish-confirm", lambda s: any(x["number"] == t for x in s["shared"]["tickets"]))
+            do(f"move-ticket {t} IN PROGRESS", lambda s: column(s, t) == "IN PROGRESS")
+        issue = {t["number"]: t["issue"] for t in state()["shared"]["tickets"]}
+        do("page pulls", lambda s: s["pulls"]["readAt"])
+        s = do("pull-create 2", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        ok_if("in a workspace only its account is there", lambda s: s["pulls"]["create"]["accounts"] == ["alice"] and s["pulls"]["create"]["boardReference"], s)
+        do("pull-understood web")
+        # The Board reads for 4 seconds. The pull requests are made meanwhile, and the move to
+        # REVIEW waits for the end of that read.
+        fault("GET", f"repos/{BOARD}/issues", "before", "slow")
+        n = len(gh_log())
+        cmd("refresh-board", "pull-confirm")
+        s = wait(lambda s: steps(s) == {"api": "done", "web": "done"} and not s["pulls"]["create"]["running"], 20)
+        ok_if("a create does not wait for a refresh of the Board", lambda s: s["github"]["work"] and steps(s) == {"api": "done", "web": "done"}, s, (s["github"]["work"], steps(s)))
+        ok_if("the move to REVIEW waits and says so", lambda s: about(s, 2)["moving"] and column(s, 2) == "IN PROGRESS", s)
+        s = wait(lambda s: column(s, 2) == "REVIEW" and idle(s), 20)
+        ok_if("after the read the ticket is in REVIEW", lambda s: column(s, 2) == "REVIEW" and not about(s, 2)["moving"], s)
+        check("two drafts and one move, each once", writes(n) == [("POST", "repos/acme/api/pulls"), ("POST", "repos/acme/web/pulls"), ("PATCH", f"repos/{BOARD}/issues/{issue[2]}")], writes(n))
+        refs = {c["path"]: "Refs " + BOARD in c["body"]["body"] for c in calls(n) if c["method"] == "POST"}
+        check("the private board is named in the private repository only", refs == {"repos/acme/api/pulls": True, "repos/acme/web/pulls": False}, refs)
+
+        # ---- the other way round, and Meeting focus in the middle of the create
+        do("pull-close-create")
+        do("pull-create 4", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        do("pull-understood web")
+        fault("POST", "repos/acme/api/pulls", "before", "slow")
+        n = len(gh_log())
+        cmd("pull-confirm")
+        wait(lambda s: steps(s)["api"] == "creating", 10)
+        cmd("refresh-board")
+        wait(lambda s: s["github"]["work"], 3)
+        s = wait(lambda s: not s["github"]["work"], 10)
+        ok_if("a refresh of the Board does not wait for a create", lambda s: steps(s)["api"] == "creating" and any(c["path"].startswith(f"repos/{BOARD}/issues") for c in calls(n)), s, steps(s))
+        s = do("pull-close-create", lambda s: True, 2)
+        ok_if("the dialog cannot be closed while it sends", lambda s: s["pulls"]["create"], s)
+        cmd("focus")
+        s = wait(lambda s: s["focusActive"] and not s["pulls"]["create"]["running"], 15)
+        ok_if("Meeting focus lets the running write finish, records it, and starts nothing more", lambda s: steps(s) == {"api": "done", "web": "ready"} and "Meeting focus" in s["pulls"]["errors"]["create"], s)
+        check("the pull request is in the session file", (stored_session(4)["worktrees"][0].get("pull") or {}).get("number"), stored_session(4))
+        ok_if("its message is held", lambda s: any("Ticket #4" in m for m in s["heldMessages"]), s, s["heldMessages"])
+        check("only that one was written", writes(n) == [("POST", "repos/acme/api/pulls")], writes(n))
+        do("leave-focus", lambda s: not s["focusActive"])
+        time.sleep(1)
+        check("the end of Meeting focus writes nothing by itself", writes(n) == [("POST", "repos/acme/api/pulls")], writes(n))
+        s = do("pull-confirm", lambda s: steps(s) == {"api": "done", "web": "done"} and column(s, 4) == "REVIEW")
+        ok_if("a new press sends the rest, and then the ticket moves", lambda s: column(s, 4) == "REVIEW" and len(pulls_of("api", 4)) == 1 and len(pulls_of("web", 4)) == 1, s)
+        do("pull-close-create")
+
+        # ---- Meeting focus cancels a read
+        do("page pulls")
+        fault("GET", "repos/acme/api/pulls", "before", "slow")
+        cmd("pulls-refresh")
+        wait(lambda s: "list" in s["pulls"]["work"], 3)
+        begin = time.time()
+        cmd("focus")
+        s = wait(lambda s: s["focusActive"] and not s["pulls"]["work"], 10)
+        ok_if("Meeting focus stops a read, without an error", lambda s: time.time() - begin < 3 and "list" not in s["pulls"]["errors"], s, time.time() - begin)
+        do("leave-focus", lambda s: not s["focusActive"])
+
+        # ---- merges of a shared ticket are only offered
+        merge("api", 2)
+        merge("web", 2)
+        do("page pulls")
+        n = len(gh_log())
+        s = do("pulls-refresh", lambda s: about(s, 2)["offer"] == "DONE")
+        time.sleep(1)
+        ok_if("both merged: DONE is offered, and the shared ticket stays where it is", lambda s: about(s, 2)["progress"] == "Done" and column(s, 2) == "REVIEW" and writes(n) == [], None, writes(n))
+        s = do("pull-accept 2", lambda s: column(s, 2) == "DONE")
+        ok_if("the press moves it", lambda s: column(s, 2) == "DONE" and writes(n) == [("PATCH", f"repos/{BOARD}/issues/{issue[2]}")], s, writes(n))
+        check("no meeting text, folder or token is in anything that was sent, logged or shown", leaks() == [], leaks())
+        stop()
+
+        # ================= one CLI only: a sentence and no run
+        before = (len(starts(claude)), len(starts(codex)))
+        start(clis=("claude",))
+        do(f"workspace {org}", lambda s: s["activeWorkspace"] == org)
+        s = do("page pulls", lambda s: s["pulls"]["reviewer"])
+        ok_if("the page says what is missing", lambda s: "Codex" in s["pulls"]["reviewer"]["4"]["reason"], s)
+        s = do("review-start 4", lambda s: "review" in s["pulls"]["errors"])
+        check("and no CLI is started, least of all the author", (len(starts(claude)), len(starts(codex))) == before and not state()["pulls"]["reviewRun"], starts(claude))
+        stop()
+
+        # ================= the whole run
+        check("every call to GitHub was made as alice, the active account, and the fake refused nothing", all(c["account"] == "alice" for c in calls()) and not [c for c in gh_log() if c.get("refused")], [c for c in gh_log() if c.get("refused")])
+        check("the active account was never switched", not [c for c in gh_log() if "switch" in c["args"]])
+        check("no window was opened for gh", not [c for c in gh_log() if c.get("console_window")])
+        found = []
+        for root, _, files in os.walk(work):
+            for f in files:
+                path = os.path.join(root, f)
+                if f.endswith(".exe") or f == "fake-gh-scenario.json":
+                    continue
+                text = open(path, encoding="utf8", errors="ignore").read()
+                if TOKEN_WORD in text:
+                    found.append(path)
+        check("no token is in any file", found == [], found)
+        check("no folder of a review is left", not os.path.exists(os.path.join(data, "review-runs")), data)
+    finally:
+        if pi.hProcess and kernel32.WaitForSingleObject(wt.HANDLE(pi.hProcess), 0) != 0:
+            kernel32.TerminateProcess(wt.HANDLE(pi.hProcess), 0)
+        user32.CloseDesktop(desktop)
+    failed = results.count(False)
+    print(f"\n{results.count(True)} passed, {failed} failed")
+    sys.exit(1 if failed else 0)
+
+
+main()

@@ -857,10 +857,9 @@ mod tests {
         assert_eq!(reads.matches("self.get_if(").count(), 1);
     }
 
-    /// Where the writes that could touch a pull request are built. The app does not open or
-    /// review pull requests yet: the file that will is added to the first list then, and stays
-    /// the only one. `UpdateIssue` stays where an issue is read (and a pull request refused)
-    /// right before it is written.
+    /// Where the writes that could touch a pull request are built. Only `workbench/pulls.rs`
+    /// opens a pull request or posts a review, each right after a press. `UpdateIssue` stays
+    /// where an issue is read (and a pull request refused) right before it is written.
     #[test]
     fn only_named_files_build_the_writes_near_a_pull_request() {
         fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -893,7 +892,7 @@ mod tests {
             names.sort();
             names
         };
-        assert_eq!(builders(&["CreatePullRequest {", "ReviewPullRequest {"]), Vec::<String>::new(), "files that open or review a pull request");
+        assert_eq!(builders(&["CreatePullRequest {", "ReviewPullRequest {"]), ["app/src/workbench/pulls.rs"], "files that open or review a pull request");
         assert_eq!(builders(&["UpdateIssue {"]), ["app/src/workbench/shared.rs", "platform/src/gh/proc.rs"], "files that update an issue");
         // And no file anywhere has the words of an approval or of a change request.
         assert_eq!(builders(&["\"APPROVE\"", "\"REQUEST_CHANGES\"", "enablePullRequestAutoMerge", "markPullRequestReadyForReview"]), Vec::<String>::new());
