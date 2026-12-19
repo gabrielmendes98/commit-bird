@@ -38,7 +38,7 @@ pub fn page_header(page: Page) -> Header {
         Page::History => (icons::SAVED, "Search your past meetings, read them again, or ask about them."),
         Page::Context => (icons::CONTEXT, "Give your copilot the bigger picture."),
         Page::Board => (icons::BOARD, "Draft tickets from your meetings. Approve a ticket before its work starts."),
-        Page::Pulls => (icons::PULL_REQUEST, "Open pull requests of your projects, with their checks and reviews."),
+        Page::Pulls => (icons::PULL_REQUEST, "The work on your tickets, with its checks and reviews."),
         Page::Code => (icons::CODE, "Work on a ticket in its own copy of the repository."),
         Page::Projects => (icons::PROJECTS, "Group the repositories your tickets change or read."),
         Page::Modes => (icons::MODES, "Tailor your copilot with instructions and reference files."),

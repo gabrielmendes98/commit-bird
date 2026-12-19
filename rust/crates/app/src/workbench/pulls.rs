@@ -630,6 +630,8 @@ pub struct PullsState {
     pub post: Option<PostDialog>,
     pub work: BTreeSet<PullWork>,
     pub errors: BTreeMap<PullSpot, String>,
+    /// The ticket that the error at [`PullSpot::Review`] is about.
+    pub review_failed: Option<String>,
     /// The address `CopyLink` put on the clipboard.
     pub copied: Option<String>,
 }
@@ -647,6 +649,11 @@ impl PullsState {
 
     pub fn row(&self, repository: &str, number: u64) -> Option<&PullRow> {
         self.list.iter().find(|row| same(&row.pull.repository, repository) && row.pull.number == number)
+    }
+
+    /// What went wrong with the review of this ticket. Another ticket shows nothing of it.
+    pub fn review_error(&self, ticket: &str) -> Option<&String> {
+        self.errors.get(&PullSpot::Review).filter(|_| self.review_failed.as_deref() == Some(ticket))
     }
 
     /// Another workspace has other pull requests. What is being sent stays until it is done.
@@ -1932,12 +1939,16 @@ impl Store {
                 self.pulls_changed(cx);
             }
             PullAction::DeleteReview(id) => {
+                let ticket = self.pulls().reviews.iter().find(|r| r.id == id).map(|r| r.ticket_id.clone());
                 let Some(w) = self.workbench.as_mut() else { return };
                 let deleted = w.reviews.delete(&id);
                 w.publish(&mut self.state.workbench);
                 match deleted {
                     Ok(()) => self.workbench_message(Message::info("Review deleted here. A comment that was posted stays on GitHub."), cx),
-                    Err(error) => self.pull_failed(PullSpot::Review, error, cx),
+                    Err(error) => {
+                        self.pulls().review_failed = ticket;
+                        self.pull_failed(PullSpot::Review, error, cx)
+                    }
                 }
                 self.pulls_changed(cx);
             }
@@ -2514,6 +2525,7 @@ impl Store {
             return self.workbench_message(Message::error("A review runs already. Wait for it, or cancel it."), cx);
         }
         self.pulls().errors.remove(&PullSpot::Review);
+        self.pulls().review_failed = Some(ticket.clone());
         // One could have been installed since the page was opened.
         self.pull_start(
             PullWork::Review,
@@ -3702,6 +3714,18 @@ mod tests {
         }
         assert!(!code.contains(['\u{2014}', '\u{2013}']) && !code.to_lowercase().contains("please"));
         assert!(!code.contains("auth switch") && !code.contains("open_url"));
+    }
+
+    #[test]
+    fn a_review_error_is_shown_at_its_own_ticket() {
+        let mut state = PullsState::default();
+        state.fail(PullSpot::Review, "Ticket #3 was not reviewed.");
+        assert_eq!(state.review_error("t3"), None, "no ticket is known");
+        state.review_failed = Some("t3".into());
+        assert_eq!(state.review_error("t3").map(String::as_str), Some("Ticket #3 was not reviewed."));
+        assert_eq!(state.review_error("t4"), None);
+        state.leave_workspace();
+        assert_eq!(state.review_error("t3"), None);
     }
 
     /// The shape of a session file as the off-screen script writes it (`e2e/hidden_desktop_pulls.py`).

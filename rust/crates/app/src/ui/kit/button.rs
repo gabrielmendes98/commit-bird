@@ -16,6 +16,7 @@ enum Kind {
     Danger,
     Link,
     Quiet,
+    QuietDanger,
 }
 
 /// A button with a word on it. Secondary and 32 high until told otherwise.
@@ -86,6 +87,11 @@ impl Button {
     /// No surface until the pointer is on it: the least important action.
     pub fn quiet(mut self) -> Self {
         self.kind = Kind::Quiet;
+        self
+    }
+    /// Quiet, and it deletes something: red words.
+    pub fn quiet_danger(mut self) -> Self {
+        self.kind = Kind::QuietDanger;
         self
     }
     /// 40 high instead of 32.
@@ -174,6 +180,7 @@ impl RenderOnce for Button {
             Kind::Secondary => (|s| s.bg(t::secondary_fill_hover()), |s| s.bg(t::secondary_fill_pressed())),
             Kind::Link => (|s| s.text_color(t::link_button_hover()).text_decoration_1(), |s| s.text_color(t::link_button_hover()).text_decoration_1()),
             Kind::Quiet => (|s| s.bg(t::hover()).text_color(t::strong()), |s| s.bg(t::hover_strong()).text_color(t::strong())),
+            Kind::QuietDanger => (|s| s.bg(t::wash(t::red_text())), |s| s.bg(t::wash_border(t::red()))),
         };
         let el = div()
             .id(self.id.clone())
@@ -190,7 +197,7 @@ impl RenderOnce for Button {
             .font_weight(t::WEIGHT_BUTTON)
             .px(match self.kind {
                 Kind::Link => px(4.),
-                Kind::Quiet => px(8.),
+                Kind::Quiet | Kind::QuietDanger => px(8.),
                 _ if self.large => px(16.),
                 _ => px(12.),
             })
@@ -207,6 +214,7 @@ impl RenderOnce for Button {
                 Kind::Link => d.text_color(t::link_button()),
                 Kind::Quiet if self.on => d.bg(t::selected()).text_color(t::strong()),
                 Kind::Quiet => d.text_color(t::help()),
+                Kind::QuietDanger => d.text_color(t::red_text()),
             })
             .when(self.disabled && self.kind != Kind::Primary, |d| d.opacity(0.5));
         let mut el = states(el, enabled, self.look, hover, pressed)

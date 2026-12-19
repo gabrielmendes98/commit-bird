@@ -87,7 +87,7 @@ pub(super) fn page(view: &Entity<PullsView>, opened: &Opened, state: &AppState, 
     };
     let error = s.errors.get(&PullSpot::Details).map(|text| kit::banner(Tone::Bad, text.clone()));
     // An answer that could not be read is said on every part, not only where the reviews are.
-    let review = s.errors.get(&PullSpot::Review).map(|text| kit::banner(Tone::Bad, text.clone()).title("The review did not work"));
+    let review = s.review_error(&about.ticket).map(|text| kit::banner(Tone::Bad, text.clone()).title("The review did not work"));
     let uncommitted = s.changes.as_ref().filter(|_| about.pull.is_none()).and_then(|c| c.read.as_ref()).and_then(|read| uncommitted_text(read.uncommitted)).map(|text| kit::banner(Tone::Warn, text).title("Not everything is committed"));
     let banners: Vec<kit::Banner> = [error, review, uncommitted, step_banner(&store, w, &about.ticket)].into_iter().flatten().collect();
     let above = banners.len();
@@ -144,7 +144,7 @@ fn tags(s: &PullsState, about: &Subject) -> Div {
         .gap(px(6.))
         .overflow_hidden()
         .child(about.pull.as_ref().map_or_else(|| kit::tag("No pull request yet", Tone::Plain), state_tag))
-        .children(checks.as_ref().map(checks_tag))
+        .children(checks.as_ref().map(|checks| checks_tag(checks, true)))
         .children(row.and_then(|r| r.review).map(people_tag))
         .children(size.map(|(added, removed, count)| {
             div().ml(px(6.)).flex_none().flex().items_center().gap(px(6.)).type_label().child(files::counts(added, removed)).child(div().text_color(t::help()).child(format!("in {}", plural(count, "file", "files"))))
@@ -155,8 +155,9 @@ fn tags(s: &PullsState, about: &Subject) -> Div {
 /// Overview, Files and Auto-review, side by side.
 fn parts(view: &Entity<PullsView>, s: &PullsState, about: &Subject, part: Part, cx: &App) -> Div {
     let files = view.read(cx).files.count();
-    let reviews = s.reviews.iter().filter(|r| r.ticket_id == about.ticket).count();
-    let all = [(Part::Overview, "Overview", None, "partOverview"), (Part::Files, "Files", files, "partFiles"), (Part::Review, "Auto-review", Some(reviews).filter(|n| *n > 0), "partReview")];
+    // As many as the page says: the findings of the newest review.
+    let found = s.reviews.iter().find(|r| r.ticket_id == about.ticket).map(|r| r.findings.len());
+    let all = [(Part::Overview, "Overview", None, "partOverview"), (Part::Files, "Files", files, "partFiles"), (Part::Review, "Auto-review", found.filter(|n| *n > 0), "partReview")];
     let shown = all.into_iter().filter(|(to, ..)| *to != Part::Overview || about.pull.is_some());
     div().h(px(PARTS)).pt(px(8.)).flex().gap(px(4.)).children(shown.map(|(to, label, count, probe)| {
         let view = view.clone();

@@ -139,7 +139,7 @@ pub fn initials(name: &str) -> String {
 ///
 /// `kit::avatar("alice", 40.).status(Status::Ready, t::panel())`
 pub fn avatar(name: impl Into<SharedString>, size: f32) -> Avatar {
-    Avatar { name: name.into(), size, status: None, icon: None }
+    Avatar { name: name.into(), size, status: None, waits: None, icon: None }
 }
 
 #[derive(IntoElement)]
@@ -147,6 +147,7 @@ pub struct Avatar {
     name: SharedString,
     size: f32,
     status: Option<(Status, Rgba)>,
+    waits: Option<Rgba>,
     icon: Option<IconName>,
 }
 
@@ -154,6 +155,11 @@ impl Avatar {
     /// The status at the lower right, cut out of the picture with the colour it lies on.
     pub fn status(mut self, status: Status, surface: Rgba) -> Self {
         self.status = Some((status, surface));
+        self
+    }
+    /// The red mark of a count, at the lower right: this one is in it. Cut out as the status is.
+    pub fn waits(mut self, waits: bool, surface: Rgba) -> Self {
+        self.waits = waits.then_some(surface);
         self
     }
     /// A drawn sign on the neutral circle in place of initials, for what is not a person.
@@ -184,11 +190,13 @@ impl RenderOnce for Avatar {
                     .font_weight(t::WEIGHT_NAME)
                     .child(initials(&self.name)),
             })
-            .when_some(self.status, |d, (status, surface)| {
+            .map(|d| {
                 let dot = if size >= 64. { 16. } else if size >= 40. { 12. } else { 10. };
                 // Its middle lies on the edge of the circle, at the lower right.
                 let out = px((size * 0.146 - dot / 2. - 3.).round());
-                d.child(div().absolute().right(out).bottom(out).p(px(3.)).rounded_full().bg(surface).child(status_dot(status, dot, surface)))
+                let cut = |surface: Rgba, sign: Div| div().absolute().right(out).bottom(out).p(px(3.)).rounded_full().bg(surface).child(sign);
+                d.when_some(self.status, |d, (status, surface)| d.child(cut(surface, status_dot(status, dot, surface))))
+                    .when_some(self.waits, |d, surface| d.child(cut(surface, div().size(px(dot)).rounded_full().bg(t::red()))))
             })
     }
 }
