@@ -251,7 +251,11 @@ A row is laid out once (`grid.rs`) and found again when it moved. Frames and blo
 | `changes.rs` | The column with the commits and files of every repository, and the dialog with the changes of a file. Under 1100 px it takes turns with the terminal |
 | `questions.rs` | The dialogs before a terminal, a session or the app ends. Called for every page, because Quit asks everywhere |
 
-- A session has all the width of the window (`Frame::full_width`), so a terminal gets more columns.
+- A session has all the width of the window (`Frame::full_width`), so a terminal gets more columns. The terminal, "Create pull request" and the panel of the person end on one edge.
+- The sidebar shows the open sessions. A ticket with a plan stands there with a ring while its page is open, and on every page while its folders are made (`places::code_sessions`).
+- "No change needed here" is asked only of a repository without commits and without open changes. When it was set and work came later, the repository is still left out, and the column says so with Undo. What counts as ready for review did not change.
+- The list of the changes is read again in the background when a program ends or a tab closes. While a button of the mouse is down on the column it keeps what it shows (`Changes::held`), so that no row moves away under a press. Refresh can be pressed during a read; it then reads once more.
+- The line above "Create pull request" says how many commits go in and how many files are not committed. Without commits the button is off and the line says why.
 - Nothing on the page moves by itself while a terminal is open: no spinner, no running clock, no text field. Each would build the whole window again.
 - A tab keeps its view while it lives. The view of a tab that comes to the page gets the keyboard after that picture was made, not during it: a focus that moves while a picture is made is not told to the view.
 - Tabs follow the title of a program at most twice a second. A program that changes its title all the time builds the page that often, and cmd does so for every line of a `for` loop (19 builds in ten seconds). Output without a new title builds nothing.

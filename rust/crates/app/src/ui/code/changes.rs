@@ -1,6 +1,7 @@
 //! The column beside the terminals: what the work changed in every repository, and the changes of
 //! one file in a dialog.
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use copilot_core::workbench::sessions::CodeSession;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,6 +20,8 @@ use crate::workbench::pulls::{PullAction, PullSpot};
 
 /// So many files of a repository are listed until the person asks for all.
 const FILES_SHOWN: usize = 30;
+/// A press whose end the window was never told does not hold the list for longer.
+const HELD: Duration = Duration::from_secs(10);
 
 /// What the column remembers.
 #[derive(Default)]
@@ -29,6 +32,10 @@ pub struct Changes {
     all_of: Option<String>,
     open: Option<OpenFile>,
     scroll: ScrollHandle,
+    /// What the column showed when a button of the mouse went down on it, by session. It shows
+    /// that until the button is up: a read that ends meanwhile would move the rows, and what is
+    /// not under the pointer any more gets no click.
+    held: Option<(Instant, String, WorkRead)>,
 }
 
 /// The file in the dialog.
@@ -51,18 +58,28 @@ fn pull(action: PullAction) -> Action {
     Action::Workbench(WorkbenchAction::Pull(action))
 }
 
-pub(super) fn column(view: &WorkspaceView, state: &AppState, session: &CodeSession, cx: &mut Context<WorkspaceView>) -> Div {
+/// `beside`: it stands at the right of the terminal, down to the end of the window.
+pub(super) fn column(view: &WorkspaceView, state: &AppState, session: &CodeSession, beside: bool, cx: &mut Context<WorkspaceView>) -> Div {
     let none = WorkRead::default();
-    let work = state.workbench.code.work.get(&session.id).unwrap_or(&none);
-    let refresh = kit::icon_button("code-refresh", icons::REFRESH, "Refresh").disabled(work.loading).probe("codeRefresh").on_click(view.act(code(CodeAction::RefreshWork(session.id.clone()))));
+    let held = view.code.changes.held.as_ref().filter(|(since, id, _)| *id == session.id && since.elapsed() < HELD).map(|(_, _, work)| work);
+    let work = held.or_else(|| state.workbench.code.work.get(&session.id)).unwrap_or(&none);
+    let (entity, id, shown) = (cx.entity(), session.id.clone(), work.clone());
+    let hold = move |_: &MouseDownEvent, _: &mut Window, cx: &mut App| entity.update(cx, |v, _| v.code.changes.held = Some((Instant::now(), id.clone(), shown.clone())));
+    let let_go = |v: &mut WorkspaceView, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<WorkspaceView>| {
+        if v.code.changes.held.take().is_some() {
+            cx.notify();
+        }
+    };
+    // Not off during a read: a press then reads once more after it.
+    let refresh = kit::icon_button("code-refresh", icons::REFRESH, "Refresh").size(24., 16.).probe("codeRefresh").on_click(view.act(code(CodeAction::RefreshWork(session.id.clone()))));
     let read = if work.loading { "Reading…".to_string() } else { clock(work.at).map_or_else(String::new, |at| format!("Read at {at}")) };
     let words = div().flex_1().min_w_0().flex().items_baseline().gap(px(8.)).child(kit::section_title("Changes")).child(kit::small(read));
-    let head = div().flex_none().pl(px(16.)).pr(px(8.)).pt(px(12.)).pb(px(8.)).flex().items_center().child(words).child(refresh);
-    let no_work = !work.trees.is_empty() && work.trees.iter().all(|t| t.no_change);
+    let head = div().flex_none().px(px(16.)).pt(px(12.)).pb(px(8.)).flex().items_center().child(words).child(to_the_edge(refresh));
+    let goes_in = goes_in(work);
     let create = kit::button("code-pull", "Create pull request")
         .primary()
         .full()
-        .blocked(no_work.then_some("No repository of this ticket needs a change."))
+        .blocked(goes_in.as_ref().err().copied())
         .probe("codeCreatePull")
         .on_click(view.act(pull(PullAction::OpenCreate(session.ticket_id.clone()))));
     let trees = work.trees.iter().enumerate().map(|(n, tree)| repository(view, session, n, tree, cx)).collect::<Vec<_>>();
@@ -72,10 +89,67 @@ pub(super) fn column(view: &WorkspaceView, state: &AppState, session: &CodeSessi
         .size_full()
         .flex()
         .flex_col()
+        .capture_any_mouse_down(hold)
+        .capture_any_mouse_up(cx.listener(let_go))
+        .on_mouse_up_out(MouseButton::Left, cx.listener(let_go))
         .child(probe("codeChanges"))
         .child(head)
         .child(div().flex_1().min_h_0().child(kit::scroll_area("code-changes", &view.code.changes.scroll, list)))
-        .child(div().flex_none().p(px(16.)).border_t_1().border_color(t::divider()).child(create))
+        .child(
+            div()
+                .flex_none()
+                .px(px(16.))
+                .pt(px(12.))
+                .pb(if beside { t::FLOAT } else { px(0.) })
+                .border_t_1()
+                .border_color(t::divider())
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(div().relative().flex().flex_col().child(probe("codeGoesIn")).child(in_words(goes_in)).children(stays_out(work).map(kit::small)))
+                .child(create),
+        )
+}
+
+/// What a pull request of this session takes along, as the name that may be cut and the rest. Or
+/// why there can be none.
+fn goes_in(work: &WorkRead) -> Result<(String, String), &'static str> {
+    let ready: Vec<&TreeRead> = work.trees.iter().filter(|t| !t.no_change && t.ahead > 0).collect();
+    let commits = count(ready.iter().map(|t| t.ahead).sum(), "commit");
+    match ready.as_slice() {
+        [one] => Ok((format!("{}:", one.name), commits)),
+        [] if work.trees.is_empty() && work.error.is_some() => Err("The work could not be read."),
+        [] if work.trees.is_empty() => Err("The work is being read."),
+        [] if work.trees.iter().all(|t| t.no_change) => Err("No repository needs a change."),
+        [] => Err("There are no commits yet."),
+        many => Ok((format!("{} repositories:", many.len()), commits)),
+    }
+}
+
+fn in_words(goes_in: Result<(String, String), &'static str>) -> Div {
+    let line = div().flex().gap(px(4.)).type_small().text_color(t::text());
+    match goes_in {
+        Ok((name, rest)) => line.child(div().flex_initial().cut().child(name)).child(div().flex_none().child(rest)),
+        Err(why) => line.child(why),
+    }
+}
+
+/// What is on this PC only and would not be in the pull request.
+fn stays_out(work: &WorkRead) -> Option<String> {
+    match work.trees.iter().filter(|t| !t.no_change).map(open_count).sum::<usize>() {
+        0 => None,
+        1 => Some("1 file is not committed".into()),
+        n => Some(format!("{n} files are not committed")),
+    }
+}
+
+fn open_count(tree: &TreeRead) -> usize {
+    tree.open_files.len() + tree.more_open_files
+}
+
+/// A small button whose picture, not its box, ends on the right edge of the column.
+fn to_the_edge(button: impl IntoElement) -> Div {
+    div().flex_none().mr(px(-4.)).child(button)
 }
 
 /// "14:05", of milliseconds since 1970.
@@ -96,35 +170,27 @@ fn name_of(path: &str) -> String {
 fn repository(view: &WorkspaceView, session: &CodeSession, n: usize, tree: &TreeRead, cx: &mut Context<WorkspaceView>) -> Div {
     let copy = code(CodeAction::CopyBranch { session: session.id.clone(), repository: tree.repository.clone() });
     let words = div().id(("code-branch", n)).flex_1().min_w_0().child(kit::small(tree.branch.clone()).cut());
-    let branch = div()
-        .flex()
-        .items_center()
-        .gap(px(4.))
-        .child(kit::with_tip(words, ("code-branch", n), tree.branch.clone()))
-        .child(kit::icon_button(("code-copy-branch", n), icons::COPY, "Copy branch").size(24., 16.).probe(format!("codeCopyBranch{n}")).on_click(view.act(copy)));
-    let files = tree.files.len() + tree.more_files;
-    let summary = if tree.ahead == 0 { "No commits yet".to_string() } else { format!("{}, {}", count(tree.ahead, "commit"), count(files, "file")) };
-    let unchanged = {
-        let (store, session, repository) = (view.store.clone(), session.id.clone(), tree.repository.clone());
-        let set = move |on: bool, _: &mut Window, cx: &mut App| Store::dispatch(&store, code(CodeAction::SetNoChange { session: session.clone(), repository: repository.clone(), on }), cx);
-        kit::switch(("code-no-change", n), tree.no_change).probe(format!("codeNoChange{n}")).on_change(set)
-    };
+    let copy = kit::icon_button(("code-copy-branch", n), icons::COPY, "Copy branch").size(24., 16.).probe(format!("codeCopyBranch{n}")).on_click(view.act(copy));
+    let branch = div().flex().items_center().gap(px(4.)).child(kit::with_tip(words, ("code-branch", n), tree.branch.clone())).child(to_the_edge(copy));
+    let summary = if tree.ahead == 0 { "No commits yet".to_string() } else { format!("{}, {}", count(tree.ahead, "commit"), count(tree.files.len() + tree.more_files, "file")) };
+    let name = div().flex_1().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(tree.name.clone());
     let all = view.code.changes.all_of.as_ref() == Some(&tree.repository);
     let shown = if all { tree.files.len() } else { tree.files.len().min(FILES_SHOWN) };
     let hidden = tree.files.len() - shown;
-    let open = tree.open_files.len() + tree.more_open_files;
+    let open = open_count(tree);
     let rest = open - tree.open_files.len().min(FILES_SHOWN);
+    // The rows reach over the edges with their wash, so that their words do not move in.
+    let rows = || div().mx(px(-8.)).flex().flex_col();
     div()
         .flex()
         .flex_col()
-        .gap(px(4.))
         .when(n > 0, |d| d.child(kit::divider().mb(px(12.))))
-        .child(div().flex().items_center().gap(px(8.)).child(div().flex_1().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(tree.name.clone())).child(kit::small(summary).flex_none()))
+        .child(div().flex().items_center().gap(px(8.)).child(name).child(kit::small(summary).flex_none()))
         .child(branch)
         .children(tree.error.clone().map(|error| {
-            div().flex().gap(px(8.)).type_small().text_color(t::red_text()).child(kit::icon(icons::ERROR, 16.).flex_none()).child(div().flex_1().min_w_0().child(error))
+            div().mt(px(4.)).flex().gap(px(8.)).type_small().text_color(t::red_text()).child(kit::icon(icons::ERROR, 16.).flex_none()).child(div().flex_1().min_w_0().child(error))
         }))
-        .children(tree.files.iter().take(shown).enumerate().map(|(at, file)| changed(session, n, at, tree, file, cx)))
+        .when(shown > 0, |d| d.child(rows().mt(px(4.)).children(tree.files.iter().take(shown).enumerate().map(|(at, file)| changed(session, n, at, tree, file, cx)))))
         .when(hidden > 0, |d| {
             let (entity, repository) = (cx.entity(), tree.repository.clone());
             let all = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -137,15 +203,32 @@ fn repository(view: &WorkspaceView, session: &CodeSession, n: usize, tree: &Tree
         })
         .when(all && tree.more_files > 0, |d| d.child(kit::small(format!("{} more are not listed.", tree.more_files))))
         .when(open > 0, |d| {
+            let file = |(at, path): (usize, &String)| kit::row(SharedString::from(format!("code-open-{n}-{at}")), name_of(path)).compact().icon(icons::FILE).tip(Tip::new(path.clone()));
             d.child(kit::small(format!("Not committed ({open})")).mt(px(8.)))
-                .children(tree.open_files.iter().take(FILES_SHOWN).enumerate().map(|(at, path)| {
-                    let id = SharedString::from(format!("code-open-{n}-{at}"));
-                    let words = div().id(id.clone()).h(px(24.)).pl(px(8.)).flex().items_center().type_label().text_color(t::muted()).child(div().cut().child(name_of(path)));
-                    kit::with_tip(words, id, path.clone())
-                }))
-                .when(rest > 0, |d| d.child(kit::small(format!("and {rest} more")).pl(px(8.))))
+                .child(rows().children(tree.open_files.iter().take(FILES_SHOWN).enumerate().map(file)))
+                .when(rest > 0, |d| d.child(kit::small(format!("and {rest} more")).pl(px(24.))))
         })
-        .child(div().mt(px(8.)).flex().items_center().gap(px(8.)).child(kit::help("No change needed here").flex_1()).child(unchanged))
+        .children(needed(view, session, n, tree, tree.ahead > 0 || open > 0))
+}
+
+/// Whether the repository needs a change at all. The question is there only while nothing was
+/// done in it; an answer that does not fit any more says so and can be taken back.
+fn needed(view: &WorkspaceView, session: &CodeSession, n: usize, tree: &TreeRead, touched: bool) -> Option<Div> {
+    let (store, session, repository) = (view.store.clone(), session.id.clone(), tree.repository.clone());
+    let set = move |on: bool, cx: &mut App| Store::dispatch(&store, code(CodeAction::SetNoChange { session: session.clone(), repository: repository.clone(), on }), cx);
+    let line = div().mt(px(8.)).flex().items_center().gap(px(8.));
+    match (tree.no_change, touched) {
+        (false, true) => None,
+        (false, false) if tree.error.is_some() => None,
+        (on, false) => {
+            let switch = kit::switch(("code-no-change", n), on).probe(format!("codeNoChange{n}")).on_change(move |on, _, cx| set(on, cx));
+            Some(line.child(kit::help("No change needed here").flex_1()).child(switch))
+        }
+        (true, true) => {
+            let undo = kit::button(("code-needs-change", n), "Undo").link().probe(format!("codeNeedsChange{n}")).on_click(move |_, _, cx| set(false, cx));
+            Some(line.child(kit::help("Left out: marked as not needed").flex_1()).child(undo))
+        }
+    }
 }
 
 /// A changed file: its name, what was added and removed, and a press that shows it.
@@ -157,7 +240,7 @@ fn changed(session: &CodeSession, n: usize, at: usize, tree: &TreeRead, file: &W
         div().flex().gap(px(6.)).type_small().children(part("+", file.added, Tone::Good)).children(part("-", file.removed, Tone::Bad))
     };
     let id = SharedString::from(format!("code-file-{n}-{at}"));
-    let row = kit::row(id, name_of(&file.path)).icon(icons::FILE).trailing(lines.flex_none()).tip(Tip::new(file.path.clone())).probe(format!("codeFile{n}-{at}"));
+    let row = kit::row(id, name_of(&file.path)).compact().icon(icons::FILE).trailing(lines.flex_none()).tip(Tip::new(file.path.clone())).probe(format!("codeFile{n}-{at}"));
     // What needs no change has no part in the pull request, and its changes are not read.
     if tree.no_change {
         return row.disabled(true);
@@ -214,6 +297,22 @@ pub(super) fn file_dialog(view: &mut WorkspaceView, state: &AppState, window: &m
 mod tests {
     use super::*;
     use core::prelude::v1::test;
+
+    #[test]
+    fn the_line_above_the_button_says_what_goes_in() {
+        let tree = |name: &str, ahead, open: usize, no_change| TreeRead { name: name.into(), ahead, open_files: vec!["a".into(); open], no_change, ..TreeRead::default() };
+        let work = |trees: Vec<TreeRead>| WorkRead { trees: trees.into(), ..WorkRead::default() };
+        let both = |work: &WorkRead| (goes_in(work).map(|(name, rest)| format!("{name} {rest}")), stays_out(work));
+        let says = |text: &str| Ok(text.to_string());
+        assert_eq!(both(&work(vec![tree("api", 2, 1, false), tree("web", 0, 0, false)])), (says("api: 2 commits"), Some("1 file is not committed".into())));
+        assert_eq!(both(&work(vec![tree("api", 2, 0, false), tree("web", 1, 2, false)])), (says("2 repositories: 3 commits"), Some("2 files are not committed".into())));
+        // What was marked as not needed stays out, with all that is in it.
+        assert_eq!(both(&work(vec![tree("api", 1, 0, false), tree("web", 4, 3, true)])), (says("api: 1 commit"), None));
+        assert_eq!(both(&work(vec![tree("api", 0, 1, false)])), (Err("There are no commits yet."), Some("1 file is not committed".into())));
+        assert_eq!(both(&work(vec![tree("api", 0, 0, true)])), (Err("No repository needs a change."), None));
+        assert_eq!(both(&work(vec![])), (Err("The work is being read."), None));
+        assert_eq!(both(&WorkRead { error: Some("gone".into()), ..WorkRead::default() }), (Err("The work could not be read."), None));
+    }
 
     #[test]
     fn names_and_counts_read_like_words() {

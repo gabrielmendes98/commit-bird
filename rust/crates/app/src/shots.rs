@@ -967,7 +967,7 @@ fn code_too_much(w: &mut crate::workbench::WorkbenchState) {
     code.tabs[0].running = false;
     code.tabs[0].program = false;
     code.tabs[0].exit = Some(Ended { code: 1, killed: false });
-    code.moves.insert(SAMPLE_TICKET.into(), TicketMove::Failed("GitHub did not answer. The session is open, but the ticket is still in TODO.".into()));
+    code.moves.insert(SAMPLE_TICKET.into(), TicketMove::Failed("GitHub did not answer. The session is open, but the ticket is still in To do.".into()));
     let work = code.work.get_mut("s1").expect("the work");
     work.error = Some("The folders could not be read. This is the read before.".into());
     let mut trees = work.trees.to_vec();
