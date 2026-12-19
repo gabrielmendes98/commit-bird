@@ -481,9 +481,9 @@ fn line_el(spans: &[Span], size: f32, color: Hsla) -> Div {
                         .line_height(px(size * 1.125))
                         .px(px(4.))
                         .rounded(t::RADIUS_4)
-                        .bg(t::code())
+                        .bg(t::card())
                         .border_1()
-                        .border_color(t::code_border())
+                        .border_color(t::border())
                         .mr(px(2.))
                         .child(code.clone()),
                 )
@@ -572,9 +572,9 @@ pub fn render_at(source: &str, base: f32, ink: Hsla, key: &str, copy: &dyn Fn(St
             Block::Code { lang, code } => div()
                 .relative()
                 .rounded(t::RADIUS_8)
-                .bg(t::code())
+                .bg(t::panel())
                 .border_1()
-                .border_color(t::code_border())
+                .border_color(t::border())
                 .child(
                     // `pre { overflow-x: auto }`
                     div()
@@ -595,8 +595,7 @@ pub fn render_at(source: &str, base: f32, ink: Hsla, key: &str, copy: &dyn Fn(St
                         .top(px(4.))
                         .right(px(4.))
                         .rounded(t::RADIUS_4)
-                        .bg(t::page())
-                        .child(div().absolute().top_0().left_0().size_full().rounded(t::RADIUS_4).bg(t::code()))
+                        .bg(t::panel())
                         .pl(px(8.))
                         .flex()
                         .items_center()
@@ -620,7 +619,8 @@ pub fn render_at(source: &str, base: f32, ink: Hsla, key: &str, copy: &dyn Fn(St
                         (_, Some(true)) => div().child("☑").into_any_element(),
                         (_, Some(false)) => div().child("☐").into_any_element(),
                         (true, None) => div().child(format!("{}.", n + 1)).into_any_element(),
-                        (false, None) => div().h(px(base * LINE)).flex().items_center().child(div().size(px(5.)).rounded_full().bg(t::help())).into_any_element(),
+                        // In the middle of the small letters, which is lower than the middle of the line.
+                        (false, None) => div().pt(px((base * 0.7).round())).child(div().size(px(5.)).rounded_full().bg(t::help())).into_any_element(),
                     };
                     let color: Hsla = if item.task == Some(true) { t::muted().into() } else { ink };
                     list = list.child(

@@ -3,7 +3,7 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{PageState, act, format_date};
+use super::{PageState, act, card, format_date};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, MeetingItem, Page};
 use crate::theme as t;
@@ -131,6 +131,7 @@ fn foot(view: &WorkspaceView, state: &AppState, open: Option<String>, cx: &mut C
         let (e, s) = (entity.clone(), view.store.clone());
         let (title, notes) = meeting_words(ps, cx);
         kit::unsaved_bar("This meeting has unsaved changes.")
+            .h(t::COMPOSER)
             .child(kit::button("reset-meeting", "Reset").link().probe("resetMeeting").on_click(move |_, window, cx| {
                 e.update(cx, |v, cx| {
                     let ps = &mut v.page_state;
@@ -172,8 +173,8 @@ fn answer(ps: &PageState, store: &Entity<Store>, open: Option<&str>) -> Option<D
     let reply = if text == THINKING {
         reply.body(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(THINKING))
     } else {
-        let copy = kit::button("copy-history-answer", "Copy response").icon(icons::COPY).on_click(act(store, Action::CopyText(text.clone())));
-        reply.body(markdown::render_at(&text, 16., t::text().into(), "history-answer-", &|code| act(store, Action::CopyText(code)))).body(div().pb(px(4.)).flex().child(copy))
+        let copy = kit::button("copy-history-answer", "Copy response").quiet().icon(icons::COPY).on_click(act(store, Action::CopyText(text.clone())));
+        reply.body(markdown::render_at(&text, 16., t::text().into(), "history-answer-", &|code| act(store, Action::CopyText(code)))).body(div().ml(px(-8.)).pb(px(4.)).flex().child(copy))
     };
     let question = asked.map(|(_, question)| kit::message("history-asked", "You").picture(kit::avatar("You", 40.).icon(icons::PERSON)).body(question.clone()));
     Some(div().relative().mt(px(16.)).mx(-t::PAGE_PAD).flex().flex_col().gap(px(8.)).children(question).child(reply).child(probe("historyAnswer")))
@@ -183,10 +184,14 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
     let (store, ps) = (&view.store, &view.page_state);
     let query = fields::input_value(&ps.history_search, cx);
     let searching = !query.trim().is_empty();
+    const GAP: Pixels = px(12.);
+    let columns = (f32::from(body_width(window)) / 300.).floor().clamp(1., 3.);
+    let width = (body_width(window) - GAP * (columns - 1.)) / columns;
     let posts = state.meetings.iter().enumerate().map(|(n, meeting)| {
-        kit::post_card(SharedString::from(format!("meeting-{}", meeting.id)), meeting.name())
+        card::card(SharedString::from(format!("meeting-{}", meeting.id)), width, meeting.name())
             .about(meeting.line.clone())
-            .line(format_date(meeting.started_at))
+            .date(format_date(meeting.started_at))
+            .beside(columns > 1.)
             .chips(chips(state, meeting))
             .probe(format!("meeting{n}"))
             .on_click(act(store, Action::OpenMeeting(meeting.id.clone())))
@@ -195,8 +200,7 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
         let (title, sentence) = if searching { ("No meetings match that search", "The search reads titles, notes and transcripts.") } else { ("No meetings yet", "Meetings with speech appear here when they end.") };
         kit::empty_state(icons::SAVED, title, sentence)
     } else {
-        let columns = (f32::from(body_width(window)) / 300.).floor().clamp(1., 3.) as u16;
-        div().grid().grid_cols(columns).gap(px(12.)).children(posts)
+        div().grid().grid_cols(columns as u16).gap(GAP).children(posts)
     };
     let body = div()
         .child(kit::search_field(&ps.history_search).probe("historySearch"))
@@ -280,6 +284,9 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
         let (s, id) = (store.clone(), id.to_string());
         kit::confirm("Replace these notes with a new AI summary?", move |cx| Store::dispatch(&s, Action::GenerateNotes(id.clone()), cx))
     };
+    // With notes there the first thing to do is to change them. A new summary takes their place.
+    let summary = kit::button("generate-notes", if notes.is_empty() { "Generate notes" } else { "Rewrite notes" }).icon(icons::IMPROVE).disabled(state.busy).on_click(generate);
+    let summary = if notes.is_empty() { summary.raised() } else { summary.quiet() };
     let said = ps.said.clone();
 
     let body = div()
@@ -295,8 +302,8 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
                 .mt(px(16.))
                 .flex()
                 .gap(px(8.))
-                .child(kit::button("generate-notes", "Generate notes").raised().icon(icons::IMPROVE).disabled(state.busy).on_click(generate))
-                .when(!writing, |d| d.child(kit::button("edit-notes", "Edit notes").raised().icon(icons::EDIT).on_click(write()))),
+                .when(!writing, |d| d.child(kit::button("edit-notes", "Edit notes").raised().icon(icons::EDIT).on_click(write())))
+                .child(summary),
         )
         .child(super::tickets::row(view, state, id, cx))
         .child(kit::divider_with("Transcript").mt(px(20.)).mb(px(12.)))

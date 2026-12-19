@@ -34,9 +34,12 @@ pub fn context(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
             .rounded(t::RADIUS_8)
             .child(kit::button("add-context-empty", "Choose files").primary().disabled(state.busy).probe("chooseFiles").on_click(act(store, Action::AddContext)))
     } else {
-        let rows = state.context_files.iter().enumerate().map(|(n, file)| row(n, file, act(store, Action::RemoveContext(file.id.clone()))).into_any_element());
-        let reading = state.context_reading.iter().enumerate().map(|(n, file)| reading(n, file, act(store, Action::StopReading(file.id))).into_any_element());
-        div().relative().mx(px(-8.)).flex().flex_col().children(rows).children(reading).child(probe("contextFiles"))
+        let rows = state.context_files.iter().enumerate().map(|(n, file)| row(n, file, act(store, Action::RemoveContext(file.id.clone()))));
+        let reading = state.context_reading.iter().enumerate().map(|(n, file)| reading(n, file, act(store, Action::StopReading(file.id))));
+        // The surface of a row goes 8 beyond the page's text, the line between two rows does not.
+        let line = || div().mx(px(8.)).h(px(1.)).bg(t::divider());
+        let rows = rows.chain(reading).enumerate().map(|(n, row)| div().when(n > 0, |d| d.child(line())).child(row));
+        div().relative().mx(px(-8.)).flex().flex_col().children(rows).child(probe("contextFiles"))
     };
     let add = kit::button("add-context", "Add files").primary().icon(icons::ADD).disabled(state.busy).probe("addContext").on_click(act(store, Action::AddContext));
     let count = state.context_files.len();
@@ -70,6 +73,7 @@ pub fn context(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     let unsaved = dirty.then(|| {
         let (entity, saved) = (cx.entity(), state.context_text.clone());
         kit::unsaved_bar("Your notes have unsaved changes.")
+            .h(t::COMPOSER)
             .child(kit::button("reset-context-text", "Reset").link().probe("resetContext").on_click(move |_, window, cx| {
                 let saved = saved.clone();
                 entity.update(cx, |v, cx| v.page_state.context_text.update(cx, |i, cx| i.set_value(saved, window, cx)))
@@ -128,7 +132,7 @@ fn size(bytes: u64) -> String {
 }
 
 /// A document: what it is, or why it does not go with the questions, and how to take it out.
-fn row(n: usize, file: &ContextFile, remove: kit::Click) -> impl IntoElement {
+fn row(n: usize, file: &ContextFile, remove: kit::Click) -> Div {
     let added = chrono::DateTime::parse_from_rfc3339(&file.added_at).map(|d| d.with_timezone(&chrono::Local).format("added %b %-d, %Y").to_string()).unwrap_or_default();
     let kind = ending(&file.name);
     // What is left out of a file that is used.
@@ -137,18 +141,24 @@ fn row(n: usize, file: &ContextFile, remove: kit::Click) -> impl IntoElement {
     let bin = SharedString::from(format!("remove-{}", file.id));
     let button = kit::icon_button(bin, icons::DELETE, "Remove").line("The original file stays.").probe(format!("removeFile{n}")).on_click(remove);
     let error = file.error.clone().or((!file.available).then(|| "Could not read this file.".to_string())).map(|error| format!("Not included. {error}"));
-    kit::file_row(SharedString::from(format!("file-{}", file.id)), sign(&file.name), file.name.clone())
+    let row = kit::file_row(SharedString::from(format!("file-{}", file.id)), sign(&file.name), file.name.clone())
         .line(line)
         .error(error)
-        .tip(kit::Tip::new(file.name.clone()).line("Its text was kept when it was added. Remove it and add it again to update it."))
-        .tool(button)
+        .tip(kit::Tip::new(file.name.clone()).line("Its text was kept when it was added. Remove it and add it again to update it."));
+    with_button(row, button)
+}
+
+/// `kit::file_row` dims its tool until the pointer is on the row, and then it looks as if it could
+/// not be pressed. So the row only keeps the room, and the button lies over it.
+fn with_button(row: kit::FileRow, button: kit::IconButton) -> Div {
+    div().relative().child(row.tool(div().size(t::BUTTON))).child(div().absolute().top_0().bottom_0().right(px(10.)).flex().items_center().child(button))
 }
 
 /// A file that is being read, or waits for it.
-fn reading(n: usize, file: &ReadingFile, stop: kit::Click) -> impl IntoElement {
+fn reading(n: usize, file: &ReadingFile, stop: kit::Click) -> Div {
     let bin = SharedString::from(format!("stop-reading-{}", file.id));
     let button = kit::icon_button(bin, icons::CLOSE, "Do not add").probe(format!("stopReading{n}")).on_click(stop);
-    kit::file_row(SharedString::from(format!("reading-{}", file.id)), sign(&file.name), file.name.clone()).line(if n == 0 { "Reading…" } else { "Waiting" }).working(n == 0).tool(button)
+    with_button(kit::file_row(SharedString::from(format!("reading-{}", file.id)), sign(&file.name), file.name.clone()).line(if n == 0 { "Reading…" } else { "Waiting" }).working(n == 0), button)
 }
 
 #[cfg(test)]

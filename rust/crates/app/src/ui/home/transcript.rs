@@ -1,5 +1,5 @@
 //! The Transcript page: what was heard, as messages of the meeting. Nothing is written here, so the
-//! foot is one plain line that says what happens.
+//! bar at the foot only says what happens.
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -31,13 +31,7 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
         _ if state.session_open() => (icons::PAUSE, t::yellow(), "Listening is paused."),
         _ => (icons::LISTEN, t::muted(), "Listening starts on the Meeting page."),
     };
-    // As high as the panel beside it, without a surface: nothing can be written here.
-    let bar = div()
-        .h(t::COMPOSER)
-        .px(t::FLOAT)
-        .flex()
-        .items_center()
-        .gap(px(8.))
+    let bar = kit::composer()
         .child(kit::icon(sign, 16.).flex_none().text_color(ink))
         .child(div().flex_1().min_w_0().child(kit::help(line)))
         .when(!state.session_open(), |d| d.child(kit::button("open-meeting", "Open Meeting").icon(icons::MEETING).probe("openMeeting").on_click(view.act(Action::OpenPage(Page::Meeting)))));

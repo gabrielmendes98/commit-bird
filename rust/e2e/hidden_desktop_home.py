@@ -1,5 +1,6 @@
 """Runs the app on a hidden Windows desktop and presses the Home pages: the session panel, the main
-button of Meeting, the times of the transcript, a long saved meeting, files that take time to read.
+button of Meeting, the times of the transcript, a long saved meeting, files that take time to read, a mode
+of one's own, and at the end the same app without a key for the agent.
 
 Same rules as hidden_desktop.py: nothing appears on the screen, the real mouse and keyboard are never
 touched, everything goes through posted window messages or the automation file, and the only network
@@ -129,12 +130,15 @@ def main():
     mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port), MOCK_DELAY_MS="5"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
                STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
-    block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
     si, pi = STARTUPINFOW(), PROCESS_INFORMATION()
     si.cb, si.lpDesktop = ctypes.sizeof(si), DESKTOP
-    if not kernel32.CreateProcessW(app, None, None, None, False, 0x400 | 0x08000000, block, work, ctypes.byref(si), ctypes.byref(pi)):
-        mock_proc.kill()
-        sys.exit(f"cannot start the app: {ctypes.get_last_error()}")
+
+    def start(env):
+        block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
+        if not kernel32.CreateProcessW(app, None, None, None, False, 0x400 | 0x08000000, block, work, ctypes.byref(si), ctypes.byref(pi)):
+            mock_proc.kill()
+            sys.exit(f"cannot start the app: {ctypes.get_last_error()}")
+    start(env)
 
     def cmd(line):
         with open(os.path.join(auto, "commands.txt"), "a", encoding="utf8") as f:
@@ -243,9 +247,11 @@ def main():
 
         # ---- the Meeting page before a session
         cmd("page meeting")
-        s = wait(lambda s: {"capture", "example0", "lastMeeting0"} <= set(s["probes"]), 6)
-        check("an empty page has Listen, three questions and the last meetings",
-              {"capture", "submitChat", "example0", "example1", "example2", "lastMeeting0", "lastMeeting1", "lastMeeting2"} <= set(s["probes"]), sorted(s["probes"]))
+        s = wait(lambda s: {"capture", "example0", "recentMeeting0"} <= set(s["probes"]), 6)
+        check("an empty page has Listen and three questions, and the last meetings are beside it",
+              {"capture", "submitChat", "example0", "example1", "example2", "recentMeeting0", "recentMeeting1", "recentMeeting2"} <= set(s["probes"]), sorted(s["probes"]))
+        widths = {round(s["probes"][f"example{n}"][2]) for n in range(3)}
+        check("... the questions have one width", len(widths) == 1, widths)
         check("nothing is written, so Ask AI is not the main button", s["askFirst"] is False, s["askFirst"])
         press("example1")
         s = wait(lambda s: s["question"], 4)
@@ -258,7 +264,7 @@ def main():
         s = wait(lambda s: s["askFirst"], 4)
         check("written words make Ask AI the main button", s["question"] == "zqx" and s["askFirst"], (s["question"], s["askFirst"]))
         cmd("type-workspace ")
-        press("lastMeeting1")
+        press("recentMeeting1")
         s = wait(lambda s: "meetingDetail" in s["probes"], 6)
         check("a last meeting opens", s["page"] == "History" and "meetingDetail" in s["probes"], (s["page"], sorted(s["probes"])))
         check("the list of recent meetings is not beside the same meetings", not [name for name in s["probes"] if name.startswith("recentMeeting")], sorted(s["probes"]))
@@ -285,6 +291,9 @@ def main():
         s = wait(lambda s: "release" in s["transcript"], 4)
         joined = "The first thing is the budget. And the second one?\n\nThe release."
         check("the transcript is what was heard, to the letter", first.endswith("The first thing is the budget.") and s["transcript"].endswith(joined) and "\n\n".join(t for t in (before, joined) if t) == s["transcript"], (before, s["transcript"]))
+        s = wait(lambda s: "transcriptStart" in s["probes"], 4)
+        start_block, words = s["probes"].get("transcriptStart"), s["probes"]["transcript"]
+        check("the transcript begins with a block that says so, inside the page", start_block and words[1] <= start_block[1] < words[1] + words[3], (start_block, words))
         times = dict(s["heardAt"])
         check("... and the times of its parts are kept beside it", len(times) >= 2 and sorted(times) == list(times) and max(times.values()) - min(times.values()) >= 1000, s["heardAt"])
         press("sessionPause")
@@ -391,6 +400,74 @@ def main():
         press("removeFile0")
         s = wait(lambda s: "big budget.pdf" not in files_of(s), 5)
         check("the bin takes a file out", "big budget.pdf" not in files_of(s) and "small.txt" in files_of(s), files_of(s))
+        long_name = "The whole plan of the year with every open question " * 3 + ".txt"
+        open(os.path.join(files, long_name), "w").write("The plan.")
+        cmd("add-context " + os.path.join(files, long_name))
+        s = wait(lambda s: long_name in files_of(s) and f"removeFile{files_of(s).index(long_name)}" in s["probes"], 10)
+        bins = [s["probes"].get(f"removeFile{n}") for n in range(len(files_of(s)))]
+        check("a long file name does not push its bin", long_name in files_of(s) and all(bins) and len({round(b[0]) for b in bins}) == 1, (files_of(s), bins))
+
+        # ---- a mode of one's own is deleted from a menu, and not without a question
+        cmd("page modes")
+        s = wait(lambda s: "modeName" in s["probes"], 6)
+        check("a mode that comes with the app has no menu", "modeMore" not in s["probes"] and "modeDelete" not in s["probes"], sorted(s["probes"]))
+        modes = s["modes"]
+        press("newMode")
+        type_text("Zqx")
+        press("modeSave")
+        s = wait(lambda s: len(s["modes"]) == len(modes) + 1, 6)
+        own = next((mode for mode in s["modes"] if mode not in modes), None)
+        check("a new mode is saved", own is not None, s["modes"])
+        press(f"mode:{own}")
+        wait(lambda s: "modeMore" in s["probes"], 5)
+
+        def ask_to_delete():
+            press("modeMore")
+            wait(lambda s: "modeDelete" in s["probes"], 4)
+            press("modeDelete")
+            return wait(lambda s: "confirmAction" in s["probes"], 4)
+        s = ask_to_delete()
+        check("Delete mode is in its menu and asks first", "confirmAction" in s["probes"] and own in s["modes"], sorted(s["probes"]))
+        key(0x1B)
+        s = wait(lambda s: "confirmAction" not in s["probes"], 4)
+        check("Escape keeps the mode", "confirmAction" not in s["probes"] and own in s["modes"], s["modes"])
+        ask_to_delete()
+        press("confirmAction")
+        s = wait(lambda s: own not in s["modes"], 5)
+        check("... and the answer deletes it", s["modes"] == modes, s["modes"])
+
+        # ---- without a key for the agent: the message box waits for it, and listening works
+        kernel32.TerminateProcess(pi.hProcess, 0)
+        kernel32.WaitForSingleObject(pi.hProcess, 5000)
+        auto, data = os.path.join(work, "auto2"), os.path.join(work, "data2")
+        for folder in (auto, data):
+            os.makedirs(folder)
+        json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
+        json.dump({"focusHotkey": ""}, open(os.path.join(data, "workbench-settings.json"), "w"))
+        start(dict(env, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_API_KEY=""))
+        wait(lambda s: s.get("overlayRect"), 20)
+        resize(1280, 800)
+        cmd("page meeting")
+        s = wait(lambda s: {"bannerSettings", "capture", "question"} <= set(s["probes"]), 8)
+        check("without a key for the agent the app says so", not s["hasAgentKey"] and s["hasSttKey"] and s["configurationError"], (s["hasAgentKey"], s["hasSttKey"], s["configurationError"]))
+        check("... in the message box, where Open settings stands for Ask AI",
+              {"bannerSettings", "question", "chatScreen", "modeSelect"} <= set(s["probes"]) and "submitChat" not in s["probes"]
+              and s["probes"]["bannerSettings"][1] > s["probes"]["conversation"][1] + s["probes"]["conversation"][3], sorted(s["probes"]))
+        check("... and no line of its own above the conversation", s["probes"]["conversation"][1] == s["probes"]["page"][1], (s["probes"]["page"], s["probes"]["conversation"]))
+        press("question")
+        type_text("zqx")
+        s = wait(lambda s: s["question"] == "zqx", 4)
+        check("a question can be written until then", s["question"] == "zqx", s["question"])
+        press("capture")
+        s = wait(lambda s: s["listening"] and "sessionEnd" in s["probes"], 10)
+        check("Listen works without that key", s["listening"] and s["session"] and "capture" not in s["probes"], (s["listening"], s["overlayText"], sorted(s["probes"])))
+        press("sessionEnd")
+        s = wait(lambda s: not s["session"] and not s["busy"], 15)
+        check("... and ends", not s["session"] and not s["listening"], (s["session"], s["overlayText"]))
+        wait(lambda s: "bannerSettings" in s["probes"], 5)
+        press("bannerSettings")
+        s = wait(lambda s: s["page"] == "Settings", 5)
+        check("the button leads to Settings", s["page"] == "Settings", s["page"])
     finally:
         kernel32.TerminateProcess(pi.hProcess, 0)
         mock_proc.kill()

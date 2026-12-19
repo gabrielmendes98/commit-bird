@@ -14,7 +14,7 @@ use gpui_kit::*;
 
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Status, heard_time};
-use crate::theme as t;
+use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, icons};
 use crate::ui::{markdown, probe};
 
@@ -58,7 +58,8 @@ pub struct Line {
     current: bool,
     /// "Improve solution": none for an answer without code, else if it can be pressed now.
     improve: Option<bool>,
-    /// When it was heard, for speech: milliseconds since 1970.
+    /// When it was heard, for speech, in milliseconds since 1970. Nothing in the same minute as the
+    /// paragraph before.
     at: Option<i64>,
 }
 
@@ -132,11 +133,15 @@ pub(super) fn paragraphs(text: &str) -> Vec<&str> {
     out
 }
 
-/// The transcript as paragraphs with the time each was heard. The text itself has no times.
+/// The transcript as paragraphs with the time each was heard, when that is another minute than
+/// before. The text itself has no times.
 fn transcript(text: &str, marks: &[(usize, i64)]) -> Vec<Line> {
+    let mut minute = None;
     let line = |(ix, words): (usize, &str)| {
         let from = words.as_ptr() as usize - text.as_ptr() as usize;
-        Line { at: heard_time(marks, from), ..Line::new(if ix == 0 { Kind::Heard } else { Kind::HeardMore }, words.to_string()) }
+        let at = heard_time(marks, from);
+        let before = std::mem::replace(&mut minute, at.map(|ms| ms.div_euclid(60_000)));
+        Line { at: at.filter(|_| minute != before), ..Line::new(if ix == 0 { Kind::Heard } else { Kind::HeardMore }, words.to_string()) }
     };
     paragraphs(text).into_iter().enumerate().map(line).collect()
 }
@@ -314,6 +319,21 @@ fn now() -> SharedString {
     chrono::Local::now().format("%-I:%M %p").to_string().into()
 }
 
+/// What stands above the first words of the transcript, as at the beginning of a channel.
+fn beginning(at: Option<i64>) -> Div {
+    div()
+        .relative()
+        .px(t::PAGE_PAD)
+        .pt(px(16.))
+        .pb(px(16.))
+        .flex()
+        .flex_col()
+        .child(div().size(px(64.)).rounded_full().bg(t::hover()).flex().items_center().justify_center().child(kit::icon(icons::TRANSCRIPT, 32.).text_color(t::help())))
+        .child(div().mt(px(12.)).type_display().text_color(t::strong()).child("Transcript of this meeting"))
+        .children(at.map(|ms| kit::help(format!("Started {}", super::format_date(ms))).mt(px(4.))))
+        .child(probe::probe("transcriptStart"))
+}
+
 impl Render for Chat {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let width = window.viewport_size().width;
@@ -321,12 +341,14 @@ impl Render for Chat {
             self.width = width;
             self.rows.iter().for_each(|row| row.read(cx).height.set(None));
         }
-        let (chat, moved) = (cx.entity(), self.moved.clone());
+        let (chat, moved, of) = (cx.entity(), self.moved.clone(), self.of);
         let rows = list(self.list.clone(), move |ix, _, cx| {
             let Some(row) = chat.read(cx).rows.get(ix).cloned() else { return div().into_any_element() };
             let more = row.read(cx).line.kind == Kind::HeardMore;
+            // It belongs to the first message, so the list has as many rows as there are messages.
+            let start = (ix == 0 && of == Of::Transcript).then(|| beginning(row.read(cx).line.at));
             // Paragraphs are 8 apart, with the 2 that every message has above and below its words.
-            div().w_full().pt(px(if more { 4. } else { 8. })).child(MessageView::place(row, &moved, cx)).into_any_element()
+            div().w_full().children(start).child(div().w_full().pt(px(if more { 4. } else { 8. })).child(MessageView::place(row, &moved, cx))).into_any_element()
         });
         let name = if self.of == Of::Conversation { "conversation" } else { "heard" };
         let behind = !self.list.is_following_tail() && !self.rows.is_empty();
@@ -390,6 +412,20 @@ impl MessageView {
     }
 }
 
+/// Who it is from, and beside it what is said in small letters: on the same base line, which is 2
+/// lower than the middle of the line `kit::message` has for both.
+fn head(name: &'static str, beside: impl IntoIterator<Item = SharedString>) -> Div {
+    div()
+        .absolute()
+        .top(px(-22.))
+        .left_0()
+        .flex()
+        .gap(px(8.))
+        .whitespace_nowrap()
+        .child(div().type_body().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(name))
+        .children(beside.into_iter().map(|text| kit::small(text).mt(px(5.))))
+}
+
 impl Render for MessageView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let line = &self.line;
@@ -401,32 +437,40 @@ impl Render for MessageView {
             Kind::Asked => ("You", kit::avatar("You", 40.).icon(icons::PERSON).into_any_element()),
             _ => ("Copilot", kit::picture_of(img(crate::assets::app_icon()).size(px(30.))).into_any_element()),
         };
-        let message = kit::message(("message", key), name)
+        let mode = self.mode.clone().filter(|_| self.mode_is_new);
+        let head = head(name, mode.into_iter().chain(line.at.map(clock).or(self.time.clone())));
+        // The name is drawn by `head`, over the first line of the message.
+        let message = kit::message(("message", key), "")
             .picture(picture)
             .when(!line.current && line.kind != Kind::Working && line.kind != Kind::HeardMore, |m| {
                 let copy = kit::icon_button(SharedString::from(format!("{names}copy")), icons::COPY, "Copy").probe("copyMessage").on_click(self.act(Action::CopyText(line.text.to_string())));
                 m.tool(copy).look(if self.pointed { kit::Look::Hover } else { kit::Look::Rest })
-            })
-            .when_some(self.mode.clone().filter(|_| self.mode_is_new), |m, mode| m.note(mode))
-            .when_some(line.at.map(clock).or(self.time.clone()), |m, time| m.time(time));
+            });
+        let first = |words: AnyElement| div().relative().child(head).child(words);
         let content = match line.kind {
-            Kind::HeardMore => kit::message_more(("message", key), line.at.map(clock)).child(kit::spoken(line.text.clone())).into_any_element(),
-            Kind::Heard => message.body(kit::spoken(line.text.clone())).into_any_element(),
-            Kind::Asked => message.body(line.text.clone()).into_any_element(),
-            Kind::Working => message.body(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(line.text.clone())).into_any_element(),
-            Kind::Failed => message.error(true).body(div().font_weight(t::WEIGHT_ATTENTION).child("Something needs attention")).body(line.text.clone()).into_any_element(),
+            // The time begins where the pictures begin, on the base line of the words.
+            Kind::HeardMore => kit::message_more(("message", key), None)
+                .children(line.at.map(clock).map(|time| div().absolute().left(t::PAGE_PAD).top(px(7.)).child(kit::small(time))))
+                .child(kit::spoken(line.text.clone()))
+                .into_any_element(),
+            Kind::Heard => message.body(first(kit::spoken(line.text.clone()).into_any_element())).into_any_element(),
+            Kind::Asked => message.body(first(line.text.clone().into_any_element())).into_any_element(),
+            Kind::Working => message.body(first(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(line.text.clone()).into_any_element())).into_any_element(),
+            Kind::Failed => message.error(true).body(first(div().font_weight(t::WEIGHT_ATTENTION).child("Something needs attention").into_any_element())).body(line.text.clone()).into_any_element(),
             Kind::Answered | Kind::Answering => message
-                .body(markdown::render_at(&line.text, 16., t::text().into(), &names, &|code| self.act(Action::CopyText(code))))
+                .body(first(markdown::render_at(&line.text, 16., t::text().into(), &names, &|code| self.act(Action::CopyText(code))).into_any_element()))
                 .when(line.current, |m| {
-                    // Always in view under the newest answer: one press, and Tab reaches them.
+                    // Always in view under the newest answer: one press, and Tab reaches them. They
+                    // are quieter than the answer, and their icons begin where its words begin.
                     m.body(
                         div()
+                            .ml(px(-8.))
                             .pb(px(4.))
                             .flex()
                             .gap(px(8.))
-                            .child(kit::button(("copy-reply", key), "Copy response").icon(icons::COPY).probe("copyReply").on_click(self.act(Action::CopyReply)))
+                            .child(kit::button(("copy-reply", key), "Copy response").quiet().icon(icons::COPY).probe("copyReply").on_click(self.act(Action::CopyReply)))
                             .when_some(line.improve, |d, can| {
-                                d.child(kit::button(("improve-solution", key), "Improve solution").icon(icons::IMPROVE).disabled(!can).on_click(self.act(Action::ImproveSolution)))
+                                d.child(kit::button(("improve-solution", key), "Improve solution").quiet().icon(icons::IMPROVE).disabled(!can).on_click(self.act(Action::ImproveSolution)))
                             }),
                     )
                 })
@@ -457,6 +501,10 @@ mod tests {
         // Nobody knows when the words of before were heard.
         assert_eq!(super::transcript(second, &[])[0].at, None);
         assert_eq!(super::transcript(second, &[(9, 5)])[0].at, None);
+        // In the same minute the second one has no time, and the next minute has one again.
+        let times = |marks: &[(usize, i64)]| super::transcript("One.\n\nTwo.\n\nThree.", marks).iter().map(|line| line.at).collect::<Vec<_>>();
+        assert_eq!(times(&[(0, 61_000), (6, 119_000), (12, 120_000)]), [Some(61_000), None, Some(120_000)]);
+        assert_eq!(times(&[(6, 119_000)]), [None, Some(119_000), None]);
         // Other words in the place of old ones are new, what is the same keeps its time.
         assert_eq!(heard_marks(marks.clone(), second, "Hello. Who is it?", 90_000), [(0, 1_000), (7, 90_000)]);
         assert_eq!(heard_marks(marks.clone(), second, second, 90_000), marks);

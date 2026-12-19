@@ -269,7 +269,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.listening = false;
             s.workbench = workbench();
             s.workbench.focus = true;
-            s.configuration_error = "Add an API key for the agent in Settings before you ask a question.".into();
+            (s.has_agent_key, s.configuration_error) = (false, "Add your API keys in Settings to get started.".into());
             ShotWindow::Workspace
         }
         "S08" => {
@@ -475,7 +475,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         "P06" | "P06D" => {
             s = shot("S09").0;
             let file = |id: &str, name: &str, size, error: Option<&str>| ContextFile { id: id.into(), name: name.into(), size, added_at: "2026-11-27T09:00:00.000Z".into(), available: error.is_none(), error: error.map(Into::into) };
-            s.context_files.push(file("f3", "Support macros and escalation paths for the new checkout, second half of 2026.docx", 88000, None));
+            s.context_files.push(file("f3", "Support macros and escalation paths for the new checkout, second half of 2026, with the answers that were agreed with legal and the payments team.docx", 88000, None));
             s.context_files.push(file("f4", "scanned-contract.pdf", 1900000, Some("No readable text was found. Scanned PDFs require OCR.")));
             s.context_files.push(file("f5", "metrics.csv", 830, None));
             ShotWindow::Workspace

@@ -86,15 +86,19 @@ fn editor(view: &WorkspaceView, state: &AppState, entity: &Entity<WorkspaceView>
     let description = mode.and_then(|m| m.description.clone()).unwrap_or_else(|| "Your instructions and reference files, tailored to the conversation.".into());
     // A mode that comes with the app stays as it is.
     let hint = (mode.is_some() && custom_id.is_none()).then(|| kit::help("Your changes are saved as a mode of your own."));
-    let delete = custom_id.map(|id| {
+    let more = custom_id.map(|id| {
         let e = entity.clone();
-        kit::icon_button("mode-delete", icons::DELETE, "Delete mode").danger().probe("modeDelete").on_click(kit::confirm("Delete this custom mode?", move |cx| {
+        let delete = std::rc::Rc::new(kit::confirm("Delete this custom mode?", move |cx| {
             e.update(cx, |v, cx| {
                 Store::dispatch(&v.store, Action::DeleteMode(id.clone()), cx);
                 v.page_state.editing_mode = None;
                 cx.notify();
             })
-        }))
+        }));
+        kit::icon_button("mode-more", icons::MORE, "More").probe("modeMore").menu(move |_, _| {
+            let delete = delete.clone();
+            vec![kit::menu_row("Delete mode").icon(icons::DELETE).danger().probe("modeDelete").on_pick(move |window, cx| delete(&ClickEvent::default(), window, cx)).into()]
+        })
     });
     Some(
         div()
@@ -106,7 +110,7 @@ fn editor(view: &WorkspaceView, state: &AppState, entity: &Entity<WorkspaceView>
                     .flex()
                     .gap(px(12.))
                     .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(kit::title(title)).child(kit::help(description)).children(hint))
-                    .children(delete),
+                    .children(more),
             )
             .child(kit::text_field(&ps.mode_name).label("Mode name").probe("modeName"))
             .child(kit::labelled("Meeting context", kit::grow_area(&ps.mode_instructions, "modeInstructions", window, cx)))
@@ -241,7 +245,8 @@ fn references_fieldset(state: &AppState, ps: &PageState, entity: &Entity<Workspa
             d.child(if files.is_empty() {
                 kit::help("No ready documents yet. Add reference files above.").into_any_element()
             } else {
-                div().flex().flex_col().gap(px(8.)).children(files).into_any_element()
+                // The same step as between the choice above and the first file.
+                div().flex().flex_col().gap(px(12.)).children(files).into_any_element()
             })
         })
 }
@@ -258,7 +263,7 @@ fn mode_actions(view: &WorkspaceView, state: &AppState, cx: &mut Context<Workspa
     let save = kit::button("mode-save", if own_in_use { "Save changes" } else { "Save and use" });
     let template = mode.is_some_and(|m| m.built_in) && !ps.mode_edited;
     let save = if template { save.raised() } else { save.save() };
-    let bar = if ps.mode_edited { kit::unsaved_bar("You have unsaved changes.") } else { kit::composer().child(div().flex_1()) };
+    let bar = if ps.mode_edited { kit::unsaved_bar("You have unsaved changes.").h(t::COMPOSER) } else { kit::composer().child(div().flex_1()) };
     Some(
         bar.child(kit::button("mode-cancel", "Cancel").link().probe("modeCancel").on_click(move |_, _, cx| {
             e_cancel.update(cx, |v, cx| {

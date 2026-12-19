@@ -12,6 +12,7 @@ use crate::theme as t;
 use crate::ui::workspace::WorkspaceView;
 use crate::ui::{fields, kit};
 
+mod card;
 mod chat;
 mod context;
 mod meeting;

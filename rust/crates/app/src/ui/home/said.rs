@@ -10,6 +10,7 @@ use std::rc::Rc;
 use gpui_kit::*;
 
 use super::chat::paragraphs;
+use crate::theme as t;
 use crate::ui::kit::{self, icons};
 use crate::ui::workspace::WorkspaceView;
 
@@ -19,7 +20,7 @@ const STEP: usize = 16;
 const MARGIN: f32 = 300.;
 /// What a paragraph is taken for until it was drawn: so many letters in a line of 22, and the 8
 /// between two paragraphs.
-const LETTERS: usize = 95;
+const LETTERS: usize = 110;
 
 struct Piece {
     words: SharedString,
@@ -106,10 +107,13 @@ impl Said {
             },
             |_, _, _, _| {},
         );
+        // A message keeps 48 free at its right. The words go on until the end of the lines that
+        // divide the page, which is 16 from the edge.
+        let words = div().mr(t::PAGE_PAD - px(48.)).child(words);
         let row = if n == 0 {
-            kit::message("meeting-speech", "Meeting audio").picture(kit::avatar("Meeting audio", 40.).icon(icons::AUDIO)).body(kit::spoken(words)).into_any_element()
+            kit::message("meeting-speech", "Meeting audio").picture(kit::avatar("Meeting audio", 40.).icon(icons::AUDIO)).body(words).into_any_element()
         } else {
-            kit::message_more(("meeting-speech", n), None).child(kit::spoken(words)).into_any_element()
+            kit::message_more(("meeting-speech", n), None).child(words).into_any_element()
         };
         div().flex_none().relative().w_full().pb(px(4.)).child(row).child(measure.absolute().top_0().left_0().size_full())
     }
