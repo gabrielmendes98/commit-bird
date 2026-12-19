@@ -198,6 +198,8 @@ pub struct AppState {
     pub settings: BTreeMap<String, String>,
     pub shortcut_defaults: BTreeMap<String, String>,
     pub has_agent_key: bool,
+    /// The agent can be asked: it has its key, or it is Codex, which uses its own sign-in.
+    pub agent_ready: bool,
     pub has_stt_key: bool,
     pub languages: Vec<(String, String)>,
     pub displays: Vec<(String, String)>,

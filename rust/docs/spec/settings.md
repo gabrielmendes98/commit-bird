@@ -65,6 +65,8 @@ Tags: `proven` = code read or a recorded fixture case shows it (fixture cases ar
 - Legacy migration runs when `stored.shortcutVersion !== "2"` (strict: the number `2` still migrates). For each shortcut key with a legacy default, the effective value (`loaded[key] ?? process.env[key]`, trimmed and lower-cased) is compared to the legacy default lower-cased; on a match the key is set to the current default. Env-only legacy values are migrated too. (proven: src/settings.ts:19-26; fixture settings_store.json#"legacy migration with shortcutVersion 2 (number) still migrates", #"legacy value only in env is migrated")
 - Windows port: `safeStorage` maps to the Credential Manager (`KeyringSecretStore`, ARCHITECTURE.md). The original keeps ciphertext inside `settings.json`; a Windows store keeps it outside. (inferred: rust/docs/ARCHITECTURE.md secrets row — deliberate difference)
 
+Only in the Rust app: `codex` is a third `AGENT_PROVIDER`. It needs no `AGENT_API_KEY` (`missingAgentKeys` is empty), and a blank `AGENT_MODEL` shows `cli-default`, which names no model.
+
 ## 7. `publicSettings()` (what the UI sees)
 
 - Each key reads `process.env[key]?.trim()`. Shortcuts use `?? default`, so a blank stays blank. Other keys use `|| default`, so a blank falls back. (proven: src/settings.ts:31; fixture settings_store.json#"blank shortcut stays blank, whitespace trims to blank")

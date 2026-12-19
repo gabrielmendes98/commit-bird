@@ -53,6 +53,8 @@ How each part of the original is reproduced, how it was checked, and where the p
 13. **The main window** has a rail of workspaces, a sidebar and pages in the manner of Discord. The functions of the original pages are all there; `UI.md` says where.
 14. **Times in the transcript:** a running session shows when something was said. The meeting file keeps the format of the original, so a saved meeting has no such times.
 
+15. **Codex as the agent** (`AGENT_PROVIDER=codex`, only here): answers come from the Codex CLI with its own sign-in, without `AGENT_API_KEY`, and as a whole instead of word by word. `AGENT_MODEL=cli-default` (also blank) names no model; the names of the paid OpenAI tiers count as that too. The error for an unknown provider keeps the words of the original and does not mention it. See `CODE_PANEL.md`, "The meeting run".
+
 ## Known gaps
 
 - A default shortcut held by another app (here: Ctrl+Alt+Space) shows the original's registration error at startup and blocks Settings saves until changed — same as the original, but it can surprise on Windows.

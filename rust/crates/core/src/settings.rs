@@ -209,7 +209,7 @@ pub fn validate_settings_for(input: &Value, platform: Platform) -> Result<Env, S
         result.insert((*key).to_string(), value.to_string());
     }
     let value = |key: &str| result[key].as_str();
-    if !["openai", "cursor"].contains(&value("AGENT_PROVIDER")) {
+    if !["openai", "cursor", "codex"].contains(&value("AGENT_PROVIDER")) {
         return Err("Choose a supported agent provider.".into());
     }
     if !["auto", "macos", "openai", "groq"].contains(&value("STT_PROVIDER")) {
@@ -380,7 +380,7 @@ pub struct PublicSettings {
 /// `publicSettings` (`src/settings.ts:110`). A blank shortcut stays blank (it is
 /// disabled); any other blank setting shows its default. Provider names are
 /// lower-cased, the `speech` and `local` aliases show as `macos`, and the Cursor
-/// provider shows its own default model.
+/// and Codex providers show their own default model.
 pub fn public_settings(env: &Env) -> PublicSettings {
     let current = |key: &str| env.get(key).map(|value| js_trim(value));
     let mut values: OrderedMap = SETTING_DEFAULTS
@@ -403,8 +403,12 @@ pub fn public_settings(env: &Env) -> PublicSettings {
         stt_provider = "macos".into();
     }
     values.insert("STT_PROVIDER", stt_provider);
-    if current("AGENT_MODEL").is_none_or(str::is_empty) && agent_provider == "cursor" {
-        values.insert("AGENT_MODEL", "composer-2.5");
+    if current("AGENT_MODEL").is_none_or(str::is_empty) {
+        match agent_provider.as_str() {
+            "cursor" => values.insert("AGENT_MODEL", "composer-2.5"),
+            "codex" => values.insert("AGENT_MODEL", crate::config::CODEX_DEFAULT_MODEL),
+            _ => {}
+        }
     }
     let has = |key: &str| current(key).is_some_and(|value| !value.is_empty());
     PublicSettings {

@@ -160,6 +160,7 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
         "askName": meetings::ask_name(view, state, cx),
         "heardAt": state.heard_at,
         "said": ps.said.json(),
+        "historyAnswer": ps.history_answer,
         "ticketsProject": fields::select_value(&ps.tickets_project, cx),
     })
 }

@@ -65,9 +65,21 @@ fn run(name: &str, value: &Value, program: &Path, args: &[String]) {
             let at = args.iter().position(|a| a == "--output-last-message").expect("an answer file");
             std::fs::write(&args[at + 1], text).expect("answer");
         }
+        // Reads everything it is given and keeps it, with the pictures, beside this program: the
+        // folder of the run is gone after it.
+        "stdin" => {
+            let beside = program.parent().expect("a folder");
+            let mut given = Vec::new();
+            std::io::stdin().lock().read_to_end(&mut given).expect("stdin");
+            std::fs::write(beside.join("stdin.txt"), given).expect("stdin");
+            for image in args.windows(2).filter(|pair| pair[0] == "--image").map(|pair| Path::new(&pair[1])) {
+                std::fs::copy(image, beside.join(image.file_name().expect("a name"))).expect("image");
+            }
+        }
         // Writes a file in the current folder: a sign for the test.
         "touch" => std::fs::write(text, b"").expect("touch"),
-        // Starts a child that outlives this program, and writes its number to `child.txt`.
+        // Starts a child that outlives this program, and writes its number to `child.txt` in the
+        // current folder, or beside this program when the step says so.
         "child" => {
             #[expect(clippy::zombie_processes, reason = "it has to outlive this program")]
             let child = std::process::Command::new(program)
@@ -77,8 +89,9 @@ fn run(name: &str, value: &Value, program: &Path, args: &[String]) {
                 .stderr(std::process::Stdio::null())
                 .spawn()
                 .expect("child");
-            std::fs::write("child.tmp", child.id().to_string()).expect("child");
-            std::fs::rename("child.tmp", "child.txt").expect("child");
+            let folder = if text == "beside" { program.parent().expect("a folder") } else { Path::new(".") };
+            std::fs::write(folder.join("child.tmp"), child.id().to_string()).expect("child");
+            std::fs::rename(folder.join("child.tmp"), folder.join("child.txt")).expect("child");
         }
         // Reads keys as a full-screen program does and prints the bytes, until a `q`.
         "keys" => {

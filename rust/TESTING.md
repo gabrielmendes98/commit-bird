@@ -84,6 +84,14 @@ cd D:\meeting-copilot\rust; cargo run -p meeting-copilot
 - [ ] Set it to 60 and change **Full screenshot** to `Alt+Ctrl+F9` (needed because of the shortcut clash). Save. You see "Settings saved", and the overlay becomes more transparent.
 - [ ] Click **Check Windows permissions**. The microphone status appears.
 
+With Codex installed and signed in (it uses your plan, so ask with made-up text):
+- [ ] Open **AI agent** and choose **Codex CLI**. The key field goes away, and the page says where Codex was found. Save.
+- [ ] Ask something on the Meeting page. The answer comes as a whole after some seconds.
+- [ ] Ask for a long text and click **Stop**. It stops at once, and the next question works.
+- [ ] Choose **OpenAI** again and save. The key is still stored.
+
+Without Codex or its plan, `python e2e/hidden_desktop_codex.py <app.exe> <copilot-mock.exe> <folder>` does the same with a stand-in, off the screen (`copilot-fake-cli.exe` has to be beside the mock).
+
 ### 10. Windows integration
 - [ ] Close the workspace with X. The app keeps running.
 - [ ] Right-click the tray icon, **Open Meeting Copilot**. The workspace returns.

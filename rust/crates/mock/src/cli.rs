@@ -5,8 +5,9 @@
 //! It reads the scenario named in `FAKE_CLI_SCENARIO` (or `fake-cli-scenario.json` next to the
 //! program) and appends JSON lines to `FAKE_CLI_LOG` (or `fake-cli-log.jsonl` next to it):
 //! - `{event: "start", cli, program, pid, args, cwd, env: [names only, never a value], headless,
-//!   stdin_terminal, stdout_terminal, console_window, stdin: text | null, refused}`. `stdin` is
-//!   what a headless run was given there (at most 64 KiB of it).
+//!   stdin_terminal, stdout_terminal, console_window, stdin: text | null, images: [bytes],
+//!   refused}`. `stdin` is what a headless run was given there (at most 64 KiB of it), and
+//!   `images` how large the files after each `--image` are (-1: not a PNG file).
 //! - `{event: "answer", pid, question, answer}` for each question that was answered.
 //! - `{event: "exit", pid, code}`; missing when the process was ended from outside.
 //!
@@ -18,7 +19,7 @@
 //! ```text
 //! { cli?: "claude" | "codex",  // else from the program name, else `exec` means Codex
 //!   version?: text,
-//!   runs: [{ when?: {headless?: bool, args_contain?: text, cwd_contains?: text,
+//!   runs: [{ when?: {headless?: bool, args_contain?: text, cwd_contains?: text, stdin_contains?: text,
 //!                    call?: n},  // the n-th start in this log
 //!            steps: [step] }],  // the first run that matches
 //!   steps?: [step] }            // instead of `runs`, when there is only one
@@ -97,6 +98,7 @@ struct Run {
     headless: bool,
     args: Vec<String>,
     cwd: PathBuf,
+    stdin: Option<String>,
 }
 
 /// Why a run ended before its last step.
@@ -114,6 +116,7 @@ impl Run {
         when["headless"].as_bool().is_none_or(|h| h == self.headless)
             && when["args_contain"].as_str().is_none_or(|text| self.args.iter().any(|a| a.contains(text)))
             && when["cwd_contains"].as_str().is_none_or(|text| self.cwd.to_string_lossy().contains(text))
+            && when["stdin_contains"].as_str().is_none_or(|text| self.stdin.as_deref().is_some_and(|given| given.contains(text)))
             && when["call"].as_i64().is_none_or(|n| n == earlier_starts())
     }
 
@@ -393,6 +396,12 @@ fn heartbeat(file: &str) -> i32 {
     0
 }
 
+/// How large the pictures of this start are, -1 for a file that is no PNG.
+fn images(args: &[String]) -> Vec<i64> {
+    let files = args.windows(2).filter(|pair| pair[0] == "--image").map(|pair| std::fs::read(&pair[1]).unwrap_or_default());
+    files.map(|bytes| if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { bytes.len() as i64 } else { -1 }).collect()
+}
+
 /// The program: returns the exit code.
 pub fn main_exit() -> i32 {
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
@@ -428,7 +437,7 @@ pub fn main_exit() -> i32 {
     let cwd = std::env::current_dir().unwrap_or_default();
     log(json!({
         "event": "start", "cli": if kind == Kind::Claude { "claude" } else { "codex" }, "program": program, "pid": std::process::id(), "args": args, "cwd": cwd.to_string_lossy(), "env": names,
-        "headless": headless, "stdin_terminal": std::io::stdin().is_terminal(), "stdout_terminal": std::io::stdout().is_terminal(), "console_window": has_console_window(), "stdin": stdin, "refused": refused,
+        "headless": headless, "stdin_terminal": std::io::stdin().is_terminal(), "stdout_terminal": std::io::stdout().is_terminal(), "console_window": has_console_window(), "stdin": stdin, "images": images(&args), "refused": refused,
     }));
     let code = if refused {
         eprintln!("fake cli: refused option");
@@ -438,7 +447,7 @@ pub fn main_exit() -> i32 {
         println!("{}", scenario["version"].as_str().unwrap_or(known));
         0
     } else {
-        let run = Run { kind, headless, args, cwd };
+        let run = Run { kind, headless, args, cwd, stdin };
         let chosen = match scenario["runs"].as_array() {
             Some(runs) => runs.iter().find(|r| run.matches(&r["when"])).map(|r| r["steps"].clone()),
             None => Some(scenario["steps"].clone()).filter(Value::is_array),

@@ -61,7 +61,7 @@ impl Section {
     /// Short name for the checks, its name, icon and sentence, and the settings in it for the search.
     fn about(self) -> (&'static str, &'static str, IconName, &'static str, &'static str) {
         match self {
-            Self::Agent => ("agent", "AI agent", icons::AGENT, "Writes your answers and meeting notes. Changes count once you save them.", "provider model api key openai cursor"),
+            Self::Agent => ("agent", "AI agent", icons::AGENT, "Writes your answers and meeting notes. Changes count once you save them.", "provider model api key openai cursor codex cli sign in"),
             Self::Transcription => (
                 "transcription",
                 "Transcription",
@@ -116,7 +116,7 @@ pub struct Navigation {
     back: Page,
     search: Entity<InputState>,
     scroll: ScrollHandle,
-    /// The section with the CLIs is on the screen, outside Meeting focus.
+    /// A section with CLIs is on the screen, outside Meeting focus.
     shows_programs: bool,
 }
 
@@ -142,12 +142,14 @@ impl Navigation {
     }
 
     /// Notes the page that is open, for the way back. True when the shells and CLIs come on the
-    /// screen: by opening Settings or the section, or because Meeting focus ended.
-    pub fn follow(&mut self, page: Page, focus: bool) -> bool {
+    /// screen: by opening Settings or the section, by choosing Codex (`codex`) as the agent, or
+    /// because Meeting focus ended.
+    pub fn follow(&mut self, page: Page, focus: bool, codex: bool) -> bool {
         if page != Page::Settings {
             self.back = page;
         }
-        let shows = page == Page::Settings && self.section == Section::Code && !focus;
+        let section = self.section == Section::Code || (codex && self.section == Section::Agent);
+        let shows = page == Page::Settings && section && !focus;
         let before = std::mem::replace(&mut self.shows_programs, shows);
         shows && !before
     }
@@ -370,7 +372,7 @@ mod tests {
         assert_eq!(found("").len(), 10);
         assert_eq!(found("Opacity"), ["Meeting and overlay", "Overlay shortcuts"]);
         assert_eq!(found("api key"), ["AI agent", "Transcription"]);
-        assert_eq!(found("codex"), ["Code and reviews"]);
+        assert_eq!(found("codex"), ["AI agent", "Code and reviews"]);
         assert_eq!(found("theme"), ["Desktop"]);
         assert!(found("nothing like it").is_empty());
         assert_eq!(Section::named("members"), Some(Section::People));

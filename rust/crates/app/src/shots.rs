@@ -55,7 +55,7 @@ pub fn scroll_for(id: &str) -> f32 {
 pub fn section_for(id: &str) -> Option<crate::ui::settings::Section> {
     let name = match id {
         // P08B: the same while a session is open. P33: 200 people with long names.
-        "S03" | "S11" | "P08" | "P08B" => "agent",
+        "S03" | "S03C" | "S03M" | "S11" | "P08" | "P08B" => "agent",
         // P09R: one of them is recorded.
         "P09" | "P09R" => "shortcuts",
         "S28" => "github",
@@ -175,6 +175,7 @@ pub fn base_state() -> AppState {
         shortcut_defaults: settings.iter().filter(|(k, _)| k.ends_with("HOTKEY")).map(|(k, v)| (k.clone(), v.clone())).collect(),
         settings,
         has_agent_key: true,
+        agent_ready: true,
         has_stt_key: true,
         languages: languages(),
         displays: vec![("1".into(), "Built-in Display".into())],
@@ -277,7 +278,8 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.listening = false;
             s.workbench = workbench();
             s.workbench.focus = true;
-            (s.has_agent_key, s.configuration_error) = (false, "Add your API keys in Settings to get started.".into());
+            (s.has_agent_key, s.agent_ready) = (false, false);
+            s.configuration_error = "Add your API keys in Settings to get started.".into();
             ShotWindow::Workspace
         }
         "S08" => {
@@ -540,6 +542,16 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             }
             ShotWindow::Workspace
         }
+        // Codex answers, and it is on this PC (S03C) or not (S03M).
+        "S03C" | "S03M" => {
+            use crate::workbench::code::{CliInfo, CliKind};
+            s.page = Page::Settings;
+            s.settings.insert("AGENT_PROVIDER".into(), "codex".into());
+            s.settings.insert("AGENT_MODEL".into(), "cli-default".into());
+            let path = (id == "S03C").then(|| "C:\\Users\\alice\\AppData\\Local\\OpenAI\\Codex\\bin\\6345be12207e4cb0\\codex.exe".into());
+            s.workbench.code.clis = vec![CliInfo { kind: CliKind::Codex, path }];
+            ShotWindow::Workspace
+        }
         id if id.starts_with("SET:") => {
             use crate::workbench::code::{CliInfo, CliKind, ShellInfo};
             s.page = Page::Settings;
@@ -751,6 +763,7 @@ fn code_setup() -> crate::workbench::WorkbenchState {
         left: vec![],
         shell: Some("powershell".into()),
         cli: Some(CliKind::Claude),
+        cli_missing: None,
         include_excerpt: false,
         made: 0,
         cancelling: false,

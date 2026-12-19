@@ -294,7 +294,7 @@ impl Render for WorkspaceView {
         kit::begin_frame(cx);
         code::begin_frame(cx);
         self.shell.follow(state.page);
-        if self.settings.place.follow(state.page, state.focus_active()) {
+        if self.settings.place.follow(state.page, state.focus_active(), self.settings.model_provider == "codex") {
             // Looks for them once, in the background.
             let store = self.store.clone();
             cx.defer(move |cx| store.update(cx, |store, cx| store.code_opened(cx)));

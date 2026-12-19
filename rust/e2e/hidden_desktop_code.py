@@ -889,9 +889,10 @@ def main():
         first = cli_starts()[-1]
         check("... Claude Code to work, in the folder of the ticket", first["cli"] == "claude" and "default" in first["args"] and os.path.normcase(first["cwd"]) == os.path.normcase(session["folder"]), first)
         press("codeAdd")
-        press("menuOpenPlan")
+        check("every installed tool has its own row for a plan", {"menuOpenPlan-claude", "menuOpenPlan-codex"} <= set(wait(lambda s: "menuOpenPlan-codex" in s["probes"])["probes"]), sorted(state()["probes"]))
+        press("menuOpenPlan-codex")
         expect("the plan row starts one for a plan", lambda s: len(tabs(s)) == 3 and not tabs(s)[2]["starting"] and len(cli_starts()) == count + 2, 30)
-        check("... in its plan mode", "plan" in cli_starts()[-1]["args"] and "default" not in cli_starts()[-1]["args"], cli_starts()[-1])
+        check("... Codex, which can only read then", cli_starts()[-1]["cli"] == "codex" and "read-only" in cli_starts()[-1]["args"] and "workspace-write" not in cli_starts()[-1]["args"], cli_starts()[-1])
         press("codeAdd")
         press("menuShell-powershell")
         expect("the shell of new terminals is chosen in that menu", lambda s: session_of(s, 5)["shell"] == "powershell" and len(tabs(s)) == 3)

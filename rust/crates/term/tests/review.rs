@@ -64,9 +64,14 @@ fn codex_answers_with_its_last_message() {
         assert_eq!(review(&probe, Cli::Codex, root.path()).run(&Cancel::new()), Ok("[1]\n".into()));
         let args = probe.started()["args"].clone();
         assert_eq!((&args[0], &args[1], &args[2]), (&json!("exec"), &json!("--sandbox"), &json!("read-only")));
-        assert_eq!(args[11], REVIEW);
+        let args: Vec<&str> = args.as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+        assert_eq!(args.last(), Some(&REVIEW));
+        // Without the connectors of the account, and on Windows with a sandbox that works for a
+        // command that only reads.
+        assert!(args.windows(2).any(|pair| pair == ["--config", "features.apps=false"]), "{args:?}");
+        assert_eq!(args.iter().any(|a| a.starts_with("windows.sandbox=")), cfg!(windows), "{args:?}");
         // The file for the answer is gone with its folder.
-        let file = Path::new(args[10].as_str().unwrap());
+        let file = Path::new(args[args.iter().position(|a| *a == "--output-last-message").unwrap() + 1]);
         assert!(file.is_absolute() && !file.parent().unwrap().exists(), "{}", file.display());
     }
 }

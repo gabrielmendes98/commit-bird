@@ -35,9 +35,33 @@ pub(crate) fn not_shared() -> Vec<OsString> {
     std::env::vars_os().map(|(name, _)| name).filter(|name| !is_shared(name)).collect()
 }
 
+/// Variables with which Codex finds its own folder and the certificates of a network.
+const PLACES_OF_CODEX: [&str; 3] = ["CODEX_HOME", "CODEX_SQLITE_HOME", "CODEX_CA_CERTIFICATE"];
+
+/// The names that would make Codex use a key, an account or a service other than the one the
+/// person signed in to. An answer in a meeting must not be paid with an API key by surprise.
+pub(crate) fn of_another_account() -> Vec<OsString> {
+    std::env::vars_os().map(|(name, _)| name).filter(|name| names_another_account(name)).collect()
+}
+
+fn names_another_account(name: &OsStr) -> bool {
+    let name = name.to_string_lossy().to_uppercase();
+    (name.starts_with("OPENAI_") || name.starts_with("CODEX_")) && !PLACES_OF_CODEX.contains(&name.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_meeting_uses_the_sign_in_of_codex_and_no_key() {
+        for name in ["OPENAI_API_KEY", "OPENAI_BASE_URL", "openai_api_key", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_OSS_BASE_URL"] {
+            assert!(names_another_account(OsStr::new(name)), "{name}");
+        }
+        for name in ["CODEX_HOME", "CODEX_CA_CERTIFICATE", "PATH", "HTTPS_PROXY", "MY_OPENAI_KEY", ""] {
+            assert!(!names_another_account(OsStr::new(name)), "{name}");
+        }
+    }
 
     #[test]
     fn own_variables_stay_here_and_those_of_the_person_go_on() {

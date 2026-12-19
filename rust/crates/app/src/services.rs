@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use copilot_ai::live::LiveSession;
-use copilot_ai::openai::OpenAiProvider;
+use copilot_ai::service::{AgentProvider, AgentTarget, create_agent_provider};
 use copilot_ai::stt::{CloudTranscriber, SttTarget};
 use copilot_core::config;
 use copilot_core::context::ContextLibrary;
@@ -28,7 +28,7 @@ pub struct Services {
     /// Shortcut names whose system-wide registration is deferred until the overlay shows.
     pub contextual: Vec<String>,
     pub contextual_registered: bool,
-    pub provider: Option<Arc<OpenAiProvider>>,
+    pub provider: Option<Arc<dyn AgentProvider>>,
     pub capture: Option<CaptureHandle>,
     pub live: Option<Arc<LiveSession>>,
     pub chat_cancel: Option<CancellationToken>,
@@ -40,16 +40,21 @@ pub struct Services {
     pub stealth_registered: bool,
 }
 
-/// A new agent provider for the configuration in `env` (`createAgentProvider`).
-pub fn build_provider(env: &Env) -> Result<OpenAiProvider, String> {
+/// A new agent provider for the configuration in `env` (`createAgentProvider`). The only place
+/// that chooses one: the assistant and the workbench each build their own here.
+pub fn build_provider(env: &Env) -> Result<Arc<dyn AgentProvider>, String> {
     let cfg = config::read_agent_config(env)?;
+    if cfg.provider == config::AgentProviderKind::Codex {
+        return Ok(Arc::new(crate::codex::CodexProvider::new(&cfg.model)));
+    }
     if cfg.api_key.is_empty() {
         return Err("AGENT_API_KEY is not set. See .env.example.".into());
     }
     if cfg.provider != config::AgentProviderKind::OpenAi {
         return Err("The Cursor provider is not available in the Rust version yet. Choose OpenAI in Settings.".into());
     }
-    Ok(OpenAiProvider::new(cfg.api_key, cfg.model, cfg.base_url).with_service_tier(cfg.service_tier))
+    let target = AgentTarget { provider: cfg.provider.as_str().into(), api_key: cfg.api_key, model: cfg.model, service_tier: cfg.service_tier, base_url: cfg.base_url };
+    create_agent_provider(&target)
 }
 
 impl Services {
@@ -97,18 +102,19 @@ impl Services {
     }
 
     /// The agent provider for the current configuration (`createAgentProvider`).
-    pub fn provider(&mut self) -> Result<Arc<OpenAiProvider>, String> {
+    pub fn provider(&mut self) -> Result<Arc<dyn AgentProvider>, String> {
         if let Some(p) = &self.provider {
             return Ok(p.clone());
         }
-        let provider = Arc::new(build_provider(&self.env)?);
+        let provider = build_provider(&self.env)?;
         self.provider = Some(provider.clone());
         Ok(provider)
     }
 
     pub fn reset_provider(&mut self) {
         if let Some(p) = self.provider.take() {
-            p.dispose();
+            // What it still has to clean up is not waited for here: this is the UI thread.
+            self.runtime.spawn(async move { p.dispose().await });
         }
     }
 

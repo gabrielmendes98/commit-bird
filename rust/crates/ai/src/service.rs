@@ -5,7 +5,8 @@
 use std::sync::{Arc, Mutex};
 
 use futures_util::FutureExt;
-use futures_util::future::{BoxFuture, Shared};
+pub use futures_util::future::BoxFuture;
+use futures_util::future::Shared;
 use tokio_util::sync::CancellationToken;
 
 use crate::openai::{ABORTED_MESSAGE, OpenAiProvider};
@@ -48,8 +49,9 @@ pub struct AgentTarget {
     pub base_url: String,
 }
 
-/// `createAgentProvider` (`src/providers/index.ts`): rejects a missing key before
-/// building an adapter.
+/// `createAgentProvider` (`src/providers/index.ts`) for the services this crate can reach over
+/// HTTP: rejects a missing key before building an adapter. The app chooses between these and a
+/// CLI (`build_provider` in `app/src/services.rs`).
 pub fn create_agent_provider(target: &AgentTarget) -> Result<Arc<dyn AgentProvider>, String> {
     if target.api_key.is_empty() {
         return Err("AGENT_API_KEY is not set. See .env.example.".into());
