@@ -21,6 +21,7 @@ user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
 user32.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
 user32.IsWindowVisible.argtypes = [wt.HWND]
 user32.SetActiveWindow.argtypes = [wt.HWND]
+user32.ClientToScreen.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
 user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
 ENUM = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
 user32.EnumDesktopWindows.argtypes = [wt.HANDLE, ENUM, wt.LPARAM]
@@ -148,6 +149,13 @@ def main():
     def key(h, vk):
         post(h, 0x0100, vk, 1, 0.05)
         post(h, 0x0101, vk, 0xC0000001, 0.5)
+
+    def wheel(h, x, y, notches):
+        """Up by this many notches. This message has the place on the screen."""
+        at = wt.POINT(int(x), int(y))
+        user32.ClientToScreen(h, ctypes.byref(at))
+        for _ in range(notches):
+            post(h, 0x020A, 120 << 16, lp(at.x, at.y), 0.05)
 
     def type_text(h, text):
         for c in text:
@@ -346,6 +354,74 @@ def main():
         # ---- normal use still works
         cmd("chat Does chat still work?")
         check("chat still answers", conversation_after(0) == ["Does chat still work?"], state().get("overlayText"))
+
+        # ---- the conversation of the main window: each message is a view of its own
+        if not baseline:
+            def answered(n):
+                return wait(lambda s: not s["busy"] and len(s["conversation"]) == n and s["chat"]["messages"] == 2 * n, 12)
+
+            def drawn():
+                """The state once nothing is drawn any more: the last frame comes after the last word."""
+                last = state()
+                for _ in range(20):
+                    time.sleep(0.3)
+                    s = state()
+                    if s["renders"] == last["renders"]:
+                        break
+                    last = s
+                return s
+
+            def built(before, s):
+                return [s["renders"][name] - before["renders"][name] for name in ("answer", "message")] + [s["chat"]["moved"] - before["chat"]["moved"]]
+
+            # GPUI builds a view again when it is drawn at another place. Beside that only three
+            # messages change with a question: itself, the answer before, which loses its buttons,
+            # and the answer when it is done. Each is built to be measured and once more to be kept.
+            # First a page that is not full: only the question moves, when those buttons go.
+            cmd("page meeting")
+            new_chat()
+            cmd("chat Question 1")
+            answered(1)
+            cmd("type-workspace Asked in the window")
+            wait(lambda s: s["question"] == "Asked in the window")
+            before = drawn()
+            cmd("ask-in workspace")
+            answered(2)
+            s = drawn()
+            grown, others, moved = built(before, s)
+            check("the question leaves the field when it is sent", s["question"] == "" and s["conversation"][-1]["q"] == "Asked in the window", (s["question"], s["conversation"]))
+            check("a growing answer is built for each of its pieces", grown >= 8, (before["renders"], s["renders"]))
+            check("... and the messages that are done are left alone", moved <= 1 and others <= moved + 6 and s["chat"]["visible"] == s["chat"]["messages"] == 4, (grown, others, moved, s["chat"]))
+            n = 2
+            for _ in range(5):
+                n += 1
+                cmd(f"chat Question {n}")
+                s = answered(n)
+            check("every question and every answer is a message", s["chat"]["messages"] == 2 * n, (n, s["chat"]))
+            check("the conversation follows its end", s["chat"]["following"], s["chat"])
+            # A full page: a line that pushes the others up builds those in view once, no other does.
+            before = drawn()
+            n += 1
+            cmd(f"chat Question {n}")
+            answered(n)
+            s = drawn()
+            grown, others, moved = built(before, s)
+            check("on a full page only messages in view are drawn", 0 < s["chat"]["visible"] < s["chat"]["messages"], s["chat"])
+            check("... and those that are done are built only when a new line moves them", grown >= 8 and others <= moved + 6, (grown, others, moved, s["chat"]))
+
+            # The wheel: the person reads further up, and a new answer does not take them away.
+            w = workspace()
+            x, y, width, height = wait(lambda s: "conversation" in s["probes"])["probes"]["conversation"]
+            wheel(w, x + width / 2, y + height / 2, 3)
+            s = wait(lambda s: not s["chat"]["following"], 4)
+            check("scrolling up stops following", not s["chat"]["following"], s["chat"])
+            n += 1
+            cmd("chat Asked while reading")
+            s = answered(n)
+            check("... also when a new answer comes", not s["chat"]["following"] and s["chat"]["messages"] == 2 * n, s["chat"])
+            click(w, x + width / 2, y + height - 24)
+            s = wait(lambda s: s["chat"]["following"], 4)
+            check("Jump to the newest goes to the end and follows again", s["chat"]["following"], s["chat"])
 
         # ---- a screenshot question with an unreadable context document. Screen capture does
         # not work on a hidden desktop, so the picture comes from a file.

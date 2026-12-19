@@ -95,6 +95,14 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             }
             return;
         }
+        // scroll-chat <pixels>: the messages of the Meeting page, up by that much, as by hand
+        "scroll-chat" => {
+            if let Some((_, view, _)) = cx.global::<AppWindows>().workspace.clone() {
+                let chat = view.read(cx).page_state.conversation.clone();
+                chat.update(cx, |chat, cx| chat.scroll_up(arg.parse().unwrap_or(0.), cx));
+            }
+            return;
+        }
         // terminal-text <n> <text>: types text and Enter into the live terminal of tab <n>
         "terminal-text" => {
             let Some((n, text)) = arg.split_once(' ') else { return };
@@ -671,6 +679,8 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         if let Some((_, view, _)) = windows.workspace.as_ref() {
             all.insert("boardLayout".into(), view.read(cx).board.layout(cx, &s.workbench));
             all.insert("renders".into(), crate::ui::probe::renders());
+            all.insert("chat".into(), view.read(cx).page_state.conversation.read(cx).json());
+            all.insert("question".into(), crate::ui::fields::textarea_value(&view.read(cx).question, cx).into());
             all.insert("trial".into(), crate::ui::code::trial::state(cx));
             all.insert("probes".into(), serde_json::json!(crate::ui::probe::all()));
             all.insert("overlayProbes".into(), serde_json::json!(crate::ui::probe::all_overlay()));

@@ -2,13 +2,12 @@ pub mod board;
 pub mod code;
 pub mod fields;
 pub mod github;
+pub mod home;
 pub mod kit;
 pub mod markdown;
-pub mod meeting;
 pub mod overlay;
 pub mod overlay_kit;
 pub mod overlay_markdown;
-pub mod pages;
 pub mod people;
 pub mod probe;
 pub mod projects;
@@ -18,6 +17,8 @@ pub mod settings;
 pub mod shared;
 pub mod shell;
 pub mod workspace;
+
+pub use home as pages;
 
 #[cfg(test)]
 mod tests {

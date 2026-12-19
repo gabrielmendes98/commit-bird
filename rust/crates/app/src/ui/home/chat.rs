@@ -1,0 +1,503 @@
+//! Messages as a list that draws only what is in view, for Meeting and Transcript.
+//!
+//! Every message is a view of its own. The store tells the window about every word of an answer;
+//! [`Chat::show`] compares what should be there with what is there and only touches the messages
+//! that differ. GPUI keeps what a view drew as long as it is told its size and the view stays where
+//! it is, so a message that is done is measured once and then drawn at that height. While an answer
+//! grows, the others are built again only when the page is full and a new line moves them
+//! (`renders` in `state.json` counts it).
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::controller::{Action, Store};
+use crate::model::{AppState, Status};
+use crate::theme as t;
+use crate::ui::kit::{self, icons};
+use crate::ui::{markdown, probe};
+
+/// What a message is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    /// A question of the person.
+    Asked,
+    Answered,
+    /// An answer that still grows.
+    Answering,
+    /// No word of the answer yet: what the app is doing.
+    Working,
+    Failed,
+    /// Speech of the meeting, and more of it under the same name.
+    Heard,
+    HeardMore,
+}
+
+impl Kind {
+    /// Who it is from. A message keeps its view only for the same one.
+    fn from(self) -> u8 {
+        match self {
+            Kind::Asked => 0,
+            Kind::Answered | Kind::Answering | Kind::Working | Kind::Failed => 1,
+            Kind::Heard => 2,
+            Kind::HeardMore => 3,
+        }
+    }
+
+    fn pending(self) -> bool {
+        matches!(self, Kind::Answering | Kind::Working)
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Line {
+    kind: Kind,
+    text: SharedString,
+    /// The answer that "Copy response" and "Improve solution" are about.
+    current: bool,
+    /// "Improve solution": none for an answer without code, else if it can be pressed now.
+    improve: Option<bool>,
+}
+
+impl Line {
+    fn new(kind: Kind, text: impl Into<SharedString>) -> Self {
+        Self { kind, text: text.into(), current: false, improve: None }
+    }
+
+    fn same(&self, other: &Line) -> bool {
+        self.kind.from() == other.kind.from() && self.text == other.text
+    }
+}
+
+/// The conversation as messages. `asked` is the question that was sent from this window and is not
+/// answered yet: the app keeps a question only together with its answer.
+fn conversation(state: &AppState, asked: Option<&str>) -> Vec<Line> {
+    let mut lines: Vec<Line> = Vec::with_capacity(state.conversation.len() * 2 + 2);
+    for turn in &state.conversation {
+        lines.push(Line::new(Kind::Asked, turn.question.clone()));
+        lines.push(Line::new(Kind::Answered, turn.answer.clone()));
+    }
+    let last = state.conversation.last().map(|turn| turn.answer.as_str());
+    let (status, text) = (state.overlay.status, state.overlay.text.as_str());
+    let pending = match status {
+        Status::Error if !text.is_empty() => Some(Line::new(Kind::Failed, text.to_string())),
+        Status::Answer if state.busy && !text.is_empty() && last != Some(text) => Some(Line::new(Kind::Answering, text.to_string())),
+        Status::Thinking | Status::Transcribing if state.busy && !text.is_empty() => Some(Line::new(Kind::Working, text.to_string())),
+        _ if state.chat_active => Some(Line::new(Kind::Working, "Your copilot is working…")),
+        _ => None,
+    };
+    let reply = state.latest_reply.as_str();
+    let answering = pending.as_ref().is_some_and(|line| line.kind == Kind::Answering);
+    // A reply that belongs to no question, for example one that is left after "New chat" was not used.
+    if !answering && !reply.is_empty() && last != Some(reply) {
+        lines.push(Line::new(Kind::Answered, reply.to_string()));
+    }
+    if let Some(question) = asked.filter(|question| state.chat_active && !question.is_empty()) {
+        lines.push(Line::new(Kind::Asked, question.to_string()));
+    }
+    lines.extend(pending);
+    let can_improve = !state.busy && !state.conversation.is_empty();
+    if let Some(line) = lines.iter_mut().rev().find(|line| matches!(line.kind, Kind::Answered | Kind::Answering) && !reply.is_empty() && line.text == reply) {
+        line.current = true;
+        line.improve = line.text.contains("```").then_some(can_improve);
+    }
+    lines
+}
+
+/// Speech in pieces that can be read: its own paragraphs, and long ones after the sentence that
+/// makes them long. The same beginning always gives the same pieces, so only the last one changes.
+pub(super) fn paragraphs(text: &str) -> Vec<&str> {
+    const LONG: usize = 280;
+    let mut out = Vec::new();
+    for paragraph in text.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
+        let mut start = 0;
+        let mut before = ' ';
+        for (at, c) in paragraph.char_indices() {
+            if c.is_whitespace() && matches!(before, '.' | '?' | '!' | '…') && at - start >= LONG {
+                out.push(paragraph[start..at].trim());
+                start = at;
+            }
+            before = c;
+        }
+        let rest = paragraph[start..].trim();
+        if !rest.is_empty() {
+            out.push(rest);
+        }
+    }
+    out
+}
+
+fn transcript(text: &str) -> Vec<Line> {
+    paragraphs(text).into_iter().enumerate().map(|(ix, text)| Line::new(if ix == 0 { Kind::Heard } else { Kind::HeardMore }, text.to_string())).collect()
+}
+
+/// How the old messages become the new ones: the first `front` go, the next `keep` stay as they
+/// are, the last `tail` of both belong together, and what is between is replaced.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+struct Change {
+    front: usize,
+    keep: usize,
+    tail: usize,
+}
+
+fn change(old: &[&Line], new: &[Line]) -> Change {
+    let mut best = Change { front: 0, keep: 0, tail: 0 };
+    for front in 0..old.len() {
+        let keep = old[front..].iter().zip(new).take_while(|(old, new)| old.same(new)).count();
+        if keep > best.keep {
+            best = Change { front, keep, tail: 0 };
+        }
+        // Only an open question and its answer are after it.
+        if keep + 2 >= old.len() - front {
+            break;
+        }
+    }
+    let (old, new) = (&old[best.front + best.keep..], &new[best.keep..]);
+    best.tail = old.iter().rev().zip(new.iter().rev()).take_while(|(old, new)| old.kind.from() == new.kind.from()).count();
+    best
+}
+
+/// What a [`Chat`] shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Of {
+    Conversation,
+    Transcript,
+}
+
+/// Messages on a page.
+pub struct Chat {
+    of: Of,
+    store: Entity<Store>,
+    list: ListState,
+    rows: Vec<Entity<MessageView>>,
+    /// The transcript the messages were made from.
+    heard: String,
+    /// A question that was sent from this window and waits for its answer.
+    pub asked: Option<String>,
+    /// The width of the window the heights of the messages were measured in.
+    width: Pixels,
+    /// How often a message that is done was drawn at another place than before.
+    moved: Rc<Cell<usize>>,
+}
+
+/// Brings the messages to what the app has now. `seen` is false for what was there before this
+/// window: nobody knows when it was said.
+pub fn follow(chat: &Entity<Chat>, seen: bool, cx: &mut App) {
+    let this = chat.read(cx);
+    let state = &this.store.read(cx).state;
+    let (next, mode) = match this.of {
+        Of::Conversation => (conversation(state, this.asked.as_deref()), state.active_mode().map(|mode| SharedString::from(mode.title.clone()))),
+        Of::Transcript if this.heard == state.transcript => return,
+        Of::Transcript => {
+            let (lines, heard) = (transcript(&state.transcript), state.transcript.clone());
+            chat.update(cx, |chat, _| chat.heard = heard);
+            (lines, None)
+        }
+    };
+    chat.update(cx, |chat, cx| chat.show(next, mode, seen, cx));
+}
+
+impl Chat {
+    pub fn new(of: Of, store: &Entity<Store>) -> Self {
+        let list = ListState::new(0, ListAlignment::Top, px(200.));
+        list.set_follow_mode(FollowMode::Tail);
+        Self { of, store: store.clone(), list, rows: Vec::new(), heard: String::new(), asked: None, width: px(0.), moved: Rc::default() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// Goes to the end and stays there while the conversation grows.
+    pub fn to_the_end(&mut self, cx: &mut Context<Self>) {
+        self.list.set_follow_mode(FollowMode::Tail);
+        cx.notify();
+    }
+
+    /// For the off-screen checks: how many messages there are and how many of them are in view, if
+    /// the end is followed, and how often a message that is done moved.
+    pub fn json(&self) -> serde_json::Value {
+        let view = self.list.viewport_bounds();
+        let visible = (0..self.rows.len()).filter(|ix| self.list.bounds_for_item(*ix).is_some_and(|row| row.intersects(&view))).count();
+        serde_json::json!({ "messages": self.rows.len(), "visible": visible, "following": self.list.is_following_tail(), "moved": self.moved.get() })
+    }
+
+    /// For the off-screen checks: up by this much, as the wheel does it.
+    pub fn scroll_up(&mut self, by: f32, cx: &mut Context<Self>) {
+        self.list.pause_following_tail();
+        self.list.scroll_by(px(-by));
+        cx.notify();
+    }
+
+    fn show(&mut self, next: Vec<Line>, tag: Option<SharedString>, seen: bool, cx: &mut Context<Self>) {
+        let Change { front, keep, tail } = {
+            let old: Vec<&Line> = self.rows.iter().map(|row| &row.read(cx).line).collect();
+            change(&old, &next)
+        };
+        let mut changed = false;
+        if front > 0 {
+            self.rows.drain(..front);
+            self.list.splice(0..front, 0);
+            changed = true;
+        }
+        let (old, new) = (keep..self.rows.len() - tail, keep..next.len() - tail);
+        if !old.is_empty() || !new.is_empty() {
+            let time = seen.then(now);
+            let added: Vec<_> = next[new.clone()]
+                .iter()
+                .map(|line| {
+                    let (store, line, time, tag) = (self.store.clone(), line.clone(), time.clone(), tag.clone().filter(|_| seen));
+                    cx.new(|_| MessageView { store, line, time, tag, pointed: false, height: Rc::default(), at: Rc::default() })
+                })
+                .collect();
+            self.list.splice(old.clone(), added.len());
+            self.rows.splice(old, added);
+            changed = true;
+        }
+        for (ix, line) in next.into_iter().enumerate() {
+            let row = self.rows[ix].clone();
+            if row.read(cx).line == line {
+                continue;
+            }
+            row.update(cx, |row, cx| {
+                // An answer keeps the time it began at; another message in its place has its own.
+                if !row.line.kind.pending() && row.line.text != line.text && !line.text.starts_with(&*row.line.text) {
+                    row.time = seen.then(now);
+                    row.tag = tag.clone().filter(|_| seen);
+                }
+                row.line = line;
+                row.height.set(None);
+                cx.notify();
+            });
+            self.list.remeasure_items(ix..ix + 1);
+            changed = true;
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+}
+
+/// The time of a message. A still has always the same.
+fn now() -> SharedString {
+    if crate::shots::active() {
+        return "10:12 AM".into();
+    }
+    chrono::Local::now().format("%-I:%M %p").to_string().into()
+}
+
+impl Render for Chat {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = window.viewport_size().width;
+        if self.width != width {
+            self.width = width;
+            self.rows.iter().for_each(|row| row.read(cx).height.set(None));
+        }
+        let (chat, moved) = (cx.entity(), self.moved.clone());
+        let rows = list(self.list.clone(), move |ix, _, cx| {
+            let Some(row) = chat.read(cx).rows.get(ix).cloned() else { return div().into_any_element() };
+            let more = row.read(cx).line.kind == Kind::HeardMore;
+            div().w_full().when(!more, |d| d.pt(px(8.))).child(MessageView::place(row, &moved, cx)).into_any_element()
+        });
+        let name = if self.of == Of::Conversation { "conversation" } else { "heard" };
+        let behind = !self.list.is_following_tail() && !self.rows.is_empty();
+        div()
+            .size_full()
+            .relative()
+            .child(rows.size_full().pt(px(8.)).pb(px(16.)))
+            .child(kit::scrollbar(name.into(), &self.list))
+            .when(behind, |d| {
+                let jump = kit::button((name, 1_usize), "Jump to the newest").raised().icon(icons::DOWN).on_click(cx.listener(|this, _, _, cx| this.to_the_end(cx)));
+                d.child(div().absolute().bottom(px(8.)).left_0().right_0().flex().justify_center().child(kit::floating_panel().occlude().child(jump)))
+            })
+    }
+}
+
+/// One message.
+struct MessageView {
+    store: Entity<Store>,
+    line: Line,
+    /// When it was first seen in this window.
+    time: Option<SharedString>,
+    /// The mode it was answered in.
+    tag: Option<SharedString>,
+    /// The pointer is on it, so it has its toolbar.
+    pointed: bool,
+    /// How high it was drawn, until something of it changes.
+    height: Rc<Cell<Option<Pixels>>>,
+    /// Where it was drawn last.
+    at: Rc<Cell<Option<Point<Pixels>>>>,
+}
+
+impl MessageView {
+    /// The message in the list: as it was drawn when that still holds. One with its toolbar is
+    /// built anew, because the tooltips ask in every frame where their buttons are.
+    fn place(row: Entity<Self>, moved: &Rc<Cell<usize>>, cx: &App) -> AnyElement {
+        let this = row.read(cx);
+        let done = !this.line.kind.pending();
+        let known = this.height.get().filter(|_| !this.pointed && done);
+        let (height, at, moved) = (this.height.clone(), this.at.clone(), moved.clone());
+        let note = move |bounds: Bounds<Pixels>, _: &mut Window, _: &mut App| {
+            height.set(Some(bounds.size.height));
+            if at.replace(Some(bounds.origin)).is_some_and(|before| before != bounds.origin) && done {
+                moved.set(moved.get() + 1);
+            }
+        };
+        let message = match known {
+            Some(height) => row.cached(StyleRefinement::default().w_full().h(height)).into_any_element(),
+            None => row.into_any_element(),
+        };
+        div().relative().w_full().child(message).child(canvas(note, |_, _, _, _| {}).absolute().top_0().left_0().size_full()).into_any_element()
+    }
+
+    fn act(&self, action: Action) -> kit::Click {
+        super::act(&self.store, action)
+    }
+}
+
+impl Render for MessageView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let line = &self.line;
+        probe::message_built(line.kind.pending());
+        // Tooltips are found by the name of their control, so no two messages may share one.
+        let key = cx.entity_id().as_u64();
+        let (name, picture) = match line.kind {
+            Kind::Heard | Kind::HeardMore => ("Meeting audio", kit::avatar("Meeting audio", 40.).icon(icons::AUDIO).into_any_element()),
+            Kind::Asked => ("You", kit::avatar("You", 40.).icon(icons::PERSON).into_any_element()),
+            _ => ("Copilot", kit::picture_of(img(crate::assets::app_icon()).size(px(30.))).into_any_element()),
+        };
+        let copy = (self.pointed && !line.current && line.kind != Kind::Working)
+            .then(|| kit::icon_button(("copy-message", key), icons::COPY, "Copy").on_click(self.act(Action::CopyText(line.text.to_string()))));
+        let message = kit::message(("message", key), name)
+            .picture(picture)
+            .when_some(self.tag.clone().filter(|_| line.kind.from() == 1), |m, tag| m.tag(tag))
+            .when_some(self.time.clone(), |m, time| m.time(time));
+        let content = match line.kind {
+            Kind::HeardMore => kit::message_more(("message", key), self.time.clone()).child(line.text.clone()).into_any_element(),
+            Kind::Heard | Kind::Asked => message.tools(copy).body(line.text.clone()).into_any_element(),
+            Kind::Working => message.body(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(line.text.clone())).into_any_element(),
+            Kind::Failed => message.tools(copy).error(true).body(div().font_weight(t::WEIGHT_ATTENTION).child("Something needs attention")).body(line.text.clone()).into_any_element(),
+            Kind::Answered | Kind::Answering => message
+                .tools(copy)
+                .body(markdown::render_at(&line.text, 16., t::text().into()))
+                .when(line.current, |m| {
+                    // Always in view under the newest answer: one press, and Tab reaches them.
+                    m.body(
+                        div()
+                            .pb(px(4.))
+                            .flex()
+                            .gap(px(8.))
+                            .child(kit::button(("copy-reply", key), "Copy response").icon(icons::COPY).on_click(self.act(Action::CopyReply)))
+                            .when_some(line.improve, |d, can| {
+                                d.child(kit::button(("improve-solution", key), "Improve solution").icon(icons::IMPROVE).disabled(!can).on_click(self.act(Action::ImproveSolution)))
+                            }),
+                    )
+                })
+                .into_any_element(),
+        };
+        div().id("row").w_full().child(content).on_hover(cx.listener(|this, on: &bool, _, cx| {
+            this.pointed = *on;
+            cx.notify();
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Change, Kind, Line, change, conversation, paragraphs};
+    use crate::model::{AppState, OverlayState, Status, Turn};
+    use crate::shots::base_state;
+
+    fn turns(range: std::ops::Range<usize>) -> Vec<Turn> {
+        range.map(|n| Turn { question: format!("question {n}"), answer: format!("answer {n}") }).collect()
+    }
+
+    fn moved(old: &[Line], new: &[Line]) -> Change {
+        change(&old.iter().collect::<Vec<_>>(), new)
+    }
+
+    #[test]
+    fn a_growing_answer_changes_only_itself() {
+        let mut s = AppState { conversation: turns(0..3), latest_reply: "answer 2".into(), ..base_state() };
+        let before = conversation(&s, None);
+        assert_eq!(before.len(), 6);
+        assert!(before[5].current);
+        (s.busy, s.chat_active) = (true, true);
+        let waiting = conversation(&s, Some("question 3"));
+        assert_eq!((waiting[6].kind, waiting[7].kind), (Kind::Asked, Kind::Working));
+        assert_eq!(moved(&before, &waiting), Change { front: 0, keep: 6, tail: 0 });
+        assert_eq!(before[..], waiting[..6]);
+        s.overlay = OverlayState { status: Status::Answer, text: "answer".into(), label: None };
+        s.latest_reply = "answer".into();
+        let first = conversation(&s, Some("question 3"));
+        assert_eq!(moved(&waiting, &first), Change { front: 0, keep: 7, tail: 1 });
+        assert!(first[7].current && !first[5].current);
+        s.overlay.text = "answer 3".into();
+        s.latest_reply = "answer 3".into();
+        let more = conversation(&s, Some("question 3"));
+        assert_eq!(first[..7], more[..7]);
+        // Done: the turn is in the conversation, and the same two messages stay.
+        (s.busy, s.chat_active, s.conversation) = (false, false, turns(0..4));
+        let done = conversation(&s, None);
+        assert_eq!(moved(&more, &done), Change { front: 0, keep: 8, tail: 0 });
+        assert!(done[7].current);
+    }
+
+    #[test]
+    fn only_code_can_be_improved_and_not_while_the_app_is_busy() {
+        let code = "Use a set:\n```python\nseen = set()\n```";
+        let mut s = AppState { conversation: turns(0..1), latest_reply: "answer 0".into(), ..base_state() };
+        assert_eq!(conversation(&s, None)[1].improve, None);
+        s.conversation[0].answer = code.into();
+        s.latest_reply = code.into();
+        assert_eq!(conversation(&s, None)[1].improve, Some(true));
+        s.busy = true;
+        assert_eq!(conversation(&s, None)[1].improve, Some(false));
+    }
+
+    #[test]
+    fn the_oldest_turn_goes_at_the_front() {
+        let mut s = AppState { conversation: turns(0..16), busy: true, chat_active: true, ..base_state() };
+        s.overlay = OverlayState { status: Status::Answer, text: "answer 1".into(), label: None };
+        let before = conversation(&s, Some("question 16"));
+        (s.busy, s.chat_active, s.conversation) = (false, false, turns(1..17));
+        assert_eq!(moved(&before, &conversation(&s, None)), Change { front: 2, keep: 31, tail: 1 });
+    }
+
+    #[test]
+    fn a_spoken_question_comes_in_above_its_answer() {
+        let mut s = AppState { conversation: turns(0..1), busy: true, chat_active: true, ..base_state() };
+        s.overlay = OverlayState { status: Status::Answer, text: "answer 1".into(), label: None };
+        let before = conversation(&s, None);
+        (s.busy, s.chat_active, s.conversation) = (false, false, turns(0..2));
+        assert_eq!(moved(&before, &conversation(&s, None)), Change { front: 0, keep: 2, tail: 1 });
+    }
+
+    #[test]
+    fn errors_and_replies_without_a_question_are_shown() {
+        let mut s = AppState { latest_reply: "left over".into(), ..base_state() };
+        s.overlay = OverlayState { status: Status::Error, text: "No key".into(), label: None };
+        let lines = conversation(&s, None);
+        assert_eq!(lines.iter().map(|l| l.kind).collect::<Vec<_>>(), [Kind::Answered, Kind::Failed]);
+        assert!(lines[0].current);
+        // Notes are being written: the answer on the overlay is an old one, nothing is added.
+        let s = AppState { busy: true, conversation: turns(0..1), latest_reply: "answer 0".into(), overlay: OverlayState { status: Status::Answer, text: "answer 0".into(), label: None }, ..base_state() };
+        assert_eq!(conversation(&s, None).len(), 2);
+        assert!(conversation(&base_state(), None).is_empty());
+    }
+
+    #[test]
+    fn speech_is_cut_after_sentences_and_stays_cut() {
+        let sentence = "We looked at the numbers of the last week and they are fine. ";
+        let text = sentence.repeat(12);
+        let pieces = paragraphs(&text);
+        assert!(pieces.len() > 1 && pieces.iter().all(|p| p.ends_with('.')));
+        assert_eq!(pieces.join(" "), text.trim());
+        let longer = format!("{text}And one more thing");
+        let more = paragraphs(&longer);
+        assert_eq!(pieces[..pieces.len() - 1], more[..pieces.len() - 1]);
+        assert_eq!(paragraphs("one\n\n\n\ntwo"), ["one", "two"]);
+        assert!(paragraphs("  \n\n ").is_empty());
+    }
+}

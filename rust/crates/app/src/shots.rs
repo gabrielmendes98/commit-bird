@@ -201,6 +201,15 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.conversation = vec![Turn { question: "What should I say about the release?".into(), answer: REPLY.into() }];
             ShotWindow::Workspace
         }
+        // P and a number: a page of the shot list that has no other state here.
+        "P02" => {
+            s = shot("S02").0;
+            s.conversation.push(Turn { question: "Solve the problem in my screenshot".into(), answer: CODE.into() });
+            s.selected_mode = "coding-interview".into();
+            s.latest_reply = CODE.into();
+            s.overlay.text = CODE.into();
+            ShotWindow::Workspace
+        }
         "S03" => {
             s.page = Page::Settings;
             ShotWindow::Workspace

@@ -9,7 +9,7 @@ use crate::theme as t;
 use crate::ui::board::{self, BoardView};
 use crate::ui::fields::{self, Opt, SelectBox};
 use crate::ui::github::{self as github_ui, GithubView};
-use crate::ui::kit::{self, icons};
+use crate::ui::kit;
 use crate::ui::people::{self as people_ui, PeopleView};
 use crate::ui::projects::{self, ProjectsView};
 use crate::ui::settings::{Section, SettingsForm};
@@ -33,7 +33,6 @@ pub struct WorkspaceView {
     /// A place on a page to scroll to as soon as it is drawn, by its probe.
     reveal: Option<(Page, &'static str)>,
     pub(super) model_selections: std::collections::HashMap<String, String>,
-    pub(super) last_transcript: String,
     pub(super) _settings_subscriptions: Vec<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -41,19 +40,23 @@ pub struct WorkspaceView {
 impl WorkspaceView {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let state = store.read(cx).state.clone();
-        let question = fields::new_textarea("", "Ask anything about your screen or conversation…", window, cx);
+        let question = pages::new_question(window, cx);
         let mode_select = fields::new_select(mode_options(&state), &state.selected_mode, window, cx);
         let settings = Self::build_settings(&state, window, cx);
-        let page_state = pages::PageState::new(&state, window, cx);
+        let page_state = pages::PageState::new(&store, &state, window, cx);
         let board = BoardView::new(&state, window, cx);
         let projects = ProjectsView::new(&state, window, cx);
         let github = GithubView::new(&state, window, cx);
         let people = PeopleView::new(&state, window, cx);
         let mut subs = vec![
-            cx.observe(&store, |_, _, cx| cx.notify()),
+            cx.observe(&store, |this, _, cx| {
+                pages::follow(this, cx);
+                cx.notify()
+            }),
             cx.subscribe_in(&store, window, |this, _, event: &StoreEvent, window, cx| match event {
-                StoreEvent::ChatDone { question, ok: true } => {
-                    if fields::textarea_value(&this.question, cx) == *question {
+                StoreEvent::ChatDone { question, ok } => {
+                    pages::answered(this, *ok, window, cx);
+                    if *ok && fields::textarea_value(&this.question, cx) == *question {
                         this.question.update(cx, |q, cx| q.set_value("", window, cx));
                     }
                 }
@@ -182,7 +185,7 @@ impl WorkspaceView {
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
+        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
     /// Test automation only.
@@ -198,7 +201,7 @@ impl WorkspaceView {
             self.question.update(cx, |q, cx| q.focus(window, cx));
             return;
         }
-        Store::dispatch(&self.store, Action::Chat { question, screen, smart: false }, cx);
+        pages::ask(self, question, screen, window, cx);
     }
 
     /// What a press on a button does: one action of the app.
@@ -253,13 +256,8 @@ impl WorkspaceView {
         let transcript_max = (f32::from(window.viewport_size().height) * 0.6).min(560.);
         let header = shell::page_header(state.page);
         match state.page {
-            Page::Meeting => Frame::new(header.tool(self.new_chat_button(state, cx)), self.meeting_page(state, cx)),
-            Page::Transcript => {
-                let empty = state.transcript.trim().is_empty();
-                let copy = kit::icon_button("copy-transcript", icons::COPY, "Copy transcript").disabled(empty).probe("copyTranscript").on_click(self.act(Action::CopyTranscript));
-                let height = f32::from(window.viewport_size().height - t::TITLE_BAR - t::HEADER) - 48.;
-                Frame::new(header.tool(copy), self.transcript_page(state, height))
-            }
+            Page::Meeting => pages::meeting(self, state, window, cx),
+            Page::Transcript => pages::transcript(self, state, window, cx),
             Page::Settings => Frame::new(header, self.settings_page(state, cx)).foot(Some(self.save_bar(state))),
             Page::History => pages::history(self, state, transcript_max, cx),
             Page::Context => pages::context(self, state, cx),
