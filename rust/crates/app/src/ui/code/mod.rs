@@ -5,6 +5,7 @@ mod changes;
 mod grid;
 mod keys;
 mod page;
+pub(crate) mod pair;
 mod questions;
 mod setup;
 mod stage;

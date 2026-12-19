@@ -239,6 +239,8 @@ mod tests {
             shell: None,
             closed,
             ticket_file_hash: None,
+            pair_sent: Vec::new(),
+            findings_hash: None,
         };
         state.page = Page::Code;
         let code = &mut state.workbench.code;

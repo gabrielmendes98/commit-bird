@@ -275,6 +275,19 @@ A row is laid out once (`grid.rs`) and found again when it moved. Frames and blo
 - Tabs follow the title of a program at most twice a second. A program that changes its title all the time builds the page that often, and cmd does so for every line of a `for` loop (19 builds in ten seconds). Output without a new title builds nothing.
 - `e2e/hidden_desktop_code.py` presses the buttons, and counts the builds during ten seconds of output in two tabs.
 
+### Pair programming
+
+Off until the switch under **Settings → Code and reviews** is on (`pairProgramming` in `workbench-settings.json`). Then a bar lies over the terminals of a session. `app/src/workbench/code/pair.rs` works out its step from what is there already, `pair_of`: nothing of it is stored but the reviews that were sent (`pairSent` in the session file).
+
+1. **Review**: the review of the Pull requests page, by the CLI that did not write the code. It reads committed work; with an open pull request it reads the pull request, so the bar says when newer commits are not pushed.
+2. **Send**: the findings go into `FINDINGS.md` beside `TICKET.md`, with our rules first and the words of the reviewer as a quote, and a new terminal of the author starts with a fixed sentence about that file (`Task::Fix`). It asks before it acts, as always. A `FINDINGS.md` that somebody wrote in is kept under another name.
+3. **Review again** after the commit. After three rounds the person reads what is left and chooses to go on.
+
+- Every step is a press. Nothing is posted, pushed or moved.
+- The app never types into a terminal that is open. A CLI can wait at a question, and the console of Windows 10 takes out the marks of a paste, so letters of the message could say yes. With the author still open the app asks: close it and start a new one, or copy the message and paste it yourself.
+- Who gets the findings is in the review, never guessed from the session, and it is never the reviewer. A review that names no author, or two, is not sent.
+- A review that is older than the code is not sent.
+
 ### The move to IN PROGRESS
 
 The ticket moves only after its session is written down. A local ticket moves at once. A shared one goes through `WorkbenchAction::MoveTicket`, with its write and the check of the owner. When another GitHub call runs, the move waits (`TicketMove::Waiting`) and follows when that call is done. A ticket that someone else has is not taken from them.

@@ -29,6 +29,23 @@ pub fn questions(view: &mut WorkspaceView, state: &AppState, window: &mut Window
                 .on_close(move |_, cx| Store::dispatch(&keep, code(CodeAction::DismissClose), cx))
         });
     }
+    if let Some((session, kind)) = c.pair_ask.clone().filter(|_| !state.focus_active()) {
+        let store = view.store.clone();
+        kit::dialog_when(true, "code-pair", window, cx, move |_, _| {
+            let press = |action: CodeAction| {
+                let store = store.clone();
+                move |_: &ClickEvent, _: &mut Window, cx: &mut App| Store::dispatch(&store, code(action.clone()), cx)
+            };
+            let (name, keep) = (kind.label(), store.clone());
+            let copy = kit::button("code-pair-copy", "Copy message").raised().probe("pairCopy").on_click(press(CodeAction::PairCopy(session.clone())));
+            let close = kit::button("code-pair-close", "Close it and send").primary().probe("pairClose").on_click(press(CodeAction::PairSend { session: session.clone(), close: true }));
+            kit::dialog(format!("{name} is still open"))
+                .sentence(format!("The app can close it and start a new {name} with the findings. That ends what it is doing now, and the new one does not know this conversation."))
+                .body(div().flex().flex_col().gap(px(12.)).child(kit::help(format!("Or copy the message and paste it into {name} yourself, when it waits for you. The app never types into an open terminal: a question there could take the text for an answer."))).child(div().flex().child(copy)))
+                .action(close)
+                .on_close(move |_, cx| Store::dispatch(&keep, code(CodeAction::DismissClose), cx))
+        });
+    }
     if let Some(question) = c.close.clone().filter(|_| !state.focus_active()) {
         let store = view.store.clone();
         let number = c.session(&question.session).map(|s| s.ticket_number).unwrap_or_default();
