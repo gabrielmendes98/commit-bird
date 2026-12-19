@@ -1,11 +1,13 @@
 //! The form of Settings: its fields, what it compares with, and how it is saved.
+use std::collections::BTreeMap;
+
 use copilot_core::workbench::WorkbenchSettings;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 
 use super::agent::{agent_models, model_options};
 use super::code::CodeForm;
-use super::shortcuts::{OVERLAY_SHORTCUT_FIELDS, SHORTCUT_FIELDS};
+use super::shortcuts::{self, OVERLAY_SHORTCUT_FIELDS, SHORTCUT_FIELDS};
 use super::{Navigation, Section};
 use crate::controller::{Action, Store};
 use crate::model::AppState;
@@ -25,6 +27,8 @@ pub struct SettingsForm {
     pub output_language: SelectBox,
     pub stt_key: Entity<InputState>,
     pub shortcuts: Vec<(&'static str, &'static str, Entity<InputState>)>,
+    /// The saved value and the default of each shortcut, as they are stored.
+    shortcut_values: BTreeMap<&'static str, [String; 2]>,
     pub opacity: Entity<InputState>,
     pub display: SelectBox,
     pub auto_launch: bool,
@@ -130,8 +134,9 @@ impl WorkspaceView {
             shortcuts: SHORTCUT_FIELDS
                 .iter()
                 .chain(OVERLAY_SHORTCUT_FIELDS)
-                .map(|(key, label)| (*key, *label, fields::new_input(&v(key), "", false, window, cx)))
+                .map(|(key, label)| (*key, *label, fields::new_input(&shortcuts::shown(&v(key)), "", false, window, cx)))
                 .collect(),
+            shortcut_values: SHORTCUT_FIELDS.iter().chain(OVERLAY_SHORTCUT_FIELDS).map(|(key, _)| (*key, [v(key), state.shortcut_defaults.get(*key).cloned().unwrap_or_default()])).collect(),
             opacity: fields::new_input(&v("OVERLAY_OPACITY"), "", false, window, cx),
             display: fields::new_select(displays, &saved_display, window, cx),
             auto_launch: v("AUTO_LAUNCH") == "on",
@@ -214,7 +219,8 @@ impl SettingsForm {
             ("AUTO_LAUNCH".to_string(), switch(f.auto_launch)),
         ];
         for (key, _, input) in &f.shortcuts {
-            out.push((key.to_string(), fields::input_value(input, cx)));
+            let typed = fields::input_value(input, cx);
+            out.push((key.to_string(), shortcuts::stored(&typed, f.shortcut_values.get(key).map(|v| v.as_slice()).unwrap_or_default())));
         }
         out
     }

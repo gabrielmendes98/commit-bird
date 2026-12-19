@@ -71,7 +71,7 @@ impl Section {
                 "Shortcuts",
                 icons::KEYBOARD,
                 "Keyboard shortcuts",
-                "Use Alt for Option and CommandOrControl for Ctrl. To disable a shortcut, clear its field. Reset restores the default.",
+                "Write one like Ctrl+Shift+K. An empty field turns its shortcut off, and Reset brings the default back.",
                 "keys hotkey session screen improve new chat screenshot stealth",
             ),
             Self::OverlayShortcuts => (
