@@ -6,7 +6,7 @@ use gpui_kit::*;
 use super::{PageState, act, card, format_date};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, MeetingItem, Page};
-use crate::theme as t;
+use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, icons};
 use crate::ui::probe::probe;
 use crate::ui::shell::{Frame, Header, body_width, page_header};
@@ -62,6 +62,7 @@ pub fn meeting_shown(v: &mut WorkspaceView, cx: &mut App) {
 
 /// Saved meetings was pressed, so the list is wanted. A meeting with changes stays open.
 pub fn history_opened(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
+    v.page_state.saved_answers_open = false;
     if !meeting_edited(&v.page_state, cx) {
         v.page_state.selected_meeting = None;
         cx.notify();
@@ -93,6 +94,9 @@ fn chips(state: &AppState, meeting: &MeetingItem) -> Vec<Div> {
 /// Saved meetings, or the one that is open.
 pub fn history(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Context<WorkspaceView>) -> Frame {
     let open = view.page_state.selected_meeting.clone();
+    if open.is_none() && view.page_state.saved_answers_open {
+        return saved_answers(view, state, cx);
+    }
     let frame = match &open {
         Some(id) => post(view, state, id, window, cx),
         None => list(view, state, window, cx),
@@ -220,7 +224,65 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
         )
         .child(posts);
     let refresh = kit::icon_button("history-refresh", icons::REFRESH, "Refresh").on_click(act(store, Action::SearchMeetings(query)));
-    Frame::new(page_header(Page::History).tool(refresh).tool(super::meeting::new_chat_button(state, cx)), body)
+    let saved = kit::button("saved-answers", "Saved answers").quiet().icon(icons::SAVED)
+        .probe("openSavedAnswers").on_click(toggle_answers(cx));
+    Frame::new(page_header(Page::History).tool(saved).tool(refresh).tool(super::meeting::new_chat_button(state, cx)), body)
+}
+
+fn toggle_answers(cx: &Context<WorkspaceView>) -> kit::Click {
+    let entity = cx.entity();
+    Box::new(move |_, _, cx| entity.update(cx, |v, cx| {
+        v.page_state.saved_answers_open = !v.page_state.saved_answers_open;
+        v.page_state.expanded_answer = None;
+        v.main_scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    }))
+}
+
+/// Local bookmarks stay separate from recorded meetings and the archive prompt.
+fn saved_answers(view: &WorkspaceView, state: &AppState, cx: &Context<WorkspaceView>) -> Frame {
+    let header = Header::new(icons::SAVED, "Saved answers", "Saved on this PC")
+        .back(kit::icon_button("answers-back", icons::BACK, "Back to Saved meetings")
+            .probe("answersBack").on_click(toggle_answers(cx)));
+    let answers = match &state.saved_answers {
+        Err(error) => return Frame::new(header, kit::empty_state(icons::WARNING, "Could not open saved answers", error.clone())),
+        Ok(answers) if answers.items().is_empty() => return Frame::new(header, kit::empty_state(
+            icons::SAVED, "No saved answers yet", "Choose Save below a Copilot answer in Meeting to keep it here.")),
+        Ok(answers) => answers.items(),
+    };
+    let rows = answers.iter().enumerate().map(|(index, answer)| {
+        let expanded = view.page_state.expanded_answer.as_ref() == Some(&answer.id);
+        let (id, entity) = (answer.id.clone(), cx.entity());
+        let expand = kit::button(("read-answer", index), if expanded { "Collapse" } else { "Read" })
+            .quiet().icon(if expanded { icons::UP } else { icons::DOWN }).probe(format!("readAnswer{index}"))
+            .on_click(move |_, _, cx| entity.update(cx, |v, cx| {
+                v.page_state.expanded_answer = (!expanded).then(|| id.clone());
+                cx.notify();
+            }));
+        let copy = kit::icon_button(("copy-saved", index), icons::COPY, "Copy answer")
+            .probe(format!("copySaved{index}")).on_click(view.act(Action::CopyText(answer.text.clone())));
+        let (id, store) = (answer.id.clone(), view.store.clone());
+        let remove = kit::icon_button(("remove-saved", index), icons::DELETE, "Remove from saved answers")
+            .probe(format!("removeSaved{index}")).on_click(kit::confirm("Remove this answer from Saved answers?", move |cx| {
+                Store::dispatch(&store, Action::RemoveSavedAnswer(id.clone()), cx)
+            }));
+        let content = if expanded {
+            markdown::render_at(&answer.text, 16., t::text().into(), &format!("saved-{}-", answer.id), &|code| view.act(Action::CopyText(code)))
+        } else {
+            let mut preview: String = answer.text.chars().take(180).collect();
+            if preview.len() < answer.text.len() { preview.push('…'); }
+            div().type_body().text_color(t::text()).child(preview.split_whitespace().collect::<Vec<_>>().join(" "))
+        };
+        div().id(SharedString::from(format!("saved-answer-{}", answer.id))).w_full()
+            .border_b_1().border_color(t::divider()).pt(px(12.)).pb(px(20.))
+            .child(div().flex().items_center().gap(px(8.)).mb(px(8.))
+                .child(img(crate::assets::kite_bird()).size(px(22.)))
+                .child(div().type_label().text_color(t::brand()).child("Copilot"))
+                .child(kit::small(format_date(answer.saved_at))).child(div().flex_1())
+                .child(expand).child(copy).child(remove))
+            .child(content)
+    });
+    Frame::new(header, div().children(rows))
 }
 
 /// The open meeting: title, notes, what can be done with them, its tickets and what was said.

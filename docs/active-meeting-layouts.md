@@ -17,6 +17,12 @@ Choose a layout from the Meeting header once listening starts or a question appe
 
 The screenshots use synthetic data. Reproduce them with the Rust app's `--shot` option using `CONVERSATION`, `LIVE-SPLIT` or `SPEAKER` and `--out <file.png>`. Add `--size 940x620` for the compact view. Use `SPEAKER-CODE` to inspect a long answer with code.
 
+### Reply actions
+
+- **Shorten** sends only the answer text to the selected assistant. The app keeps the original for the overlay and future questions. Stop, errors, empty results and rewrites that are no shorter leave the original intact. **Restore** switches back without calling the provider.
+- **Save** keeps the displayed version. **Saved** removes that bookmark. Both versions can be saved independently. **Saved meetings → Saved answers** lists local copies newest first, with controls to read, copy and remove them. This works without audio capture.
+- [Reply controller](../rust/crates/app/src/controller/replies.rs) and [local storage](../rust/crates/core/src/saved_answers.rs) handle these actions separately from the transcript and recorded meeting archive.
+
 ## Approved layout references
 
 These screenshots show the approved Dark theme concepts with the same sample meeting. Follow the spacing, reading order and hierarchy. Use the shared controls below for production actions and real transcript data for speaker labels.
@@ -45,7 +51,7 @@ The layout names and default are approved. The picker location, persistence and 
 
 Keep the existing workspace rail, navigation and sidebar timer with pause, resume and end controls. The header retains the meeting title, actual audio source, edit mode and New chat. Add one keyboard-accessible **Layout** menu beside the header actions. Show the selected name or a labeled icon at compact widths. Mark the current selection and support Escape and focus return.
 
-Keep one composer below the content with screenshot actions, draft, screen context, mode, Ask AI and Stop. Suggested questions may fill the draft but must never submit it. Reuse existing Copy and Improve actions and their eligibility rules. The concept previews also showed Shorten, Save and generated follow-ups. Treat those as separate features unless the other plan already supplies them.
+Keep one composer below the content with screenshot actions, draft, screen context, mode, Ask AI and Stop. Suggested questions may fill the draft but must never submit it. Reuse existing Copy and Improve actions and their eligibility rules. Shorten and Save are available on the latest completed reply in all three layouts. The shared actions use the same display state across layout changes. Suggested follow-ups remain fixed prompts.
 
 Use the existing Kite asset for Copilot, a restrained gold accent for primary actions, green for listening and established warning/error colors. Use real timestamps only when available. Retain reduced-motion behavior. If a small waveform is added to the active header, reuse the existing mixed audio level and stop repainting when paused, hidden or motion is reduced.
 

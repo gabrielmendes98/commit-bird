@@ -34,6 +34,8 @@ pub use transcript::transcript;
 
 pub struct PageState {
     pub history_search: Entity<InputState>,
+    saved_answers_open: bool,
+    expanded_answer: Option<String>,
     pub history_question: Entity<InputState>,
     pub meeting_title: Entity<InputState>,
     pub meeting_notes: Entity<TextareaState>,
@@ -84,6 +86,8 @@ impl PageState {
             chat::follow(chat, crate::shots::active(), cx);
         }
         Self {
+            saved_answers_open: false,
+            expanded_answer: None,
             history_search: fields::new_input("", "Search titles, notes and transcripts", false, window, cx),
             history_question: fields::new_input("", "", false, window, cx),
             meeting_title: fields::new_input("", "", false, window, cx),
@@ -159,6 +163,9 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
     serde_json::json!({
         "chat": ps.conversation.read(cx).json(),
         "askFirst": meeting::ask_first(view, state, cx),
+        "shortening": matches!(state.reply_edit, crate::model::ReplyEdit::Shortening),
+        "displayedReply": state.displayed_reply(),
+        "savedAnswerCount": state.saved_answers.as_ref().ok().map(|answers| answers.items().len()),
         "meetingLayout": state.workbench.settings.meeting_layout,
         "meetingAudio": state.audio_source().as_str(),
         "askName": meetings::ask_name(view, state, cx),

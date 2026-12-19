@@ -43,6 +43,12 @@ Open **Settings → Desktop → Theme**, choose **White**, **Original** or **Dar
 
 Once a meeting starts or a question appears, use the layout menu in the Meeting header. **Conversation** shows the full thread by default. **Live split** places the transcript beside it or uses tabs in a narrow window. **Speaker focus** enlarges the latest answer and keeps earlier turns within reach. The app remembers your choice. Switching layouts keeps your draft and any answer in progress. See [screenshots of the three layouts](../docs/active-meeting-layouts.md).
 
+### Shorten and save answers
+
+Use **Shorten** under the latest completed answer in any meeting layout. The selected assistant receives just the answer to rewrite. **Stop shortening** cancels the request. **Restore** brings the full version back immediately. You can switch between both versions without another request until a new answer arrives. Follow-up questions and the floating overlay keep the original.
+
+**Save** and **Copy response** use the version on screen. You can save both versions independently, even without recording a meeting. Click **Saved** to remove that version, or open **Saved meetings → Saved answers** to read, copy or remove bookmarks. The app stores the answer text, time and identifier locally in `saved-answers.json` in its data directory. Bookmarks are independent of recorded meetings and remain until removed.
+
 ### Listening
 
 On **Meeting**, choose **System audio**, **Microphone**, or **System audio + mic** below **Start listening**. This choice applies to one meeting and stays in effect when you pause and resume from the sidebar. End the meeting to return to the saved default in **Settings → Transcription**.

@@ -157,6 +157,8 @@ pub fn base_state() -> AppState {
         overlay_visible: false,
         overlay_opacity: 1.0,
         latest_reply: String::new(),
+        reply_edit: Default::default(),
+        saved_answers: Ok(Default::default()),
         transcript: String::new(),
         heard_at: vec![],
         listen_problem: String::new(),
