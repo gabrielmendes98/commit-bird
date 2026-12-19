@@ -257,7 +257,7 @@ impl WorkspaceView {
             Page::Transcript => pages::transcript(self, state, window, cx),
             Page::Settings => Frame::new(header, self.settings_page(state, cx)).foot(Some(self.save_bar(state))),
             Page::History => pages::history(self, state, window, cx),
-            Page::Context => pages::context(self, state, cx),
+            Page::Context => pages::context(self, state, window, cx),
             Page::Modes => pages::modes(self, state, cx),
             Page::Board => board::board(self, state, window, cx),
             Page::Projects => projects::projects(self, state, cx),

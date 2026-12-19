@@ -1,5 +1,6 @@
 //! Parts of a conversation beside the message itself: more words of the same person, fields
 //! without a frame, and the plate under a button that floats over a list.
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -33,6 +34,11 @@ pub fn message_more(id: impl Into<ElementId>, time: Option<SharedString>) -> Sta
 /// The picture of a message when it is neither a person nor an icon: a circle of 40 around it.
 pub fn picture_of(content: impl IntoElement) -> Div {
     div().size(px(40.)).rounded_full().flex().items_center().justify_center().bg(t::secondary_raised()).child(content)
+}
+
+/// The icon of a card, on a square of 40: what kind of thing it is. `kit::icon_tile(icons::FILE)`
+pub fn icon_tile(name: IconName) -> Div {
+    div().flex_none().size(px(40.)).flex().items_center().justify_center().rounded(t::RADIUS_8).bg(t::hover()).child(super::icon(name, 20.).text_color(t::help()))
 }
 
 /// A field for a few lines without a frame, for [`super::composer`]. It grows with its words, as
@@ -109,7 +115,7 @@ impl RenderOnce for Post {
         let el = super::card().id(self.id).min_w_0().flex().flex_col().gap(px(4.)).cursor_pointer();
         let el = states(el, self.click.is_some(), self.look, |s| s.border_color(t::border()).bg(t::toast()), |s| s.border_color(t::border()).bg(t::panel()))
             .track_focus(&focus)
-            .child(div().min_h(px(40.)).line_clamp(2).type_heading().text_color(t::strong()).child(self.title))
+            .child(div().min_h(px(40.)).line_clamp(2).text_ellipsis().type_heading().text_color(t::strong()).child(self.title))
             .when_some(self.line, |d, line| d.child(div().cut().type_small().text_color(t::help()).child(line)))
             .child(div().mt(px(8.)).flex().flex_wrap().gap(px(6.)).children(self.chips))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, true)))
