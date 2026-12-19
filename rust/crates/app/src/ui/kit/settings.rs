@@ -95,6 +95,11 @@ pub fn person_row(picture: impl IntoElement, name: impl Into<SharedString>, line
         )
 }
 
+/// The name of a few rows that belong together: 12/16, grey. `kit::group_name("Screenshots")`
+pub fn group_name(text: impl Into<SharedString>) -> Div {
+    div().type_small().font_weight(t::WEIGHT_NAME).text_color(t::muted()).child(text.into())
+}
+
 /// A line under an entry of a list.
 pub fn listed(entry: Div) -> Div {
     entry.border_b_1().border_color(t::divider())

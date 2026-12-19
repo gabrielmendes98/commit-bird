@@ -31,6 +31,7 @@ icons! {
     AGENT = Bot;
     AUDIO = AudioLines;
     KEYBOARD = Keyboard;
+    MOVE = Move;
     STEALTH = EyeOff;
     DESKTOP = Monitor;
     // Things to do

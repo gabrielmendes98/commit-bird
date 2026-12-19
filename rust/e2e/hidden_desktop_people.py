@@ -29,6 +29,11 @@ user32.SetThreadDesktop.argtypes = [wt.HANDLE]
 user32.CloseDesktop.argtypes = [wt.HANDLE]
 user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
 user32.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
+user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+user32.GetKeyboardLayout.restype = wt.HKL
+user32.VkKeyScanExW.argtypes = [wt.WCHAR, wt.HKL]
+user32.RegisterHotKey.argtypes = [wt.HWND, ctypes.c_int, wt.UINT, wt.UINT]
+user32.UnregisterHotKey.argtypes = [wt.HWND, ctypes.c_int]
 user32.IsWindowVisible.argtypes = [wt.HWND]
 user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
 ENUM = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
@@ -59,6 +64,10 @@ WAITS = "Meeting focus is on. GitHub waits until it ends."
 ACME_READS = ["user/memberships/orgs/acme", "orgs/acme/members?role=admin&per_page=100", "orgs/acme/members?role=member&per_page=100", "orgs/acme/invitations?per_page=100", "orgs/acme/teams?per_page=100"]
 LIB_READS = ["repos/octo/lib", "repos/octo/lib/collaborators?per_page=100", "repos/octo/lib/invitations?per_page=100"]
 IDS = {"alice": 101, "bob": 102, "carol": 103, "dave": 104, "erin": 105, "frank": 106, "grace": 107, "heidi": 108, "ivan": 109, "judy": 110, "kim": 111, "lena": 112, "mona": 113, "octo": 120}
+CTRL, SHIFT, ALT = 0x11, 0x10, 0x12
+CTRL_ALT_SHIFT = 0x1 | 0x2 | 0x4
+# The id `global_hotkey` registers for Ctrl+Alt+Shift+F13: modifiers << 16 | key (keyboard-types `Code::F13`).
+TOGGLE_ID = (0x1 | 0x8 | 0x200) << 16 | 172
 results = []
 
 
@@ -185,6 +194,7 @@ def main():
     settings["shortcutVersion"] = "2"
     # Another key than the other scripts: a shortcut belongs to one program at a time.
     settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F17"
+    settings["OVERLAY_TOGGLE_HOTKEY"] = "Ctrl+Alt+Shift+F13"
     json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
     json.dump({"focusHotkey": "", "repoFolders": []}, open(os.path.join(data, "workbench-settings.json"), "w"))
 
@@ -367,6 +377,39 @@ def main():
             user32.PostMessageW(window(), 0x0101, vk, 0xC0000001)
             time.sleep(0.04)
         settle()
+
+    def chord(vk, *held):
+        """A key while others are held, as the keyboard driver would say it: posted, and the held ones only in the state of the window's thread."""
+        me, tid = kernel32.GetCurrentThreadId(), user32.GetWindowThreadProcessId(window(), None)
+        user32.AttachThreadInput(me, tid, True)
+        keys = (ctypes.c_ubyte * 256)()
+        for k in held:
+            keys[k] = keys[{CTRL: 0xA2, SHIFT: 0xA0, ALT: 0xA4}[k]] = 0x80
+        user32.SetKeyboardState(keys)
+        down, up, context = (0x104, 0x105, 0x20000000) if ALT in held and CTRL not in held else (0x100, 0x101, 0)
+        scan = user32.MapVirtualKeyW(vk, 0) << 16
+        user32.PostMessageW(window(), down, vk, 1 | scan | context)
+        time.sleep(0.08)
+        user32.PostMessageW(window(), up, vk, 0xC0000001 | scan)
+        time.sleep(0.08)
+        user32.SetKeyboardState((ctypes.c_ubyte * 256)())
+        user32.AttachThreadInput(me, tid, False)
+        settle()
+
+    def hotkey_window():
+        """The window of the app that Windows tells about system-wide shortcuts."""
+        found = []
+
+        @ENUM
+        def cb(h, _):
+            p, name = wt.DWORD(), ctypes.create_unicode_buffer(64)
+            user32.GetWindowThreadProcessId(h, ctypes.byref(p))
+            user32.GetClassNameW(h, name, 64)
+            if p.value == pi.dwProcessId and name.value == "global_hotkey_app":
+                found.append(h)
+            return True
+        user32.EnumDesktopWindows(desktop, cb, 0)
+        return found[0] if found else None
 
     def type_text(text):
         for c in text:
@@ -852,6 +895,127 @@ def main():
         click_fixed("saveSettings")
         wait(lambda s: auto_answer() == was)
         check("... and back again", auto_answer() == was and "saveSettings" not in probes(), auto_answer())
+
+        # ================= a shortcut is recorded, and runs nothing while it is
+        TOGGLE, CHAT, REGION = "OVERLAY_TOGGLE_HOTKEY", "CLEAR_CHAT_HOTKEY", "SCREENSHOT_HOTKEY"
+        ENTER, ESCAPE, BACKSPACE, F13, K = 0x0D, 0x1B, 0x08, 0x7C, 0x4B
+
+        def form(name):
+            return state()["shortcutForm"][name]
+
+        def recording():
+            return state()["recordingShortcut"], state()["shortcutsOff"]
+
+        def free():
+            """Whether Windows would give the shortcut to somebody else: the app does not hold it."""
+            got = user32.RegisterHotKey(None, 1, CTRL_ALT_SHIFT, F13)
+            if got:
+                user32.UnregisterHotKey(None, 1)
+            return bool(got)
+
+        def pressed_system_wide():
+            """What Windows posts for the shortcut. Returns whether the overlay was shown or hidden by it."""
+            was = state()["overlayVisible"]
+            user32.PostMessageW(hotkey_window(), 0x0312, TOGGLE_ID, 0)
+            return wait(lambda s: s["overlayVisible"] != was, 1.5)["overlayVisible"] != was
+
+        def works(name):
+            """The registered shortcut runs its action, twice, so that the overlay is as it was."""
+            held = wait(lambda s: not s["shortcutsOff"], 3)
+            check(name, not held["shortcutsOff"] and not free() and pressed_system_wide() and pressed_system_wide(), recording())
+
+        click_fixed("settings:shortcuts")
+        check("there is no overlay shortcut in this section", "shortcut:" + CHAT in probes() and "shortcut:" + TOGGLE not in probes(), sorted(probes()))
+        works("a registered shortcut runs its action")
+        click("shortcut:" + CHAT)
+        check("a click on the keys starts to record", recording() == (CHAT, True), recording())
+        check("... and the app gives its system-wide shortcuts back to Windows", free())
+        check("... so that the same shortcut runs nothing", not pressed_system_wide())
+        key(K)
+        check("a key alone is not taken", recording() == (CHAT, True) and form(CHAT)["keys"] == "", (recording(), form(CHAT)))
+        chord(F13, CTRL, ALT, SHIFT)
+        check("the keys of another action are taken, and it is named at once", form(CHAT) == {"keys": "Ctrl+Alt+Shift+F13", "error": "Already used by “Show or hide overlay”."}, form(CHAT))
+        check("... the field is done", recording()[0] is None, recording())
+        works("... and the shortcut works again")
+        click("shortcut:" + CHAT)
+        layout = user32.GetKeyboardLayout(user32.GetWindowThreadProcessId(window(), None))
+        chord(user32.VkKeyScanExW(chr(92), layout) & 0xFF, CTRL, SHIFT)
+        check("Shift and a sign are the key itself", form(CHAT) == {"keys": "Ctrl+Shift+" + chr(92), "error": None}, form(CHAT))
+        check("the bar for what is not saved is there", "saveSettings" in probes(), sorted(probes()))
+        click("shortcut:" + CHAT)
+        key(ESCAPE)
+        check("Esc keeps the keys and stays in Settings", recording()[0] is None and form(CHAT)["keys"] == "Ctrl+Shift+" + chr(92) and state()["page"] == "Settings", (recording(), form(CHAT), state()["page"]))
+        works("... with every shortcut on again")
+        key(ENTER)
+        check("Enter on it records as a click does", recording() == (CHAT, True), recording())
+        key(BACKSPACE)
+        check("Backspace turns the shortcut off", recording()[0] is None and form(CHAT)["keys"] == "" and "saveSettings" not in probes(), (recording(), form(CHAT)))
+        works("... and the others work again")
+        click("shortcut:STEALTH_HOTKEY")
+        key(BACKSPACE)
+        check("stealth mode cannot lose its shortcut", recording() == ("STEALTH_HOTKEY", True) and form("STEALTH_HOTKEY")["keys"] == "Ctrl+Alt+Shift+F17", (recording(), form("STEALTH_HOTKEY")))
+        click("shortcut:" + REGION)
+        check("a press on another field moves the recording there", recording() == (REGION, True), recording())
+        click_fixed("settings:code")
+        check("another section ends it", recording() == (None, False), recording())
+        works("... and the shortcuts are on")
+        # ---- the ways out that no key and no press in the window tells
+        for what, line, back in (("another page", "page board", None), ("Meeting focus", "focus", "focus")):
+            do("page settings", lambda s: s["page"] == "Settings")
+            click_fixed("settings:shortcuts")
+            click("shortcut:" + CHAT)
+            check(f"before {what} it records", recording() == (CHAT, True) and free(), recording())
+            do(line)
+            check(f"{what} ends it", recording() == (None, False), recording())
+            if back:
+                do(back, lambda s: not s["focusActive"])
+            works("... and the shortcuts are on")
+        do("page settings", lambda s: s["page"] == "Settings")
+        click_fixed("settings:shortcuts")
+        click("shortcut:" + CHAT)
+        check("before the window goes it records", recording() == (CHAT, True) and free(), recording())
+        user32.PostMessageW(window(), 0x0010, 0, 0)
+        s = wait(lambda s: not s["shortcutsOff"], 5)
+        check("a closed window ends it, without a picture that is drawn", recording() == (None, False) and window() is None, (recording(), window()))
+        works("... and the shortcuts are on")
+        do("page settings", lambda s: s["page"] == "Settings")
+        wait(lambda s: window())
+        # ---- a session
+        click_fixed("settings:shortcuts")
+        click("shortcut:" + CHAT)
+        cmd("capture")
+        s = wait(lambda s: s["listening"] and not s["shortcutsOff"], 15)
+        check("a session that starts ends it", s["listening"] and recording() == (None, False), (s["listening"], recording()))
+        cmd("page settings")
+        wait(lambda s: s["page"] == "Settings" and "settings:shortcuts" in s["probes"])
+        click_fixed("settings:shortcuts")
+        click("shortcut:" + CHAT)
+        check("... and none can be recorded while it runs", recording() == (None, False), recording())
+        works("... so that its shortcuts work")
+        cmd("end")
+        wait(lambda s: not s["listening"] and not s["session"], 15)
+        # ---- saved, in the form of the settings file
+        cmd("page settings")
+        wait(lambda s: s["page"] == "Settings" and "settings:shortcuts" in s["probes"])
+        click_fixed("settings:shortcuts")
+        click("shortcut:" + CHAT)
+        chord(K, ALT, SHIFT)
+        click_fixed("saveSettings")
+        saved = lambda: json.load(open(os.path.join(data, "settings.json"), encoding="utf8"))
+        wait(lambda s: saved().get(CHAT))
+        check("Save stores the new keys, and the others as they were", saved()[CHAT] == "Alt+Shift+K" and saved()["STEALTH_HOTKEY"] == "Ctrl+Alt+Shift+F17" and saved()[TOGGLE] == "Ctrl+Alt+Shift+F13" and saved()[REGION] == "", {k: v for k, v in saved().items() if "HOTKEY" in k and v})
+        works("... and the shortcuts work after it")
+        click("shortcut:" + CHAT + "Reset")
+        check("the small button brings the default back, without recording", form(CHAT)["keys"] not in ("", "Alt+Shift+K") and recording() == (None, False) and "shortcut:" + CHAT + "Reset" not in probes(), (form(CHAT), recording()))
+        # ---- the one of Meeting focus, with the same part
+        click_fixed("resetSettings")
+        click_fixed("settings:meeting")
+        click("shortcut:FOCUS_HOTKEY")
+        check("the shortcut of Meeting focus is recorded the same way", recording()[0] == "FOCUS_HOTKEY", recording())
+        chord(0x4D, CTRL, ALT, SHIFT)
+        check("... and shown", form("FOCUS_HOTKEY")["keys"] == "Ctrl+Alt+Shift+M", form("FOCUS_HOTKEY"))
+        click_fixed("resetSettings")
+        check("Reset puts back what is saved", form("FOCUS_HOTKEY")["keys"] == "" and "saveSettings" not in probes(), form("FOCUS_HOTKEY"))
         click_fixed("settingsClose")
         s = wait(lambda s: s["page"] != "Settings")
         ok_if("the round button leaves Settings", lambda s: s["page"] != "Settings", s)

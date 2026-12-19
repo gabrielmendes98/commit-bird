@@ -11,17 +11,17 @@ use crate::ui::workspace::WorkspaceView;
 pub fn agent_models(provider: &str) -> Vec<(&'static str, &'static str, Option<&'static str>)> {
     match provider {
         "cursor" => vec![
-            ("composer-2.5", "Composer 2.5 (Default)", Some("Uses Composer through your Cursor API account.")),
-            ("auto", "Automatic", Some("Lets Cursor choose an available model for the request.")),
+            ("composer-2.5", "Composer 2.5 (Default)", Some("Uses Composer through your Cursor account.")),
+            ("auto", "Automatic", Some("Cursor chooses a model for each request.")),
         ],
         _ => vec![
-            ("gpt-6.2-sol", "GPT-6.2 Sol · Recommended", Some("A strong starting point for meeting help, follow-ups, and technical questions. Uses low reasoning effort for live assistance.")),
-            ("gpt-6.2-sol-fast", "GPT-6.2 Sol · Fast", Some("Uses the Fast processing tier with low reasoning effort and higher API pricing.")),
-            ("gpt-6.2-sol-ultrafast", "GPT-6.2 Sol · Ultrafast", Some("Uses the Ultrafast processing tier with low reasoning effort. Requires API project access and costs more.")),
-            ("gpt-6.1-terra", "GPT-6.1 Terra · Screenshots & visual reasoning", Some("Designed for understanding screenshots, diagrams, and visual context. Uses low reasoning effort for live assistance.")),
-            ("gpt-6-luna", "GPT-6 Luna · Lower cost", Some("Efficient for focused questions, short summaries, and routine meeting help. Uses low reasoning effort.")),
-            ("gpt-6.2-astra", "GPT-6.2 Astra · Complex questions", Some("The most capable option for demanding reasoning and system design. Uses medium reasoning effort; expect higher cost and potentially longer waits.")),
-            ("gpt-5.4-mini", "GPT-5.4 mini · Efficient coding & vision", Some("An efficient option for code and screenshot questions, with reasoning disabled for quick responses.")),
+            ("gpt-6.2-sol", "GPT-6.2 Sol · Recommended", Some("Good for meeting help, follow-ups and technical questions.")),
+            ("gpt-6.2-sol-fast", "GPT-6.2 Sol · Fast", Some("The same model on the Fast tier, at a higher price.")),
+            ("gpt-6.2-sol-ultrafast", "GPT-6.2 Sol · Ultrafast", Some("The same model on the Ultrafast tier. Costs more and needs API project access.")),
+            ("gpt-6.1-terra", "GPT-6.1 Terra · Screenshots & visual reasoning", Some("Understands screenshots and diagrams well.")),
+            ("gpt-6-luna", "GPT-6 Luna · Lower cost", Some("For focused questions and short summaries.")),
+            ("gpt-6.2-astra", "GPT-6.2 Astra · Complex questions", Some("The strongest for hard reasoning and system design. Slower, at a higher price.")),
+            ("gpt-5.4-mini", "GPT-5.4 mini · Efficient coding & vision", Some("Quick answers about code and screenshots.")),
             ("gpt-4.1-mini", "GPT-4.1 mini (Default)", None),
             ("gpt-4.1", "GPT-4.1", None),
             ("gpt-4o-mini", "GPT-4o mini", None),
@@ -40,10 +40,8 @@ pub fn model_options(provider: &str) -> Vec<Opt> {
 pub fn model_hint(provider: &str, model: &str) -> String {
     let custom = model == "__custom__";
     let hint = agent_models(provider).into_iter().find(|(id, _, _)| *id == model).and_then(|(_, _, h)| h);
-    format!(
-        "{} Availability depends on your API account. Your current selection is preserved until you save.",
-        hint.unwrap_or(if custom { "Enter a model ID supported by your provider." } else { "An existing model option; newer recommended choices are also available." })
-    )
+    let hint = hint.unwrap_or(if custom { "Enter a model ID of your provider." } else { "An older model." });
+    format!("{hint} Availability depends on your API account.")
 }
 
 pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
@@ -52,11 +50,7 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
     let model = fields::select_value(&f.model, cx);
     super::fields()
         .child(kit::select(&f.provider).label("Provider"))
-        .child(kit::select(&f.model).label("Model").help(model_hint(&provider, &model)))
+        .child(super::field(kit::select(&f.model).label("Model").probe("modelSelect"), model_hint(&provider, &model)))
         .when(model == "__custom__", |d| d.child(kit::text_field(&f.custom_model).label("Provider model ID")))
-        .child(kit::text_field(&f.agent_key).label("API key").help(if state.has_agent_key {
-            "A key is configured. Leave blank to keep it, or enter a replacement. Keys are saved in Windows Credential Manager on this PC."
-        } else {
-            "Keys are saved in Windows Credential Manager on this PC."
-        }))
+        .child(super::field(kit::text_field(&f.agent_key).label("API key").probe("agentKey"), super::key_help(state.has_agent_key)))
 }

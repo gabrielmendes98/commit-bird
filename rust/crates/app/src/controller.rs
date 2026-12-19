@@ -125,6 +125,8 @@ pub enum StoreEvent {
     StealthChanged(bool),
     ProtectionChanged(bool),
     SettingsSaved,
+    /// A key while the shortcut of this setting is recorded.
+    ShortcutPressed(&'static str, crate::recorder::Press),
     MeetingOpened { id: String, title: String, notes: String, transcript: String },
     MeetingClosed,
     HistoryAnswer(String),
@@ -154,6 +156,7 @@ pub struct Store {
     pub terminals: crate::workbench::code::Terminals,
     /// The workspace is the window in front.
     workspace_in_front: bool,
+    pub recorder: crate::recorder::Recorder,
     pub overlay_suppressed: bool,
     pub stealth_transition: bool,
     /// Auto-answer: the pause being waited for or answered (`quietTurn`).
@@ -176,6 +179,7 @@ impl Store {
             workbench: None,
             terminals: Default::default(),
             workspace_in_front: false,
+            recorder: Default::default(),
             overlay_suppressed: false,
             stealth_transition: false,
             quiet: QuietTurn::default(),
@@ -192,7 +196,11 @@ impl Store {
     }
 
     pub fn dispatch(this: &Entity<Store>, action: Action, cx: &mut App) {
-        this.update(cx, |store, cx| store.handle(action, cx));
+        this.update(cx, |store, cx| {
+            // First, so that the action finds every shortcut where it was.
+            store.stop_recording(cx);
+            store.handle(action, cx)
+        });
     }
 
     /// Adds files to the context library without the file dialog (automation, drops).
@@ -1327,6 +1335,7 @@ impl Store {
 
     fn register_main_hotkeys_from(&mut self, env: &Env) -> Result<(), String> {
         let overlay_visible = self.state.overlay_visible && !self.typing_in_terminal();
+        self.recorder = Default::default();
         let s = self.svc();
         let Some(hotkeys) = s.hotkeys.as_mut() else { return Ok(()) };
         hotkeys.unregister_all();
@@ -1359,9 +1368,17 @@ impl Store {
     }
 
     fn register_main_hotkeys(&mut self, cx: &mut Context<Self>) {
-        let env = self.svc().env.clone();
-        let s = self.svc();
-        let Some(hotkeys) = s.hotkeys.as_mut() else { return };
+        if let Some((_, value)) = self.register_each_hotkey().first() {
+            self.send_state(Status::Error, format!("Could not register hotkey {value}. Close any app using the same shortcut."), None, cx);
+        }
+    }
+
+    /// Registers the saved shortcuts one by one and gives those that did not work. The everyday
+    /// Ctrl combinations follow with the next poll.
+    pub fn register_each_hotkey(&mut self) -> Vec<(&'static str, String)> {
+        let Some(s) = self.services.as_mut() else { return Vec::new() };
+        let env = s.env.clone();
+        let Some(hotkeys) = s.hotkeys.as_mut() else { return Vec::new() };
         hotkeys.unregister_all();
         s.contextual.clear();
         s.stealth_registered = false;
@@ -1381,18 +1398,19 @@ impl Store {
                         s.stealth_registered = true;
                     }
                 }
-                Err(_) => failures.push(value),
+                Err(_) => failures.push((*key, value)),
             }
         }
         s.contextual_registered = false;
-        self.state.stealth_available = self.svc().stealth_registered;
-        if let Some(value) = failures.first() {
-            self.send_state(Status::Error, format!("Could not register hotkey {value}. Close any app using the same shortcut."), None, cx);
-        }
+        self.state.stealth_available = s.stealth_registered;
+        failures
     }
 
     /// Windows: everyday Ctrl combinations are global only while the overlay shows.
     pub fn sync_contextual_hotkeys(&mut self, visible: bool) {
+        if self.shortcuts_off() {
+            return;
+        }
         let Some(s) = self.services.as_mut() else { return };
         if s.contextual_registered == visible {
             return;

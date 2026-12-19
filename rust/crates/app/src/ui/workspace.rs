@@ -85,6 +85,7 @@ impl WorkspaceView {
                     this.submit_question(window, cx)
                 }
                 StoreEvent::SettingsSaved => this.reload_settings(window, cx),
+                StoreEvent::ShortcutPressed(key, press) => this.shortcut_pressed(key, press, cx),
                 StoreEvent::WorkbenchChanged => {
                     let state = this.store.read(cx).state.clone();
                     this.settings.workbench.folders_saved(&state);

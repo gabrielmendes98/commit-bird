@@ -670,8 +670,11 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
     if let (Some(all), serde_json::Value::Object(workbench)) = (json.as_object_mut(), workbench_json(s)) {
         all.extend(workbench);
         all.insert("code".into(), code_json(store.read(cx), notified));
+        all.insert("recordingShortcut".into(), serde_json::json!(store.read(cx).recording()));
+        all.insert("shortcutsOff".into(), serde_json::json!(store.read(cx).shortcuts_off()));
         if let Some((_, view, _)) = windows.workspace.as_ref() {
             all.insert("boardLayout".into(), view.read(cx).board.layout(cx, &s.workbench));
+            all.insert("shortcutForm".into(), crate::ui::settings::shortcuts_on_the_form(&view.read(cx).settings));
             all.insert("renders".into(), crate::ui::probe::renders());
             all.insert("times".into(), crate::timing::state());
             all.insert("trial".into(), crate::ui::code::trial::state(cx));

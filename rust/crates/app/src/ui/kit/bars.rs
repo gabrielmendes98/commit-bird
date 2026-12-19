@@ -23,11 +23,11 @@ pub fn unsaved_bar(text: impl Into<SharedString>) -> Div {
         .items_center()
         .gap(px(8.))
         .rounded(t::RADIUS_8)
-        .bg(t::toast())
+        .bg(t::menu())
         .border_1()
-        .border_color(t::border_panel())
+        .border_color(t::border())
         .shadow(floating())
-        .child(div().flex_1().min_w_0().cut().text_size(px(16.)).line_height(px(20.)).font_weight(t::WEIGHT_TEXT).text_color(t::text()).child(text.into()))
+        .child(div().flex_1().min_w_0().cut().type_label().text_color(t::help()).child(text.into()))
 }
 
 /// A message of the app: one at a time, at the toast place of the shell. An icon for news and
