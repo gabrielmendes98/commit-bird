@@ -112,6 +112,12 @@ def main():
         json.dump({"id": ident, "title": title, "startedAt": started, "endedAt": started + 3_600_000, "transcript": transcript, "notes": notes},
                   open(os.path.join(data, "meetings", ident + ".json"), "w", encoding="utf8"))
     long = speech(60_000)
+    # Two that take some seconds to read, a small one, and two that cannot be read.
+    pdf(os.path.join(files, "big budget.pdf"), 24, 40_000)
+    pdf(os.path.join(files, "not wanted.pdf"), 24, 40_000)
+    open(os.path.join(files, "small.txt"), "w").write("The launch is on Friday.")
+    open(os.path.join(files, "broken.docx"), "wb").write(b"this is no archive")
+    open(os.path.join(files, "picture.png"), "wb").write(b"\x89PNG")
     meeting(1, "Quarterly planning", "We keep three goals.", "## Goals\n\n- **Fewer** retries\n- One support page")
     meeting(2, "Interview: backend engineer", "Okay, how did you get to this design?", "")
     meeting(3, "An hour of talk", long, "")
@@ -195,6 +201,22 @@ def main():
         post(0x0100, vk, 1, 0.05)
         post(0x0101, vk, 0xC0000001, 0.3)
 
+    def ring_on(s, name):
+        """Whether the ring of the keyboard focus is drawn round this element."""
+        places = s["probes"]
+        return "focusRing" in places and name in places and all(abs(a - b) <= 4 for a, b in zip(places["focusRing"], places[name]))
+
+    def tab_to(name, most=60):
+        """Whether Tab reaches it."""
+        for _ in range(most):
+            key(0x09)
+            if ring_on(state(), name):
+                return True
+        return False
+
+    def files_of(s):
+        return [f["name"] for f in s["contextFiles"]]
+
     def resize(w, h):
         user32.SetWindowPos(workspace(), None, 0, 0, w, h, 0x2 | 0x4 | 0x10)
         time.sleep(0.5)
@@ -214,6 +236,98 @@ def main():
         check("the app runs on the hidden desktop", bool(s.get("overlayRect")) and workspace(), s)
         resize(1280, 800)
 
+        # ---- the Meeting page before a session
+        cmd("page meeting")
+        s = wait(lambda s: {"capture", "example0", "lastMeeting0"} <= set(s["probes"]), 6)
+        check("an empty page has Listen, three questions and the last meetings",
+              {"capture", "submitChat", "example0", "example1", "example2", "lastMeeting0", "lastMeeting1", "lastMeeting2"} <= set(s["probes"]), sorted(s["probes"]))
+        check("nothing is written, so Ask AI is not the main button", s["askFirst"] is False, s["askFirst"])
+        press("example1")
+        s = wait(lambda s: s["question"], 4)
+        check("an example fills the field and is not sent", s["question"] == "Summarize what was said" and s["conversation"] == [] and not s["busy"] and s["askFirst"], (s["question"], s["conversation"], s["busy"], s["askFirst"]))
+        cmd("type-workspace ")
+        s = wait(lambda s: not s["question"] and not s["askFirst"], 4)
+        check("without words the main button is Listen again", s["question"] == "" and s["askFirst"] is False, (s["question"], s["askFirst"]))
+        press("question")
+        type_text("zqx")
+        s = wait(lambda s: s["askFirst"], 4)
+        check("written words make Ask AI the main button", s["question"] == "zqx" and s["askFirst"], (s["question"], s["askFirst"]))
+        cmd("type-workspace ")
+        press("lastMeeting1")
+        s = wait(lambda s: "meetingDetail" in s["probes"], 6)
+        check("a last meeting opens", s["page"] == "History" and "meetingDetail" in s["probes"], (s["page"], sorted(s["probes"])))
+        check("the list of recent meetings is not beside the same meetings", not [name for name in s["probes"] if name.startswith("recentMeeting")], sorted(s["probes"]))
+
+        # ---- a session is controlled in the panel, on every page
+        cmd("page meeting")
+        press("capture")
+        s = wait(lambda s: s["listening"] and "sessionEnd" in s["probes"] and "capture" not in s["probes"], 10)
+        check("while listening the bar at the top is gone and the panel controls the session",
+              s["listening"] and {"sessionPause", "sessionEnd"} <= set(s["probes"]) and "capture" not in s["probes"], (s["listening"], s["overlayText"], sorted(s["probes"])))
+        page, talk = s["probes"]["page"], s["probes"]["conversation"]
+        check("the conversation starts under the header", talk[1] == page[1], (page, talk))
+        cmd("page transcript")
+        wait(lambda s: s["page"] == "Transcript", 4)
+        press("sessionPause")
+        s = wait(lambda s: not s["listening"] and not s["busy"], 12)
+        check("Pause on another page pauses it", s["session"] and not s["listening"], (s["session"], s["listening"], s["overlayText"]))
+        before = s["transcript"]
+        cmd("hear The first thing is the budget.")
+        s = wait(lambda s: "budget" in s["transcript"], 4)
+        first = s["transcript"]
+        time.sleep(1.1)
+        cmd("hear The first thing is the budget. And the second one?\\n\\nThe release.")
+        s = wait(lambda s: "release" in s["transcript"], 4)
+        joined = "The first thing is the budget. And the second one?\n\nThe release."
+        check("the transcript is what was heard, to the letter", first.endswith("The first thing is the budget.") and s["transcript"].endswith(joined) and "\n\n".join(t for t in (before, joined) if t) == s["transcript"], (before, s["transcript"]))
+        times = dict(s["heardAt"])
+        check("... and the times of its parts are kept beside it", len(times) >= 2 and sorted(times) == list(times) and max(times.values()) - min(times.values()) >= 1000, s["heardAt"])
+        press("sessionPause")
+        s = wait(lambda s: s["listening"], 10)
+        check("the same button resumes it", s["listening"], s["overlayText"])
+        press("sessionEnd")
+        s = wait(lambda s: not s["session"] and not s["busy"], 15)
+        check("End ends it, and the bar with Listen is back on the Meeting page", not s["session"] and not s["listening"], (s["session"], s["overlayText"]))
+        cmd("page meeting")
+        s = wait(lambda s: "capture" in s["probes"], 5)
+        check("... as before", "capture" in s["probes"] and "sessionEnd" not in s["probes"], sorted(s["probes"]))
+
+        # ---- messages by keyboard
+        cmd("newchat")
+        for question in ("Is this the first?", "And this the second?"):
+            cmd("chat " + question)
+            wait(lambda s: len(s["conversation"]) and s["conversation"][-1]["q"] == question and not s["busy"], 20)
+        wait(lambda s: "copyReply" in s["probes"], 5)
+        press("question")
+        check("Tab reaches the button under the newest answer", tab_to("copyReply"), sorted(state()["probes"]))
+        check("Tab reaches the copy button of an older message", tab_to("copyMessage"), sorted(state()["probes"]))
+
+        # ---- saved meetings: one field that searches, one that says what it asks
+        cmd("page history")
+        s = wait(lambda s: "meeting0" in s["probes"], 6)
+        check("the field at the foot says how many meetings it asks", s["askName"] == f"Ask these {len(s['meetings'])} meetings", (s["askName"], len(s["meetings"])))
+        press("historySearch")
+        type_text("retries")
+        s = wait(lambda s: len(s["meetings"]) == 2, 5)
+        check("a search asks what it found", s["askName"] == "Ask these 2 meetings", (s["askName"], s["meetings"]))
+        type_text("zqx")
+        s = wait(lambda s: not s["meetings"] and "historyQuestion" not in s["probes"], 5)
+        check("without a match there is nothing to ask", s["askName"] is None and "historyQuestion" not in s["probes"], (s["askName"], sorted(s["probes"])))
+        for _ in range(len("retrieszqx")):
+            key(0x08)
+        wait(lambda s: "meeting0" in s["probes"], 5)
+        press("meeting0")
+        wait(lambda s: "meetingMore" in s["probes"], 5)
+        check("an open meeting is asked by itself", state()["askName"] == "Ask about this meeting", state()["askName"])
+        press("meetingMore")
+        s = wait(lambda s: "deleteMeeting" in s["probes"], 4)
+        check("the rarer things are in a menu", {"copyMeetingTranscript", "deleteMeeting"} <= set(s["probes"]), sorted(s["probes"]))
+        key(0x1B)
+        s = wait(lambda s: "deleteMeeting" not in s["probes"], 4)
+        check("Escape closes it and deletes nothing", "deleteMeeting" not in s["probes"] and "meetingDetail" in s["probes"], sorted(s["probes"]))
+        press("meetingBack")
+        wait(lambda s: "meeting0" in s["probes"], 4)
+
         # ---- a long saved meeting
         cmd("page history")
         wait(lambda s: "meeting0" in s["probes"])
@@ -232,6 +346,45 @@ def main():
         print("stops in ms: idle", idle[:3], "opening", opening[:4], "scrolling", scrolling[:6], flush=True)
         check("an hour of transcript opens without a stop", opening[0] <= STOP, opening[:4])
         check("... and scrolls without one", scrolling[0] <= STOP, scrolling[:6])
+        s = wait(lambda s: s["said"]["guessed"] == 0, 5)
+        check("every paragraph was measured meanwhile", s["said"]["paragraphs"] == len(long.split("\n\n")) and s["said"]["guessed"] == 0, s["said"])
+
+        # ---- files are read in the background
+        cmd("page context")
+        wait(lambda s: "chooseFiles" in s["probes"], 5)
+        names = ["big budget.pdf", "small.txt", "broken.docx"]
+
+        def read_them():
+            for name in names:
+                cmd("add-context " + os.path.join(files, name))
+            s = wait(lambda s: len(s["contextReading"]) == 3, 5)
+            check("every file has a row while it is read", s["contextReading"] == names and {"stopReading0", "stopReading1", "stopReading2", "addContext"} <= set(s["probes"]), (s["contextReading"], files_of(s), sorted(s["probes"])))
+            cmd("chat Does it answer while a file is read?")
+            s = wait(lambda s: s["conversation"] and "while a file" in s["conversation"][-1]["q"] and not s["busy"], 20)
+            check("the assistant answers while a file is read", "big budget.pdf" in s["contextReading"] and not s["busy"], (s["contextReading"], s["conversation"][-1]))
+            wait(lambda s: not s["contextReading"], 60)
+        reading = stops(read_them)
+        print("stops in ms: reading", reading[:4], flush=True)
+        check("the window does not stop while files are read", reading[0] <= STOP, reading[:4])
+        s = state()
+        check("the files keep the order they were added in", files_of(s) == names, files_of(s))
+        errors = [f["error"] for f in s["contextFiles"]]
+        check("a file that cannot be read says why, the others do not", errors[:2] == [None, None] and errors[2], s["contextFiles"])
+        cmd("add-context " + os.path.join(files, "not wanted.pdf"))
+        cmd("add-context " + os.path.join(files, "picture.png"))
+        wait(lambda s: "stopReading0" in s["probes"], 5)
+        press("stopReading0")
+        s = wait(lambda s: not s["contextReading"], 30)
+        check("a file can be left out while it is read", "not wanted.pdf" not in files_of(s), files_of(s))
+        # It was being read when it was left out: it must not come back when the thread is done.
+        cmd("add-context " + os.path.join(files, "small.txt"))
+        time.sleep(3)
+        s = state()
+        check("... and stays out", "not wanted.pdf" not in files_of(s) and files_of(s).count("small.txt") == 1, files_of(s))
+        check("Tab reaches the bin of a file", tab_to("removeFile1"), sorted(s["probes"]))
+        press("removeFile0")
+        s = wait(lambda s: "big budget.pdf" not in files_of(s), 5)
+        check("the bin takes a file out", "big budget.pdf" not in files_of(s) and "small.txt" in files_of(s), files_of(s))
     finally:
         kernel32.TerminateProcess(pi.hProcess, 0)
         mock_proc.kill()
