@@ -552,6 +552,7 @@ fn found_dialog(view: &WorkspaceView, state: &AppState, window: &mut Window, cx:
                     )
                     .child(list),
             )
+            .room(px(380.))
             .cancel("Close")
             .on_close(move |_, cx| close(cx))
             .action(kit::button("add-found", add_label(chosen.len())).probe("addFound").primary().disabled(chosen.is_empty()).on_click(add))

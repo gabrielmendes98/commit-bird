@@ -195,6 +195,7 @@ pub fn add_workspace_dialog(view: &WorkspaceView, state: &AppState, window: &mut
         kit::dialog("Add workspace")
             .sentence("Where projects and tickets live. Nothing changes on GitHub.")
             .body(crate::ui::github::add_body(view, state))
+            .room(px(400.))
             .done("Done")
             .on_close(move |_, cx| send(&store, WorkbenchAction::CloseAddWorkspace, cx))
     });

@@ -377,7 +377,8 @@ def main():
         check("a file that cannot be read says why, the others do not", errors[:2] == [None, None] and errors[2], s["contextFiles"])
         cmd("add-context " + os.path.join(files, "not wanted.pdf"))
         cmd("add-context " + os.path.join(files, "picture.png"))
-        wait(lambda s: "stopReading0" in s["probes"], 5)
+        # The row below the three files. A state from the last reading still has its own stopReading0.
+        wait(lambda s: {"stopReading0", "removeFile2"} <= set(s["probes"]) and s["probes"]["stopReading0"][1] > s["probes"]["removeFile2"][1], 5)
         press("stopReading0")
         s = wait(lambda s: not s["contextReading"], 30)
         check("a file can be left out while it is read", "not wanted.pdf" not in files_of(s), files_of(s))

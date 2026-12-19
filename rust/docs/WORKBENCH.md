@@ -1,11 +1,11 @@
 # Workbench: from meeting to pull request
 
-Status: step 1 (Meeting focus, projects, local ticket board), step 2 (GitHub workspaces: part A library, part B in the app), step 3 (the shared board through GitHub Issues, the first writes to GitHub) and step 4 (the people of a workspace and invitations). Plan: issues 1 to 8 of the repository.
+Status: all seven steps of the plan are built and tested against the fakes, and none was run against the real GitHub or a real CLI. Here: step 1 (Meeting focus, projects, local ticket board), step 2 (GitHub workspaces: part A library, part B in the app), step 3 (the shared board through GitHub Issues, the first writes to GitHub) and step 4 (the people of a workspace and invitations). The Code panel is in `CODE_PANEL.md`, pull requests and reviews in `PULL_REQUESTS.md`, the look in `UI.md`. Plan: issues 1 to 8 of the repository.
 
 Rules for every part:
 - The live meeting assistant is the core. Workbench code never sets `AppState::busy`, never calls `Store::send_state`, and never runs on the shared tokio runtime of `Services` (it has its own).
 - Workbench data lives in its own files under the data folder. The meeting format and the settings tables of the original app do not change.
-- Tickets are local drafts until a person publishes them (step 3). Nothing changes a git working copy. Since step 2, part B the app reads from GitHub through the `gh` login of the person; since step 3 it writes issues and labels of the board repository, and since step 4 it sends and cancels invitations to an organization or a repository. Each write comes right after an action of the person, and there is no other one (see "Step 3" and "Step 4").
+- Tickets are local drafts until a person publishes them (step 3). The checkouts of the person are never changed: work happens in worktrees of their own (`CODE_PANEL.md`). Since step 2, part B the app reads from GitHub through the `gh` login of the person; since step 3 it writes issues and labels of the board repository, and since step 4 it sends and cancels invitations to an organization or a repository. Each write comes right after an action of the person, and there is no other one (see "Step 3" and "Step 4").
 
 ## copilot-core `workbench`
 
@@ -73,7 +73,7 @@ Status: library code and tests. No real `gh` is ever started by a test. Part B b
 - `ProjectStore::save_in(project, &WorkspaceStore)` needs the workspace to exist. `save` still accepts only `personal`; old data stays Personal. A file entry with a workspace that is neither `personal` nor a UUID is reported and kept.
 - `RepositoryRole { None, Read, Triage, Write, Maintain, Admin }` from `role_name` (standard names) or the `permissions` object; `allowed(role) -> Allowed { create_ticket, move_ticket, push, manage }`: read creates tickets, triage also moves them, write also pushes, admin also manages (maintain is write).
 - `OrganizationRole { Member, Owner }` (`admin` membership is Owner); only an owner `can_invite`. `visible_to_others(repository)` is true for public and internal repositories and when nothing is known: publishing there needs a confirmation.
-- `MeetingWorkspaces` (file `meeting-workspaces.json`, meeting id to workspace id, missing is Personal) and `same_workspace(&meetings, workspace)`, a filter for "Ask AI". Not used by the app yet.
+- `MeetingWorkspaces` (file `meeting-workspaces.json`, meeting id to workspace id, missing is Personal) and `same_workspace(&meetings, workspace)`, the filter that keeps "Ask AI" to the meetings of one workspace.
 
 ### copilot-platform `gh` (read only)
 - `Gh::new(program)`, `Gh::find()` (PATH, then the default install folder; looks at files, starts nothing). `version`, `accounts` (`auth status --json hosts`, plain-text fallback), `token(account)`, `get(account, path, query)` (`gh api --method GET -i`, follows `Link: next` up to `max_pages`, returns status, ETag, JSON). Only github.com.

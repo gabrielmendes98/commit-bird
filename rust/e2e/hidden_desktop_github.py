@@ -380,6 +380,21 @@ def main():
         click(*middle("dialogCancel"))
         s = wait(lambda s: gh(s)["addWorkspace"] is None and "dialogCancel" not in s["probes"], 4)
         check("Done closes the dialog and adds nothing", gh(s)["addWorkspace"] is None and "dialogCancel" not in s["probes"] and len(s["workspaces"]) == 1, (gh(s)["addWorkspace"], s["workspaces"]))
+        slowed = json.loads(working)
+        late = [r for r in slowed["routes"] if r["path"] == "user/memberships/orgs"]
+        for r in late:
+            r["delay_ms"] = 1500
+        open(scenario, "w", encoding="utf8").write(json.dumps(slowed))
+        cmd("open-add-workspace")
+        s = wait(lambda s: gh(s)["addWorkspace"] and gh(s)["addWorkspace"]["loading"] and "dialogCancel" in s["probes"], 4)
+        early = s["probes"].get("dialogCancel")
+        check("the dialog shows while its list is read", late and early and gh(s)["addWorkspace"]["loading"], (len(late), early, gh(s)["addWorkspace"]))
+        s = wait(lambda s: gh(s)["addWorkspace"] and not gh(s)["addWorkspace"]["loading"] and "addWsglobex" in s["probes"], 8)
+        check("the list that arrives does not move Done", "addWsglobex" in s["probes"] and s["probes"]["dialogCancel"] == early, (early, s["probes"].get("dialogCancel"), s["probes"].get("addWsglobex")))
+        click(early[0] + early[2] / 2, early[1] + early[3] / 2)
+        s = wait(lambda s: gh(s)["addWorkspace"] is None, 4)
+        check("a press where Done was before still means Done", gh(s)["addWorkspace"] is None and len(s["workspaces"]) == 1, (gh(s)["addWorkspace"], s["workspaces"]))
+        open(scenario, "w", encoding="utf8").write(working)
         step("open-add-workspace", lambda s: gh(s)["addWorkspace"] and not gh(s)["addWorkspace"]["loading"] and gh(s)["addWorkspace"]["organizations"] is not None)
         step_check("an organization becomes a workspace and is shown", "add-workspace org acme alice", lambda s: s["activeWorkspace"] != "personal" and gh(s)["addWorkspace"] is None, detail=lambda s: (s["workspaces"], s["notice"]))
         s = state()

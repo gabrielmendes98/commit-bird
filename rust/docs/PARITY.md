@@ -1,5 +1,7 @@
 # Parity with the Electron app
 
+**Since 2026-12-18 only the meeting assistant and the overlay follow the original.** The main window has its own look (`UI.md`), and Board, Code, Pull requests and workspaces are not in the original (`WORKBENCH.md`). The overlay is compared with the program from before that change: the five overlay stills (S04, S05, S06, S12, S13) have to be identical in every pixel. The stills of the main window below are from the port and no longer apply.
+
 How each part of the original is reproduced, how it was checked, and where the port differs on purpose. "Verified" means a command ran and passed on 2026-11-28 on Windows 10 (19045).
 
 ## Checks that ran
@@ -48,6 +50,8 @@ How each part of the original is reproduced, how it was checked, and where the p
 10. **Errors** from the secret store read "Credential storage is unavailable. Settings were not saved. (…)".
 11. **Workspace answers** are shown as Markdown (the original shows the raw text there, and Markdown only in the overlay).
 12. **After a screenshot** the workspace comes back as it was, focused only if it was focused (the original always focuses it).
+13. **The main window** has a rail of workspaces, a sidebar and pages in the manner of Discord. The functions of the original pages are all there; `UI.md` says where.
+14. **Times in the transcript:** a running session shows when something was said. The meeting file keeps the format of the original, so a saved meeting has no such times.
 
 ## Known gaps
 

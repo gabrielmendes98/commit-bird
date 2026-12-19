@@ -285,13 +285,13 @@ impl RenderOnce for PostCard {
                 // Two lines: a title of two, or one and what it is about, which is then not cut off.
                 div()
                     // With 2 more for the tails of g and y, which reach below their line.
-                    .h(px(42.))
+                    .h(px(44.))
                     .mb(px(-2.))
                     .overflow_hidden()
                     .flex()
                     .flex_col()
                     .child(div().flex_none().max_h(px(42.)).pb(px(2.)).mb(px(-2.)).line_clamp(2).text_ellipsis().type_heading().text_color(t::strong()).child(self.title))
-                    .when_some(self.about, |d, about| d.child(div().flex_none().cut().type_label().line_height(px(20.)).text_color(t::help()).child(about))),
+                    .when_some(self.about, |d, about| d.child(div().flex_none().mt(px(4.)).cut().type_label().line_height(px(18.)).text_color(t::help()).child(about))),
             )
             .when_some(self.line, |d, line| d.child(div().mt(px(4.)).cut().type_small().text_color(t::muted()).child(line)))
             .child(div().mt(px(4.)).flex().flex_wrap().gap(px(6.)).children(self.chips))

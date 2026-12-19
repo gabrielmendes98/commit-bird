@@ -2,6 +2,8 @@
 
 A pure-Rust port of the Electron Meeting Copilot in `../src`. Press a hotkey to transcribe the meeting's audio, ask AI about the conversation or your screen, and read the answer in a floating overlay. Windows first; the UI is GPUI (`gpui-kit` 0.11).
 
+It also carries a meeting on to the work: tickets from a saved meeting, a Board, code sessions in your own Claude Code or Codex, and pull requests with a review. See [From a meeting to a pull request](#from-a-meeting-to-a-pull-request).
+
 ## Build and run
 
 Requirements: Windows 10/11, Rust 1.99+ with the MSVC toolchain.
@@ -35,6 +37,23 @@ cargo run -p meeting-copilot
 
 Without Docker: `cargo run -p copilot-mock` (listens on 127.0.0.1:8787). See `docker/README.md` for the mock's control headers.
 
+## From a meeting to a pull request
+
+The meeting assistant works without any of this, and nothing here runs or shows itself during a meeting.
+
+1. A saved meeting offers **Create tickets**. The AI drafts them, and you choose which ones to keep.
+2. The **Board** has To do, In progress, Review and Done. A ticket names the repositories it changes and the ones it only reads. It stays on this PC until you publish it as a GitHub issue.
+3. **Approve** a ticket, then choose to plan or to start working. The app makes a folder with one git worktree for each repository to change, opens your CLI there in a terminal, and moves the ticket to In progress. Your own checkouts are not touched.
+4. **Pull requests** shows the changes and the checks, creates drafts, and can let your CLI review them. A review is posted only when you press the button.
+
+A workspace is Personal, a GitHub organization, or an owner whose repositories you can use. Members and invitations are in its Settings.
+
+What it needs, each only for its own part: Git; the GitHub CLI `gh` with your login (the app uses it, and never changes which account is active there); Claude Code or Codex, signed in with your own subscription.
+
+**Meeting focus** (Alt+Shift+M, and by itself while the app listens) hides Board, Code and Pull requests and holds their messages until the meeting is over.
+
+How it works: [docs/WORKBENCH.md](docs/WORKBENCH.md), [docs/CODE_PANEL.md](docs/CODE_PANEL.md), [docs/PULL_REQUESTS.md](docs/PULL_REQUESTS.md). How it looks: [docs/UI.md](docs/UI.md).
+
 ## Default shortcuts (Windows)
 
 | Action | Shortcut |
@@ -50,8 +69,9 @@ Without Docker: `cargo run -p copilot-mock` (listens on 127.0.0.1:8787). See `do
 | Move overlay | Ctrl+Arrows |
 | Scroll reply | Ctrl+Shift+Up/Down |
 | Opacity / reset | Alt+Shift+- / Alt+Shift+= / Alt+Shift+0 |
+| Meeting focus | Alt+Shift+M |
 
-Ctrl+Enter, Ctrl+R, Ctrl+comma, Ctrl+Arrows and Ctrl+Shift+Up/Down are registered system-wide only while the overlay is visible or a Meeting Copilot window is in front, so they don't break other apps. If another app already holds a shortcut, the app says so and Settings will not save until you choose a different one.
+Ctrl+Enter, Ctrl+R, Ctrl+comma, Ctrl+Arrows and Ctrl+Shift+Up/Down are registered system-wide only while the overlay is visible or a Meeting Copilot window is in front, so they don't break other apps. They are also free while the cursor is in a terminal of the Code page. If another app already holds a shortcut, the app says so and Settings will not save until you choose a different one.
 
 ## Workspace layout
 
@@ -59,10 +79,12 @@ Ctrl+Enter, Ctrl+R, Ctrl+comma, Ctrl+Arrows and Ctrl+Shift+Up/Down are registere
 crates/core      copilot-core       settings, config, history, modes, context library (PDF/DOCX/PPTX/text)
 crates/ai        copilot-ai         prompts, OpenAI streaming, cloud transcription, audio mixer/chunker, live session, notes
 crates/platform  copilot-platform   WASAPI loopback + microphone, screen capture, hotkeys, Credential Manager, window control, tray, autostart, single instance
-crates/mock      copilot-mock       OpenAI/Groq mock server (also in Docker)
+crates/term      copilot-term       the terminal of the Code page: pseudo console, screen, keys, and the review run of a CLI
+crates/mock      copilot-mock       OpenAI/Groq mock server (also in Docker), a fake GitHub (`copilot-fake-gh`) and a fake coding CLI (`copilot-fake-cli`)
 crates/app       meeting-copilot    the GPUI app: workspace window, overlay, region selector, controller
 parity/          recordings of the original TypeScript's behaviour (1,184 cases) used by replay tests
-docs/            ARCHITECTURE.md, PARITY.md, spec/ (evidence spec with file:line citations)
+docs/            ARCHITECTURE.md, PARITY.md, WORKBENCH.md, CODE_PANEL.md, PULL_REQUESTS.md, UI.md, spec/ (evidence spec with file:line citations)
+e2e/             checks that drive the built app on a hidden Windows desktop
 ```
 
 ## Tests
@@ -71,14 +93,26 @@ docs/            ARCHITECTURE.md, PARITY.md, spec/ (evidence spec with file:line
 cargo test --workspace
 ```
 
-Overlay checks (Esc, handle drag, Ctrl+Enter, context errors) run on a hidden Windows desktop, so nothing appears on screen. They start their own mock and need Python and a build:
+The checks in `e2e/` run the built app on a hidden Windows desktop with posted messages, so nothing appears on screen and your mouse, keyboard and clipboard stay yours. They start their own mock, fake GitHub and fake CLI, use their own data folder, and need Python and a build:
 
 ```powershell
 python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe $env:TEMP/copilot-e2e
 ```
 
+| Script | What it drives |
+| --- | --- |
+| `hidden_desktop.py` | the overlay: Esc, dragging, Ctrl+Enter, context errors |
+| `hidden_desktop_home.py` | the meeting pages: session panel, transcript, long saved meetings, files |
+| `hidden_desktop_workbench.py` | Meeting focus, projects, tickets, the Board |
+| `hidden_desktop_github.py`, `hidden_desktop_shared.py`, `hidden_desktop_people.py` | workspaces, the Board shared by two people, members and invitations |
+| `hidden_desktop_code.py`, `hidden_desktop_terminal.py`, `hidden_desktop_stage.py` | a whole code session, the terminal with real shells, how it is drawn |
+| `hidden_desktop_pulls.py` | pull requests and reviews. Its second argument is `copilot-fake-gh.exe` |
+| `hidden_desktop_speed.py` | the meeting assistant next to two terminals that print without end. Run it alone |
+
 Other end-to-end checks (need the mock running) live outside the repo's product code in `../cook/tools/`: `flows.py` drives every flow through a test-only automation hook (`COPILOT_AUTOMATION`, `COPILOT_DATA_DIR`), and `e2e.py` uses real hotkeys and loopback audio.
 
 ## Data
 
-`%APPDATA%\Meeting Copilot`: `settings.json`, `meetings\*.json`, `meeting-modes.json`, `context-files.json`, `context-text.json` — the same formats as the Electron app (API keys excepted).
+`%APPDATA%\Meeting Copilot`: `settings.json`, `meetings\*.json`, `meeting-modes.json`, `context-files.json`, `context-text.json`: the same formats as the Electron app (API keys excepted).
+
+The workbench has its own files there and changes none of these: `workspaces.json`, `projects.json`, `workbench-settings.json`, `meeting-workspaces.json`, `ignored-issues.json`, and the folders `tickets`, `sessions` and `reviews`. No token is in any of them. The folders with the worktrees are in `Meeting Copilot\sessions` in your home folder, or where Settings says.

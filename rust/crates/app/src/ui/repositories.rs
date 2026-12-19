@@ -183,6 +183,7 @@ pub fn list_dialog(state: &AppState, window: &mut Window, cx: &mut Context<Works
         dialog
             .sentence(format!("Repositories {} can reach, for {}.", w.active().account.unwrap_or_else(|| "your account".into()), one_line(&project.name)))
             .body(list_body(view, state, panel, project, &entity, cx))
+            .room(LIST_MAX + px(100.))
             .on_close(move |window, cx| close(&ClickEvent::default(), window, cx))
             .action(kit::button("add-github-repositories", add_label(chosen.len())).primary().disabled(chosen.is_empty()).probe("addGithubRepositories").on_click(add))
     });

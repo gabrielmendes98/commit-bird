@@ -616,7 +616,7 @@ fn menu_row_el(n: usize, row: MenuRow, here: bool) -> AnyElement {
 /// });
 /// ```
 pub fn dialog(title: impl Into<SharedString>) -> Dialog {
-    Dialog { title: title.into(), sentence: None, body: None, cancel: Some("Cancel".into()), action: None, width: f32::from(t::DIALOG), done: false, first: None, on_close: None }
+    Dialog { title: title.into(), sentence: None, body: None, cancel: Some("Cancel".into()), action: None, width: f32::from(t::DIALOG), room: None, done: false, first: None, on_close: None }
 }
 
 pub struct Dialog {
@@ -626,6 +626,7 @@ pub struct Dialog {
     cancel: Option<SharedString>,
     action: Option<Button>,
     width: f32,
+    room: Option<Pixels>,
     /// One button alone, at the right.
     done: bool,
     first: Option<FocusHandle>,
@@ -661,6 +662,12 @@ impl Dialog {
     /// Wider than 480, for lists.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
+        self
+    }
+    /// As much room for the body as it gets, whatever it holds. For a body that is read while the
+    /// dialog is open: its buttons do not move away from under the pointer when the list arrives.
+    pub fn room(mut self, height: Pixels) -> Self {
+        self.room = Some(height);
         self
     }
     /// What has the focus at first: the handle of a field. Otherwise the dialog itself, so that
@@ -813,7 +820,11 @@ fn dialog_card(key: SharedString, dialog: Dialog, scroll: &ScrollHandle, width: 
             d.child(
                 div()
                     .relative()
-                    .flex_1()
+                    .map(|d| match dialog.room {
+                        // Lower only where the window is.
+                        Some(room) => d.h(room),
+                        None => d.flex_1(),
+                    })
                     .min_h_0()
                     .flex()
                     .flex_col()
