@@ -309,7 +309,11 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
         }
         "cancel-invitation-keep" => WorkbenchAction::KeepInvitation,
         "cancel-invitation-confirm" => WorkbenchAction::CancelInvitationConfirm,
-        _ => WorkbenchAction::Code(code_action(cmd, &arg, w)?),
+        // The Code page is at `code_action`, pull requests and reviews are at `pulls_command`.
+        _ => match code_action(cmd, &arg, w) {
+            Some(action) => WorkbenchAction::Code(action),
+            None => WorkbenchAction::Pull(crate::workbench::pulls::pulls_command(cmd, &arg, w)?),
+        },
     })
 }
 
@@ -615,6 +619,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "github": github_json(w),
         "shared": shared_json(w),
         "people": people_json(w),
+        "pulls": crate::workbench::pulls::pulls_json(w),
         "workbenchWorking": w.working.is_some(),
         "ticketWorkspaces": w.all_tickets.iter().map(|t| serde_json::json!({"number": t.number, "workspace": t.workspace})).collect::<Vec<_>>(),
         "heldMessages": w.held.iter().map(|m| m.text.clone()).collect::<Vec<_>>(),

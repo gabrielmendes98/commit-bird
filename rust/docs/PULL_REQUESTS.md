@@ -24,7 +24,7 @@ The libraries behind "Create pull request", the diff, the state of a ticket from
 - Nothing can merge, approve, request changes, close, edit, mark as ready or delete a pull request. A person does that on GitHub.
 - Where a repository has no drafts, GitHub answers 422 and the app shows it. There is no second try without the draft.
 
-The structural tests in `platform/src/gh/mod.rs` hold this: `a_pull_request_is_only_opened_as_a_draft_and_commented_on` counts the two fixed words and bans the words of every other action, `only_named_files_build_the_writes_near_a_pull_request` lists the files that build these requests. **That list is empty now.** The change that wires the app adds its one file there.
+The structural tests in `platform/src/gh/mod.rs` hold this: `a_pull_request_is_only_opened_as_a_draft_and_commented_on` counts the two fixed words and bans the words of every other action, `only_named_files_build_the_writes_near_a_pull_request` lists the files that build these requests. It has one file: `app/src/workbench/pulls.rs`.
 
 **A limit to know:** GitHub counts a pull request as an issue (docs.github.com/en/rest/issues/issues), so `UpdateIssue` with the number of a pull request could change its title, text or state. The guard cannot see the difference in a number. The app reads the issue first and `sharing::from_issue` refuses one with `pull_request`; a test keeps `UpdateIssue` in `app/src/workbench/shared.rs`, and the fake refuses and logs such a write.
 
@@ -72,11 +72,52 @@ Limits: 4 MiB, 1 000 files, 5 000 lines in a file, 50 000 in all, 2 000 characte
 
 The reviewer is told that the ticket and the diffs are data, but that is a request to a model and not a guarantee. A diff can still talk it into "ready". So a verdict moves nothing and posts nothing by itself.
 
+## The app side
+
+`app/src/workbench/pulls.rs`. The page reads `state.workbench.pulls` (`PullsState`) and sends `WorkbenchAction::Pull(PullAction)`. It does nothing else, and no page calls GitHub, git or a CLI by itself.
+
+- It has a runner of its own, apart from the Board's: a refresh of the Board and a create do not wait for each other. Of its own writes (create, post) only one runs at a time. A newer read replaces the same read that still runs.
+- A write starts in `ConfirmCreate`, `RetryCreate`, `ConfirmPost` or `AcceptDone`, and nowhere else. The page opening, Refresh, the read every 5 minutes, the end of Meeting focus and a verdict write nothing to GitHub.
+- A worker gets a clone of the session store. It writes a pull request into the session file under the claim of the ticket, and the app loads the sessions again after it.
+- The account is the one of the workspace. In Personal the dialog starts with the first account of the CLI that can push to every repository of the ticket, and the person can choose another. Reads in Personal remember which account can see a repository. The active account of the CLI is never changed.
+- The dialog tells about commits by their first lines. A closing word further down in a commit message is not found, so it has no warning.
+
+### The column of the ticket in the app
+
+`state.pulls.tickets` has the progress of every ticket with a session, worked out new each time and never stored. A local ticket moves after a create, or after a read that changed something for it. A shared ticket moves to REVIEW after the press on Create; when the Board has a call running, the move waits for its end (`moving`). Everything else of a shared ticket, so also DONE, is only offered (`offer`) until `AcceptDone`. A move that still waited when Meeting focus started or when the app was closed is not sent later: the step is offered again.
+
+### Meeting focus
+
+Nothing starts, and reads stop. A push or a create that runs finishes and is recorded; the repositories after it are not sent, and the dialog says so. The end of Meeting focus sends nothing: a shared ticket whose last pull request came during it is offered REVIEW. A review that runs goes on and does not ask GitHub again at its end. Messages are held until Meeting focus ends.
+
+### What happens when it fails in the middle
+
+| Where | What is there then | What the person sees and can do |
+| --- | --- | --- |
+| The push is refused, or a hook stops it | Nothing on GitHub | The reason at that repository; the others go on. Try again pushes |
+| The push gets no answer | Maybe the branch | "may be on GitHub". Try again fetches first, and pushes only when the commit is not there |
+| The create is refused after the push | The branch | "The branch was pushed, but the pull request was not created". Try again does only the create |
+| The create gets no answer | Maybe the pull request | Try again reads the pull requests of the branch first, and takes the one it finds |
+| The second repository fails | The first pull request, kept in the session | The ticket stays IN PROGRESS until every repository is there |
+| The session file cannot be written | The pull request | The dialog says so. The next read finds it and keeps it |
+| The app ends during a create | What was sent | The next read finds it |
+| The move to REVIEW fails | The pull requests | The Board says why, and the step is offered |
+| A review fails, is cancelled or takes 15 minutes | No review | One sentence. The CLI and everything it started ended, and its folder is gone. What a stopped app left goes with the next review |
+| A commit arrives during a review | The review, out of date from the start | The message names the repository |
+| The comment gets no answer | Maybe the comment | The next press looks for that text first, also when it was changed since |
+| The branch got new commits before the post | Nothing new | "Nothing was posted. Review it again." |
+
+### Automated runs
+
+With `COPILOT_AUTOMATION` the commands of `pulls_command` do the same as the page, and `pulls` in `state.json` has what the page shows, with the length and a fingerprint in place of each text. `CopyLink` then leaves the clipboard alone, because it belongs to the person at this PC; `copied` has the link. `COPILOT_PULLS_POLL_MS` shortens the periodic read there. With `COPILOT_DATA_DIR` git uses the data folder as its home, and only `COPILOT_GH`, `COPILOT_CLAUDE` and `COPILOT_CODEX` are started.
+
 ## Tests and fakes
 
 - `cargo test -p copilot-core -p copilot-platform -p copilot-mock`. `mock/tests/pull_flow.rs` is the whole way with two repositories; it uses `git` with temp folders and an empty configuration.
 - The fake `gh` (`FAKE_GH_STATE`) keeps `pulls`, `heads`, `files` and `checks` for each repository, can read the heads from a local bare repository (`git`), can be without drafts (`no_drafts`), and lets a hook merge, close or push (`mutate: {repo, pull, set}`). The format is in the module doc of `mock/src/gh.rs`. Every other shape or body is refused with exit 2 and logged.
 - `copilot-fake-cli`, copied as `claude.exe` or `codex.exe`, runs the steps of `fake-cli-scenario.json` next to it: print, wait, flood, ask and wait for `y`, commit in the worktrees, start a child, answer or review in the output format of that CLI. It logs arguments, folder and names of environment variables, never a value. The format is in the module doc of `mock/src/cli.rs`.
+- The app: `cargo build -p copilot-mock`, then `cargo test -p meeting-copilot pulls`. The tests run the workers against both fakes, local bare repositories and worktrees in a temp folder.
+- `e2e/hidden_desktop_pulls.py <app.exe> <copilot-fake-gh.exe> <workdir>` runs the app on a hidden desktop and counts every write in the log of the fake.
 
 ## Not proven here
 

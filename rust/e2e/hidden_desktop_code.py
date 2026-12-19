@@ -207,7 +207,7 @@ def main():
     def start():
         names = ["HOTKEY", "SCREENSHOT_HOTKEY", "FULL_SCREENSHOT_HOTKEY", "STEALTH_HOTKEY", "SCREEN_ASSIST_HOTKEY", "IMPROVE_SOLUTION_HOTKEY", "CLEAR_CHAT_HOTKEY", "SETTINGS_HOTKEY"]
         names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
-        settings = dict({n: "" for n in names}, shortcutVersion="2", STEALTH_HOTKEY="Ctrl+Alt+Shift+F24")
+        settings = dict({n: "" for n in names}, shortcutVersion="2", STEALTH_HOTKEY="Ctrl+Alt+Shift+F23")
         json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
         if not os.path.exists(os.path.join(data, "workbench-settings.json")):
             json.dump({"focusHotkey": "", "repoFolders": [], "shell": "cmd"}, open(os.path.join(data, "workbench-settings.json"), "w"))

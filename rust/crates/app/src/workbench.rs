@@ -462,6 +462,7 @@ pub struct WorkbenchServices {
     reviews: ReviewStore,
     /// The running checks, starts and reads of the Code page.
     code: code::CodeWork,
+    pulls: pulls::PullServices,
     projects: ProjectStore,
     workspaces: WorkspaceStore,
     meeting_workspaces: MeetingWorkspaces,
@@ -542,7 +543,7 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(format!("The reviews could not be read. {e}")),
         }
-        Self { runtime: Some(runtime), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), projects, workspaces, meeting_workspaces, settings, gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
+        Self { runtime: Some(runtime), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, settings, gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
     }
 
     fn runtime(&self) -> &tokio::runtime::Runtime {
@@ -571,6 +572,7 @@ impl WorkbenchServices {
             // Another workspace has other people and another account: nothing is kept.
             state.people = PeopleState::default();
             state.github.errors.remove(&github::Spot::People);
+            state.pulls.leave_workspace();
         }
         state.active_workspace = active;
         people::prune(state);
@@ -584,6 +586,7 @@ impl WorkbenchServices {
         if matches!(&state.filter, Filter::Project(id) if state.project(id).is_none()) {
             state.filter = Filter::All;
         }
+        self.publish_pulls(state);
     }
 
     /// The workspace Board and Projects show: the saved choice while it still exists.
@@ -1078,6 +1081,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     /// before the windows are drawn.
     pub fn sync_focus(&mut self, cx: &mut Context<Self>) {
         self.code_focus(cx);
+        self.sync_pulls(cx);
         let Some(change) = sync_focus(&mut self.state) else { return };
         if change.started {
             self.cancel_github();
