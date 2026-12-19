@@ -522,9 +522,12 @@ fn menu_box(menu: &OpenMenu, width: Pixels, highest: Pixels) -> impl IntoElement
         .on_key_down(menu_key)
         .occlude()
         .on_mouse_down_out(|event, window, cx| {
-            // A press on the owner is its own click, which closes the menu.
+            // A press on the owner is its own click, which closes the menu on release. The focus has
+            // to stay in the menu until then: one that lost it is gone, and the click opens it again.
             let on_owner = cx.try_global::<Layers>().is_some_and(|l| l.menu.as_ref().and_then(|m| l.owners.get(&m.owner)).is_some_and(|b| b.contains(&event.position)));
-            if !on_owner {
+            if on_owner && event.button == MouseButton::Left {
+                window.prevent_default();
+            } else {
                 close_menu(window, cx);
             }
         })

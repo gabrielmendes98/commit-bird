@@ -896,6 +896,36 @@ def main():
         wait(lambda s: auto_answer() == was)
         check("... and back again", auto_answer() == was and "saveSettings" not in probes(), auto_answer())
 
+        # ================= a second press on the button of an open menu closes it
+        def pressed_twice(button, row):
+            """Opens the menu of a button with a press, presses the button again, and gives what was there after each, and while the button was held."""
+            click_fixed(button)
+            wait(lambda s: row in s["probes"], 3)
+            opened = row in probes()
+            x, y, w, h = probes()[button]
+            point = (int(y + h / 2) & 0xFFFF) << 16 | (int(x + w / 2) & 0xFFFF)
+            user32.PostMessageW(window(), 0x0201, 1, point)
+            time.sleep(0.15)
+            settle()
+            held = row in probes()
+            user32.PostMessageW(window(), 0x0202, 0, point)
+            settle()
+            return opened, held, row in probes()
+        click_fixed("settings:code")
+        for n in range(3):
+            check(f"a select: the first press opens, the second closes on its release ({n + 1})", pressed_twice("shellSelect", "selectOption0") == (True, True, False), sorted(probes()))
+        click_fixed("reviewCliSelect")
+        opened = "selectOption0" in probes()
+        click_fixed("sessionsFolder")
+        type_text("C")
+        check("a press beside an open menu closes it and reaches what it was on", opened and "selectOption0" not in probes() and "saveSettings" in probes(), (opened, sorted(probes())))
+        click_fixed("resetSettings")
+        do("page board", lambda s: s["page"] == "Board")
+        wait(lambda s: "workspaceMenu" in s["probes"])
+        for n in range(3):
+            check(f"the menu of the workspace: the same ({n + 1})", pressed_twice("workspaceMenu", "menuGithub") == (True, True, False), sorted(probes()))
+        do("page settings", lambda s: s["page"] == "Settings")
+
         # ================= a shortcut is recorded, and runs nothing while it is
         TOGGLE, CHAT, REGION = "OVERLAY_TOGGLE_HOTKEY", "CLEAR_CHAT_HOTKEY", "SCREENSHOT_HOTKEY"
         ENTER, ESCAPE, BACKSPACE, F13, K = 0x0D, 0x1B, 0x08, 0x7C, 0x4B
