@@ -41,7 +41,7 @@ pub(super) fn section(view: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div 
                 .control(kit::text_field(&f.opacity).probe("overlayOpacity"))
                 .width(super::CONTROL),
         )
-        .children(shortcuts::field(view, FOCUS_HOTKEY, false, cx).map(|keys| {
+        .children(shortcuts::field(view, FOCUS_HOTKEY, cx).map(|keys| {
             kit::settings_row("Meeting focus", "Hides your workspaces and holds their messages. Always on while you listen.").control(keys).width(super::CONTROL).last()
         }))
         .child(

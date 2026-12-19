@@ -11,10 +11,9 @@ use gpui_kit::*;
 use crate::controller::Store;
 use crate::github::{self, Spot};
 use crate::model::AppState;
-use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::fields;
 use crate::ui::github::{act, blocked, inline_error};
-use crate::ui::kit::{self, Tone, icons};
+use crate::ui::kit::{self, icons};
 use crate::ui::projects::{add_label, to_address};
 use crate::ui::shared::ago;
 use crate::ui::workspace::WorkspaceView;
@@ -104,7 +103,7 @@ pub fn list_button(state: &AppState, project: &Project, store: &Entity<Store>) -
     let w = &state.workbench;
     (!w.is_personal()).then(|| {
         kit::button("add-from-github", "Add from GitHub")
-            .raised()
+            .primary()
             .icon(icons::GITHUB)
             .working(w.github.work == Some(github::Work::Repositories))
             .disabled(blocked(state) || w.github.list.is_some())
@@ -138,10 +137,10 @@ pub fn tick_row(tick: kit::Checkbox, note: Option<String>, tags: Vec<AnyElement>
     row(tick.into_any_element(), note, tags)
 }
 
-/// A repository that the project has already: nothing to tick.
-pub fn added_row(name: String, note: Option<String>, mut tags: Vec<AnyElement>) -> TickRow {
+/// A repository that the project has already: ticked, and nothing to change. `key`: its own in the list.
+pub fn added_row(key: &str, name: String, note: Option<String>, mut tags: Vec<AnyElement>) -> TickRow {
     tags.insert(0, kit::quiet_tag("In this project").into_any_element());
-    row(div().pl(px(28.)).type_label().line_height(px(20.)).text_color(t::muted()).child(name).into_any_element(), note, tags)
+    row(kit::checkbox(SharedString::from(format!("added-{key}")), true, name).disabled(true).into_any_element(), note, tags)
 }
 
 fn row(words: AnyElement, note: Option<String>, tags: Vec<AnyElement>) -> TickRow {
@@ -201,7 +200,7 @@ fn list_body(view: &WorkspaceView, state: &AppState, panel: &github::RepoPanel, 
             let tags = tags_of(row.role, row.public, &row.full_name);
             let note = github::limit_text(row.role).map(str::to_string);
             if project.repositories.iter().any(|r| r.github.as_deref().is_some_and(|g| g.eq_ignore_ascii_case(&row.full_name))) {
-                return added_row(one_line(&row.full_name), note, tags);
+                return added_row(&key, one_line(&row.full_name), note, tags);
             }
             let e = entity.clone();
             let tick = kit::checkbox(SharedString::from(format!("gh-repo-{}", row.full_name)), this.picked.contains(&key), one_line(&row.full_name)).probe(format!("tick{}", row.full_name)).on_change(move |_, _, cx| {
@@ -234,10 +233,10 @@ fn list_body(view: &WorkspaceView, state: &AppState, panel: &github::RepoPanel, 
         .when(!rows.is_empty(), |d| d.child(tick_list("github-repositories", &this.list_scroll, rows)))
         .when(panel.more, |d| {
             let (store, entity) = (view.store.clone(), entity.clone());
-            let by_address = kit::button("add-by-address", "Add by address").raised().probe("addByAddress").on_click(move |event, window, cx| {
+            let by_address = kit::button("add-by-address", "Add by address").link().probe("addByAddress").on_click(move |event, window, cx| {
                 act(&store, WorkbenchAction::CloseRepositoryList)(event, window, cx);
                 to_address(&entity, window)
             });
-            d.child(kit::banner(Tone::Warn, format!("Only {} repositories are listed and searched.", panel.rows.len())).action(by_address))
+            d.child(div().flex().items_center().justify_between().gap(px(8.)).child(kit::help("Some repositories may be missing from this list.")).child(by_address))
         })
 }

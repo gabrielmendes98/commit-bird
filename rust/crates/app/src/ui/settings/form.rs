@@ -14,8 +14,10 @@ use crate::ui::projects::WorkbenchForm;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::FOCUS_HOTKEY;
 
-/// In the empty field of a key that is stored.
-const KEY_SAVED: &str = "Key saved";
+/// In the empty field of a key. A stored one has its dots there (`key.rs`).
+fn key_prompt(saved: bool) -> &'static str {
+    if saved { "" } else { "Enter your API key" }
+}
 
 pub struct SettingsForm {
     pub provider: SelectBox,
@@ -117,7 +119,7 @@ impl WorkspaceView {
             provider: fields::new_select(vec![Opt::new("openai", "OpenAI"), Opt::new("cursor", "Cursor")], &provider, window, cx),
             model: fields::new_select(model_options(&provider), if known { &model } else { "__custom__" }, window, cx),
             custom_model: fields::new_input(if known { "" } else { &model }, "Enter a model ID supported by the provider", false, window, cx),
-            agent_key: fields::new_input("", if state.has_agent_key { KEY_SAVED } else { "Enter your API key" }, true, window, cx),
+            agent_key: fields::new_input("", key_prompt(state.has_agent_key), true, window, cx),
             stt_provider: fields::new_select(
                 vec![
                     Opt::new("macos", "On-device · Not available on Windows yet"),
@@ -138,7 +140,7 @@ impl WorkspaceView {
             auto_answer: v("AUTO_ANSWER") == "on",
             meeting_language: fields::new_select(languages.clone(), &v("MEETING_AUDIO_LANGUAGE"), window, cx),
             output_language: fields::new_select(languages, &v("OUTPUT_LANGUAGE"), window, cx),
-            stt_key: fields::new_input("", if state.has_stt_key { KEY_SAVED } else { "Enter your API key" }, true, window, cx),
+            stt_key: fields::new_input("", key_prompt(state.has_stt_key), true, window, cx),
             shortcuts: Shortcut::all(state),
             missing: None,
             opacity: fields::new_input(&v("OVERLAY_OPACITY"), "", false, window, cx),

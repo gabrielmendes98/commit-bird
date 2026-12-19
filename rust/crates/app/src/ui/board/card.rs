@@ -158,9 +158,10 @@ pub(super) fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, e
     let states = states_of(ticket);
     let state = states.first().map(|(words, tone, _)| {
         let all: Vec<&str> = states.iter().map(|(.., text)| *text).collect();
-        kit::with_tip(kit::tag(*words, *tone).id(key("state")), key("state"), all.join(" "))
+        kit::with_tip(kit::tag(*words, *tone).font_weight(t::WEIGHT_TEXT).id(key("state")), key("state"), all.join(" "))
     });
-    let project = w.project_of(ticket).map(|p| kit::name_tag(key("project"), one_line(&p.name)));
+    // Only the title of a card is semibold.
+    let project = w.project_of(ticket).map(|p| kit::name_tag(key("project"), one_line(&p.name)).font_weight(t::WEIGHT_TEXT));
     // What the card waits for, always in view. What is missing for the approval comes first.
     let waits = (!ticket.approved()).then(|| {
         let button = match need_of(ticket) {

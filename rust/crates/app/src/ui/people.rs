@@ -21,6 +21,9 @@ use crate::ui::shared::ago;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::{WorkbenchAction, WorkbenchState, now_ms};
 
+/// A row with a name and a line under it.
+const TWO_LINES: Pixels = px(56.);
+
 pub struct PeopleView {
     who: Entity<InputState>,
     team: SelectBox,
@@ -200,7 +203,7 @@ fn form(view: &WorkspaceView, state: &AppState, read: &People, entity: &Entity<W
                 .items_end()
                 .gap(px(8.))
                 .child(div().flex_1().min_w_0().child(kit::text_field(&view.people.who).probe("inviteWho").label(if organization { "Invite by GitHub login or e-mail" } else { "Invite by GitHub login" })))
-                .when(organization, |d| d.child(div().w(px(180.)).flex_none().child(kit::select(&view.people.team).label("Team, optional").probe("inviteTeam"))))
+                .when(organization, |d| d.child(div().w(px(180.)).flex_none().child(kit::select(&view.people.team).label("Team (optional)").probe("inviteTeam"))))
                 .when(!organization, |d| d.child(div().w(px(150.)).flex_none().child(kit::select(&view.people.permission).label("Permission"))))
                 .child(kit::button("invite-open", "Invite").primary().large().working(checking).disabled(empty || blocked(state)).probe("inviteOpen").on_click(move |_, _, cx| e.update(cx, |v, cx| invite_pressed(v, cx)))),
         )
@@ -217,13 +220,18 @@ fn owners_first(rows: &[Person]) -> Vec<&Person> {
     rows
 }
 
+/// The role of a person at the right end of the row, where all of them end.
+fn role_tag(role: &str) -> Div {
+    kit::row_action(kit::quiet_tag(role.to_string()))
+}
+
 fn people_list(read: &People) -> Div {
     let all = if read.place.is_organization() { "Members" } else { "Collaborators" };
     match &read.people {
         Err(error) => group(all, None).child(line(github::error_text(error), t::red_text())),
         Ok(rows) => group(all, Some(rows.rows.len()))
             .when(rows.rows.is_empty(), |d| d.child(line("Nobody is listed.", t::muted())))
-            .children(owners_first(&rows.rows).into_iter().map(|p| kit::listed(kit::name_row(kit::avatar(p.login.clone(), 32.), p.login.clone(), "").child(kit::row_end(p.role.clone())))))
+            .children(owners_first(&rows.rows).into_iter().map(|p| kit::listed(kit::name_row(kit::avatar(p.login.clone(), 32.), p.login.clone(), "").child(role_tag(&p.role)))))
             .children(people::more_text(rows, &all.to_lowercase()).map(|text| line(text, t::yellow()))),
     }
 }
@@ -275,7 +283,7 @@ fn pending_list(view: &WorkspaceView, state: &AppState, read: &People) -> Div {
             .when(rows.rows.is_empty(), |d| d.child(line("No invitation is pending.", t::muted())))
             .children(rows.rows.iter().map(|i| {
                 let open = kit::button(SharedString::from(format!("cancel-invitation-{}", i.id)), "Cancel invitation").disabled(blocked(state)).raised().probe(format!("cancelInvitation{}", i.id)).on_click(act(store, WorkbenchAction::OpenCancelInvitation(i.id)));
-                kit::listed(kit::name_row(kit::avatar(i.who.text().to_string(), 32.), i.who.text().to_string(), pending_words(i, now_ms())).child(div().flex_none().child(open)).child(kit::row_end(i.role.clone())))
+                kit::listed(kit::name_row(kit::avatar(i.who.text().to_string(), 32.), i.who.text().to_string(), pending_words(i, now_ms())).h(TWO_LINES).child(div().flex_none().child(open)).child(role_tag(&i.role)))
             }))
             .children(people::more_text(rows, "pending invitations").map(|text| line(text, t::yellow()))),
     }

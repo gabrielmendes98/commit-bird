@@ -18,6 +18,7 @@ mod agent;
 mod code;
 mod desktop;
 mod form;
+mod key;
 mod meeting;
 mod shortcuts;
 mod stealth;
@@ -79,15 +80,10 @@ impl Section {
             ),
             Self::Stealth => ("stealth", "Stealth mode", icons::STEALTH, "Hides the app from the taskbar, Alt+Tab and the tray. Clicks go through the overlay.", "screen-share protection hide"),
             Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "How the app sits on this PC.", "overlay display screen monitor open at login start"),
-            Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your gh login and keeps no token. GitHub changes only with a button that says so.", "connect add workspace gh cli sign in"),
-            Self::People => ("members", "Members", icons::MEMBERS, "Who is in the open workspace. Nothing is read or sent until you ask.", "people invite invitation team role collaborators"),
+            Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your GitHub sign-in on this PC and stores no password. It changes nothing there by itself.", "connect add workspace gh cli sign in"),
+            Self::People => ("members", "Members", icons::MEMBERS, "See who is in this workspace and invite more people.", "people invite invitation team role collaborators"),
             Self::Code => ("code", "Code and reviews", icons::CODE, "Where the work on a ticket happens, and who writes and reviews the code.", "sessions folder shell terminal cli claude codex review"),
         }
-    }
-
-    /// A card comes first under the title: it needs no line above it.
-    fn starts_with_card(self) -> bool {
-        matches!(self, Self::Stealth | Self::People)
     }
 
     #[cfg(test)]
@@ -169,7 +165,7 @@ fn field(control: impl IntoElement, help: impl Into<SharedString>) -> Div {
 
 /// Under the field of a key that is kept outside the settings file.
 fn key_help(saved: bool) -> &'static str {
-    if saved { "Leave it empty to keep the saved key." } else { "Windows Credential Manager keeps it on this PC." }
+    if saved { "Type a new key to replace the saved one." } else { "Windows Credential Manager keeps it on this PC." }
 }
 
 /// Rows with their control at the right, under fields or on their own.
@@ -277,7 +273,7 @@ impl WorkspaceView {
             .children(groups.into_iter().enumerate().map(|(n, (name, sections))| {
                 div()
                     .when(n > 0, |d| d.child(div().px(px(8.)).py(px(8.)).child(kit::divider())))
-                    .child(kit::category(name))
+                    .child(kit::category(name).font_weight(t::WEIGHT_NAME))
                     .child(div().flex().flex_col().gap(t::ROW_GAP).children(sections.into_iter().map(row)))
             }))
             .when(nothing, |d| d.child(kit::help("No setting has these words.").px(px(8.))));
@@ -301,7 +297,9 @@ impl WorkspaceView {
             .child(
                 div()
                     .pb(px(24.))
-                    .when(!section.starts_with_card(), |d| d.mb(px(24.)).border_b_1().border_color(t::divider()))
+                    .mb(px(24.))
+                    .border_b_1()
+                    .border_color(t::divider())
                     .flex()
                     .flex_col()
                     .gap(px(8.))
