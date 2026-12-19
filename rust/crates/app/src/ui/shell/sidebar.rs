@@ -7,9 +7,11 @@ use super::{Place, places};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, MeetingItem, Page};
 use crate::theme::{self as t, TypeStyles as _};
-use crate::ui::kit::{self, Status, icons};
+use crate::ui::kit::{self, Side, Status, Tip, icons};
 use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
+use crate::workbench::WorkbenchAction;
+use crate::workbench::code::CodeAction;
 
 pub(super) fn sidebar(view: &WorkspaceView, state: &AppState, place: Place, cx: &mut Context<WorkspaceView>) -> Div {
     let (head, rows) = match place {
@@ -169,10 +171,18 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
     let sessions = places::code_sessions(state);
     if !sessions.is_empty() {
         rows.push(space());
-        rows.push(kit::category("Code").child(kit::icon_button("new-session", icons::ADD, "New session").size(20., 16.)).into_any_element());
+        rows.push(kit::category("Code").child(kit::icon_button("new-session", icons::ADD, "New session").line("Choose a ticket on the Board.").size(20., 16.).probe("newSession").on_click(super::act(view, Action::OpenPage(Page::Board)))).into_any_element());
         rows.extend(sessions.into_iter().map(|s| {
-            let dot = kit::status_dot(if s.running { Status::Working } else { Status::Offline }, 10., t::chrome());
-            kit::row(SharedString::from(format!("code-{}", s.id)), format!("#{} {}", s.ticket, s.title)).icon(icons::CODE).trailing(dot).into_any_element()
+            let (store, ticket) = (view.store.clone(), s.ticket);
+            kit::row(SharedString::from(format!("code-{}", s.id)), format!("#{} {}", s.number, s.title))
+                .icon(icons::CODE)
+                .selected(s.open)
+                .unread(s.bell)
+                .when(s.running, |row| row.trailing(kit::status_dot(Status::Ready, 10., t::chrome())))
+                .tip(Tip::new(s.title).line(if s.bell { "A terminal asks for you." } else if s.running { "A program is running." } else { "Nothing is running." }).side(Side::Right))
+                .probe(format!("codeSession{}", s.number))
+                .on_press(move |_, cx| Store::dispatch(&store, Action::Workbench(WorkbenchAction::Code(CodeAction::Choose(ticket.clone()))), cx))
+                .into_any_element()
         }));
     }
     rows
