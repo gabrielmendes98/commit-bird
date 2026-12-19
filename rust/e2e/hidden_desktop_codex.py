@@ -7,7 +7,8 @@ Same rules as hidden_desktop.py: nothing appears on the screen, the real mouse a
 touched, everything goes through posted window messages or the automation file. The real Codex is never
 started: with COPILOT_DATA_DIR set only the program in COPILOT_CODEX can be used. The only network
 address is the mock server on its own free port, and while Codex is chosen it must get nothing.
-Limits: an automatic answer is the same question without a click, but a hidden desktop hears nothing.
+It listens to the system audio for a moment (no microphone) and sends it to the mock only, so a sound of
+the PC can be in the transcript. Limits: automatic answers are not tested here, they need speech and a pause.
 usage: python hidden_desktop_codex.py <app.exe> <mock.exe> <workdir>   (copilot-fake-cli.exe beside mock.exe)
 """
 import base64, ctypes, ctypes.wintypes as wt, glob, json, os, shutil, socket, subprocess, sys, threading, time, urllib.request
@@ -254,8 +255,9 @@ def main():
         # ---- saved meetings: a question, notes in sections, tickets
         cmd("page history")
         wait(lambda s: len(s["meetings"]) == 2)
-        s, runs = ask("ask-first-meeting Which goals?", lambda s: "three goals" in (s["latestReply"] + s["overlayText"] + json.dumps(s["conversation"])))
+        s, runs = ask("ask-first-meeting Which goals?", lambda s: "three goals" in (s["historyAnswer"] or ""))
         check("a question about a saved meeting has its text", runs and "We keep three goals." in runs[0]["stdin"], runs and runs[0]["stdin"][-300:])
+        check("... and its answer is on that page", s["historyAnswer"] == "In *Quarterly planning* you kept three goals.", s["historyAnswer"])
         before = len(starts())
         cmd("open-first-meeting")
         cmd("notes-first-meeting")
@@ -286,7 +288,7 @@ def main():
         check("... with the program and its files", until(lambda: not alive(pid) and not left(), 5), (alive(pid), left()))
         s, _ = ask("chat And now?", lambda s: s["status"] == "Answer")
         check("the next question works", "15h" in s["overlayText"], s["overlayText"])
-        check("OpenAI was never asked while Codex was chosen", not [r for r in asked()], [r.get("path") for r in asked()])
+        check("OpenAI was never asked while Codex was chosen", not asked(), [r.get("path") for r in asked()])
 
         # ---- quitting during an answer
         before = len(starts())
@@ -296,6 +298,30 @@ def main():
         cmd("quit")
         check("quitting ends the answer too", until(lambda: not alive(me) and not alive(pid), 15), (alive(me), alive(pid)))
         check("... and leaves no file of the question", not left(), left())
+
+        # ---- a session: what was said goes with a question, and the notes come by themselves
+        s = start(env)
+        cmd("capture")
+        s = wait(lambda s: s["listening"], 15)
+        check("listening starts with Codex as the agent", s["listening"], (s["status"], s["overlayText"]))
+        cmd("pause")
+        wait(lambda s: s["session"] and not s["listening"] and not s["busy"], 12)
+        cmd("hear Ana: the release moves to Thursday.")
+        wait(lambda s: "Thursday" in s["transcript"])
+        s, runs = ask("chat When?", lambda s: s["latestReply"])
+        check("a question in a session has what was said", runs and "the release moves to Thursday" in runs[0]["stdin"] and "Thursday" not in json.dumps(runs[0]["args"]), runs and runs[0]["stdin"][-300:])
+        before = len(starts())
+        cmd("end")
+        until(lambda: len(starts()) > before)
+        saved = lambda: [m for m in (json.load(open(f, encoding="utf8")) for f in glob.glob(os.path.join(data, "meetings", "*.json"))) if "Ana: the release" in m["transcript"]]
+        check("the meeting is saved with notes by Codex", until(lambda: saved() and saved()[0]["notes"], 15) and saved()[0]["notes"] == "- A part of the notes", saved())
+        check("... and its transcript is whole", saved() and saved()[0]["transcript"].endswith("Ana: the release moves to Thursday."), saved())
+        for path in glob.glob(os.path.join(data, "meetings", "*.json")):
+            if "Ana: the release" in open(path, encoding="utf8").read():
+                os.remove(path)
+        me = pi.dwProcessId
+        cmd("quit")
+        until(lambda: not alive(me), 8)
 
         # ---- a PC without Codex
         os.rename(codex, codex + ".away")

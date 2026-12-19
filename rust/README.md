@@ -17,13 +17,23 @@ Configuration comes from a `.env` file in the working directory or next to the e
 
 | Key | Meaning |
 | --- | --- |
-| `AGENT_PROVIDER` | `openai` (Cursor is not available in the Rust version) |
+| `AGENT_PROVIDER` | `openai`, or `codex` for the Codex CLI on this PC with its own sign-in (Cursor is not available in the Rust version) |
 | `AGENT_MODEL` | e.g. `gpt-4.1-mini`, `gpt-6.2-sol`, or its paid tiers `gpt-6.2-sol-fast` and `gpt-6.2-sol-ultrafast` |
-| `AGENT_API_KEY` | OpenAI key |
+| `AGENT_API_KEY` | OpenAI key; not used with `codex` |
 | `STT_PROVIDER` | `openai` or `groq` (on-device speech is not available on Windows) |
 | `STT_PROVIDER_API_KEY` | key for the transcription service |
 | `AUTO_ANSWER` | `on` answers interview questions about 1.2 s after the speaker stops (System audio, in an interview template or a custom mode) |
 | `COPILOT_OPENAI_BASE_URL`, `COPILOT_GROQ_BASE_URL` | point the app at another endpoint, such as the mock below |
+
+### Codex as the assistant
+
+**Settings → AI agent → Codex CLI** answers questions, screenshots, notes and tickets with the Codex you are signed in to, under its plan and without an API key. The default is still OpenAI. Leave the model on "Chosen by Codex", or name one your plan has (`AGENT_MODEL`; `cli-default` is the first).
+
+- An answer comes as a whole, after about 5 to 10 seconds. OpenAI with a key shows it word by word.
+- Codex runs once for each answer, with all its tools off: it runs no command, opens no file and reaches no connected service. The app passes the text and the pictures, and removes them afterwards.
+- When Codex is missing, signed out or out of quota, the app says so. It never asks another provider instead.
+- Speech still needs its own provider and key.
+- It is separate from **Code and reviews**, where you choose the CLI that works on tickets.
 
 ## Run against the local mock (no API keys)
 

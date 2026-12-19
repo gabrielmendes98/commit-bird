@@ -115,6 +115,7 @@ Built on `portable-pty` (the pseudo console) and `alacritty_terminal` (the scree
 - `Event { Changed, Title, Bell, Exited { code, killed } }` through one callback: at most one `Changed` per frame (60 a second), the last change is always told, `Exited` is the last event.
 - `Snapshot`: rows of `TextRun { column, columns, text, style }`, the cursor, the scroll position, the modes and a `generation`. A wide character is a run of its own with two columns, so every run is drawn at its own column. Colours are names (`Default`, `Indexed`, `Rgb`); the palette belongs to the UI.
 - `HeadlessRun { cli, kind, cwd, timeout, output_limit }.run(&Cancel) -> Result<String, RunError>`: one review without a terminal.
+- `MeetingRun { cli, text, images, model, timeout, output_limit }.run(&Cancel) -> Result<String, MeetingError>`: one answer of Codex for the meeting assistant.
 
 ### Safety
 
@@ -136,6 +137,16 @@ Claude Code runs with `-p`, JSON output, the tools Read, Grep and Glob, no MCP s
 `cwd` should hold only `REVIEW.md` and `diffs`. The sandbox of Codex limits writing, not reading.
 
 Two more things are named for Codex. On Windows `windows.sandbox`: Codex takes it from the person's configuration, which a review leaves out, and without it every command waits for an approval that nobody can give. It is the value of the person when there is one, else `unelevated`, which needs no administrator. And `features.apps`, `features.plugins` and `features.hooks` are off: the connectors of the ChatGPT account (267 tools on the PC of the tests) are outside of the sandbox, and a diff is written by others. A Codex that does not know one of these names refuses to start.
+
+### The meeting run
+
+`MeetingRun` is for the assistant (`app/src/codex.rs`), not for code. It shares the process handling of the review and nothing else: there is no repository, no `REVIEW.md` and no terminal.
+
+- What was said can contain instructions, so Codex gets no tool at all. Besides what the review switches off, these are off: `multi_agent`, `image_generation`, `shell_tool`, `unified_exec`, `code_mode_host` and `view_image`. With the real Codex 0.179.0-alpha.5.1 no tool ran, also not on a direct order or on one hidden in the transcript. If an event of a tool comes anyway, the answer is dropped. A version that does not know one of the names refuses to start, and the app says that it is too old.
+- The text goes over stdin between two lines with a random name, never in an argument. Pictures are files in a folder of the run, which is gone afterwards, also after Stop, a timeout and quitting.
+- Every `OPENAI_*` and `CODEX_*` variable stays out, except where Codex keeps its files and certificates. So a key on the PC never pays for an answer.
+- Codex drops a picture it cannot read and answers without it. The app checks the picture before.
+- Errors are sentences of ours. The text of the CLI is never shown, because it can repeat what was said.
 
 ### What to know
 
