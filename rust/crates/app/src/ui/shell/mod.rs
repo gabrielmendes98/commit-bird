@@ -43,11 +43,13 @@ pub struct Frame {
     pub people: Option<AnyElement>,
     /// What stays at the bottom: a composer or an action bar, usually in `kit::composer()`.
     pub foot: Option<AnyElement>,
+    /// The page takes all the width there is, also in a very wide window.
+    pub full_width: bool,
 }
 
 impl Frame {
     pub fn new(header: Header, body: impl IntoElement) -> Self {
-        Self { header, body: body.into_any_element(), people: None, foot: None }
+        Self { header, body: body.into_any_element(), people: None, foot: None, full_width: false }
     }
     #[allow(dead_code)] // No page has one yet.
     pub fn people(mut self, column: Option<impl IntoElement>) -> Self {
@@ -56,6 +58,11 @@ impl Frame {
     }
     pub fn foot(mut self, foot: Option<impl IntoElement>) -> Self {
         self.foot = foot.map(IntoElement::into_any_element);
+        self
+    }
+    /// For a page that can use every column, like a terminal. Other pages stay easy to read.
+    pub fn full_width(mut self) -> Self {
+        self.full_width = true;
         self
     }
 }
@@ -172,7 +179,7 @@ fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool) -> Div
                                         .size_full()
                                         .overflow_y_scroll()
                                         .track_scroll(&view.main_scroll)
-                                        .child(div().max_w(BODY_MAX).mx_auto().px(t::PAGE_PAD).pt(px(16.)).pb(px(24.)).child(frame.body)),
+                                        .child(div().when(!frame.full_width, |d| d.max_w(BODY_MAX)).mx_auto().px(t::PAGE_PAD).pt(px(16.)).pb(px(24.)).child(frame.body)),
                                 )
                                 .child(kit::scrollbar("main".into(), &view.main_scroll))
                                 .children(toast(view, state).map(deferred)),

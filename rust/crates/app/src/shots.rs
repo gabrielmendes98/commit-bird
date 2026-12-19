@@ -244,6 +244,24 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.workbench.pulls.changes = Some(crate::workbench::pulls::LocalChanges { ticket: SAMPLE_TICKET.into(), repository: "checkout-api".into(), branch: "ticket-1-checkout-retry".into(), read: Some(read) });
             ShotWindow::Workspace
         }
+        // The questions before a session is closed, and before the app quits.
+        "S41C" => {
+            use copilot_platform::git::{TreeCheck, TreeState};
+            s.page = Page::Code;
+            s.workbench = code_session();
+            let code = &mut s.workbench.code;
+            let check = |at: usize, state| TreeCheck { repository_id: code.sessions[0].worktrees[at].repository_id.clone(), name: code.sessions[0].worktrees[at].name.clone(), path: code.sessions[0].worktrees[at].path.clone(), state };
+            let ignored = [".env", "target/", "logs/retry.log"].map(str::to_string).to_vec();
+            let trees = vec![check(0, TreeState::Removable { ignored }), check(1, TreeState::Stays { reason: SAMPLE_STAYS.into() })];
+            code.close = Some(crate::workbench::code::CloseQuestion { session: "s1".into(), trees, running: 1, checking: false, closing: false });
+            ShotWindow::Workspace
+        }
+        "S41Q" => {
+            s.page = Page::Code;
+            s.workbench = code_session();
+            s.workbench.code.quit = Some(1);
+            ShotWindow::Workspace
+        }
         "S41L" => {
             s.page = Page::Code;
             s.workbench = code_session();
@@ -587,6 +605,8 @@ fn code_setup() -> crate::workbench::WorkbenchState {
 /// Two projects and eight tickets, for the stills of the WORK pages.
 /// The ticket of the samples of the Code page.
 pub const SAMPLE_TICKET: &str = "t1";
+
+const SAMPLE_STAYS: &str = "2 files are not committed.";
 
 const SAMPLE_PATCH: &str = "diff --git a/src/payments/retry.rs b/src/payments/retry.rs\nindex 3f1c2aa..91b7d04 100644\n--- a/src/payments/retry.rs\n+++ b/src/payments/retry.rs\n@@ -1,9 +1,12 @@\n use std::time::Duration;\n \n-use crate::gateway::{Charge, Gateway};\n+use crate::gateway::{Charge, Declined, Gateway};\n+\n+/// A card that was declined is not asked again.\n+const MAX_ATTEMPTS: u32 = 4;\n \n pub struct Retry {\n     first_wait: Duration,\n }\n \n impl Retry {\n@@ -54,12 +57,18 @@ impl Retry {\n     pub async fn charge(&self, gateway: &Gateway, charge: &Charge) -> Result<(), Declined> {\n-        loop {\n-            if gateway.charge(charge).await.is_ok() {\n-                return Ok(());\n+        for attempt in 0.. {\n+            match gateway.charge(charge).await {\n+                Ok(()) => return Ok(()),\n+                Err(declined) if declined.is_final() => return Err(declined),\n+                Err(_) if attempt >= MAX_ATTEMPTS => return Err(Declined::GaveUp(attempt)),\n+                Err(_) => {}\n             }\n-            sleep(self.first_wait).await;\n+            let wait = self.first_wait * 2u32.pow(attempt);\n+            tracing::info!(attempt, ?wait, order = %charge.order, \"the card was declined, so the charge waits before it is sent again with the same key\");\n+            sleep(wait).await;\n         }\n+        unreachable!()\n     }\n }\n";
 

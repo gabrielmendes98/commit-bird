@@ -35,6 +35,7 @@ user32.CloseDesktop.argtypes = [wt.HANDLE]
 user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
 user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
 user32.SendMessageTimeoutW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT, ctypes.c_void_p]
+user32.ClientToScreen.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
 user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
 user32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
 ENUM = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
@@ -333,6 +334,20 @@ def main():
             user32.PostMessageW(window, message, held, at)
             time.sleep(0.08)
 
+    def wheel_to(name, over, above):
+        """Turns the wheel over one element until another one is above this height."""
+        for _ in range(60):
+            s = state()
+            place = s["probes"].get(name)
+            if place and place[1] + place[3] < s["probes"][above][1]:
+                return
+            x, y, w, h = s["probes"][over]
+            corner = wt.POINT(int(x + w / 2), int(y + h / 2))
+            user32.ClientToScreen(main_window(), ctypes.byref(corner))
+            user32.PostMessageW(main_window(), 0x020A, (-360 & 0xFFFF) << 16, (corner.y & 0xFFFF) << 16 | (corner.x & 0xFFFF))
+            time.sleep(0.15)
+        check(f"the wheel brings {name} to the page", False, state()["probes"])
+
     def gone(*names):
         return lambda s: not any(n in s["probes"] for n in names)
 
@@ -362,7 +377,7 @@ def main():
         projects = json.load(open(os.path.join(data, "projects.json"), encoding="utf8"))
         project = (projects["projects"] if isinstance(projects, dict) else projects)[0]
         repositories = [{"repositoryId": r["id"], "purpose": "change"} for r in project["repositories"]]
-        for n, title, approved in [(1, "Fix the date filter", False), (2, "Add an export", True), (3, "Speed up search", True), (4, "Taken by bob", True), (5, "Press the buttons", False)]:
+        for n, title, approved in [(1, "Fix the date filter", False), (2, "Add an export", True), (3, "Speed up search", True), (4, "Taken by bob", True), (5, "Press the buttons", False), (6, "Press them on GitHub", True)]:
             json.dump({"id": uuid(n), "number": n, "title": title, "description": "Text", "acceptance": ["Works"], "questions": [], "excerpt": f"EXCERPT-{n}", "status": "todo", "workspace": project["workspace"],
                        "projectId": project["id"], "repositories": repositories, "meetingId": MEETING, "meetingTitle": "Weekly", "createdAt": 1764234000000, "updatedAt": 1764234000000, "revision": 1,
                        "approval": {"at": 1, "revision": 1} if approved else None}, open(os.path.join(data, "tickets", uuid(n) + ".json"), "w"))
@@ -620,7 +635,53 @@ def main():
         s = expect("Approve on the page approves the ticket and opens its plan", lambda s: setup(s).get("ticket") == 5 and setup(s)["phase"] == "Ready" and setup(s)["canStart"], 30)
         s = expect("both ways to start are on the page without scrolling at 940 x 620", lambda s: all(n in s["probes"] for n in ("codeStartPlan", "codeStartWork")))
         check("... inside the window", all(s["probes"][n][1] + s["probes"][n][3] <= 620 and s["probes"][n][0] + s["probes"][n][2] <= 940 for n in ("codeStartPlan", "codeStartWork")), s["probes"])
+        check("... and the choices are above that bar", all(s["probes"][n][1] + s["probes"][n][3] < s["probes"]["codeStartWork"][1] - 8 for n in ("codeCli", "codeShell", "codeExcerpt")), s["probes"])
         user32.SetWindowPos(main_window(), None, 0, 0, 1280, 800, 0x2 | 0x4 | 0x10)
+
+        # ---- Check again
+        away = os.path.join(code, "web-away")
+        os.rename(os.path.join(code, "web"), away)
+        press("codeRecheck")
+        expect("Check again finds that a repository is gone", lambda s: setup(s)["phase"] == "Failed" and not setup(s)["canStart"])
+        os.rename(away, os.path.join(code, "web"))
+        press("codeRecheck")
+        expect("... and that it is back", lambda s: setup(s)["phase"] == "Ready" and setup(s)["canStart"], 30)
+
+        # ---- the menu of the shells
+        press("codeShell")
+        press("menu-powershell")
+        expect("the shell is chosen in its menu", lambda s: setup(s)["shell"] == "powershell")
+        press("codeShell")
+        press("menu-cmd")
+        expect("... and changed back", lambda s: setup(s)["shell"] == "cmd")
+
+        # ---- Cancel during the start, a start that fails, and both ways to try again
+        folder, count = setup(state())["folder"], len(cli_starts())
+        nothing = lambda s: not os.path.exists(folder) and not session_of(s, 5) and tabs(s) == [] and status(s, 5) == "TODO" and len(cli_starts()) == count
+        os.remove(mark)
+        open(hook, "w", newline="\n").write(f"#!/bin/sh\necho x > '{mark.replace(chr(92), '/')}'\nsleep 4\n")
+        press("codeStartWork")
+        end = time.time() + 20
+        while not os.path.exists(mark) and time.time() < end:
+            time.sleep(0.02)
+        s = expect("while the folders are made there is only Cancel", lambda s: "codeCancel" in s["probes"] and "codeStartWork" not in s["probes"] and "codeStartPlan" not in s["probes"])
+        press("codeCancel")
+        s = expect("Cancel stops the start", lambda s: setup(s).get("phase") == "Failed" and setup(s)["error"] == "The start was cancelled." and setup(s)["left"] == [], 30)
+        check("... and leaves nothing behind", nothing(s), s["code"])
+        open(hook, "w", newline="\n").write("#!/bin/sh\necho broken hook >&2\nexit 1\n")
+        press("codeCheckAgain")
+        expect("Check again under the error makes a new plan", lambda s: setup(s)["phase"] == "Ready" and not setup(s)["error"], 30)
+        press("codeStartWork")
+        s = expect("a start that fails says so on the page", lambda s: setup(s).get("phase") == "Failed" and setup(s)["error"] and "codeCheckAgain" in s["probes"], 30)
+        left = setup(s)["left"]
+        check("... with the folder that git left, and nothing else was made", left == [os.path.join(folder, "api")] and left[0] in setup(s)["error"] and not session_of(s, 5) and tabs(s) == [] and status(s, 5) == "TODO" and len(cli_starts()) == count, (s["code"], setup(s)))
+        os.remove(hook)
+        press("codeCheckAgain")
+        expect("... trying again asks to delete it first", lambda s: setup(s)["phase"] == "Failed" and [p["fix"] for p in setup(s)["problems"]] == ["none"] and "exists already" in setup(s)["problems"][0]["text"], 30)
+        # The person does what the page says. Only the folder of this run.
+        shutil.rmtree(folder, onerror=lambda remove, path, _: (os.chmod(path, 0o700), remove(path)))
+        press("codeFix0")
+        expect("... and then has a plan again", lambda s: setup(s)["phase"] == "Ready" and setup(s)["canStart"], 30)
         press("codeCli")
         press("menu-codex")
         expect("the AI tool is chosen in its menu", lambda s: setup(s)["cli"] == "codex")
@@ -634,6 +695,8 @@ def main():
         while len(cli_starts()) == count and time.time() < end:
             time.sleep(0.05)
         check("... for a plan: it may only read", len(cli_starts()) == count + 1 and cli_starts()[-1]["cli"] == "codex" and "read-only" in cli_starts()[-1]["args"], cli_starts()[-1:])
+        check("... in the folder of the ticket", os.path.normcase(cli_starts()[-1]["cwd"]) == os.path.normcase(session["folder"]), cli_starts()[-1:])
+        expect("... and the ticket is IN PROGRESS", lambda s: status(s, 5) == "IN PROGRESS")
         expect("... the terminal has the keyboard", lambda s: s["code"]["cursor"] is True)
         expect("... and the column with the changes is beside it", lambda s: "codeChanges" in s["probes"])
 
@@ -702,6 +765,26 @@ def main():
         expect("... that closes", gone("codeDiff", "dialog"))
         press("codeNoChange1")
         expect("the switch says that a repository needs no change", lambda s: session_of(s, 5)["trees"][1]["noChange"] is True)
+        # ---- more files than the list shows
+        for n in range(35):
+            open(os.path.join(tree["path"], f"file-{n:02}.txt"), "w").write("x\n")
+        git(tree["path"], "add", ".")
+        git(tree["path"], "commit", "-q", "-m", "Many files")
+        press("codeRefresh")
+        expect("a long list shows its first 30 files", lambda s: len(s["code"]["work"]["5"]["trees"][0]["files"]) == 36 and "codeFile0-29" in s["probes"] and "codeFile0-30" not in s["probes"] and "codeAllFiles0" in s["probes"])
+        wheel_to("codeAllFiles0", "codeChanges", "codeCreatePull")
+        press("codeAllFiles0")
+        expect("Show more shows the rest", lambda s: "codeFile0-35" in s["probes"] and "codeAllFiles0" not in s["probes"])
+        wheel_to("codeFile0-35", "codeChanges", "codeCreatePull")
+        press("codeFile0-35")
+        expect("... and the last one opens", lambda s: "codeDiff" in s["probes"])
+        press("dialogCancel")
+        expect("... and closes", gone("codeDiff", "dialog"))
+        for _ in range(12):
+            x, y, w, h = state()["probes"]["codeChanges"]
+            corner = wt.POINT(int(x + w / 2), int(y + h / 2))
+            user32.ClientToScreen(main_window(), ctypes.byref(corner))
+            user32.PostMessageW(main_window(), 0x020A, 1200 << 16, (corner.y & 0xFFFF) << 16 | (corner.x & 0xFFFF))
         press("codeCopyBranch0")
         expect("the branch is copied", lambda s: "ranch" in notice(s))
         user32.SetWindowPos(main_window(), None, 0, 0, 940, 620, 0x2 | 0x4 | 0x10)
@@ -725,6 +808,32 @@ def main():
         press("codeEndedClose")
         expect("... and Close takes it away", lambda s: len(tabs(s)) == 1)
 
+        # ---- a tool and a plan from the menu of the tabs, and the shell of the next terminals
+        count = len(cli_starts())
+        press("codeAdd")
+        press("menuOpen-claude")
+        expect("a tool row starts that tool in a new tab", lambda s: len(tabs(s)) == 2 and tabs(s)[1]["kind"].startswith("Cli(Claude") and not tabs(s)[1]["starting"] and len(cli_starts()) == count + 1, 30)
+        first = cli_starts()[-1]
+        check("... Claude Code to work, in the folder of the ticket", first["cli"] == "claude" and "default" in first["args"] and os.path.normcase(first["cwd"]) == os.path.normcase(session["folder"]), first)
+        press("codeAdd")
+        press("menuOpenPlan")
+        expect("the plan row starts one for a plan", lambda s: len(tabs(s)) == 3 and not tabs(s)[2]["starting"] and len(cli_starts()) == count + 2, 30)
+        check("... in its plan mode", "plan" in cli_starts()[-1]["args"] and "default" not in cli_starts()[-1]["args"], cli_starts()[-1])
+        press("codeAdd")
+        press("menuShell-powershell")
+        expect("the shell of new terminals is chosen in that menu", lambda s: session_of(s, 5)["shell"] == "powershell" and len(tabs(s)) == 3)
+        press("codeAdd")
+        press("menuShell-cmd")
+        expect("... and changed back", lambda s: session_of(s, 5)["shell"] == "cmd")
+        for n in (3, 2):
+            wait(lambda s: tabs(s)[n - 1]["program"])
+            press(f"codeTab{n}-close")
+            press("codeCloseTabNow")
+            expect(f"Close terminal ends tab {n} with its program", lambda s: len(tabs(s)) == n - 1 and gone("dialog")(s))
+        press("codeSessionMenu")
+        press("menuCopyFolder")
+        expect("the folder is copied", lambda s: "older" in notice(s) and "copied" in notice(s))
+
         # ---- closing the session
         press("codeSessionMenu")
         press("menuCloseSession")
@@ -738,6 +847,33 @@ def main():
         wait(lambda s: s["code"]["close"] and s["code"]["close"]["canClose"])
         press("codeCloseSessionNow")
         expect("pushed work is closed with the button", lambda s: not session_of(s, 5) and tabs(s) == [] and not os.path.exists(session["folder"]) and gone("dialog")(s), 40)
+
+        # ---- Start working on a shared ticket, with a GitHub that does not answer the move
+        cmd("publish 6")
+        wait(lambda s: s["shared"]["publish"] and s["shared"]["publish"]["check"] and not s["github"]["work"])
+        cmd("publish-confirm")
+        s = wait(lambda s: any(t["number"] == 6 for t in s["shared"]["tickets"]) and not s["github"]["work"], 30)
+        shared[6] = next(t for t in s["shared"]["tickets"] if t["number"] == 6)
+        fault(method="PATCH", path=f"repos/{BOARD}/issues/{shared[6]['issue']}", phase="before", kind="http500")
+        cmd("code-choose 6")
+        wait(lambda s: setup(s).get("ticket") == 6 and setup(s)["phase"] == "Ready", 30)
+        press("codeCli")
+        press("menu-claude")
+        wait(lambda s: setup(s)["cli"] == "claude")
+        count = len(cli_starts())
+        press("codeStartWork")
+        s = expect("Start working opens the session with the tool in it", lambda s: session_of(s, 6) and len(tabs(s)) == 1 and not tabs(s)[0]["starting"] and len(cli_starts()) == count + 1, 40)
+        session, first = session_of(s, 6), cli_starts()[-1]
+        check("... Claude Code to work, in the folder of the ticket", first["cli"] == "claude" and "default" in first["args"] and "plan" not in first["args"] and os.path.normcase(first["cwd"]) == os.path.normcase(session["folder"]), first)
+        expect("the page says that the ticket did not move", lambda s: s["code"]["moves"].get("6", "").startswith("Failed") and status(s, 6) == "TODO" and "codeRetryMove" in s["probes"], 60)
+        press("codeRetryMove")
+        expect("Try again moves it to IN PROGRESS", lambda s: status(s, 6) == "IN PROGRESS" and s["code"]["moves"] == {} and "codeRetryMove" not in s["probes"], 30)
+        check("... on GitHub too", issue(6)["assignees"] == ["alice"] and "copilot: in progress" in issue(6)["labels"], issue(6))
+        press("codeSessionMenu")
+        press("menuCloseSession")
+        wait(lambda s: s["code"]["close"] and s["code"]["close"]["canClose"])
+        press("codeCloseSessionNow")
+        expect("its session is closed again", lambda s: not session_of(s, 6) and tabs(s) == [] and gone("dialog")(s), 40)
 
         # ---- the sidebar, a session without a terminal, and Quit
         press("codeSession2")

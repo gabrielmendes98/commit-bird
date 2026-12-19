@@ -37,7 +37,8 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
         let wide = window.viewport_size().width >= t::PEOPLE_FROM;
         let instead = view.code.changes.instead && !wide;
         let menu = kit::icon_button("code-session", icons::MORE, "Session").probe("codeSessionMenu").menu(tabs::session_menu(view, session));
-        let line = session.worktrees.iter().map(|tree| tree.name.as_str()).collect::<Vec<_>>().join(", ");
+        // In a narrow window the title takes the room. The repositories are in the column.
+        let line = session.worktrees.iter().filter(|_| wide).map(|tree| tree.name.as_str()).collect::<Vec<_>>().join(", ");
         let mut header = Header::new(icons::CODE, format!("#{} {}", ticket.number, ticket.title), line);
         if !wide {
             // There is no room for the column, so it takes turns with the terminal.
@@ -55,10 +56,10 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
         let body = div().h(window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(41.));
         if instead {
             view.code.views.leave();
-            return Frame::new(header, body.child(changes::column(view, state, session, cx)));
+            return Frame::new(header, body.child(changes::column(view, state, session, cx))).full_width();
         }
         let people = wide.then(|| changes::column(view, state, session, cx));
-        return Frame::new(header, body.child(tabs::session(view, state, session, window, cx))).people(people);
+        return Frame::new(header, body.child(tabs::session(view, state, session, window, cx))).people(people).full_width();
     }
     view.code.views.leave();
     match (ticket, &c.setup) {
