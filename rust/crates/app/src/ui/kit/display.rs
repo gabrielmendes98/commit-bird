@@ -283,7 +283,7 @@ impl RenderOnce for Banner {
     }
 }
 
-/// Words in Consolas on their own surface, and a button that copies them.
+/// Words in Consolas on the dark surface of a terminal, and a button that copies them.
 ///
 /// `kit::code_line("copy-login", "gh auth login")`
 pub fn code_line(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Div {
@@ -298,9 +298,9 @@ pub fn code_line(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Div
         .items_center()
         .gap(px(8.))
         .rounded(t::RADIUS_8)
-        .bg(t::code())
+        .bg(t::chrome())
         .border_1()
-        .border_color(t::code_border())
+        .border_color(t::border())
         .child(div().flex_1().min_w_0().type_code().text_color(t::text()).child(text))
         .child(super::icon_button(id, icons::COPY, "Copy").size(32., 16.).on_click(move |_, _, cx| crate::clipboard::copy(copied.clone(), cx)))
 }

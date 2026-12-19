@@ -704,12 +704,17 @@ def main():
         press("codeExcerpt")
         expect("the switch takes the excerpt along", lambda s: setup(s)["excerpt"] is True)
         count = len(cli_starts())
+        usual = open(cli_scenario, encoding="utf8").read()
+        # This one start prints nothing for a while.
+        json.dump({"runs": [{"steps": [{"wait_ms": 5000}, {"print": "Ready\n"}, {"echo_lines": True}]}]}, open(cli_scenario, "w", encoding="utf8"))
         press("codeStartPlan")
         s = expect("Create a plan opens the session with the tool in it", lambda s: session_of(s, 5) and len(tabs(s)) == 1 and not tabs(s)[0]["starting"] and "codeTerminal" in s["probes"], 40)
         session = session_of(s, 5)
         end = time.time() + 20
         while len(cli_starts()) == count and time.time() < end:
             time.sleep(0.05)
+        expect("... which says that the tool starts, as long as it printed nothing", lambda s: tabs(s)[0]["name"] == "Codex" and "terminalWaits" in s["probes"], 4)
+        open(cli_scenario, "w", encoding="utf8").write(usual)
         check("... for a plan: it may only read", len(cli_starts()) == count + 1 and cli_starts()[-1]["cli"] == "codex" and "read-only" in cli_starts()[-1]["args"], cli_starts()[-1:])
         check("... in the folder of the ticket", os.path.normcase(cli_starts()[-1]["cwd"]) == os.path.normcase(session["folder"]), cli_starts()[-1:])
         expect("... and the ticket is IN PROGRESS", lambda s: status(s, 5) == "IN PROGRESS")
@@ -722,6 +727,7 @@ def main():
         press("codeTab1")
         expect("a tab is opened with a press", lambda s: s["code"]["active"] == 1)
         wait(lambda s: tabs(s)[0]["program"])
+        expect("... and it does not say any more that it starts once it printed", lambda s: "terminalWaits" not in s["probes"] and "codeTerminal" in s["probes"], 15)
         press("codeTab1-close")
         expect("its cross asks while a program runs", lambda s: s["code"]["closeTab"] == 1 and "codeCloseTabNow" in s["probes"])
         press("dialogCancel")

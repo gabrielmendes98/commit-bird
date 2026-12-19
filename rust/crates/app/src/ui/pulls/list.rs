@@ -7,11 +7,11 @@ use copilot_core::workbench::{RepoPurpose, Ticket};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{PullsView, act, age, checks_tag, people_tag, send, state_tag, step_banner, waits};
+use super::{PullsView, act, age, checks_said, people_said, send, state_tag, step_banner, waits};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
 use crate::theme::{self as t, TypeStyles as _};
-use crate::ui::kit::{self, Tone, icons, menu_row};
+use crate::ui::kit::{self, Tip, Tone, icons, menu_row};
 use crate::ui::shell::{Frame, page_header};
 use crate::workbench::pulls::{PullFilter, PullRow, PullSpot, PullWork};
 use crate::workbench::{PullAction, WorkbenchState, one_line};
@@ -70,7 +70,16 @@ pub(super) fn page(view: &Entity<PullsView>, state: &AppState, window: &Window, 
     let s = &w.pulls;
     let reading = s.work.contains(&PullWork::List);
     let ahead = ahead(w);
-    let header = page_header(Page::Pulls).tool(kit::icon_button("pulls-refresh", icons::REFRESH, "Refresh").working(reading).probe("pullsRefresh").on_click(act(&store, PullAction::Refresh)));
+    let read = match s.read_at {
+        _ if reading => Some("Reading".to_string()),
+        Some(at) => Some(format!("Last read {}", age(at as i64))),
+        None => None,
+    };
+    let header = match read {
+        Some(text) => page_header(Page::Pulls).tool(kit::small(text)),
+        None => page_header(Page::Pulls),
+    };
+    let header = header.tool(kit::icon_button("pulls-refresh", icons::REFRESH, "Refresh").working(reading).probe("pullsRefresh").on_click(act(&store, PullAction::Refresh)));
     let error = s.errors.get(&PullSpot::List).map(|text| {
         let again = kit::button("pulls-again", "Try again").raised().working(reading).probe("pullsAgain").on_click(act(&store, PullAction::Refresh));
         kit::banner(Tone::Bad, text.clone()).title("The pull requests could not be read").action(again)
@@ -84,11 +93,6 @@ pub(super) fn page(view: &Entity<PullsView>, state: &AppState, window: &Window, 
     if s.list.is_empty() && ahead.is_empty() {
         return Frame::new(header, body.child(nothing(&store, reading && s.read_at.is_none(), state)));
     }
-    let read = match s.read_at {
-        _ if reading => Some("Reading".to_string()),
-        Some(at) => Some(format!("Last read {}", age(at as i64))),
-        None => None,
-    };
     let chips = div().flex().flex_wrap().items_center().gap(px(8.)).children(PullFilter::ALL.map(|filter| {
         let id = filter.label().to_lowercase();
         kit::filter_chip(SharedString::from(format!("filter-{id}")), filter.label())
@@ -98,7 +102,7 @@ pub(super) fn page(view: &Entity<PullsView>, state: &AppState, window: &Window, 
             .on_click(act(&store, PullAction::SetFilter(filter)))
     }));
     let body = body
-        .child(div().flex().items_center().gap(px(16.)).child(chips.flex_1()).children(read.map(|text| kit::small(text).flex_none())))
+        .child(chips)
         .child(match shown.is_empty() {
             true => none_of(&store, s.filter).into_any_element(),
             false => div().flex().flex_col().gap(px(8.)).children(shown.into_iter().map(|row| post(&store, row, wide))).into_any_element(),
@@ -111,13 +115,11 @@ pub(super) fn page(view: &Entity<PullsView>, state: &AppState, window: &Window, 
 /// One pull request, as a post of a forum: what it is at the left, how it stands at the right.
 fn post(store: &Entity<Store>, row: &PullRow, wide: bool) -> impl IntoElement + use<> {
     let words = [Some(format!("{} #{}", row.name, row.pull.number)), Some(format!("Ticket #{}", row.ticket_number)), row.opened_at.map(age)];
-    // The branch goes first when there is little room.
-    let branch = Some(row.branch.clone()).filter(|branch| wide && !branch.is_empty()).map(|branch| format!("  ·  {branch}"));
     let open = PullAction::Open { repository: row.pull.repository.clone(), number: row.pull.number };
     let title = div().cut().type_heading().text_color(t::strong()).child(one_line(&row.title));
     // One text, so that it ends in dots wherever there is no more room.
-    let about = div().cut().type_label().text_color(t::help()).child(words.into_iter().flatten().collect::<Vec<_>>().join("  ·  ") + &branch.unwrap_or_default());
-    let (people, checks, state) = (row.review.map(people_tag), row.checks.as_ref().map(|checks| checks_tag(checks, false)), state_tag(&row.pull));
+    let about = div().cut().type_label().text_color(t::help()).child(words.into_iter().flatten().collect::<Vec<_>>().join("  ·  "));
+    let (people, checks, state) = (row.review.map(|said| people_said(said).quiet()), row.checks.as_ref().map(|checks| checks_said(checks, false).quiet()), state_tag(&row.pull));
     let line = |gap: f32| div().flex().items_center().gap(px(gap));
     let lines = || div().flex_1().min_w_0().flex().flex_col().gap(px(2.));
     let says = if wide {
@@ -129,11 +131,12 @@ fn post(store: &Entity<Store>, row: &PullRow, wide: bool) -> impl IntoElement + 
         let end = line(8.).flex_none().children(people).children(checks);
         line(0.).child(lines().child(line(12.).child(title.flex_1()).child(state.flex_none())).child(line(12.).child(about.flex_1()).child(end)))
     };
-    kit::post(SharedString::from(format!("pull-{}-{}", row.pull.repository, row.pull.number)))
+    let id = SharedString::from(format!("pull-{}-{}", row.pull.repository, row.pull.number));
+    let post = kit::post(id.clone())
         .low()
         .probe(format!("pull-{}-{}", row.name, row.pull.number))
         .on_click(act(store, open))
-        .child(kit::avatar(row.name.clone(), 40.).waits(waits(row), t::panel()))
+        .child(tile(waits(row)))
         .child(
             div()
                 .flex_1()
@@ -144,7 +147,27 @@ fn post(store: &Entity<Store>, row: &PullRow, wide: bool) -> impl IntoElement + 
                 .children(row.problem.clone().map(|text| {
                     div().mt(px(8.)).flex().gap(px(6.)).type_label().text_color(t::red_text()).child(kit::icon(icons::ERROR, 16.).flex_none().mt(px(1.))).child(div().min_w_0().child(text))
                 })),
-        )
+        );
+    // The branch is too long for a row of any width.
+    let around = div().id(SharedString::from(format!("{id}-branch"))).w_full().child(post);
+    if row.branch.is_empty() { around } else { kit::with_tip(around, SharedString::from(format!("{id}-branch")), Tip::new(row.branch.clone())) }
+}
+
+/// The picture of a post: a repository, not a person. The red mark is the one of the count in the
+/// sidebar, on what is in it.
+fn tile(waits: bool) -> Div {
+    let mark = || div().absolute().right(px(-5.)).bottom(px(-5.)).p(px(3.)).rounded_full().bg(t::panel()).child(div().size(px(12.)).rounded_full().bg(t::red()));
+    div()
+        .relative()
+        .flex_none()
+        .size(px(40.))
+        .rounded(t::RADIUS_8)
+        .bg(t::secondary_raised())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(kit::icon(icons::PROJECTS, 20.).text_color(t::help()))
+        .when(waits, |d| d.child(mark()))
 }
 
 /// Tickets with committed work that still needs a pull request.
@@ -167,10 +190,9 @@ fn work_ahead(store: &Entity<Store>, w: &WorkbenchState, ahead: Vec<Ahead>) -> i
             }
         };
         let create = kit::button(SharedString::from(format!("create-{}", ticket.id)), "Create pull request").primary().probe(format!("pullsCreateFor{number}")).on_click(act(store, PullAction::OpenCreate(ticket.id.clone())));
-        let picture = repositories.first().cloned().unwrap_or_default();
         kit::post(SharedString::from(format!("ahead-{}", ticket.id)))
             .low()
-            .child(kit::avatar(picture, 40.))
+            .child(tile(false))
             .child(
                 div()
                     .flex_1()

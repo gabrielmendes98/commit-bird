@@ -4,7 +4,7 @@ use copilot_core::workbench::pulls::{PullRef, PullReview, ReviewState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{Opened, Part, PullsView, act, age, checks_tag, files, people_tag, plural, review, state_tag, step_banner};
+use super::{Opened, Part, PullsView, act, age, checks_said, files, people_said, plural, review, state_tag, step_banner};
 use crate::controller::Store;
 use crate::model::AppState;
 use crate::theme::{self as t, TypeStyles as _};
@@ -104,7 +104,7 @@ pub(super) fn page(view: &Entity<PullsView>, opened: &Opened, state: &AppState, 
                 // The files fill what is left of the window, so that only they scroll.
                 let used = t::TITLE_BAR + t::HEADER + px(16. + TITLE + TAGS + PARTS + 26.) + px(BANNER) * above as f32;
                 let height = (window.viewport_size().height - used).max(px(320.));
-                files::body(view, height, reading, window, cx)
+                files::body(view, height, reading, cx)
             }
             Part::Review => review::body(view, &store, w, &about).into_any_element(),
         });
@@ -116,8 +116,11 @@ const BANNER: f32 = 66.;
 const TITLE: f32 = 30.;
 const TAGS: f32 = 36.;
 const PARTS: f32 = 52.;
+/// Between two things in the line of the tags.
+const GAP: Pixels = px(8.);
 
-/// Under the title: the state, what the checks and people say, and the size.
+/// Under the title: the state, what the checks and people say as tags, then the facts. All of it has
+/// one size and one gap, so that it stands on one line.
 fn tags(s: &PullsState, about: &Subject) -> Div {
     let row = about.pull.as_ref().and_then(|pull| s.row(&pull.repository, pull.number));
     let details = s.details.as_ref().filter(|_| about.pull.is_some()).map(|view| &view.details);
@@ -129,27 +132,35 @@ fn tags(s: &PullsState, about: &Subject) -> Div {
             (files.iter().map(|f| f.additions).sum(), files.iter().map(|f| f.deletions).sum(), files.len())
         }),
     };
-    let mut words = vec![];
-    if let Some(details) = details {
-        words.push(plural(details.commits as usize, "commit", "commits"));
+    let commits = details.map(|details| plural(details.commits as usize, "commit", "commits"));
+    let ticket = (about.number > 0).then(|| format!("Ticket #{}", about.number));
+    let mut facts: Vec<Div> = vec![];
+    if let Some((added, removed, count)) = size {
+        facts.extend([kit::line_counts(added, removed).gap(GAP), div().flex_none().child(format!("in {}", plural(count, "file", "files")))]);
     }
-    if about.number > 0 {
-        words.push(format!("Ticket #{}", about.number));
+    for word in [commits, ticket].into_iter().flatten() {
+        if !facts.is_empty() {
+            facts.push(div().flex_none().text_color(t::muted()).child("·"));
+        }
+        facts.push(div().flex_none().child(word));
     }
+    // The last one gives way when there is no room.
+    let last = facts.pop().map(|fact| fact.flex_1().cut());
     div()
         .h(px(TAGS))
         .pt(px(8.))
         .flex()
         .items_center()
-        .gap(px(6.))
+        .gap(GAP)
         .overflow_hidden()
+        .whitespace_nowrap()
+        .type_small()
+        .text_color(t::help())
         .child(about.pull.as_ref().map_or_else(|| kit::tag("No pull request yet", Tone::Plain), state_tag))
-        .children(checks.as_ref().map(|checks| checks_tag(checks, true)))
-        .children(row.and_then(|r| r.review).map(people_tag))
-        .children(size.map(|(added, removed, count)| {
-            div().ml(px(6.)).flex_none().flex().items_center().gap(px(6.)).type_label().child(files::counts(added, removed)).child(div().text_color(t::help()).child(format!("in {}", plural(count, "file", "files"))))
-        }))
-        .child(div().flex_1().cut().type_label().text_color(t::muted()).child(words.into_iter().map(|word| format!("·  {word}")).collect::<Vec<_>>().join("  ")))
+        .children(checks.as_ref().map(|checks| checks_said(checks, true).tag()))
+        .children(row.and_then(|r| r.review).map(|said| people_said(said).tag()))
+        .children(facts)
+        .children(last)
 }
 
 /// Overview, Files and Auto-review, side by side.

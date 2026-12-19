@@ -3,17 +3,23 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use copilot_core::workbench::pulls::{Diff, FileChange, FileDiff};
+use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::PullsView;
 use crate::theme::{self as t, TypeStyles as _};
-use crate::ui::kit::{self, DiffRows, DiffScroll, Tone, icons};
+use crate::ui::kit::{self, DiffRows, DiffScroll, LineColumns, Tone, icons};
 use crate::ui::probe::probe;
 
 /// The keys of the two buttons above the lines.
 pub(super) const BEFORE: &str = "P";
 pub(super) const NEXT: &str = "N";
+
+/// The width of the list, and the two signs of the button that folds it away.
+const LIST: Pixels = px(200.);
+const FOLD: IconName = IconName::PanelLeftClose;
+const UNFOLD: IconName = IconName::PanelLeftOpen;
 
 /// A line of the tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -186,18 +192,8 @@ fn only_folder<'a>(inside: &[Item<'a>]) -> Option<&'a str> {
     inside.iter().all(|(_, parts)| parts.len() > 1 && parts[0] == next).then_some(next)
 }
 
-/// "+12 −3", in the colours of the lines.
-pub(super) fn counts(added: u64, removed: u64) -> Div {
-    div()
-        .flex_none()
-        .flex()
-        .gap(px(6.))
-        .when(added > 0 || removed == 0, |d| d.child(div().text_color(Tone::Good.ink()).child(format!("+{added}"))))
-        .when(removed > 0, |d| d.child(div().text_color(Tone::Bad.ink()).child(format!("\u{2212}{removed}"))))
-}
-
-pub(super) fn body(view: &Entity<PullsView>, height: Pixels, reading: bool, window: &Window, cx: &App) -> AnyElement {
-    let f = &view.read(cx).files;
+pub(super) fn body(view: &Entity<PullsView>, height: Pixels, reading: bool, cx: &App) -> AnyElement {
+    let (f, folded) = (&view.read(cx).files, view.read(cx).folded);
     let Some(diff) = f.diff.as_ref() else {
         let text = if reading { "Reading the changes" } else { "The changes were not read. Refresh reads them again." };
         return div().h(height).flex().items_center().justify_center().gap(px(8.)).type_label().text_color(t::help()).when(reading, |d| d.child(kit::spinner(20.))).child(text).into_any_element();
@@ -205,23 +201,19 @@ pub(super) fn body(view: &Entity<PullsView>, height: Pixels, reading: bool, wind
     if diff.files.is_empty() {
         return kit::empty_state(icons::FILE, "No changed files", "Nothing is committed on this branch yet.").into_any_element();
     }
-    let narrow = window.viewport_size().width < px(1100.);
-    let side = div()
-        .flex_none()
-        .w(px(if narrow { 196. } else { 256. }))
-        .h_full()
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .child(files(view, f, diff.clone()))
-        .when(diff.cut, |d| d.child(kit::small("There are more changes than are shown here. The rest is on GitHub.")));
+    let side = || {
+        let list = div().flex_none().w(LIST).h_full().flex().flex_col().gap(px(8.)).child(files(view, f, diff.clone()));
+        list.when(diff.cut, |d| d.child(kit::small("There are more changes than are shown here. The rest is on GitHub.")))
+    };
     let lines = f.rows.as_ref().map(|rows| div().flex_1().min_h_0().child(kit::diff_view("pull-diff", rows, &f.scroll).line(f.line)));
-    div().h(height).flex().gap(px(12.)).child(side).child(div().flex_1().min_w_0().h_full().flex().flex_col().children(f.shown().map(|file| head(view, f, file))).children(lines)).into_any_element()
+    let shown = div().flex_1().min_w_0().h_full().flex().flex_col().children(f.shown().map(|file| head(view, f, file, folded))).children(lines);
+    div().h(height).flex().gap(px(12.)).children((!folded).then(side)).child(shown).into_any_element()
 }
 
 /// The tree. Only the rows that are seen are laid out.
 fn files(view: &Entity<PullsView>, f: &FilesView, diff: Arc<Diff>) -> Div {
     let (rows, closed, shown, view) = (f.tree.clone(), f.closed.clone(), f.file, view.clone());
+    let columns = LineColumns::of(diff.files.iter().map(|file| (file.additions, file.deletions)));
     let list = uniform_list("pull-files", rows.len(), move |range, _, _| {
         range
             .map(|n| {
@@ -230,8 +222,8 @@ fn files(view: &Entity<PullsView>, f: &FilesView, diff: Arc<Diff>) -> Div {
                     TreeRow::Folder { path, name, depth } => {
                         // The arrows have more air around them than the sign of a file: moved, so that
                         // both start at the same place.
-                        let (icon, air) = if closed.contains(&path) { (icons::RIGHT, 4.) } else { (icons::DOWN, 2.) };
-                        let row = kit::row(("tree", n), name).leading(div().flex_none().w(px(20.)).child(kit::icon(icon, 20.).ml(px(-air)))).probe(format!("folder-{path}")).on_press(move |_, cx| {
+                        let (icon, air) = if closed.contains(&path) { (icons::RIGHT, 3.) } else { (icons::DOWN, 1.) };
+                        let row = kit::path_row(("tree", n), div().w(px(16.)).child(kit::icon(icon, 16.).ml(px(-air))), name).probe(format!("folder-{path}")).on_press(move |_, cx| {
                             view.update(cx, |p, cx| {
                                 p.files.fold(&path);
                                 cx.notify();
@@ -241,10 +233,9 @@ fn files(view: &Entity<PullsView>, f: &FilesView, diff: Arc<Diff>) -> Div {
                     }
                     TreeRow::File { index, name, depth } => {
                         let file = &diff.files[index];
-                        let row = kit::row(("tree", n), name)
-                            .icon(icons::FILE)
+                        let row = kit::path_row(("tree", n), kit::icon(icons::FILE, 16.), name)
                             .selected(shown == Some(index))
-                            .trailing(counts(file.additions, file.deletions).type_small())
+                            .trailing(columns.counts(file.additions, file.deletions))
                             .probe(format!("file-{}", file.path))
                             .on_press(move |_, cx| {
                                 view.update(cx, |p, cx| {
@@ -264,8 +255,19 @@ fn files(view: &Entity<PullsView>, f: &FilesView, diff: Arc<Diff>) -> Div {
     div().relative().flex_1().min_h_0().child(list).child(kit::scrollbar("pull-files-bar".into(), &f.list))
 }
 
-/// Above the lines: which file it is, what happened to it, and the way to the next one.
-fn head(view: &Entity<PullsView>, f: &FilesView, file: &FileDiff) -> Div {
+/// Above the lines: the button of the list, which file it is, what happened to it, and the way to
+/// the next one.
+fn head(view: &Entity<PullsView>, f: &FilesView, file: &FileDiff, folded: bool) -> Div {
+    let list = {
+        let view = view.clone();
+        let (icon, label) = if folded { (UNFOLD, "Show the list of files") } else { (FOLD, "Hide the list of files") };
+        kit::icon_button("filesFold", icon, label).size(24., 16.).probe("filesFold").on_click(move |_, _, cx| {
+            view.update(cx, |p, cx| {
+                p.folded = !p.folded;
+                cx.notify();
+            })
+        })
+    };
     let go = |forward: bool| {
         let (id, icon, label, key) = if forward { ("fileNext", icons::DOWN, "Next file", NEXT) } else { ("fileBefore", icons::UP, "Previous file", BEFORE) };
         let view = view.clone();
@@ -297,6 +299,8 @@ fn head(view: &Entity<PullsView>, f: &FilesView, file: &FileDiff) -> Div {
         .items_center()
         .gap(px(8.))
         .type_label()
+        // Its picture, not its box, starts on the edge of the lines.
+        .child(div().flex_none().ml(px(-4.)).child(list))
         .child(
             // The folder gives way first: the name is what tells files apart.
             div()
@@ -307,7 +311,7 @@ fn head(view: &Entity<PullsView>, f: &FilesView, file: &FileDiff) -> Div {
         )
         .children(change)
         .child(div().flex_1().cut().type_small().text_color(t::muted()).children(from))
-        .child(counts(file.additions, file.deletions))
+        .child(kit::line_counts(file.additions, file.deletions))
         .when(f.order.len() > 1, |d| d.child(div().flex_none().flex().child(go(false)).child(go(true))))
         .relative()
         .child(probe(format!("shown-{}", file.path)))
@@ -333,6 +337,13 @@ mod tests {
     }
 
     const PATHS: [&str; 5] = ["README.md", "src/payments/retry/key.ts", "src/payments/retry/log.ts", "src/index.ts", "Docs/a.md"];
+
+    #[test]
+    fn the_button_of_the_list_has_its_two_signs() {
+        for sign in [FOLD, UNFOLD] {
+            assert!(icons::AppAssets.load(&sign.path()).ok().flatten().is_some_and(|svg| !svg.is_empty()), "{}", sign.path());
+        }
+    }
 
     #[test]
     fn folders_come_first_and_lone_ones_share_a_line() {

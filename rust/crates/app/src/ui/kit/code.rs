@@ -8,11 +8,68 @@
 //! let runs = kit::code_runs("src/pay/retry.ts", line); // or the word after ```: "ts"
 //! StyledText::new(line).with_highlights(runs.into_iter().map(|(at, colour)| (at, colour.into())))
 //! ```
+//!
+//! And what a list of changed files is made of: [`path_row`] and [`LineColumns`].
 use std::ops::Range;
 
-use gpui_kit::Rgba;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
 
-use crate::theme as t;
+use super::{Row, Tone, row};
+use crate::theme::{self as t, TypeStyles as _};
+
+/// A row for a file or a folder: its name in 14/18, as large as the words around such a list, after
+/// a sign of 16.
+///
+/// `kit::path_row("f1", kit::icon(icons::FILE, 16.), "retry.rs").trailing(columns.counts(84, 12))`
+pub fn path_row(id: impl Into<ElementId>, sign: impl IntoElement, name: impl Into<SharedString>) -> Row {
+    // The label of a row is larger, so the name stands before an empty one, and takes its gap back.
+    let name = div().type_label().cut().child(name.into());
+    row(id, "").leading(div().min_w_0().mr(px(-8.)).flex().items_center().gap(px(8.)).child(div().flex_none().child(sign)).child(name))
+}
+
+fn counted(sign: char, lines: u64, tone: Tone) -> Div {
+    div().flex_none().text_color(tone.ink()).child(format!("{sign}{lines}"))
+}
+
+/// "+12 −3", in the colours of the lines.
+pub fn line_counts(added: u64, removed: u64) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .gap(px(6.))
+        .when(added > 0 || removed == 0, |d| d.child(counted('+', added, Tone::Good)))
+        .when(removed > 0, |d| d.child(counted('\u{2212}', removed, Tone::Bad)))
+}
+
+/// Two columns for the line counts of a list of files, as wide as its widest numbers need. The
+/// numbers of every row end on the same two edges.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LineColumns {
+    added: Pixels,
+    removed: Pixels,
+}
+
+impl LineColumns {
+    pub fn of(files: impl IntoIterator<Item = (u64, u64)>) -> Self {
+        let most = files.into_iter().fold((0, 0), |most, file| (file.0.max(most.0), file.1.max(most.1)));
+        // A sign of `type_small` is 8.2 wide and a digit 6.5.
+        let wide = |lines: u64| if lines == 0 { px(0.) } else { px((8.5 + 6.5 * (lines.ilog10() + 1) as f32).ceil()) };
+        Self { added: wide(most.0.max(1)), removed: wide(most.1) }
+    }
+
+    /// The counts of one file, in 12/16.
+    pub fn counts(self, added: u64, removed: u64) -> Div {
+        let column = |width: Pixels, part: Option<Div>| div().flex_none().w(width).flex().justify_end().children(part);
+        div()
+            .flex_none()
+            .flex()
+            .gap(px(4.))
+            .type_small()
+            .child(column(self.added, (added > 0 || removed == 0).then(|| counted('+', added, Tone::Good))))
+            .when(self.removed > px(0.), |d| d.child(column(self.removed, (removed > 0).then(|| counted('\u{2212}', removed, Tone::Bad)))))
+    }
+}
 
 /// Longer lines are data or were made by a tool: they stay in one colour.
 const LONGEST: usize = 400;
@@ -233,6 +290,16 @@ mod tests {
             Part::Keyword => 'k',
         };
         read(rules_of(name).unwrap(), line).into_iter().map(|(at, part)| format!("{}:{}", sign(part), &line[at])).collect()
+    }
+
+    #[test]
+    fn the_columns_of_a_list_are_as_wide_as_its_widest_numbers() {
+        let of = |files: &[(u64, u64)]| LineColumns::of(files.iter().copied());
+        let list = of(&[(84, 12), (3, 1), (61, 0)]);
+        assert_eq!((list.added, list.removed), (px(22.), px(22.)));
+        assert!(of(&[(1234, 5)]).added > list.added && of(&[(1234, 5)]).removed < list.removed);
+        // Nothing was removed anywhere: one column. A file without a line still says "+0".
+        assert_eq!(of(&[(0, 0)]), LineColumns { added: px(15.), removed: px(0.) });
     }
 
     #[test]

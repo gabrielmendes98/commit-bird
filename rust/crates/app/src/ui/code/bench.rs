@@ -118,6 +118,7 @@ pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut Ap
         let Some(shell) = shells.iter().find(|s| text("shell").is_none_or(|id| id == s.id)).cloned() else { continue };
         let mut start = Start::new(shell, text("cwd").map(Into::into).unwrap_or_else(std::env::temp_dir));
         start.clean = true;
+        let shell = start.shell.name.clone();
         let env: BTreeMap<String, String> = serde_json::from_value(spec["env"].clone()).unwrap_or_default();
         start.env = env.into_iter().map(|(name, value)| (name.into(), value.into())).collect();
         let (sender, events) = async_channel::unbounded();
@@ -132,6 +133,8 @@ pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut Ap
         let select: Option<[u16; 4]> = serde_json::from_value(spec["select"].clone()).ok();
         let awake = spec["awake"] == true;
         let (compose, tab) = (text("compose"), text("tab"));
+        // A sample tab has its own name, as the tabs of the store do.
+        let starts = tab.as_ref().and_then(|id| Some(store.read(cx).state.workbench.code.tab(id)?.name.clone())).unwrap_or(shell);
         let store = store.clone();
         window
             .spawn(cx, async move |cx| {
@@ -139,6 +142,7 @@ pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut Ap
                 let view = cx.update(|window, cx| {
                     let view = cx.new(|cx| TerminalView::new(session.clone(), window, cx));
                     view.update(cx, |view, cx| {
+                        view.starts(starts);
                         if let Some((letters, row)) = letters.zip(row) {
                             view.set_type(letters, row, window, cx);
                         }
@@ -248,6 +252,7 @@ pub(super) fn state(cx: &App) -> Option<Value> {
             "composing": view.composing(),
             "cell": place,
             "awake": view.is_awake(),
+            "waits": view.waits(),
             "shown": super::is_shown(grid.view.entity_id(), cx),
             "shape": format!("{:?}", shot.cursor.shape),
             "blinking": shot.cursor.blinking,

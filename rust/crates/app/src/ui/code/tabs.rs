@@ -96,7 +96,7 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, session: &Code
     let body = match (active, terminal) {
         _ if tabs.is_empty() => nothing_open(view, c, session).into_any_element(),
         (Some(_), Some(terminal)) => surface().relative().p(px(8.)).child(super::slot(terminal.into(), cx)).child(probe("codeTerminal")).into_any_element(),
-        (tab, _) => surface().flex().items_center().justify_center().children(tab.filter(|t| t.starting).map(|_| kit::help("The terminal is being opened…"))).into_any_element(),
+        (tab, _) => surface().children(tab.filter(|t| t.starting || t.running).map(|t| super::terminal::waiting(&t.name))).into_any_element(),
     };
     div()
         .size_full()
