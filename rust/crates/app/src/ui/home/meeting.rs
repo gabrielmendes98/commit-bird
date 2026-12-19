@@ -27,6 +27,7 @@ pub fn ask(v: &mut WorkspaceView, question: String, screen: bool, window: &mut W
     if busy || !v.store.read(cx).state.chat_active {
         return;
     }
+    v.page_state.split_transcript = false;
     v.page_state.conversation.update(cx, |chat, cx| {
         chat.asked = Some(question);
         chat.to_the_end(cx);
@@ -137,14 +138,39 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     if messages && listen_in_header(state) {
         header = header.tool(kit::icon_button("capture", icons::LISTEN, "Listen").shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture)));
     }
+    if state.listening && (messages || super::layout::split(state)) {
+        header = header.tool(div().w(px(48.)).h(px(24.)).child(view.page_state.waveform.clone()));
+    }
+    if messages || state.session_open() {
+        header = header.tool(super::layout::picker(view, state));
+    }
     let header = header.tool(edit_mode).tool(new_chat_button(state, cx));
 
     let ask_first = ask_first(view, state, cx);
     let top = top(state).filter(|bar| messages || *bar != Top::Ready)
         .map(|top| top_bar(view, state, top, !ask_first && (messages || !state.has_stt_key), wide));
-    let content = if messages { chat.clone().into_any_element() } else { super::middle(start(view, state, !ask_first)).into_any_element() };
+    let content = if (messages || state.session_open()) && super::layout::split(state) {
+        super::layout::panes(view, state, window, cx)
+    } else if messages {
+        chat.clone().into_any_element()
+    } else {
+        super::middle(start(view, state, !ask_first)).into_any_element()
+    };
     let body = super::fill(view, state, window).children(top).child(div().flex_1().min_h_0().relative().child(content).child(probe("conversation")));
-    Frame::new(header, body).foot(Some(super::foot(view, composer(view, state, ask_first, wide, cx), cx)))
+    let input = composer(view, state, ask_first, wide, cx);
+    let foot = if messages && state.session_open() && !waits(state) && !state.busy && !view.page_state.written {
+        let mut prompts = div().flex().flex_wrap().gap(px(6.)).mb(px(8.));
+        for (n, text) in ["What's still open?", "Summarize decisions", "Draft a follow-up"].into_iter().enumerate() {
+            let entity = cx.entity().downgrade();
+            prompts = prompts.child(kit::button(("suggest", n), text).raised().probe(format!("followUp{n}")).on_click(move |_, window, cx| {
+                let _ = entity.update(cx, |v, cx| fill_question(v, text, window, cx));
+            }));
+        }
+        div().w_full().flex().flex_col().child(prompts).child(input)
+    } else {
+        input
+    };
+    Frame::new(header, body).foot(Some(super::foot(view, foot, cx)))
 }
 
 fn top_bar(view: &WorkspaceView, state: &AppState, top: Top, main: bool, wide: bool) -> Div {
@@ -197,19 +223,21 @@ fn ready_line() -> Div {
 
 const EXAMPLES: [&str; 3] = ["What should I say next?", "Summarize what was said", "Explain what is on my screen"];
 
+fn fill_question(v: &mut WorkspaceView, text: &'static str, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    v.question.update(cx, |field, cx| {
+        field.set_value(text, window, cx);
+        field.focus(window, cx);
+    });
+    cx.notify();
+}
+
 fn suggestions(cx: &mut Context<WorkspaceView>) -> kit::IconButton {
     let view = cx.entity().downgrade();
     kit::icon_button("suggestions", icons::MODE_GENERAL, "Suggested questions").probe("suggestions").menu(move |_, _| {
         EXAMPLES.into_iter().enumerate().map(|(n, question)| {
             let view = view.clone();
             kit::menu_row(question).probe(format!("example{n}")).on_pick(move |window, cx| {
-                let _ = view.update(cx, |v, cx| {
-                    v.question.update(cx, |field, cx| {
-                        field.set_value(question, window, cx);
-                        field.focus(window, cx);
-                    });
-                    cx.notify();
-                });
+                let _ = view.update(cx, |v, cx| fill_question(v, question, window, cx));
             }).into()
         }).collect()
     })
@@ -301,6 +329,14 @@ fn bar_height(i: usize, level: f32) -> f32 {
 /// Both wings share a single, fixed-size paint area. No layout changes per bar.
 fn waves(levels: Levels) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, _, window, _| {
+        if bounds.size.width <= px(48.) {
+            for (i, base) in [5., 11., 7., 14., 18., 8., 12., 6., 9., 4.].into_iter().enumerate() {
+                let height = px(base * (1. + 0.18 * levels[i + 8]));
+                let origin = bounds.origin + point(px(i as f32 * 5.), (bounds.size.height - height) / 2.);
+                window.paint_quad(fill(Bounds::new(origin, size(px(3.), height)), t::brand()).corner_radii(px(1.5)));
+            }
+            return;
+        }
         for i in 0..BARS.len() {
             let h = bar_height(i, levels[i]);
             let offset = i as f32 * 8.;

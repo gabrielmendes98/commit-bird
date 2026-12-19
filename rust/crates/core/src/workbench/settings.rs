@@ -20,6 +20,17 @@ pub const FOCUS_HOTKEY_DEFAULT: &str = "Alt+Shift+M";
 pub const REPO_FOLDERS_MAX: usize = 20;
 pub const FOLDER_PATH_MAX: usize = 1_000;
 
+/// Last presentation chosen in the Meeting header. Independent of Meeting focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingLayout {
+    LiveSplit,
+    SpeakerFocus,
+    #[default]
+    #[serde(other)]
+    Conversation,
+}
+
 /// Application-wide appearance, stored with the desktop's other Rust-only preferences.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -37,6 +48,7 @@ pub struct WorkbenchSettings {
     /// Missing in older files and in partial edits from the shortcut recorder.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub appearance: Option<Appearance>,
+    pub meeting_layout: MeetingLayout,
     /// System-wide shortcut for Meeting focus; empty switches it off.
     pub focus_hotkey: String,
     /// Folders searched for repositories.
@@ -65,6 +77,7 @@ impl Default for WorkbenchSettings {
     fn default() -> Self {
         Self {
             appearance: None,
+            meeting_layout: MeetingLayout::default(),
             focus_hotkey: FOCUS_HOTKEY_DEFAULT.into(),
             repo_folders: Vec::new(),
             active_workspace: None,
@@ -266,6 +279,7 @@ impl WorkbenchSettings {
         };
         Ok(WorkbenchSettings {
             appearance: self.appearance,
+            meeting_layout: self.meeting_layout,
             focus_hotkey,
             repo_folders,
             active_workspace,
@@ -301,6 +315,20 @@ impl WorkbenchSettings {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn meeting_layout_survives_validation_and_unknown_values_use_conversation() {
+        for json in ["{}", r#"{"meetingLayout":"future"}"#] {
+            let settings: WorkbenchSettings = serde_json::from_str(json).unwrap();
+            assert_eq!(settings.meeting_layout, MeetingLayout::Conversation);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        for layout in [MeetingLayout::LiveSplit, MeetingLayout::SpeakerFocus, MeetingLayout::Conversation] {
+            let settings = WorkbenchSettings { meeting_layout: layout, ..Default::default() };
+            settings.save(dir.path(), &Env::new()).unwrap();
+            assert_eq!(WorkbenchSettings::load(dir.path()).unwrap().meeting_layout, layout);
+        }
+    }
 
     #[test]
     fn themes_round_trip_and_older_settings_still_load() {

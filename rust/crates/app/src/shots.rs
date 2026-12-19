@@ -220,6 +220,26 @@ fn heard(text: &str) -> Vec<(usize, i64)> {
 pub fn shot(id: &str) -> (AppState, ShotWindow) {
     let mut s = base_state();
     let window = match id {
+        "CONVERSATION" | "LIVE-SPLIT" | "SPEAKER" | "SPEAKER-CODE" => {
+            use copilot_core::workbench::settings::MeetingLayout;
+            s = shot(if id == "SPEAKER-CODE" { "P02" } else { "S02" }).0;
+            s.workbench.settings.meeting_layout = match id {
+                "LIVE-SPLIT" => MeetingLayout::LiveSplit,
+                "CONVERSATION" => MeetingLayout::Conversation,
+                _ => MeetingLayout::SpeakerFocus,
+            };
+            s.meeting_audio = Some(copilot_core::AudioSource::Both);
+            if id != "SPEAKER-CODE" {
+                s.transcript = "I can watch checkout errors for the first 24 hours.\n\nWe agreed on 10% to start. Anything above 1% errors and we hold.\n\nCould we just launch to everyone on Thursday? Sales has already announced the date.".into();
+                s.latest_reply = "Let's start with **10% on Thursday**. If checkout errors stay below 1% for 24 hours, we can decide on Friday whether to open it up to everyone.".into();
+                s.overlay.text = s.latest_reply.clone();
+                s.conversation = vec![
+                    Turn { question: "What did we decide about the rollout?".into(), answer: "Start with 10% of customers on Thursday. Maya will watch checkout errors and report back on Friday.".into() },
+                    Turn { question: "How should I respond to the request for a full launch?".into(), answer: s.latest_reply.clone() },
+                ];
+            }
+            ShotWindow::Workspace
+        }
         "S02" => {
             s.listening = true;
             s.session_started_at = Some(Instant::now() - Duration::from_secs(754));

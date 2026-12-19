@@ -4,6 +4,19 @@
 
 **Handoff** — For the agent working on the Rust meeting window. Based on `rust-app` at `eaad025`, which includes Kite and Codex. This plan covers the main Meeting page. The separate floating overlay, provider behavior, audio pipeline and saved meeting format stay unchanged.
 
+## Implemented in the Rust app
+
+Choose a layout from the Meeting header once listening starts or a question appears. Conversation is the initial default. The app saves later choices in the desktop preferences. All three layouts share the same question field, conversation, transcript and capture session.
+
+| Native screenshot | What to check |
+| --- | --- |
+| [Conversation](active-meeting-layouts/native-conversation.png) | Kite responses, turn separators, suggested questions and the live header waveform |
+| [Live split](active-meeting-layouts/native-live-split.png) | Independently scrolling transcript and conversation at 1280 × 800 |
+| [Speaker focus](active-meeting-layouts/native-speaker-focus.png) | Latest turn, centered short answers and expandable earlier conversation |
+| [Compact Live split](active-meeting-layouts/native-compact-split.png) | Conversation and Transcript tabs at 940 × 620 |
+
+The screenshots use synthetic data. Reproduce them with the Rust app's `--shot` option using `CONVERSATION`, `LIVE-SPLIT` or `SPEAKER` and `--out <file.png>`. Add `--size 940x620` for the compact view. Use `SPEAKER-CODE` to inspect a long answer with code.
+
 ## Approved layout references
 
 These screenshots show the approved Dark theme concepts with the same sample meeting. Follow the spacing, reading order and hierarchy. Use the shared controls below for production actions and real transcript data for speaker labels.

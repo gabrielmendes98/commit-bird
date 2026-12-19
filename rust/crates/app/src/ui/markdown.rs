@@ -545,7 +545,17 @@ fn code_line(lang: &str, line: &str) -> Div {
 /// `copy` is what the button of a code block does with its code:
 /// `markdown::render_at(&answer, 16., t::text().into(), "answer-3", &|code| view.act(Action::CopyText(code)))`.
 pub fn render_at(source: &str, base: f32, ink: Hsla, key: &str, copy: &dyn Fn(String) -> kit::Click) -> Div {
+    render_blocks(parse(source), base, ink, key, copy, false)
+}
+
+/// Short spoken replies are centered. Keep structured content left aligned.
+pub fn speaker_answer(source: &str, copy: &dyn Fn(String) -> kit::Click) -> Div {
     let blocks = parse(source);
+    let centered = matches!(blocks.as_slice(), [Block::Paragraph(_)]) && source.chars().count() <= 350;
+    render_blocks(blocks, 24., t::strong().into(), "speaker-answer", copy, centered)
+}
+
+fn render_blocks(blocks: Vec<Block>, base: f32, ink: Hsla, key: &str, copy: &dyn Fn(String) -> kit::Click, centered: bool) -> Div {
     let mut col = div().flex().flex_col().text_size(px(base)).line_height(relative(LINE)).text_color(ink).font_weight(t::WEIGHT_TEXT);
     let mut prev_bottom: Option<f32> = None;
     for (index, block) in blocks.into_iter().enumerate() {
@@ -557,7 +567,7 @@ pub fn render_at(source: &str, base: f32, ink: Hsla, key: &str, copy: &dyn Fn(St
             Block::Paragraph(lines) => {
                 let mut p = div().flex().flex_col();
                 for l in &lines {
-                    p = p.child(line_el(l, base, ink));
+                    p = p.child(line_el(l, base, ink).when(centered, |d| d.justify_center()));
                 }
                 p
             }

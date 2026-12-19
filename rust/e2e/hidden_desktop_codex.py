@@ -276,13 +276,21 @@ def main():
         check("another error repeats nothing that was said", s["status"] == "Error" and "SECRET" not in s["overlayText"], s["overlayText"])
         check("... and the conversation is as before", len(s["conversation"]) == done, (done, len(s["conversation"])))
 
-        # ---- stopping
+        # ---- changing layouts while waiting must leave one cancellable request
+        cmd("page meeting")
+        wait(lambda s: "meetingLayout" in s["probes"])
         before = len(starts())
         cmd("chat HANG on this one")
         until(lambda: len(starts()) > before)
         pid = starts()[-1]["pid"]
         check("an answer is on its way", state()["busy"] and alive(pid) and len(left()) == 1, (state()["busy"], left()))
-        cmd("cancel")
+        for option, layout in [("layoutSplit", "liveSplit"), ("layoutSpeaker", "speakerFocus")]:
+            press("meetingLayout")
+            press(option)
+            s = wait(lambda s: s["meetingLayout"] == layout and "stopChat" in s["probes"])
+            check(layout + " preserves the one pending Codex request", s["meetingLayout"] == layout
+                  and s["busy"] and alive(pid) and len(starts()) == before + 1 and "stopChat" in s["probes"])
+        press("stopChat")
         s = wait(lambda s: not s["busy"], 5)
         check("Stop ends it at once", not s["busy"] and s["overlayText"] == "Response stopped.", (s["busy"], s["overlayText"]))
         check("... with the program and its files", until(lambda: not alive(pid) and not left(), 5), (alive(pid), left()))
@@ -299,8 +307,10 @@ def main():
         check("quitting ends the answer too", until(lambda: not alive(me) and not alive(pid), 15), (alive(me), alive(pid)))
         check("... and leaves no file of the question", not left(), left())
 
-        # ---- a session: what was said goes with a question, and the notes come by themselves
         s = start(env)
+        check("Speaker focus survives restart", s["meetingLayout"] == "speakerFocus", s["meetingLayout"])
+
+        # ---- a session: what was said goes with a question, and the notes come by themselves
         cmd("capture")
         s = wait(lambda s: s["listening"], 15)
         check("listening starts with Codex as the agent", s["listening"], (s["status"], s["overlayText"]))

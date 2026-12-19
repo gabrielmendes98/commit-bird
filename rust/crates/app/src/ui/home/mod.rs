@@ -15,6 +15,7 @@ use crate::ui::{fields, kit};
 mod card;
 mod chat;
 mod context;
+mod layout;
 mod meeting;
 mod meetings;
 mod modes;
@@ -66,6 +67,7 @@ pub struct PageState {
     /// The messages of the Meeting page.
     pub conversation: Entity<Chat>,
     waveform: Entity<meeting::Waveform>,
+    split_transcript: bool,
     /// What was heard, for the Transcript page.
     pub heard: Entity<Chat>,
     /// The field of the Meeting page has words in it.
@@ -106,6 +108,7 @@ impl PageState {
             mode_import_from: None,
             search_generation: 0,
             conversation,
+            split_transcript: false,
             waveform: cx.new(|_| meeting::Waveform::new(store.clone())),
             heard,
             written: false,
@@ -156,6 +159,7 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
     serde_json::json!({
         "chat": ps.conversation.read(cx).json(),
         "askFirst": meeting::ask_first(view, state, cx),
+        "meetingLayout": state.workbench.settings.meeting_layout,
         "meetingAudio": state.audio_source().as_str(),
         "askName": meetings::ask_name(view, state, cx),
         "heardAt": state.heard_at,
