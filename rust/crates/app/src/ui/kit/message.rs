@@ -1,0 +1,126 @@
+//! A message in a conversation, as in a chat: picture at the left, name and time above the words.
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::{Look, Tone, probed};
+use crate::theme::{self as t, TypeStyles as _};
+
+/// Who wrote it, when, and what. Tools show at the upper right while the pointer is on it.
+///
+/// `kit::message("answer-3", "Copilot").tag("App").time("12:37").body(text).tools([copy, retry])`
+pub fn message(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Message {
+    Message { id: id.into(), name: name.into(), picture: None, tag: None, time: None, body: vec![], tools: vec![], error: false, look: Look::Rest, probe: None }
+}
+
+#[derive(IntoElement)]
+pub struct Message {
+    id: ElementId,
+    name: SharedString,
+    picture: Option<AnyElement>,
+    tag: Option<SharedString>,
+    time: Option<SharedString>,
+    body: Vec<AnyElement>,
+    tools: Vec<AnyElement>,
+    error: bool,
+    look: Look,
+    probe: Option<String>,
+}
+
+impl Message {
+    /// A picture of 40; without one the initials of the name.
+    pub fn picture(mut self, el: impl IntoElement) -> Self {
+        self.picture = Some(el.into_any_element());
+        self
+    }
+    /// A word after the name: "App", "Claude Code".
+    pub fn tag(mut self, text: impl Into<SharedString>) -> Self {
+        self.tag = Some(text.into());
+        self
+    }
+    pub fn time(mut self, text: impl Into<SharedString>) -> Self {
+        self.time = Some(text.into());
+        self
+    }
+    /// What it says. Can be called more than once: words, an embed, buttons.
+    pub fn body(mut self, el: impl IntoElement) -> Self {
+        self.body.push(el.into_any_element());
+        self
+    }
+    /// Icon buttons of the toolbar, left to right.
+    pub fn tools<E: IntoElement>(mut self, tools: impl IntoIterator<Item = E>) -> Self {
+        self.tools.extend(tools.into_iter().map(IntoElement::into_any_element));
+        self
+    }
+    /// It did not work out: the words are red.
+    pub fn error(mut self, error: bool) -> Self {
+        self.error = error;
+        self
+    }
+    /// `Look::Hover` shows the toolbar without a pointer.
+    pub fn look(mut self, look: Look) -> Self {
+        self.look = look;
+        self
+    }
+    pub fn probe(mut self, name: impl Into<String>) -> Self {
+        self.probe = Some(name.into());
+        self
+    }
+}
+
+impl RenderOnce for Message {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let group: SharedString = format!("message-{}", self.id).into();
+        let shown = self.look == Look::Hover;
+        let picture = self.picture.unwrap_or_else(|| super::avatar(self.name.clone(), 40.).into_any_element());
+        let el = div()
+            .id(self.id)
+            .group(group.clone())
+            .relative()
+            .w_full()
+            .min_h(px(48.))
+            .pl(px(72.))
+            .pr(px(48.))
+            .py(px(2.))
+            .hover(|s| s.bg(t::message_hover()))
+            .when(shown, |d| d.bg(t::message_hover()))
+            .child(div().absolute().left(px(16.)).top(px(4.)).child(picture))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(22.))
+                    .child(div().type_body().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(self.name))
+                    .when_some(self.tag, |d, tag| {
+                        d.child(div().h(px(16.)).px(px(4.)).rounded(t::RADIUS_4).bg(t::brand()).text_color(t::on_fill()).type_small().font_weight(t::WEIGHT_TAG).child(tag))
+                    })
+                    .when_some(self.time, |d, time| d.child(super::small(time))),
+            )
+            .child(div().min_w_0().flex().flex_col().gap(px(8.)).type_body().text_color(if self.error { Tone::Bad.ink() } else { t::text() }).children(self.body))
+            .when(!self.tools.is_empty(), |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(-16.))
+                        .right(px(16.))
+                        .p(px(2.))
+                        .flex()
+                        .gap(px(2.))
+                        .rounded(t::RADIUS_8)
+                        .bg(t::card())
+                        .border_1()
+                        .border_color(t::border())
+                        .when(!shown, |d| d.invisible().group_hover(group, |s| s.visible()))
+                        .children(self.tools),
+                )
+            });
+        probed(el, self.probe)
+    }
+}
+
+/// What a message shows beside its words: a ticket, a pull request, a file. Max 520 wide.
+///
+/// `kit::embed().child(kit::section_title("Retry payments once")).child(kit::help("..."))`
+pub fn embed() -> Div {
+    div().w_full().max_w(px(520.)).bg(t::card()).border_1().border_color(t::border()).rounded(t::RADIUS_8).p(px(16.)).flex().flex_col().gap(px(8.))
+}

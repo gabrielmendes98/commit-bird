@@ -40,9 +40,9 @@ pub fn overlay_options(x: f32, y: f32, height: f32) -> WindowOptions {
 
 pub fn workspace_options(x: f32, y: f32) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(1120.), px(780.))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(crate::theme::WINDOW.0), px(crate::theme::WINDOW.1))))),
         titlebar: Some(TitlebarOptions { title: Some("Meeting Copilot".into()), appears_transparent: true, traffic_light_position: None }),
-        window_min_size: Some(size(px(900.), px(650.))),
+        window_min_size: Some(size(px(crate::theme::WINDOW_MIN.0), px(crate::theme::WINDOW_MIN.1))),
         focus: true,
         show: true,
         kind: WindowKind::Normal,
@@ -224,6 +224,9 @@ pub fn intercept_keys(cx: &mut App) {
         let key = &event.keystroke;
         if in_overlay && key.key == "escape" && !key.modifiers.modified() {
             Store::dispatch(&store, Action::DismissOverlay, cx);
+            cx.stop_propagation();
+        } else if in_workspace && key.key == "escape" && !key.modifiers.modified() && crate::ui::kit::escape(window, cx) {
+            // It closed the menu or the dialog that was open.
             cx.stop_propagation();
         } else if (in_overlay || in_workspace) && crate::shortcuts::handle_local(&store, key, in_workspace, cx) {
             cx.stop_propagation();

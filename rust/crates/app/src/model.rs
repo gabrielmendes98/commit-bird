@@ -24,7 +24,7 @@ impl Page {
         match self {
             Page::Meeting => "Meeting",
             Page::Transcript => "Transcript",
-            Page::History => "History",
+            Page::History => "Saved meetings",
             Page::Context => "Context library",
             Page::Board => "Board",
             Page::Projects => "Projects",
@@ -156,7 +156,10 @@ pub struct AppState {
     pub selected_mode: String,
     pub context_files: Vec<ContextFile>,
     pub context_text: String,
+    /// What the search of Saved meetings found.
     pub meetings: Vec<MeetingItem>,
+    /// The last saved meetings, whatever is searched: the sidebar shows them.
+    pub recent_meetings: Vec<MeetingItem>,
     pub notice: Option<Notice>,
     /// Result of "Check Windows permissions" (`#permission-status`).
     pub permission_status: Option<String>,

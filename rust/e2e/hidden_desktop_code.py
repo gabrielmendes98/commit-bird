@@ -522,7 +522,12 @@ def main():
             return tuple(s[k] for k in ("status", "overlayVisible", "overlayShown", "overlayRect", "opacity", "listening", "session", "focusActive"))
         cmd("capture")
         s = expect("a meeting starts while programs run in terminals", lambda s: s["listening"] and s["focusActive"] and s["status"] == "Recording")
-        running = meeting(s)
+        # The overlay takes its size for "Listening" a moment after the start: compare from then on.
+        running, since = meeting(s), time.time()
+        while time.time() - since < 1.5:
+            time.sleep(0.1)
+            if meeting(state()) != running:
+                running, since = meeting(state()), time.time()
         cmd("quit")
         s = expect("Quit during a meeting asks as well and says that the meeting ends", lambda s: s["code"]["quit"] == count and len(s["code"]["quitLines"]) == 3 and s["code"]["quitLines"][2].startswith("The meeting ends too."))
         check("... the overlay and the listening are untouched", meeting(s) == running, (running, meeting(s)))

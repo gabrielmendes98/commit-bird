@@ -9,13 +9,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
-use crate::model::AppState;
-use crate::theme as t;
-use crate::ui::board::empty_box;
+use crate::model::{AppState, Page};
+use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::fields;
 use crate::ui::github as github_ui;
-use crate::ui::kit;
-use crate::ui::probe::probe;
+use crate::ui::kit::{self, Tone, icons};
+use crate::ui::shell::{Frame, page_header};
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::{WorkbenchAction, WorkbenchState, board_address, one_line};
 
@@ -175,111 +174,88 @@ fn add_address(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
     send(&v.store, WorkbenchAction::AddAddress { project: project.id, address }, cx);
 }
 
-pub fn projects_page(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> Div {
+/// "New project", from the header and from the menu of the workspace.
+pub fn new_project(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    open(v, Open::New, window, cx);
+    v.projects.name.update(cx, |i, cx| i.focus(window, cx));
+}
+
+/// Projects: the list at the left, the one that is open at the right.
+pub fn projects(view: &mut WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> Frame {
     let w = &state.workbench;
     let entity = cx.entity();
     let project = shown(&view.projects.open, w);
     let creating = view.projects.open == Open::New || w.projects.is_empty();
     let nav = w.projects.iter().map(|p| {
         let on = !creating && project.is_some_and(|shown| shown.id == p.id);
-        let e = entity.clone();
-        let id = p.id.clone();
-        div()
-            .id(SharedString::from(format!("project-{}", p.id)))
-            .rounded(px(9.))
-            .px(px(10.))
-            .py(px(12.))
-            .text_size(px(12.))
-            .line_height(relative(1.5))
-            .text_color(if on { white().into() } else { rgb(0xbcb1a8) })
-            .when(on, |d| d.bg(rgb(0x3b3530)))
-            .hover(|s| s.bg(rgb(0x3b3530)).text_color(white()))
-            .cursor_pointer()
+        let (e, id) = (entity.clone(), p.id.clone());
+        kit::row(SharedString::from(format!("project-{}", p.id)), one_line(&p.name))
+            .icon(icons::PROJECTS)
+            .line(if p.repositories.len() == 1 { "1 repository".to_string() } else { format!("{} repositories", p.repositories.len()) })
+            .selected(on)
             .on_click(move |_, window, cx| e.update(cx, |v, cx| open(v, Open::Project(id.clone()), window, cx)))
-            .child(div().truncate().child(one_line(&p.name)))
-            .child(div().mt(px(2.)).text_size(px(10.)).text_color(rgb(0x96897e)).child(if p.repositories.len() == 1 { "1 repository".to_string() } else { format!("{} repositories", p.repositories.len()) }))
     });
-    let body = match project {
-        Some(project) if !creating => project_editor(view, project, w, &entity, state, cx),
-        _ => new_project(view, w, &entity, cx),
+    let create = {
+        let e = entity.clone();
+        kit::button("new-project", "New project").primary().icon(icons::ADD).on_click(move |_, window, cx| e.update(cx, |v, cx| new_project(v, window, cx)))
     };
-    div()
-        .child(div().mb(px(18.)).child(kit::h1("Projects")).child(kit::subtitle("Group the repositories your tickets change or read.")))
-        .child(github_ui::switcher_bar(view, state, cx))
-        .child(
-            div()
-                .flex()
-                .gap(px(28.))
-                .min_h(px(480.))
-                .child(
-                    div()
-                        .w(px(205.))
-                        .flex_none()
-                        .border_r_1()
-                        .border_color(t::line())
-                        .pr(px(16.))
-                        .child(
-                            kit::text_button("new-project", "＋ New project", None, false, {
-                                let e = entity.clone();
-                                Box::new(move |_, window, cx| e.update(cx, |v, cx| open(v, Open::New, window, cx)))
-                            })
-                            .justify_start()
-                            .px(px(10.)),
-                        )
-                        .child(div().id("project-list").mt(px(18.)).max_h(px(520.)).overflow_y_scroll().track_scroll(&view.projects.list_scroll).flex().flex_col().gap(px(4.)).children(nav)),
-                )
-                .child(div().flex_1().min_w_0().child(body)),
-        )
+    let editor = match project {
+        Some(project) if !creating => project_editor(view, project, w, &entity, state, cx),
+        _ => new_project_form(view, w, &entity, cx),
+    };
+    let body = if w.projects.is_empty() {
+        div().max_w(t::SETTINGS).mx_auto().child(editor)
+    } else {
+        div()
+            .flex()
+            .gap(px(24.))
+            .child(
+                div()
+                    .w(px(216.))
+                    .flex_none()
+                    .child(div().id("project-list").max_h(px(600.)).overflow_y_scroll().track_scroll(&view.projects.list_scroll).flex().flex_col().gap(t::ROW_GAP).children(nav)),
+            )
+            .child(div().flex_1().min_w_0().child(editor))
+    };
+    Frame::new(page_header(Page::Projects).tool(create), body)
 }
 
-fn new_project(view: &WorkspaceView, w: &WorkbenchState, entity: &Entity<WorkspaceView>, cx: &App) -> Div {
-    let e_save = entity.clone();
-    let e_cancel = entity.clone();
+fn new_project_form(view: &WorkspaceView, w: &WorkbenchState, entity: &Entity<WorkspaceView>, cx: &App) -> Div {
+    let (e_save, e_cancel) = (entity.clone(), entity.clone());
     let blank = fields::input_value(&view.projects.name, cx).trim().is_empty();
     div()
-        .when(w.projects.is_empty(), |d| d.child(empty_box("◫", "No projects yet", "A project names the repositories that belong together. Tickets say which of them they change.", None).mb(px(25.))))
-        .child(div().mb(px(18.)).text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("New project"))
-        .child(kit::field("Project name", fields::input_el(&view.projects.name)).mb(px(17.)))
+        .when(w.projects.is_empty(), |d| d.child(kit::empty_state(icons::PROJECTS, "No projects yet", "A project names the repositories that belong together. Tickets say which of them they change.")))
         .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(kit::primary_button("create-project", "Create project", None, blank, Box::new(move |_, _, cx| e_save.update(cx, save_name))))
-                .when(!w.projects.is_empty(), |d| {
-                    d.child(kit::text_button("cancel-project", "Cancel", None, false, Box::new(move |_, window, cx| e_cancel.update(cx, |v, cx| open(v, Open::First, window, cx)))))
-                }),
+            kit::settings_card()
+                .child(kit::title("New project").mb(px(16.)))
+                .child(kit::text_field(&view.projects.name).label("Project name").probe("projectName"))
+                .child(
+                    div()
+                        .mt(px(16.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(kit::button("create-project", "Create project").primary().disabled(blank).on_click(move |_, _, cx| e_save.update(cx, save_name)))
+                        .when(!w.projects.is_empty(), |d| {
+                            d.child(kit::button("cancel-project", "Cancel").link().on_click(move |_, window, cx| e_cancel.update(cx, |v, cx| open(v, Open::First, window, cx))))
+                        }),
+                ),
         )
 }
 
 /// "Ready" or "Not on this PC", in words.
 fn ready_badge(ready: Option<bool>) -> Div {
-    let (border, bg, text, mark, label) = match ready {
-        Some(true) => (t::badge_border(), t::badge_bg(), t::badge_text(), "✓", "Ready"),
-        Some(false) => (t::warning_border(), t::warning_bg(), t::warning_text(), "○", "Not on this PC"),
-        None => (t::line(), t::card(), t::muted(), "…", "Checking"),
-    };
-    div()
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(5.))
-        .text_size(px(11.))
-        .border_1()
-        .border_color(border)
-        .bg(bg)
-        .text_color(text)
-        .rounded(px(6.))
-        .px(px(8.))
-        .py(px(5.))
-        .child(div().font_family("Segoe UI Symbol").child(mark))
-        .child(label)
+    match ready {
+        Some(true) => kit::icon_tag(icons::CHECK, "Ready", Tone::Good),
+        Some(false) => kit::icon_tag(icons::WARNING, "Not on this PC", Tone::Warn),
+        None => kit::tag("Checking", Tone::Plain),
+    }
 }
 
 fn repository_about(r: &Repository) -> String {
     let path = r.path.as_ref().map(|p| p.display().to_string());
     match (&r.github, path) {
-        (Some(github), Some(path)) => format!("{github} · {path}"),
+        (Some(github), Some(path)) => format!("{github}, {path}"),
         (Some(text), None) => text.clone(),
         (None, Some(text)) => text,
         (None, None) => String::new(),
@@ -290,170 +266,141 @@ fn project_editor(view: &WorkspaceView, project: &Project, w: &WorkbenchState, e
     let store = &view.store;
     let p = &view.projects;
     let rows = project.repositories.iter().map(|r| {
-        let store = store.clone();
-        let (project_id, id) = (project.id.clone(), r.id.clone());
-        let (choose_store, choose_project, choose_id) = (store.clone(), project.id.clone(), r.id.clone());
-        div()
+        let (remove_store, project_id, id) = (store.clone(), project.id.clone(), r.id.clone());
+        kit::card()
+            .mb(px(8.))
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(12.))
-            .bg(t::file_row())
-            .border_1()
-            .border_color(t::line())
-            .rounded(px(10.))
-            .px(px(15.))
-            .py(px(12.))
-            .mb(px(9.))
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
-                    .child(div().text_size(px(12.)).font_weight(FontWeight(550.)).truncate().child(one_line(&r.name)))
-                    .child(div().mt(px(5.)).text_size(px(11.)).text_color(t::muted()).truncate().child(repository_about(r)))
-                    .children(github_ui::access_lines(r).into_iter().map(|line| div().mt(px(3.)).text_size(px(11.)).line_height(relative(1.45)).text_color(t::muted()).child(line))),
+                    .min_w(px(160.))
+                    .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&r.name)))
+                    .child(div().mt(px(2.)).cut().type_small().text_color(t::muted()).child(repository_about(r)))
+                    .children(github_ui::access_lines(r).into_iter().map(|line| div().mt(px(2.)).type_small().text_color(t::muted()).child(line))),
             )
-            .when(w.is_ready(r) == Some(false), |d| {
-                d.child(kit::secondary_button(
-                    SharedString::from(format!("choose-folder-{}", r.id)),
-                    "Choose folder",
-                    None,
-                    false,
-                    act(&choose_store, WorkbenchAction::ChooseRepositoryFolder { project: choose_project, repository: choose_id }),
-                )
-                .px(px(11.))
-                .py(px(6.))
-                .relative()
-                .child(probe(format!("chooseFolder{}", r.name))))
-            })
-            // A fixed place, so the states line up from row to row.
-            .child(div().flex_none().w(px(112.)).flex().justify_end().child(ready_badge(w.is_ready(r))))
-            .child(kit::danger_button(
-                SharedString::from(format!("remove-repo-{}", r.id)),
-                "Remove",
-                false,
-                false,
-                kit::confirm("Remove this repository from the project? Its folder and its tickets stay.", move |cx| {
-                    send(&store, WorkbenchAction::RemoveRepository { project: project_id.clone(), repository: id.clone() }, cx)
-                }),
-            ))
+            .child(
+                // Below the name when the window is narrow.
+                div()
+                    .flex_none()
+                    .ml_auto()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .when(w.is_ready(r) == Some(false), |d| {
+                        d.child(
+                            kit::button(SharedString::from(format!("choose-folder-{}", r.id)), "Choose folder")
+                                .raised()
+                                .probe(format!("chooseFolder{}", r.name))
+                                .on_click(act(store, WorkbenchAction::ChooseRepositoryFolder { project: project.id.clone(), repository: r.id.clone() })),
+                        )
+                    })
+                    .child(ready_badge(w.is_ready(r)))
+                    .child(
+                        kit::icon_button(SharedString::from(format!("remove-repo-{}", r.id)), icons::DELETE, "Remove")
+                            .danger()
+                            .on_click(kit::confirm("Remove this repository from the project? Its folder and its tickets stay.", move |cx| {
+                                send(&remove_store, WorkbenchAction::RemoveRepository { project: project_id.clone(), repository: id.clone() }, cx)
+                            })),
+                    ),
+            )
     });
     let remove = {
-        let store = store.clone();
-        let id = project.id.clone();
+        let (store, id) = (store.clone(), project.id.clone());
         kit::confirm("Remove this project? Its folders and its tickets stay.", move |cx| send(&store, WorkbenchAction::RemoveProject(id.clone()), cx))
     };
     let (e_name, e_address, e_board) = (entity.clone(), entity.clone(), entity.clone());
     let renamed = fields::input_value(&p.name, cx).trim() != project.name;
     let board_dirty = board_changed(p, project, cx);
+    let searches = match w.repo_folders.len() {
+        0 => "Choose a folder that holds your repositories.".to_string(),
+        1 => "Searches 1 folder.".to_string(),
+        n => format!("Searches {n} folders."),
+    };
+    let check = w.github.board.get(&project.id);
+    let line = |field: kit::TextField, button: Option<kit::Button>| div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(field)).children(button.map(|b| b.large()));
     div()
         .child(
-            kit::field(
+            div().mb(px(24.)).child(kit::labelled(
                 "Project name",
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(fields::input_el(&p.name).flex_1())
-                    .when(renamed, |d| d.child(kit::secondary_button("rename-project", "Rename", None, false, Box::new(move |_, _, cx| e_name.update(cx, save_name))))),
-            )
-            .mb(px(25.)),
+                line(kit::text_field(&p.name), renamed.then(|| kit::button("rename-project", "Rename").on_click(move |_, _, cx| e_name.update(cx, save_name)))),
+            )),
         )
         .child(kit::settings_heading("Repositories", Some("Ready means the folder is on this PC. Nothing is downloaded or changed here.")))
-        .when(project.repositories.is_empty(), |d| d.child(div().mb(px(18.)).text_size(px(12.)).text_color(rgb(0x8b7b6e)).child("No repositories yet. Find them on this PC, or add one by its GitHub address.")))
+        .when(project.repositories.is_empty(), |d| d.child(kit::help("No repositories yet. Find them on this PC, or add one by its GitHub address.").mb(px(16.))))
         .children(rows)
         .child(
             kit::settings_card()
-                .mt(px(18.))
-                .child(div().mb(px(9.)).text_size(px(12.)).font_weight(FontWeight::MEDIUM).child("Find on this PC"))
+                .mt(px(16.))
+                .child(kit::section_title("Find on this PC").mb(px(8.)))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(10.))
-                        .child(kit::secondary_button("find-repositories", if w.finding { "Searching…" } else { "Find repositories" }, None, w.finding, act(store, WorkbenchAction::FindRepositories)))
-                        .when(!w.repo_folders.is_empty(), |d| d.child(kit::secondary_button("add-repo-folder", "Add folder", None, w.finding, act(store, WorkbenchAction::ChooseFolder))))
-                        .child(div().flex_1().min_w_0().text_size(px(11.)).text_color(t::muted()).truncate().child(match w.repo_folders.len() {
-                            0 => "Choose a folder that holds your repositories.".to_string(),
-                            1 => "Searches 1 folder.".to_string(),
-                            n => format!("Searches {n} folders."),
-                        })),
+                        .gap(px(8.))
+                        .child(kit::button("find-repositories", if w.finding { "Searching" } else { "Find repositories" }).raised().icon(icons::SEARCH).working(w.finding).on_click(act(store, WorkbenchAction::FindRepositories)))
+                        .when(!w.repo_folders.is_empty(), |d| d.child(kit::button("add-repo-folder", "Add folder").raised().disabled(w.finding).on_click(act(store, WorkbenchAction::ChooseFolder))))
+                        .child(kit::help(searches).flex_1().min_w_0().cut()),
                 )
                 .when_some(w.found.clone().filter(|_| !w.finding), |d, found| d.child(found_list(view, project, &found, entity)))
-                .child(
-                    kit::field(
-                        "GitHub address",
-                        div().flex().items_center().gap(px(10.)).child(fields::input_el(&p.address).flex_1()).child(kit::secondary_button("add-address", "Add", None, false, Box::new(move |_, _, cx| e_address.update(cx, add_address)))),
-                    )
-                    .mt(px(17.)),
-                ),
+                .child(div().mt(px(16.)).child(kit::labelled(
+                    "GitHub address",
+                    line(kit::text_field(&p.address), Some(kit::button("add-address", "Add").raised().on_click(move |_, _, cx| e_address.update(cx, add_address)))),
+                ))),
         )
         .children(github_ui::repositories_card(view, state, project, entity, cx))
         .child(
-            kit::field(
-                "Board repository, optional",
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(fields::input_el(&p.board).flex_1())
-                    .when(board_dirty, |d| d.child(kit::secondary_button("save-board-repository", "Save", None, false, Box::new(move |_, _, cx| e_board.update(cx, save_board))))),
-            )
-            .child(kit::small_hint("Tickets will be shared there later. Use a private repository."))
-            .children(w.github.board.get(&project.id).map(|check| div().id("board-check").mt(px(6.)).text_size(px(11.)).line_height(relative(1.5)).text_color(if *check == crate::github::BoardCheck::Public { t::warning_text() } else { t::muted() }).child(crate::github::board_text(check))))
-            .mb(px(20.)),
+            div()
+                .mb(px(24.))
+                .child(
+                    kit::labelled(
+                        "Board repository, optional",
+                        line(kit::text_field(&p.board), board_dirty.then(|| kit::button("save-board-repository", "Save").on_click(move |_, _, cx| e_board.update(cx, save_board)))),
+                    )
+                    .help("Tickets will be shared there later. Use a private repository."),
+                )
+                .children(check.map(|check| {
+                    let public = *check == crate::github::BoardCheck::Public;
+                    kit::help(crate::github::board_text(check)).id("board-check").mt(px(4.)).when(public, |d| d.text_color(t::yellow()))
+                })),
         )
-        .child(div().border_t_1().border_color(t::line()).py(px(14.)).child(kit::danger_button("remove-project", "Remove project", false, state.stealth, remove)))
+        .child(div().pt(px(16.)).border_t_1().border_color(t::divider()).flex().child(kit::button("remove-project", "Remove project").danger().icon(icons::DELETE).disabled(state.stealth).on_click(remove)))
 }
 
 /// The search results, to tick and add.
 fn found_list(view: &WorkspaceView, project: &Project, found: &[FoundRepository], entity: &Entity<WorkspaceView>) -> Div {
     if found.is_empty() {
-        return div().mt(px(14.)).text_size(px(11.)).text_color(t::muted()).child("No repositories found in those folders.");
+        return kit::help("No repositories found in those folders.").mt(px(12.));
     }
     let picked = &view.projects.picked;
     let rows = found.iter().map(|f| {
         let added = project.repositories.iter().any(|r| r.path.as_ref() == Some(&f.path));
         let on = added || picked.contains(&f.path);
-        let e = entity.clone();
-        let path = f.path.clone();
+        let (e, path) = (entity.clone(), f.path.clone());
         let mut about = f.path.display().to_string();
         if let Some(github) = &f.github {
-            about = format!("{github} · {about}");
+            about = format!("{github}, {about}");
         }
-        div()
-            .id(SharedString::from(format!("found-{}", f.path.display())))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(10.))
-            .py(px(7.))
-            .when(added, |d| d.opacity(0.55))
-            .when(!added, |d| {
-                d.cursor_pointer().on_click(move |_, _, cx| {
-                    e.update(cx, |v, cx| {
-                        if !v.projects.picked.remove(&path) {
-                            v.projects.picked.insert(path.clone());
-                        }
-                        cx.notify();
-                    })
-                })
+        if added {
+            about = format!("In this project. {about}");
+        }
+        div().flex_none().child(kit::checkbox(SharedString::from(format!("found-{}", f.path.display())), on, one_line(&f.name)).help(about).disabled(added).on_change(move |_, _, cx| {
+            e.update(cx, |v, cx| {
+                if !v.projects.picked.remove(&path) {
+                    v.projects.picked.insert(path.clone());
+                }
+                cx.notify();
             })
-            .child(kit::checkbox_square(on, 13.).flex_none())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().text_size(px(12.)).text_color(t::inline_check()).truncate().child(one_line(&f.name)))
-                    .child(div().mt(px(2.)).text_size(px(11.)).text_color(t::muted()).truncate().child(about)),
-            )
-            .when(added, |d| d.child(div().flex_none().text_size(px(10.)).text_color(t::muted()).child("In this project")))
+        }))
     });
     let chosen: Vec<FoundRepository> = found.iter().filter(|f| picked.contains(&f.path)).cloned().collect();
     let label = if chosen.is_empty() { "Add selected".to_string() } else { format!("Add selected ({})", chosen.len()) };
     div()
-        .mt(px(14.))
-        .child(div().id("found-repositories").flex().flex_col().max_h(px(220.)).overflow_y_scroll().track_scroll(&view.projects.found_scroll).children(rows))
-        .child(div().mt(px(10.)).flex().child(kit::primary_button("add-found", label, None, chosen.is_empty(), act(&view.store, WorkbenchAction::AddFound { project: project.id.clone(), found: chosen }))))
+        .mt(px(16.))
+        .child(div().id("found-repositories").flex().flex_col().gap(px(12.)).max_h(px(220.)).overflow_y_scroll().track_scroll(&view.projects.found_scroll).children(rows))
+        .child(div().mt(px(12.)).flex().child(kit::button("add-found", label).primary().disabled(chosen.is_empty()).on_click(act(&view.store, WorkbenchAction::AddFound { project: project.id.clone(), found: chosen }))))
 }
 
 // ---------- settings page ----------
@@ -490,52 +437,46 @@ impl WorkbenchForm {
 pub fn settings_section(form: &WorkbenchForm, cx: &Context<WorkspaceView>) -> Div {
     let entity = cx.entity();
     let reset = form.hotkey.clone();
+    let changed = form.hotkey.read(cx).value().as_ref() != FOCUS_HOTKEY_DEFAULT;
     let rows = form.folders.iter().enumerate().map(|(index, folder)| {
         let e = entity.clone();
         div()
+            .h(px(40.))
+            .pl(px(12.))
+            .pr(px(4.))
             .flex()
             .items_center()
             .gap(px(12.))
-            .bg(t::file_row())
+            .rounded(t::RADIUS_8)
+            .bg(t::input())
             .border_1()
-            .border_color(t::line())
-            .rounded(px(10.))
-            .px(px(15.))
-            .py(px(8.))
-            .mb(px(9.))
-            .child(div().flex_1().min_w_0().text_size(px(12.)).font_weight(FontWeight::NORMAL).truncate().child(folder.display().to_string()))
-            .child(
-                kit::text_button(
-                    SharedString::from(format!("remove-folder-{index}")),
-                    "Remove",
-                    None,
-                    false,
-                    Box::new(move |_, _, cx| {
-                        e.update(cx, |v, cx| {
-                            if index < v.settings.workbench.folders.len() {
-                                v.settings.workbench.folders.remove(index);
-                            }
-                            cx.notify();
-                        })
-                    }),
-                )
-                .text_size(px(11.)),
-            )
+            .border_color(t::border())
+            .child(kit::icon(icons::PROJECTS, 16.).flex_none().text_color(t::muted()))
+            .child(div().flex_1().min_w_0().cut().type_label().text_color(t::text()).child(folder.display().to_string()))
+            .child(kit::icon_button(SharedString::from(format!("remove-folder-{index}")), icons::CLOSE, "Remove").on_click(move |_, _, cx| {
+                e.update(cx, |v, cx| {
+                    if index < v.settings.workbench.folders.len() {
+                        v.settings.workbench.folders.remove(index);
+                    }
+                    cx.notify();
+                })
+            }))
     });
     kit::settings_card()
         .child(kit::settings_heading(
             "Board and Meeting focus",
-            Some("Meeting focus hides Board and Projects and holds their messages. It is on while you listen, and the shortcut switches it on in every app. To disable the shortcut, clear its field."),
+            Some("Meeting focus hides your workspaces and holds their messages. It is on while you listen, and the shortcut switches it on in every app. To disable the shortcut, clear its field."),
         ))
+        .child(div().mb(px(16.)).child(kit::text_field(&form.hotkey).label("Meeting focus shortcut").when(changed, |field| {
+            field.trailing(
+                kit::icon_button("reset-FOCUS_HOTKEY", icons::RESET, "Reset").size(24., 16.).on_click(move |_, window, cx| reset.update(cx, |i, cx| i.set_value(FOCUS_HOTKEY_DEFAULT, window, cx))),
+            )
+        })))
         .child(
-            kit::field("Meeting focus shortcut", fields::input_el(&form.hotkey)).mb(px(17.)).child(
-                kit::text_button("reset-FOCUS_HOTKEY", "Reset", None, false, Box::new(move |_, window, cx| reset.update(cx, |i, cx| i.set_value(FOCUS_HOTKEY_DEFAULT, window, cx)))).self_start(),
-            ),
-        )
-        .child(
-            kit::field("Repository folders", div().flex().flex_col().children(rows))
-                .child(kit::small_hint("Find repositories on the Projects page searches these folders."))
-                .child(kit::secondary_button("settings-add-folder", "Add folder", None, false, Box::new(move |_, window, cx| choose_folders(&entity, window, cx))).self_start()),
+            kit::labelled("Repository folders", div().flex().flex_col().gap(px(8.)).children(rows).child(
+                div().flex().child(kit::button("settings-add-folder", "Add folder").raised().icon(icons::ADD).on_click(move |_, window, cx| choose_folders(&entity, window, cx))),
+            ))
+            .help("Find repositories on the Projects page searches these folders."),
         )
 }
 

@@ -8,7 +8,8 @@ use gpui_kit::*;
 use crate::controller::{Action, AskTarget, Store, StoreEvent};
 use crate::model::Status;
 use crate::theme as t;
-use crate::ui::{kit, markdown};
+use crate::ui::probe::overlay_probe;
+use crate::ui::{overlay_kit, overlay_markdown};
 
 /// The Improve solution bar: one 17 px line with 1 px above and below.
 const IMPROVE_HEIGHT: f32 = 19.;
@@ -249,6 +250,8 @@ impl Render for OverlayView {
             .border_b_1()
             .border_color(rgba(0xffffff08))
             .opacity(text_opacity)
+            .relative()
+            .child(overlay_probe("header"))
             // `.drag-handle { -webkit-app-region: drag }`: drag the overlay by its handle.
             .child(
                 div()
@@ -263,6 +266,8 @@ impl Render for OverlayView {
                             cx.listener(|this, event: &MouseDownEvent, _, _| this.drag = Some(event.position)),
                         )
                     })
+                    .relative()
+                    .child(overlay_probe("handle"))
                     .child("⠿"),
             )
             .child(
@@ -303,7 +308,7 @@ impl Render for OverlayView {
                                     .px(px(3.))
                                     .py(px(1.))
                                     .rounded(px(4.))
-                                    .child(kit::shortcut_chip(&value)),
+                                    .child(overlay_kit::shortcut_chip(&value)),
                             )
                     })
                 })),
@@ -320,7 +325,7 @@ impl Render for OverlayView {
                 .px(px(18.))
                 .py(px(15.))
                 .opacity(text_opacity)
-                .child(markdown::render(&reply, opacity))
+                .child(overlay_markdown::render(&reply, opacity))
         });
 
         let improve = has_improve.then(|| {
@@ -358,6 +363,8 @@ impl Render for OverlayView {
                         .min_w_0()
                         .text_size(px(16.))
                         .text_color(t::o_ink())
+                        .relative()
+                        .child(overlay_probe("composer"))
                         .child(Input::new(&self.composer).appearance(false).px(px(0.)).py(px(0.)).ml(px(-1.)).mt(px(-2.)).text_size(px(16.)).line_height(px(24.)).h(px(32.))),
                 )
                 .when(state.chat_active, |d| {
@@ -431,6 +438,8 @@ impl Render for OverlayView {
                         .id("overlay-settings")
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| this.act(Action::OpenPage(crate::model::Page::Settings), cx)))
+                        .relative()
+                        .child(overlay_probe("settings"))
                         .child(img(crate::assets::app_icon()).size(px(28.))),
                 )
                 .child(
@@ -452,7 +461,9 @@ impl Render for OverlayView {
                                     let on = !this.store.read(cx).state.use_screen_context;
                                     this.act(Action::SetScreenContext(on), cx)
                                 }))
-                                .child(kit::checkbox_square(state.use_screen_context, 12.))
+                                .relative()
+                                .child(overlay_probe("screen"))
+                                .child(overlay_kit::checkbox_square(state.use_screen_context, 12.))
                                 .child(div().text_color(rgb(0xdbd7d3)).child("▧ Screen")),
                         )
                         .child(
@@ -476,6 +487,8 @@ impl Render for OverlayView {
                                     this.mode_menu_open = !this.mode_menu_open;
                                     cx.notify()
                                 }))
+                                .relative()
+                                .child(overlay_probe("mode"))
                                 .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(mode_title))
                                 .child(gpui_kit::component::Icon::new(gpui_kit::component::IconName::ChevronDown).size(px(12.)).text_color(rgb(0xdbd7d3))),
                         )

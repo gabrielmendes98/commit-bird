@@ -665,6 +665,7 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         if let Some((_, view, _)) = windows.workspace.as_ref() {
             all.insert("boardLayout".into(), view.read(cx).board.layout(cx, &s.workbench));
             all.insert("probes".into(), serde_json::json!(crate::ui::probe::all()));
+            all.insert("overlayProbes".into(), serde_json::json!(crate::ui::probe::all_overlay()));
         }
     }
     let _ = std::fs::write(dir.join("state.json"), serde_json::to_string_pretty(&json).unwrap_or_default());

@@ -1,10 +1,10 @@
 //! Port of `src/overlay/markdown.js`: the same block and inline grammar, rendered as
-//! GPUI elements with the overlay's Markdown styles. `to_html` reproduces the
-//! original HTML output so its tests can be replayed.
+//! GPUI elements with the styles of the main window (the overlay has its own copy in
+//! `overlay_markdown.rs`). `to_html` reproduces the original HTML output for its tests.
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::theme as t;
+use crate::theme::{self as t, TypeStyles as _};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Span {
@@ -368,6 +368,7 @@ pub fn parse(source: &str) -> Vec<Block> {
 
 // ---------- HTML (for replaying the original's tests) ----------
 
+#[cfg(test)]
 fn escape(s: &str) -> String {
     s.chars()
         .map(|c| match c {
@@ -381,6 +382,7 @@ fn escape(s: &str) -> String {
         .collect()
 }
 
+#[cfg(test)]
 fn spans_html(spans: &[Span]) -> String {
     spans
         .iter()
@@ -403,6 +405,7 @@ fn spans_html(spans: &[Span]) -> String {
         .collect()
 }
 
+#[cfg(test)]
 pub fn to_html(source: &str) -> String {
     parse(source)
         .iter()
@@ -437,7 +440,10 @@ pub fn to_html(source: &str) -> String {
 
 // ---------- GPUI rendering ----------
 
-const BASE: f32 = 14.0;
+// For the main window. The overlay has its own copy in `overlay_markdown.rs`.
+
+/// The line height of a message: 22 px at 16 px.
+const LINE: f32 = 1.375;
 
 fn word_tokens(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -462,7 +468,7 @@ fn word_tokens(text: &str) -> Vec<String> {
 }
 
 /// One line of inline content: a wrapping row of word fragments and code chips.
-fn line_el(spans: &[Span], size: f32, color: Hsla, opacity: f32) -> Div {
+fn line_el(spans: &[Span], size: f32, color: Hsla) -> Div {
     let mut row = div().flex().flex_row().flex_wrap().items_baseline();
     for span in spans {
         match span {
@@ -470,13 +476,13 @@ fn line_el(spans: &[Span], size: f32, color: Hsla, opacity: f32) -> Div {
                 row = row.child(
                     div()
                         .font_family(t::MONO)
-                        .text_size(px(size * 0.84))
-                        .px(px(size * 0.84 * 0.38 - 1.))
-                        .my(px(1.))
-                        .rounded(px(5.))
-                        .bg(t::with_alpha(rgba(0xffffff12), opacity))
+                        .text_size(px(size * 0.875))
+                        .line_height(px(size * 1.125))
+                        .px(px(4.))
+                        .rounded(t::RADIUS_4)
+                        .bg(t::code())
                         .border_1()
-                        .border_color(t::with_alpha(rgba(0xffffff0a), opacity))
+                        .border_color(t::code_border())
                         .mr(px(2.))
                         .child(code.clone()),
                 )
@@ -487,13 +493,13 @@ fn line_el(spans: &[Span], size: f32, color: Hsla, opacity: f32) -> Div {
                     let long = token.chars().count() > 48;
                     let mut el = div().max_w_full().when(!long, |d| d.whitespace_nowrap()).child(token);
                     if *bold {
-                        el = el.font_weight(FontWeight(680.)).text_color(white());
+                        el = el.font_weight(t::WEIGHT_NAME).text_color(t::strong());
                     }
                     if *em {
-                        el = el.italic().text_color(rgb(0xe7ebf8));
+                        el = el.italic();
                     }
                     if *link {
-                        el = el.text_color(t::o_accent()).underline();
+                        el = el.text_color(t::link()).underline();
                     }
                     row = row.child(el);
                 }
@@ -503,45 +509,35 @@ fn line_el(spans: &[Span], size: f32, color: Hsla, opacity: f32) -> Div {
     row.text_color(color)
 }
 
-/// CSS block margins (top, bottom) in px, from `.markdown` rules in overlay.css.
+/// The space above and below a block, in pixels.
 fn margins(block: &Block, base: f32) -> (f32, f32) {
     match block {
-        Block::Paragraph(_) => (0., base * 0.75),
+        Block::Paragraph(_) => (0., base * 0.5),
         Block::Heading { level, .. } => {
             let scale = heading_scale(*level);
-            (base * scale * 0.85, base * scale * 0.4)
+            (base * scale * 0.75, base * 0.5)
         }
-        Block::Code { .. } => (base * 0.35, base * 0.9),
-        Block::Quote(_) => (base * 0.35, base * 0.9),
-        // ul/ol margins collapse with the first/last li margin (.28em).
-        Block::List { .. } => (base * 0.28, base * 0.85),
-        Block::Table { .. } => (base * 0.35, base * 0.95),
-        Block::Rule => (base * 0.9, base * 0.9),
+        Block::Code { .. } => (base * 0.5, base * 0.5),
+        Block::Quote(_) => (base * 0.5, base * 0.5),
+        Block::List { .. } => (base * 0.25, base * 0.5),
+        Block::Table { .. } => (base * 0.5, base * 0.5),
+        Block::Rule => (base * 0.75, base * 0.75),
     }
 }
 
 fn heading_scale(level: usize) -> f32 {
     match level {
-        1 => 1.45,
-        2 => 1.22,
-        3 => 1.08,
+        1 => 1.5,
+        2 => 1.25,
+        3 => 1.,
         _ => 1.0,
     }
 }
 
-/// A reply in the overlay.
-pub fn render(source: &str, opacity: f32) -> Div {
-    render_blocks(source, BASE, t::o_ink().into(), opacity)
-}
-
-/// A reply in the workspace, at its own size and colour.
+/// A text with Markdown, at a size and in a colour: `markdown::render_at(&answer, 16., t::text().into())`.
 pub fn render_at(source: &str, base: f32, ink: Hsla) -> Div {
-    render_blocks(source, base, ink, 1.)
-}
-
-fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {
     let blocks = parse(source);
-    let mut col = div().flex().flex_col().text_size(px(base)).line_height(relative(1.65)).text_color(ink).font_weight(FontWeight(450.));
+    let mut col = div().flex().flex_col().text_size(px(base)).line_height(relative(LINE)).text_color(ink).font_weight(t::WEIGHT_TEXT);
     let mut prev_bottom: Option<f32> = None;
     for (index, block) in blocks.into_iter().enumerate() {
         let (top, bottom) = margins(&block, base);
@@ -552,7 +548,7 @@ fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {
             Block::Paragraph(lines) => {
                 let mut p = div().flex().flex_col();
                 for l in &lines {
-                    p = p.child(line_el(l, base, ink, opacity));
+                    p = p.child(line_el(l, base, ink));
                 }
                 p
             }
@@ -560,19 +556,19 @@ fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {
                 let scale = heading_scale(level);
                 div()
                     .text_size(px(base * scale))
-                    .font_weight(FontWeight(650.))
+                    .font_weight(t::WEIGHT_NAME)
                     .line_height(relative(1.25))
-                    .child(line_el(&spans, base * scale, white().into(), opacity))
+                    .child(line_el(&spans, base * scale, t::strong().into()))
             }
             Block::Code { lang, code } => div()
-                .rounded(px(8.))
-                .bg(t::with_alpha(rgba(0x00000061), opacity))
+                .rounded(t::RADIUS_8)
+                .bg(t::code())
                 .border_1()
-                .border_color(t::with_alpha(rgba(0xffffff14), opacity))
-                .px(px(14.))
-                .py(px(12.))
+                .border_color(t::code_border())
+                .px(px(12.))
+                .py(px(8.))
                 .when(!lang.is_empty(), |d| {
-                    d.child(div().mb(px(8.)).text_size(px(10.)).line_height(relative(1.33)).font_weight(FontWeight(650.)).text_color(t::o_muted()).child(lang.to_uppercase()))
+                    d.child(div().mb(px(4.)).type_small().text_color(t::muted()).child(lang))
                 })
                 .child(
                     // `pre { overflow-x: auto }`
@@ -580,21 +576,21 @@ fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {
                         .id(("code", index))
                         .overflow_x_scroll()
                         .font_family(t::MONO)
-                        .text_size(px(base * 0.84))
-                        .line_height(px(17.64))
+                        .text_size(px(base * 0.875))
+                        .line_height(px(base * 1.125))
                         .flex()
                         .flex_col()
                         .children(code.lines().map(|l| div().whitespace_nowrap().child(if l.is_empty() { " ".to_string() } else { l.to_string() }))),
                 ),
-            Block::Rule => div().h(px(1.)).bg(linear_gradient(90., linear_color_stop(transparent_black(), 0.), linear_color_stop(rgba(0xffffff33), 0.5))),
+            Block::Rule => div().h(px(1.)).bg(t::divider()),
             Block::Quote(parts) => div()
                 .pl(px(12.))
                 .py(px(2.))
-                .border_l(px(3.))
-                .border_color(t::o_accent())
+                .border_l(px(4.))
+                .border_color(t::border())
                 .flex()
                 .flex_col()
-                .children(parts.iter().enumerate().map(|(n, p)| line_el(p, base, rgb(0xd7deef).into(), opacity).when(n > 0, |d| d.mt(px(base * 0.3))))),
+                .children(parts.iter().enumerate().map(|(n, p)| line_el(p, base, t::help().into()).when(n > 0, |d| d.mt(px(base * 0.3))))),
             Block::List { ordered, items } => {
                 let mut list = div().flex().flex_col();
                 for (n, item) in items.iter().enumerate() {
@@ -602,16 +598,16 @@ fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {
                         (_, Some(true)) => div().child("☑").into_any_element(),
                         (_, Some(false)) => div().child("☐").into_any_element(),
                         (true, None) => div().child(format!("{}.", n + 1)).into_any_element(),
-                        (false, None) => div().h(px(base * 1.65)).flex().items_center().child(div().size(px(5.)).rounded_full().bg(t::o_accent())).into_any_element(),
+                        (false, None) => div().h(px(base * LINE)).flex().items_center().child(div().size(px(5.)).rounded_full().bg(t::help())).into_any_element(),
                     };
-                    let color: Hsla = if item.task == Some(true) { t::o_muted().into() } else { ink };
+                    let color: Hsla = if item.task == Some(true) { t::muted().into() } else { ink };
                     list = list.child(
                         div()
                             .flex()
                             .flex_row()
                             .when(n > 0, |d| d.mt(px(base * 0.28)))
-                            .child(div().w(px(base * 1.25 + 2.)).pl(px(base * 0.1)).flex_none().text_color(t::o_accent()).child(marker))
-                            .child(div().flex_1().min_w_0().child(line_el(&item.spans, base, color, opacity))),
+                            .child(div().w(px(base * 1.25 + 2.)).pl(px(base * 0.1)).flex_none().text_color(t::help()).child(marker))
+                            .child(div().flex_1().min_w_0().child(line_el(&item.spans, base, color))),
                     );
                 }
                 list
@@ -623,14 +619,14 @@ fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {
                         .px(px(9.))
                         .py(px(7.))
                         .border_1()
-                        .border_color(rgba(0xffffff1a))
-                        .when(header, |d| d.bg(rgba(0x8eabff24)).font_weight(FontWeight(650.)))
-                        .child(line_el(spans, base * 0.92, if header { white().into() } else { ink }, opacity))
+                        .border_color(t::divider())
+                        .when(header, |d| d.bg(t::hover()).font_weight(t::WEIGHT_NAME))
+                        .child(line_el(spans, base * 0.92, if header { t::strong().into() } else { ink }))
                 };
                 let mut table = div().flex().flex_col().text_size(px(base * 0.92));
                 table = table.child(div().flex().children(head.iter().map(|c| cell(c, true))));
-                for (r, row) in rows.iter().enumerate() {
-                    table = table.child(div().flex().when(r % 2 == 1, |d| d.bg(rgba(0xffffff08))).children(row.iter().map(|c| cell(c, false))));
+                for row in rows.iter() {
+                    table = table.child(div().flex().children(row.iter().map(|c| cell(c, false))));
                 }
                 table
             }

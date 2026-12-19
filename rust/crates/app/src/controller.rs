@@ -307,7 +307,7 @@ impl Store {
 
     fn listening_hint(&self) -> String {
         let key = self.services.as_ref().map(|s| s.shortcut("HOTKEY")).unwrap_or_default();
-        if key.is_empty() { "End the session from Meeting Copilot.".into() } else { format!("Press {} to end the session.", crate::ui::kit::shortcut_chip(&key)) }
+        if key.is_empty() { "End the session from Meeting Copilot.".into() } else { format!("Press {} to end the session.", crate::ui::overlay_kit::shortcut_chip(&key)) }
     }
 
     // ---------- actions ----------
@@ -480,7 +480,7 @@ impl Store {
                     Ok(m) => {
                         self.notify_user("Meeting saved.", false, cx);
                         cx.emit(StoreEvent::MeetingOpened { id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
-                        cx.emit(StoreEvent::HistoryChanged);
+                        self.history_changed(cx);
                     }
                     Err(e) => self.notify_user(e, true, cx),
                 }
@@ -495,7 +495,7 @@ impl Store {
                     Ok(()) => {
                         cx.emit(StoreEvent::MeetingClosed);
                         self.notify_user("Meeting deleted.", false, cx);
-                        cx.emit(StoreEvent::HistoryChanged);
+                        self.history_changed(cx);
                     }
                     Err(e) => self.notify_user(e, true, cx),
                 }
@@ -811,7 +811,7 @@ impl Store {
             Ok(m) => m,
             Err(e) => return self.notify_user(e, true, cx),
         };
-        cx.emit(StoreEvent::HistoryChanged);
+        self.history_changed(cx);
         let Ok(provider) = self.svc().provider() else { return };
         let language = self.svc().output_language();
         let job = self.svc().runtime.spawn(async move { copilot_ai::notes::meeting_notes(provider.as_ref(), &meeting.transcript, &language).await.map(|n| (meeting, n)) });
@@ -821,7 +821,7 @@ impl Store {
                     if !notes.is_empty() {
                         let _ = store.svc().history.edit(&meeting.id, &meeting.title, &notes);
                     }
-                    cx.emit(StoreEvent::HistoryChanged);
+                    store.history_changed(cx);
                 });
             }
         })
@@ -1235,7 +1235,7 @@ impl Store {
             if self.state.overlay.status == Status::Hidden {
                 let (stealth_key, hotkey) = {
                     let s = self.svc();
-                    (crate::ui::kit::shortcut_chip(&s.shortcut("STEALTH_HOTKEY")), crate::ui::kit::shortcut_chip(&s.shortcut("HOTKEY")))
+                    (crate::ui::overlay_kit::shortcut_chip(&s.shortcut("STEALTH_HOTKEY")), crate::ui::overlay_kit::shortcut_chip(&s.shortcut("HOTKEY")))
                 };
                 self.send_state(
                     Status::Idle,
@@ -1417,15 +1417,26 @@ impl Store {
 
     fn search_meetings(&mut self, query: String, cx: &mut Context<Self>) {
         match self.svc().history.list(&query) {
-            Ok(items) => {
-                self.state.meetings = items
-                    .into_iter()
-                    .map(|m| MeetingItem { id: m.id, title: m.title, started_at: m.started_at, ended_at: m.ended_at, has_notes: m.has_notes })
-                    .collect()
-            }
+            Ok(items) => self.state.meetings = items.into_iter().map(meeting_item).collect(),
             Err(e) => self.notify_user(e, true, cx),
         }
+        self.read_recent_meetings();
         cx.notify();
+    }
+
+    fn history_changed(&mut self, cx: &mut Context<Self>) {
+        self.read_recent_meetings();
+        cx.emit(StoreEvent::HistoryChanged);
+        cx.notify();
+    }
+
+    /// The last saved meetings for the sidebar, whatever is searched. A list that cannot be read
+    /// keeps what was there: opening Saved meetings says what is wrong.
+    pub fn read_recent_meetings(&mut self) {
+        let Some(services) = self.services.as_ref() else { return };
+        if let Ok(items) = services.history.list("") {
+            self.state.recent_meetings = items.into_iter().take(RECENT_MEETINGS).map(meeting_item).collect();
+        }
     }
 
     fn generate_notes(&mut self, id: String, cx: &mut Context<Self>) {
@@ -1451,7 +1462,7 @@ impl Store {
                     Ok((meeting, notes)) if !notes.is_empty() => match s.svc().history.edit(&meeting.id, &meeting.title, &notes) {
                         Ok(m) => {
                             cx.emit(StoreEvent::MeetingOpened { id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
-                            cx.emit(StoreEvent::HistoryChanged);
+                            s.history_changed(cx);
                         }
                         Err(e) => s.notify_user(e, true, cx),
                     },
@@ -1583,6 +1594,13 @@ impl Store {
         })
         .detach();
     }
+}
+
+/// How many saved meetings the sidebar shows.
+const RECENT_MEETINGS: usize = 8;
+
+fn meeting_item(m: copilot_core::history::MeetingListItem) -> MeetingItem {
+    MeetingItem { id: m.id, title: m.title, started_at: m.started_at, ended_at: m.ended_at, has_notes: m.has_notes }
 }
 
 /// The display under the cursor, scaled to 2048 px on the long side (`captureContextDisplay`).
