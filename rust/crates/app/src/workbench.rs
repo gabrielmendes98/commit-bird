@@ -10,6 +10,7 @@ use copilot_ai::service::AgentProvider;
 use copilot_ai::tickets::{RepositoryHint, TicketInput};
 use copilot_core::history::Meeting;
 use copilot_core::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
+use copilot_core::workbench::meetings::{MeetingExtras, MeetingExtrasStore, Speaker};
 use copilot_core::workbench::reviews::ReviewStore;
 use copilot_core::workbench::sessions::SessionStore;
 use copilot_core::workbench::{
@@ -173,11 +174,11 @@ pub struct Message {
 }
 
 impl Message {
-    fn info(text: impl Into<String>) -> Self {
+    pub(crate) fn info(text: impl Into<String>) -> Self {
         Self { text: text.into(), error: false, link: None }
     }
 
-    fn error(text: impl Into<String>) -> Self {
+    pub(crate) fn error(text: impl Into<String>) -> Self {
         Self { text: text.into(), error: true, link: None }
     }
 }
@@ -201,6 +202,8 @@ pub struct WorkbenchState {
     pub active_workspace: String,
     /// Meeting id to workspace id, for the meetings that are not Personal.
     pub meeting_workspaces: Arc<BTreeMap<String, String>>,
+    /// The source and the speakers of the meetings that this PC did not hear itself.
+    pub meeting_extras: Arc<BTreeMap<String, MeetingExtras>>,
     pub github: GithubState,
     pub shared: SharedState,
     pub people: PeopleState,
@@ -337,7 +340,7 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn quoted(title: &str) -> String {
+pub(crate) fn quoted(title: &str) -> String {
     let title = one_line(title);
     let short: String = title.chars().take(60).collect();
     if short == title { format!("“{title}”") } else { format!("“{}…”", short.trim_end()) }
@@ -472,6 +475,8 @@ pub struct WorkbenchServices {
     projects: ProjectStore,
     workspaces: WorkspaceStore,
     meeting_workspaces: MeetingWorkspaces,
+    /// Where the words of a meeting came from, and the names in it.
+    extras: MeetingExtrasStore,
     settings: WorkbenchSettings,
     /// Meetings that wait for their tickets (`auto.rs`).
     auto: std::collections::VecDeque<auto::AutoTickets>,
@@ -526,6 +531,12 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(e),
         }
+        let mut extras = MeetingExtrasStore::new(dir.clone());
+        match extras.load() {
+            Ok(report) if !report.skipped.is_empty() => problems.push("Some names of meeting speakers could not be read and stayed where they were.".into()),
+            Ok(_) => {}
+            Err(e) => problems.push(e),
+        }
         let mut tickets = TicketStore::new(dir.clone());
         let mut tickets_error = None;
         match tickets.load() {
@@ -551,7 +562,7 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(format!("The reviews could not be read. {e}")),
         }
-        Self { runtime: Some(runtime), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, settings, auto: Default::default(), gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
+        Self { runtime: Some(runtime), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, extras, settings, auto: Default::default(), gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
     }
 
     fn runtime(&self) -> &tokio::runtime::Runtime {
@@ -572,6 +583,7 @@ impl WorkbenchServices {
         state.all_tickets = Arc::new(tickets);
         state.all_projects = Arc::new(projects);
         state.workspaces = Arc::new(self.workspaces.list());
+        state.meeting_extras = Arc::new(self.extras.entries().clone());
         state.meeting_workspaces = Arc::new(self.meeting_workspaces.entries().map(|(m, w)| (m.to_string(), w.to_string())).collect());
         if state.active_workspace != active {
             state.filter = Filter::All;
@@ -839,6 +851,7 @@ impl WorkbenchServices {
                 transcript: meeting.transcript.clone(),
                 notes: meeting.notes.clone(),
                 repositories,
+                speakers: state.speakers(&meeting.id).iter().map(|s| s.name.clone()).collect(),
                 language: copilot_core::settings::output_language(env).to_string(),
             },
             provider,
@@ -1084,7 +1097,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     }
 
     /// Shows a workbench message in the workspace, or holds it during Meeting focus.
-    fn workbench_message(&mut self, message: Message, cx: &mut Context<Self>) {
+    pub(crate) fn workbench_message(&mut self, message: Message, cx: &mut Context<Self>) {
         if let Some(message) = hold(&mut self.state, message) {
             self.show_message(message, cx);
         }

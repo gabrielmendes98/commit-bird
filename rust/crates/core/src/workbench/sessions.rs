@@ -883,6 +883,7 @@ mod tests {
             acceptance: vec!["It loads in a second.".into()],
             questions: vec!["Which list?".into()],
             excerpt: "Ana said the list is slow.".into(),
+            suggested_owner: None,
             status: TicketStatus::Todo,
             workspace: "personal".into(),
             project_id: None,

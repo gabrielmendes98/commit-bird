@@ -9,7 +9,7 @@ use copilot_core::workbench::{Project, RepoPurpose, Ticket, TicketEdit, TicketRe
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::card::{approval_tag, move_rows, owner_of};
+use super::card::{approval_tag, move_rows, owner_of, suggested_owner};
 use super::{BoardView, NO_PROJECT, act, held, column_name, conflict, is_draft, project_options, room_for_details, send};
 use crate::controller::Store;
 use crate::model::AppState;
@@ -571,7 +571,8 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
                 .child(kit::side_row("Status", status))
                 .child(kit::side_row("Project", project_field(&b.project, cx)))
                 .child(kit::side_fact("Approval", approval_tag(ticket.approved())))
-                .children(owner),
+                .children(owner)
+                .children(suggested_owner(ticket).map(|name| kit::side_fact("Suggested owner", div().cut().text_color(t::text()).child(name)))),
         )
         .child(group(
             "Repositories",

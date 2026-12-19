@@ -171,6 +171,20 @@ impl MeetingHistory {
         Ok(meeting)
     }
 
+    /// A meeting that was not heard here: with a title and times of its own. The file is the same.
+    pub fn add_past(&self, title: &str, started_at: i64, ended_at: i64, transcript: &str) -> Result<Meeting, String> {
+        let meeting = Meeting {
+            id: uuid::Uuid::new_v4().to_string(),
+            title: bounded_text(Some(title), 160, "Title", false)?,
+            started_at,
+            ended_at,
+            transcript: js_trim(transcript).to_string(),
+            notes: String::new(),
+        };
+        write_private_json(&self.file(&meeting.id)?, &meeting)?;
+        Ok(meeting)
+    }
+
     pub fn get(&self, id: &str) -> Result<Meeting, String> {
         let file = self.file(id)?;
         match fs::read(&file) {

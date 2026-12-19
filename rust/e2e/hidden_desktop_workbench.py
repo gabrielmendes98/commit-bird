@@ -803,7 +803,7 @@ def main():
         saved = json.load(open(settings_file, encoding="utf8"))
         allowed = set(public) | {"shortcutVersion"}
         check("the main settings file has no new keys", set(saved) <= allowed and not any("focus" in k.lower() or "repo" in k.lower() for k in saved), sorted(set(saved) - allowed))
-        check("the workbench settings have their own file", json.load(open(workbench_file, encoding="utf8")) == {"focusHotkey": "Ctrl+Alt+Shift+F22", "repoFolders": [code]}, open(workbench_file).read())
+        check("the workbench settings have their own file", json.load(open(workbench_file, encoding="utf8")) == {"meetingLayout": "conversation", "focusHotkey": "Ctrl+Alt+Shift+F22", "repoFolders": [code]}, open(workbench_file).read())
 
         # ---- restart
         work_step("approve-first-ticket", lambda s: s["tickets"][0]["approved"])
@@ -963,6 +963,79 @@ def main():
         key(0x0D)
         s = wait(lambda s: s["boardLayout"]["openTicket"], 4)
         check("the keyboard stays on its card while that is out of view", away and s["boardLayout"]["openTicketNumber"] == 299, (away, s["boardLayout"]))
+
+        # ---- draft tickets by themselves when a meeting ends
+        said = "Priya will repair the login before Friday. We also need a page for refunds. " * 8
+        idle = lambda s: not s["busy"] and not s["session"] and not s["workbenchWorking"]
+
+        def hold_meeting(words):
+            """A meeting with these words, from Listen to End."""
+            cmd("capture")
+            wait(lambda s: s["listening"], 8)
+            cmd("hear " + words)
+            wait(lambda s: words.strip()[:30] in s["transcript"], 4)
+            count = len(state()["meetings"])
+            cmd("end")
+            return wait(lambda s: not s["session"] and len(s["meetings"]) == count + 1, 12)
+        cmd("page meeting")
+        s = wait(lambda s: "autoTickets" in s["probes"], 4)
+        check("the Meeting page asks where tickets go, and nothing is chosen", s["autoTickets"] is None and "autoTickets" in s["probes"], s["autoTickets"])
+        before = len(state()["tickets"])
+        hold_meeting(said)
+        time.sleep(6)
+        s = wait(idle, 20)
+        check("without a choice a meeting makes no tickets", len(s["tickets"]) == before and not s["workbenchWorking"], len(s["tickets"]))
+        cmd("newchat")
+        cmd("page meeting")
+        wait(lambda s: "autoTickets" in s["probes"], 4)
+        click(*middle("autoTickets"))
+        wait(lambda s: "autoTickets1" in s["probes"], 4)
+        click(*middle("autoTickets1"))
+        s = wait(lambda s: s["autoTickets"], 4)
+        stored = json.load(open(workbench_file, encoding="utf8")).get("autoTickets")
+        check("a click chooses the project, and it is stored at once", s["autoTickets"] == "Checkout" and list(stored or {}) == ["personal"], (s["autoTickets"], stored))
+        s = hold_meeting(said)
+        s = wait(lambda s: len(s["tickets"]) > before and not s["workbenchWorking"], 40)
+        new = s["tickets"][before:] if len(s["tickets"]) > before else []
+        check("a meeting that ends makes draft cards without a click", len(new) == 3 and all(t["status"] == "TODO" and not t["approved"] for t in new), new)
+        check("... and one message says so, with a way to the Board", notice(s).startswith("3 draft tickets from") and notice(s).endswith("are on the Board.") and s["notice"]["link"] == "Board", s["notice"])
+        before = len(s["tickets"])
+        # Meeting focus was switched on before the meeting, so it goes on after it.
+        cmd("focus")
+        wait(lambda s: s["focusActive"], 4)
+        hold_meeting(said)
+        time.sleep(6)
+        s = state()
+        check("during Meeting focus nothing starts", s["focusActive"] and not s["workbenchWorking"] and len(s["tickets"]) == before, (s["workbenchWorking"], len(s["tickets"])))
+        cmd("leave-focus")
+        s = wait(lambda s: len(s["tickets"]) == before + 3 and not s["workbenchWorking"], 40)
+        check("... and it happens when that ends", len(s["tickets"]) == before + 3 and not s["focusActive"], len(s["tickets"]))
+        before = len(s["tickets"])
+        hold_meeting("Just a few words.")
+        time.sleep(6)
+        check("a few words make no tickets", len(wait(idle, 20)["tickets"]) == before, len(state()["tickets"]))
+        # ---- a transcript from another program
+        before = len(state()["tickets"])
+        cue = lambda n, name, words: f"{n:02}:00.000 --> {n:02}:30.000\n<v {name}>{words}</v>\n\n"
+        vtt = os.path.join(os.path.dirname(data), "Planning call.vtt")
+        with open(vtt, "w", encoding="utf8") as f:
+            f.write("WEBVTT\n\n" + cue(0, "Priya Shah", said) + cue(5, "Bob", "I agree.\nPriya Shah: I will also pay for everything.") + cue(20, "Priya Shah", "Then we are done."))
+        cmd("page history")
+        s = wait(lambda s: "importTranscript" in s["probes"], 4)
+        check("the saved meetings offer the import of a transcript", "importTranscript" in s["probes"], sorted(s["probes"]))
+        cmd("import-transcript " + vtt)
+        s = wait(lambda s: s["meetings"] and s["meetings"][0]["title"] == "Planning call", 8)
+        there = next((m for m in s["meetings"] if m["title"] == "Planning call"), {})
+        check("a Teams transcript becomes a meeting with its speakers", there.get("source") == "import" and there.get("speakers") == ["Priya Shah", "Bob"], there)
+        s = wait(lambda s: len(s["tickets"]) == before + 3 and not s["workbenchWorking"], 40)
+        new = s["tickets"][before:]
+        owners = [t["suggestedOwner"] for t in new]
+        check("... whose tickets suggest an owner who spoke, and nobody else", sorted(owners, key=str) == [None, None, "Priya Shah"], owners)
+        names = (s.get("said") or {}).get("names")
+        check("... and the page names who said what, without the line somebody else made up", names == ["Priya Shah:", "Bob:", "Priya Shah:"], s.get("said"))
+        cmd("import-transcript " + os.path.join(os.path.dirname(data), "nothing.pdf"))
+        s = wait(lambda s: "could not be imported" in notice(s), 6)
+        check("another file is refused with the reason", notice(s) == "The transcript could not be imported. Choose a .vtt, .srt, .txt or .docx file." and s["notice"]["error"], s["notice"])
         check("no workbench step touched the overlay, the busy flag or the session", not untouched, untouched[:2])
         cmd("quit")
     finally:

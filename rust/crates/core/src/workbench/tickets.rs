@@ -75,6 +75,9 @@ pub struct DraftTicket {
     pub questions: Vec<String>,
     pub excerpt: String,
     pub repository_ids: Vec<String>,
+    /// Who took the work in the meeting: a name of its speakers. Only a suggestion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 /// An approval is for one revision of a ticket.
@@ -144,6 +147,9 @@ pub struct Ticket {
     pub questions: Vec<String>,
     #[serde(default)]
     pub excerpt: String,
+    /// The name of the speaker who took the work in the meeting. It makes nobody the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_owner: Option<String>,
     pub status: TicketStatus,
     pub workspace: String,
     #[serde(default)]
@@ -305,6 +311,7 @@ fn normalize_draft(draft: &DraftTicket) -> Option<DraftTicket> {
             .into_iter()
             .map(|repository| repository.repository_id)
             .collect(),
+        owner: draft.owner.as_deref().and_then(super::meetings::speaker_name),
     })
 }
 
@@ -549,6 +556,7 @@ impl TicketStore {
                     acceptance: draft.acceptance,
                     questions: draft.questions,
                     excerpt: draft.excerpt,
+                    suggested_owner: draft.owner,
                     status: TicketStatus::Todo,
                     workspace: workspace.to_string(),
                     project_id: project.map(str::to_string),
@@ -835,6 +843,7 @@ impl TicketStore {
             acceptance: shared.synced.acceptance,
             questions: shared.synced.questions,
             excerpt: String::new(),
+            suggested_owner: None,
             status: shared.synced.status,
             workspace: shared.workspace,
             project_id: shared.project_id,
@@ -886,7 +895,7 @@ mod tests {
             acceptance: vec!["Works".into()],
             questions: vec!["When?".into()],
             excerpt: "We said so".into(),
-            repository_ids: repositories.iter().map(|id| id.to_string()).collect(),
+            repository_ids: repositories.iter().map(|id| id.to_string()).collect(), owner: None
         }
     }
 
@@ -1011,12 +1020,15 @@ mod tests {
             questions: vec!["q".repeat(501), "".into(), "short".into()],
             excerpt: "😀".repeat(EXCERPT_MAX),
             repository_ids: (0..30).map(|_| new_id()).collect(),
+            owner: Some(format!("Pri:ya\n{}", "x".repeat(200))),
         };
         let ticket = f
             .store
             .add_drafts(&meeting(), None, &[long])
             .unwrap()
             .remove(0);
+        let owner = ticket.suggested_owner.as_deref().unwrap();
+        assert!(owner.starts_with("Pri ya x") && owner.chars().count() == 80, "{owner}");
         assert_eq!(js_len(&ticket.title), TITLE_MAX);
         assert_eq!(js_len(&ticket.description), DESCRIPTION_MAX);
         assert_eq!(ticket.acceptance.len(), LINES_MAX);

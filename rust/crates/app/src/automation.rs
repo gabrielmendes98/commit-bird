@@ -64,6 +64,11 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             store.update(cx, |s, cx| s.heard(&arg.replace("\\n", "\n"), cx));
             return;
         }
+        // import-transcript <path>: what a person would choose in the file dialog
+        "import-transcript" => {
+            store.update(cx, |s, cx| s.import_transcript(arg.into(), cx));
+            return;
+        }
         "screenshot-file" => {
             if let Ok(png) = std::fs::read(&arg) {
                 store.update(cx, |s, cx| s.ask_about_png(png, cx));
@@ -607,6 +612,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
             "title": t.title,
             "status": t.status.label(),
             "approved": t.approved(),
+            "suggestedOwner": t.suggested_owner,
             "project": w.project_of(t).map(|p| p.name.clone()),
             "repositories": t.repositories.iter().map(|r| serde_json::json!({
                 "name": w.repository_name(&r.repository_id),
@@ -670,7 +676,7 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         "contextFiles": s.context_files.iter().map(|f| serde_json::json!({"name": f.name, "available": f.available, "error": f.error})).collect::<Vec<_>>(),
         "contextReading": s.context_reading.iter().map(|f| f.name.clone()).collect::<Vec<_>>(),
         "contextText": s.context_text,
-        "meetings": s.meetings.iter().map(|m| serde_json::json!({"title": m.title, "hasNotes": m.has_notes})).collect::<Vec<_>>(),
+        "meetings": s.meetings.iter().map(|m| serde_json::json!({"title": m.title, "hasNotes": m.has_notes, "source": s.workbench.meeting_extras.get(&m.id).map(|e| e.source).unwrap_or_default(), "speakers": s.workbench.speakers(&m.id).iter().map(|s| &s.name).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "notice": s.notice.as_ref().map(|n| serde_json::json!({"text": n.text, "error": n.error, "link": n.link.map(|p| format!("{p:?}"))})),
         "settings": s.settings,
         "hasAgentKey": s.has_agent_key,

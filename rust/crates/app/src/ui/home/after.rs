@@ -39,9 +39,9 @@ pub(super) fn line(view: &WorkspaceView, state: &AppState) -> Option<Div> {
     Some(div().mt(px(6.)).flex().flex_wrap().items_center().justify_center().gap(px(4.)).child(div().type_label().text_color(t::help()).child(TITLE)).child(button))
 }
 
-/// In the header while a conversation has the page.
+/// In the header when there are messages or a meeting on the page.
 pub(super) fn tool(view: &WorkspaceView, state: &AppState) -> Option<kit::IconButton> {
-    let (choices, at) = choices(state).filter(|_| state.session_open())?;
+    let (choices, at) = choices(state)?;
     let store = view.store.clone();
     let tip = format!("{TITLE}: {}", choices[at].1);
     Some(kit::icon_button("auto-tickets", icons::BOARD, tip).on(at > 0).probe("autoTickets").menu(move |_, _| rows(&store, &choices, at)))

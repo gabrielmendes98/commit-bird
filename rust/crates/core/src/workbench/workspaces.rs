@@ -101,7 +101,7 @@ fn normalize_workspace(workspace: &Workspace) -> Result<Workspace, String> {
 }
 
 /// Reads `{key: ...}` from a store file; on failure copies the file to `<file>.bad`.
-fn read_keyed(file: &std::path::Path, key: &str, what: &str) -> Result<Option<Value>, String> {
+pub(super) fn read_keyed(file: &std::path::Path, key: &str, what: &str) -> Result<Option<Value>, String> {
     if !file.exists() {
         return Ok(None);
     }

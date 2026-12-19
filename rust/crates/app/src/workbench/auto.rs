@@ -14,6 +14,11 @@ pub struct AutoTickets {
 }
 
 impl WorkbenchState {
+    /// The names that may stand before the words of this meeting.
+    pub fn speakers(&self, meeting: &str) -> &[Speaker] {
+        self.meeting_extras.get(meeting).map_or(&[], |extras| extras.speakers.as_slice())
+    }
+
     /// The project of the active workspace that gets the tickets of the next meetings.
     pub fn auto_project(&self) -> Option<&Project> {
         let workspace = self.active().id;
@@ -23,6 +28,16 @@ impl WorkbenchState {
 }
 
 impl WorkbenchServices {
+    /// Keeps the names of a meeting, or forgets them with it (`None`).
+    pub(crate) fn keep_extras(&mut self, state: &mut WorkbenchState, meeting: &str, extras: Option<MeetingExtras>) -> Result<(), String> {
+        match extras {
+            Some(extras) => self.extras.set(meeting, extras)?,
+            None => self.extras.remove(meeting)?,
+        }
+        self.publish(state);
+        Ok(())
+    }
+
     pub(super) fn set_auto_project(&mut self, state: &mut WorkbenchState, env: &Env, project: Option<&str>) -> Result<(), String> {
         let workspace = self.active_id();
         if let Some(id) = project

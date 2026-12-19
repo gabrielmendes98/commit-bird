@@ -266,6 +266,10 @@ pub fn to_issue(ticket: &Ticket, options: &IssueOptions) -> Result<IssueContent,
     if !marker.project.is_empty() {
         visible.push_str(&format!("**Project:** {}\n\n", text(&marker.project)));
     }
+    // Only to be read: the marker has no such field, and a name is nobody's login.
+    if let Some(owner) = &ticket.suggested_owner {
+        visible.push_str(&format!("**Suggested owner:** {}\n\n", text(owner)));
+    }
     if options.include_excerpt && !ticket.excerpt.trim().is_empty() {
         visible.push_str("**Meeting excerpt**\n");
         for line in ticket.excerpt.lines() {
@@ -528,6 +532,7 @@ mod tests {
             acceptance: vec!["Sign in works".into()],
             questions: vec!["Which browsers?".into()],
             excerpt: "EXCERPT-MARKER said hello".into(),
+            suggested_owner: None,
             status: TicketStatus::Todo,
             workspace: "personal".into(),
             project_id: None,
@@ -569,6 +574,20 @@ mod tests {
         // Ordinary words stay whole.
         assert_eq!(neutralize("prefix suffixes disclose email me@x.com 3 # 4 fix-ed", false), format!("prefix suffixes disclose email me@{ZWJ}x.com 3 # 4 f{ZWJ}ix-ed"));
         assert_eq!(neutralize("", true), "");
+    }
+
+    #[test]
+    fn a_suggested_owner_is_only_to_be_read() {
+        let mut t = ticket();
+        t.suggested_owner = Some("Priya @acme/all <!-- x -->".into());
+        let issue = to_issue(&t, &options()).unwrap();
+        let (readable, marker) = issue.body.split_at(issue.body.find(MARKER_START).unwrap());
+        assert!(readable.contains("**Suggested owner:** Priya ") && !readable.contains("@acme/all") && !readable.contains("<!--"), "{readable}");
+        assert!(!marker.contains("Priya") && !marker.contains("wner"), "{marker}");
+        // The marker is the same with and without it, so every version reads the issue.
+        let without = to_issue(&ticket(), &options()).unwrap().body;
+        assert_eq!(marker, &without[without.find(MARKER_START).unwrap()..]);
+        assert!(!without.contains("uggested owner"));
     }
 
     #[test]
@@ -733,7 +752,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = TicketStore::new(dir.path());
         let meeting = MeetingRef { id: crate::workbench::new_id(), title: "M".into() };
-        let draft = crate::workbench::DraftTicket { title: "Draft".into(), description: "Body".into(), acceptance: vec![], questions: vec![], excerpt: String::new(), repository_ids: vec![crate::workbench::new_id()] };
+        let draft = crate::workbench::DraftTicket { title: "Draft".into(), description: "Body".into(), acceptance: vec![], questions: vec![], excerpt: String::new(), repository_ids: vec![crate::workbench::new_id()], owner: None };
         let ticket = store.add_drafts(&meeting, None, &[draft]).unwrap().remove(0);
         (dir, store, ticket)
     }

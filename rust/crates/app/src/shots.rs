@@ -242,6 +242,17 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             }
             ShotWindow::Workspace
         }
+        // A project gets the tickets of the meeting: before it, and in the header during it.
+        "AFTER" | "AFTER-IN" => {
+            s = shot(if id == "AFTER" { "S01" } else { "CONVERSATION" }).0;
+            s.workbench = shot("S20").0.workbench;
+            s.page = Page::Meeting;
+            if let Some(project) = s.workbench.projects.first().map(|p| p.id.clone()) {
+                let workspace = s.workbench.active().id;
+                s.workbench.settings.auto_tickets = [(workspace, project)].into();
+            }
+            ShotWindow::Workspace
+        }
         "S02" => {
             s.listening = true;
             s.session_started_at = Some(Instant::now() - Duration::from_secs(754));
@@ -1167,6 +1178,7 @@ fn workbench() -> crate::workbench::WorkbenchState {
             acceptance: vec!["A retry after a timeout never charges twice".into(), "The key of each attempt is in the payment log".into()],
             questions: vec!["Does the gateway keep keys for longer than a day?".into()],
             excerpt: "The retry logic double-charges when the gateway times out, so I have a patch in review and I'd like to test it in staging tomorrow.".into(),
+            suggested_owner: None,
             status,
             workspace: copilot_core::workbench::PERSONAL_WORKSPACE.into(),
             project_id: project.map(Into::into),

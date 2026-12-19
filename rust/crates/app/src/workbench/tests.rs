@@ -852,7 +852,7 @@ mod sharing {
         let dir = TempDir::new();
         let mut store = TicketStore::new(dir.0.clone());
         let meeting = copilot_core::workbench::MeetingRef { id: new_id(), title: "M".into() };
-        let draft = copilot_core::workbench::DraftTicket { title: title.into(), description: "Body".into(), acceptance: vec!["Works".into()], questions: vec![], excerpt: String::new(), repository_ids: vec![new_id()] };
+        let draft = copilot_core::workbench::DraftTicket { title: title.into(), description: "Body".into(), acceptance: vec!["Works".into()], questions: vec![], excerpt: String::new(), repository_ids: vec![new_id()], owner: None };
         let ticket = store.add_drafts(&meeting, None, &[draft]).unwrap().remove(0);
         let content = to_issue(&ticket, &IssueOptions { repositories: vec![("acme/api".into(), RepoPurpose::Change)], project: "Platform".into(), include_excerpt: false }).unwrap();
         let labels: Vec<Value> = content.labels.iter().map(|l| json!({"name": l})).collect();
@@ -1202,7 +1202,7 @@ fn automatic_tickets_are_never_made_twice_and_say_once_why_they_failed() {
     let (mut w, project) = chosen(&dir, &mut s);
     let m = long_meeting("Weekly sync");
     let find = |id: &str| (id == m.id).then(|| m.clone());
-    let mut wait = |w: &mut WorkbenchServices, s: &mut WorkbenchState| {
+    let wait = |w: &mut WorkbenchServices, s: &mut WorkbenchState| {
         let plan = w.plan_auto(s, &m).unwrap().unwrap();
         w.auto.push_back(plan);
     };
@@ -1253,4 +1253,27 @@ fn a_meeting_with_automatic_tickets_goes_to_the_workspace_of_the_project() {
     assert_eq!((made.workspace.as_str(), made.project_id.as_deref()), (id.as_str(), Some(project.as_str())));
     // A meeting without automatic tickets stays in Personal, as before.
     assert_eq!(s.meeting_workspace(&new_id()), "personal");
+}
+
+#[test]
+fn the_names_of_a_meeting_are_kept_sent_and_forgotten() {
+    use copilot_core::workbench::meetings::Source;
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let mut w = services(&dir, &mut s);
+    let m = long_meeting("Weekly sync");
+    assert!(s.speakers(&m.id).is_empty());
+    let speakers = vec![Speaker { name: "Priya".into(), login: None }];
+    w.keep_extras(&mut s, &m.id, Some(MeetingExtras { source: Source::Import, speakers })).unwrap();
+    let mut again = WorkbenchState::default();
+    let mut w = services(&dir, &mut again);
+    let job = w.begin_tickets(&mut again, false, &env(), &m, None, false).unwrap().unwrap();
+    assert_eq!(job.input.speakers, ["Priya"]);
+    let owned = DraftTicket { owner: Some("Priya".into()), ..draft("Repair", &[]) };
+    w.finish_tickets(&mut again, &job.meeting, None, false, Ok(vec![owned, draft("Other", &[])]));
+    let owners: Vec<_> = again.tickets.iter().map(|t| t.suggested_owner.as_deref()).collect();
+    assert!(owners.contains(&Some("Priya")) && owners.contains(&None), "{owners:?}");
+    assert!(again.tickets.iter().all(|t| t.approval.is_none() && t.remote.is_none()), "a suggestion makes nobody the owner");
+    w.keep_extras(&mut again, &m.id, None).unwrap();
+    assert!(again.speakers(&m.id).is_empty());
 }

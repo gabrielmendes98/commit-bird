@@ -1,16 +1,37 @@
 //! The end of a meeting, the same for every source: it is saved, gets its notes, and then the
-//! draft tickets that were asked for.
-use copilot_core::history::Meeting;
-use gpui_kit::Context;
+//! draft tickets that were asked for. A transcript from a file is one of the sources.
+use std::path::PathBuf;
 
-use crate::controller::Store;
+use copilot_core::history::{Meeting, now_ms};
+use copilot_core::workbench::meetings::{MeetingExtras, Source};
+use copilot_core::workbench::transcript_file::{ImportedTranscript, read_transcript};
+use gpui_kit::{Context, PathPromptOptions};
+
+use crate::controller::{Store, StoreEvent};
+use crate::workbench::{Message, quoted};
+
+/// What a source delivers when its meeting is over.
+#[derive(Default)]
+pub(crate) struct Ended {
+    /// With an end of its own it was not heard just now.
+    pub past: Option<(String, i64)>,
+    pub started: i64,
+    pub transcript: String,
+    pub extras: MeetingExtras,
+}
 
 impl Store {
     /// Saves what was said and starts what follows. Every source of a meeting ends here. The
     /// project for the tickets is the one that is chosen now, not when the notes are there.
-    pub(crate) fn save_meeting(&mut self, started: i64, transcript: &str, cx: &mut Context<Self>) -> Result<Meeting, String> {
+    pub(crate) fn save_meeting(&mut self, ended: Ended, cx: &mut Context<Self>) -> Result<Meeting, String> {
         let Some(s) = self.services.as_mut() else { return Err("Meetings cannot be saved in preview mode.".into()) };
-        let meeting = s.history.add(started, transcript)?;
+        let meeting = match &ended.past {
+            Some((title, end)) => s.history.add_past(title, ended.started, *end, &ended.transcript)?,
+            None => s.history.add(ended.started, &ended.transcript)?,
+        };
+        if let Some(Err(e)) = self.workbench.as_mut().map(|w| w.keep_extras(&mut self.state.workbench, &meeting.id, Some(ended.extras))) {
+            self.workbench_message(Message::error(format!("The names in {} could not be saved. {e}", quoted(&meeting.title))), cx);
+        }
         self.history_changed(cx);
         let tickets = self.plan_auto_tickets(&meeting, cx);
         let Some(s) = self.services.as_mut() else { return Ok(meeting) };
@@ -35,5 +56,49 @@ impl Store {
         })
         .detach();
         Ok(meeting)
+    }
+
+    /// The names go with the meeting that was deleted.
+    pub(crate) fn forget_speakers(&mut self, meeting: &str) {
+        if let Some(w) = self.workbench.as_mut() {
+            let _ = w.keep_extras(&mut self.state.workbench, meeting, None);
+        }
+    }
+
+    pub(crate) fn choose_transcript(&mut self, cx: &mut Context<Self>) {
+        if self.state.stealth {
+            return self.notify_user("Turn off stealth mode before importing a transcript.", true, cx);
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Import a transcript".into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(path))) = rx.await.map(|chosen| chosen.map(|paths| paths.and_then(|p| p.into_iter().next()))) {
+                let _ = this.update(cx, |store, cx| store.import_transcript(path, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Reads the file in the background, saves it as a meeting and shows it.
+    pub(crate) fn import_transcript(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(s) = self.services.as_ref() else { return self.notify_user("This action is not available in preview mode.", true, cx) };
+        let reading = s.runtime.spawn_blocking(move || read_transcript(&path, now_ms()));
+        cx.spawn(async move |this, cx| {
+            let read = reading.await.unwrap_or_else(|_| Err("The file could not be read.".into()));
+            let _ = this.update(cx, |store, cx| match read.and_then(|file| store.save_import(file, cx)) {
+                Ok(m) => {
+                    store.workbench_message(Message::info(format!("{} was imported.", quoted(&m.title))), cx);
+                    if store.state.page == crate::model::Page::History {
+                        cx.emit(StoreEvent::MeetingOpened { id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
+                    }
+                }
+                Err(e) => store.workbench_message(Message::error(format!("The transcript could not be imported. {e}")), cx),
+            });
+        })
+        .detach();
+    }
+
+    fn save_import(&mut self, file: ImportedTranscript, cx: &mut Context<Self>) -> Result<Meeting, String> {
+        let extras = MeetingExtras { source: Source::Import, speakers: file.speakers };
+        self.save_meeting(Ended { past: Some((file.title, file.ended_at)), started: file.started_at, transcript: file.transcript, extras }, cx)
     }
 }

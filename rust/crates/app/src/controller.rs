@@ -82,6 +82,8 @@ pub enum Action {
     DeleteMeeting(String),
     AskHistory { id: Option<String>, question: String, query: String },
     // Context library (`app-context-*`).
+    /// A transcript that another program wrote becomes a saved meeting.
+    ImportTranscript,
     AddContext,
     RemoveContext(String),
     /// A file that is still being read.
@@ -518,6 +520,7 @@ impl Store {
                 }
                 match self.svc().history.delete(&id) {
                     Ok(()) => {
+                        self.forget_speakers(&id);
                         cx.emit(StoreEvent::MeetingClosed);
                         self.notify_user("Meeting deleted.", false, cx);
                         self.history_changed(cx);
@@ -526,6 +529,7 @@ impl Store {
                 }
             }
             Action::AskHistory { id, question, query } => self.ask_history(id, question, query, cx),
+            Action::ImportTranscript => self.choose_transcript(cx),
             Action::AddContext => self.add_context(cx),
             Action::RemoveContext(id) => {
                 if let Err(e) = self.svc().context.remove(&id) {
@@ -859,7 +863,7 @@ impl Store {
         if transcript.is_empty() {
             return;
         }
-        if let Err(e) = self.save_meeting(started, &transcript, cx) {
+        if let Err(e) = self.save_meeting(crate::meetings::Ended { started, transcript, ..Default::default() }, cx) {
             self.notify_user(e, true, cx);
         }
     }
