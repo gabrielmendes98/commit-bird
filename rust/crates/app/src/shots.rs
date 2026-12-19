@@ -41,9 +41,7 @@ pub fn scroll_for(id: &str) -> f32 {
     match id {
         "S11" => 1150.,
         "S25" => 430.,
-        "S27" => 360.,
         "S28" => 3400.,
-        "S32" => 620.,
         // People is the last section of Settings: the page stops at its end.
         "S33" => -30.,
         "S34" => -76.,
@@ -237,7 +235,8 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         }
         "S20" | "S21" => {
             s.page = Page::Board;
-            s.workbench = workbench();
+            s.workbench = shared_board(false);
+            s.workbench.people.people = people(true).people.people;
             ShotWindow::Workspace
         }
         "S22" => {
@@ -246,7 +245,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         }
         "S23" => {
             s.page = Page::Projects;
-            s.workbench = workbench();
+            s.workbench = organization();
             ShotWindow::Workspace
         }
         "S24" => {
@@ -473,6 +472,8 @@ fn shared_board(conflict: bool) -> crate::workbench::WorkbenchState {
                     Some(shared)
                 }
                 4 => Some(remote(12, Some("bob"), now)),
+                6 => Some(remote(13, None, now)),
+                7 => Some(remote(14, Some("alice"), now)),
                 _ => None,
             };
             t

@@ -602,7 +602,7 @@ fn no_workbench_action_changes_the_meeting_assistant() {
 /// assistant's working flag, its overlay, its runtime or its provider.
 #[test]
 fn workbench_sources_never_name_the_assistants_flag_overlay_or_runtime() {
-    let sources = [("workbench.rs", include_str!("../workbench.rs")), ("board.rs", include_str!("../ui/board.rs")), ("projects.rs", include_str!("../ui/projects.rs")), ("github.rs", include_str!("../github.rs")), ("ui/github.rs", include_str!("../ui/github.rs"))];
+    let sources = [("workbench.rs", include_str!("../workbench.rs")), ("board/mod.rs", include_str!("../ui/board/mod.rs")), ("board/card.rs", include_str!("../ui/board/card.rs")), ("board/conflict.rs", include_str!("../ui/board/conflict.rs")), ("board/meeting.rs", include_str!("../ui/board/meeting.rs")), ("board/owners.rs", include_str!("../ui/board/owners.rs")), ("board/publish.rs", include_str!("../ui/board/publish.rs")), ("board/ticket.rs", include_str!("../ui/board/ticket.rs")), ("projects.rs", include_str!("../ui/projects.rs")), ("github.rs", include_str!("../github.rs")), ("ui/github.rs", include_str!("../ui/github.rs"))];
     for (name, source) in sources {
         for needle in ["busy", "send_state", "overlay", "Overlay", "Status::Err", "svc()", "services.runtime", "s.runtime", "chat_cancel", "reset_provider", "dispose", "s.provider", "services.provider"] {
             assert!(!source.contains(needle), "{name} contains {needle}");
@@ -619,13 +619,13 @@ fn titles_from_an_ai_become_one_plain_line() {
 
 #[test]
 fn the_workbench_pages_have_no_em_dashes() {
-    let sources = [include_str!("../workbench.rs"), include_str!("../ui/board.rs"), include_str!("../ui/projects.rs"), include_str!("../github.rs"), include_str!("../ui/github.rs")];
+    let sources = [include_str!("../workbench.rs"), include_str!("../ui/projects.rs"), include_str!("../github.rs"), include_str!("../ui/github.rs")];
     for source in sources {
         assert!(!source.contains(['\u{2014}', '\u{2013}']));
     }
     // And everything the new frame and its kit are made of.
     let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
-    for folder in ["kit", "shell"] {
+    for folder in ["board", "kit", "shell"] {
         for file in std::fs::read_dir(ui.join(folder)).unwrap() {
             let path = file.unwrap().path();
             assert!(!std::fs::read_to_string(&path).unwrap().contains(['\u{2014}', '\u{2013}']), "{}", path.display());
