@@ -1,16 +1,18 @@
 //! The dialogs of the voice rooms: the notes, a pass for a guest, joining with a pass, and what is
 //! missing before the first room.
 use copilot_core::workbench::keys::Secret;
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::agents;
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
-use crate::rooms::{HEADPHONES, RoomAction, RoomForm};
+use crate::rooms::{HEADPHONES, Offer, RoomAction, RoomForm};
 use crate::ui::fields::{self, Opt, SelectBox};
+use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, Tone};
+use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::{WorkbenchAction, one_line, quoted};
 
@@ -36,7 +38,16 @@ impl RoomFields {
     }
 
     pub fn subscriptions(&self, window: &mut Window, cx: &mut Context<WorkspaceView>) -> Vec<Subscription> {
-        [&self.guest, &self.pass].map(|input| fields::on_enter(input, window, cx, |this, _, cx| submit(this, cx))).into()
+        vec![
+            fields::on_enter(&self.guest, window, cx, |this, _, cx| submit(this, cx)),
+            // Enter does not join with a pass: where it leads has to be read first.
+            cx.subscribe(&self.pass, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = Secret(fields::input_value(&input, cx));
+                    Store::dispatch(&this.store, action(RoomAction::ReadPass(text)), cx);
+                }
+            }),
+        ]
     }
 }
 
@@ -74,7 +85,7 @@ fn submit(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
         }
         Some(RoomForm::Notes) => RoomAction::StartNotes { consent: typed.consent, project: Some(fields::select_value(&typed.project, cx)).filter(|id| id != NO_PROJECT) },
         Some(RoomForm::Guest(project)) => RoomAction::CopyPass { project, guest: fields::input_value(&typed.guest, cx) },
-        Some(RoomForm::Pass) => RoomAction::JoinPass(Secret(fields::input_value(&typed.pass, cx))),
+        Some(RoomForm::Pass) => RoomAction::JoinPass,
     };
     Store::dispatch(&v.store, action(what), cx);
 }
@@ -139,11 +150,28 @@ fn build(entity: &Entity<WorkspaceView>, cx: &mut App) -> kit::Dialog {
             .body(
                 body()
                     .child(kit::text_field(&typed.pass).label("Guest pass").help("Somebody in the team makes it for you with Copy a guest pass. You need no account.").probe("roomPass"))
+                    .children(room.offer.as_ref().map(leads_to))
                     .child(kit::help(HEADPHONES)),
             )
             .focus_first(typed.pass.read(cx).focus_handle(cx))
-            .action(press("room-join-pass", "Join", filled(&typed.pass))),
+            .action(press("room-join-pass", "Join", room.offer.is_some())),
     };
     let store = view.store.clone();
     dialog.on_close(move |_, cx| Store::dispatch(&store, action(RoomAction::CloseForm), cx))
+}
+
+/// Where a pass leads. Its title is what somebody else wrote, so the server stands above it, alone.
+fn leads_to(offer: &Offer) -> Div {
+    div()
+        .relative()
+        .p(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .rounded(t::RADIUS_8)
+        .bg(t::secondary_raised())
+        .child(kit::help("This pass leads to the server"))
+        .child(div().min_w_0().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(offer.host.clone()))
+        .child(kit::help(format!("It calls the room {}. When you join, your microphone goes to this server. Join only if you expected this pass.", quoted(&offer.title))))
+        .child(probe("roomLeadsTo"))
 }

@@ -5,6 +5,7 @@
 //! it nor the key nor an answer of the service is in an error, a log or a `Debug` output. What the
 //! service sends is data: sizes are bounded, and nothing in it is followed.
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use copilot_core::workbench::agent_runs::{AgentService, valid_run_id};
@@ -147,7 +148,7 @@ pub struct Segment {
 }
 
 /// What a service said about a run.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Look {
     /// What to show now.
     pub status: AgentStatus,
@@ -157,8 +158,15 @@ pub struct Look {
     pub end: Option<(AgentStatus, u32)>,
     /// With an end: the service still has the agent at the door, so it has to be called back.
     pub at_door: bool,
-    /// Where lines can be read while they are spoken.
+    /// Where lines can be read while they are spoken. Whoever has the address can read them too.
     pub live: Option<String>,
+}
+
+impl std::fmt::Debug for Look {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let Self { status, lines, end, at_door, live } = self;
+        f.debug_struct("Look").field("status", status).field("lines", &lines.len()).field("end", end).field("at_door", at_door).field("live", &live.is_some()).finish()
+    }
 }
 
 /// A message of the live connection.
@@ -226,7 +234,7 @@ pub trait MeetingAgent: Send + Sync {
 /// The client of a service.
 pub fn meeting_agent(service: AgentService, address: &str, model: &str, key: &str) -> Result<Arc<dyn MeetingAgent>, String> {
     Ok(match service {
-        AgentService::Skribby => Arc::new(Skribby { http: Http::new(service, address, "authorization", &format!("Bearer {key}"))?, model: model.to_string() }),
+        AgentService::Skribby => Arc::new(Skribby { http: Http::new(service, address, "authorization", &format!("Bearer {key}"))?, model: model.to_string(), elsewhere: AtomicBool::new(false) }),
         AgentService::Vexa => Arc::new(Vexa { http: Http::new(service, address, "x-api-key", key)? }),
     })
 }
@@ -357,6 +365,19 @@ const LEAVING_LOOKS: u32 = 12;
 struct Skribby {
     http: Http,
     model: String,
+    /// The log says already that the live address leads away from the service.
+    elsewhere: AtomicBool,
+}
+
+/// Whether `address` is of the service behind `base`: the same host, or both of them Skribby's own.
+/// What a service answers is data, so it cannot lead the app to any other computer.
+fn is_of_service(base: &Url, address: &str) -> bool {
+    const DOMAIN: &str = ".skribby.io";
+    let Ok(to) = Url::parse(address) else { return false };
+    let (Some(host), Some(own)) = (to.host_str(), base.host_str()) else { return false };
+    let same = host == own;
+    let encrypted = to.scheme() == "wss" || (same && to.scheme() == "ws" && base.scheme() == "http");
+    encrypted && (same || (host.ends_with(DOMAIN) && own.ends_with(DOMAIN)))
 }
 
 impl Skribby {
@@ -413,6 +434,13 @@ impl MeetingAgent for Skribby {
             let bot = self.http.call(Method::GET, &["bot", run], None).await?;
             let (status, end) = Self::status(text(&bot, "status"), text(&bot, "stop_reason"));
             let live = bot["websocket_read_only_url"].as_str().filter(|_| status != AgentStatus::Finishing && end.is_none());
+            let live = live.filter(|address| {
+                let ours = is_of_service(&self.http.base, address);
+                if !ours && !self.elsewhere.swap(true, Ordering::Relaxed) {
+                    eprintln!("meeting agent: the live connection leads away from Skribby, so it is not opened. The words come with each look.");
+                }
+                ours
+            });
             let at_door = text(&bot, "status") == "bot_detected";
             Ok(Look { status, end, at_door, lines: segments(&bot["transcript"]), live: live.map(str::to_string) })
         })
@@ -740,5 +768,32 @@ pub async fn follow(agent: Arc<dyn MeetingAgent>, run: &str, pace: Pace, news: i
                 },
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_live_connection_stays_with_the_service() {
+        let of = |base: &str, address: &str| is_of_service(&Url::parse(base).unwrap(), address);
+        let usual = AgentService::Skribby.address();
+        for good in ["wss://platform.skribby.io/ws/1?token=a", "wss://live.eu.skribby.io/1", "wss://live.skribby.io:8443"] {
+            assert!(of(usual, good), "{good}");
+        }
+        for bad in ["ws://platform.skribby.io/1", "https://platform.skribby.io/1", "wss://skribby.io.example/1", "wss://notskribby.io/1", "wss://live.skribby.io@example.com/1", "wss://example.com/#.skribby.io", "ws://127.0.0.1:9/1", "wss://127.0.0.1/1", "", "live"] {
+            assert!(!of(usual, bad), "{bad}");
+        }
+        // A server of one's own has only its own host, and no encryption only on this PC.
+        assert!(of("https://agents.example/api", "wss://agents.example/live") && of("http://127.0.0.1:80/skribby", "ws://127.0.0.1:81/live"));
+        assert!(!of("https://agents.example/api", "wss://live.skribby.io/1") && !of("https://agents.example/api", "ws://agents.example/live"));
+    }
+
+    #[test]
+    fn the_live_address_is_in_no_output() {
+        let look = Look { status: AgentStatus::InMeeting, lines: vec![], end: None, at_door: false, live: Some("wss://live.skribby.io/Se3cret".into()) };
+        let said = format!("{look:?}");
+        assert!(said.contains("live: true") && !said.contains("Se3cret"), "{said}");
     }
 }

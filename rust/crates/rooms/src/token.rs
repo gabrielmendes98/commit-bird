@@ -122,6 +122,13 @@ impl Pass {
     }
 }
 
+/// The computer an address leads to, with its port: what a person has to see before the microphone
+/// goes there. Only plain letters, so that it cannot look like another one.
+pub fn server_host(address: &str) -> Option<&str> {
+    let host = address.split_once("://")?.1.split(['/', '?', '#']).next()?;
+    (!host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || ".-_:[]".contains(c))).then_some(host)
+}
+
 /// Encrypted, or a server on this PC.
 pub fn is_server_address(address: &str) -> bool {
     let host = |rest: &str| rest.split(['/', '?', '#']).next().unwrap_or_default().to_string();
@@ -131,6 +138,7 @@ pub fn is_server_address(address: &str) -> bool {
         ["127.0.0.1", "localhost", "[::1]"].contains(&name)
     };
     plain
+        && server_host(address).is_some()
         && match address.split_once("://") {
             Some(("wss" | "https", rest)) => !host(rest).is_empty(),
             Some(("ws" | "http", rest)) => on_this_pc(host(rest)),
@@ -204,8 +212,10 @@ mod tests {
         for good in ["wss://team.livekit.cloud", "https://rooms.example:8443/x", "ws://127.0.0.1:7880", "ws://localhost", "http://[::1]:7880"] {
             assert!(is_server_address(good), "{good}");
         }
-        for bad in ["", "team.livekit.cloud", "ws://rooms.example", "ws://127.0.0.1.example", "ws://localhost@example.com", "wss://", "wss://a b", "file://c", "ws://127.0.0.1:80@example.com"] {
+        for bad in ["", "team.livekit.cloud", "ws://rooms.example", "ws://127.0.0.1.example", "ws://localhost@example.com", "wss://", "wss://a b", "file://c", "ws://127.0.0.1:80@example.com", "wss://rooms.example%2eevil.example", "wss://r\u{43e}oms.example", "wss://rooms\u{202e}.example"] {
             assert!(!is_server_address(bad), "{bad}");
         }
+        assert_eq!(server_host("wss://rooms.example:8443/a?b=good.example"), Some("rooms.example:8443"));
+        assert_eq!((server_host("http://[::1]:7880"), server_host("wss://"), server_host("rooms.example")), (Some("[::1]:7880"), None, None));
     }
 }

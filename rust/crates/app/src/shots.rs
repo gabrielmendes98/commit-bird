@@ -316,6 +316,12 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
                 "ROOM-SETUP" => Some(RoomForm::Setup),
                 _ => None,
             };
+            if id == "ROOM-PASS" {
+                use copilot_rooms::token::{Pass, RoomKey, token};
+                let key = RoomKey { id: "APInobody".into(), secret: "nobody".into() };
+                let pass = Pass { address: "wss://rooms.acme.example".into(), token: token(&key, "room", "guest.1f", "Guest · Nina Weber", 1_000, 3_600), passphrase: None, title: Some("Checkout".into()) };
+                room.offer = crate::rooms::Offer::read(&copilot_core::workbench::keys::Secret(pass.text()), 1_000).ok();
+            }
             if id == "ROOM-NOTES" {
                 s.page = Page::Transcript;
             }

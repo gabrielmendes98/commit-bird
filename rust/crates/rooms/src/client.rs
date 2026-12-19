@@ -38,9 +38,9 @@ impl HelperRoom {
             const NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(NO_WINDOW);
         }
-        let mut child = command.spawn().map_err(|e| format!("The program for rooms could not be started. {e}"))?;
+        let child = command.spawn().map_err(|e| format!("The program for rooms could not be started. {e}"))?;
         // It does nothing before the first command, so it has no process of its own yet.
-        let job = job::Job::with(&child);
+        let (mut child, job) = tied(child)?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else { return Err("The program for rooms could not be started.".into()) };
         let (commands, waiting) = channel();
         let _ = commands.send(Command::Join { address: join.address, token: join.token, passphrase: join.passphrase });
@@ -59,6 +59,16 @@ impl HelperRoom {
     pub fn process_id(&self) -> u32 {
         self.id
     }
+}
+
+/// The helper has the microphone, so one that could stay behind when the app ends does not start.
+fn tied(mut child: Child) -> Result<(Child, job::Job), String> {
+    if let Some(job) = job::Job::with(&child) {
+        return Ok((child, job));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err("The program for rooms was not started, because Windows could not make sure that it ends with this app.".into())
 }
 
 impl Room for HelperRoom {
@@ -98,7 +108,7 @@ fn write(mut stdin: ChildStdin, waiting: &Receiver<Command>, left: &Mutex<bool>,
     let _ = lock(process).kill();
 }
 
-fn read(mut stdout: impl std::io::Read, mut news: impl FnMut(News), left: &Mutex<bool>, process: &Mutex<Child>, job: Option<job::Job>) {
+fn read(mut stdout: impl std::io::Read, mut news: impl FnMut(News), left: &Mutex<bool>, process: &Mutex<Child>, job: job::Job) {
     let mut why = None;
     loop {
         match read_from_helper(&mut stdout) {
@@ -175,5 +185,26 @@ mod job {
         pub(super) fn with(_: &std::process::Child) -> Option<Self> {
             Some(Self)
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_helper_that_would_outlive_the_app_is_not_kept() {
+        let program = |text: &str| Program::new("cmd").args(["/c", text]).stdin(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
+        // A process that is over cannot be put into a job.
+        let mut over = program("exit");
+        over.wait().unwrap();
+        assert!(tied(over).is_err_and(|e| e.contains("ends with this app")));
+        let (mut runs, job) = tied(program("ping -n 30 127.0.0.1")).unwrap();
+        drop(job);
+        let end = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < end && matches!(runs.try_wait(), Ok(None)) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(matches!(runs.try_wait(), Ok(Some(_))), "it ends with its job");
     }
 }

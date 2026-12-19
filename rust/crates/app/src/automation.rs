@@ -232,9 +232,10 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
         "agent-send" => WorkbenchAction::Agent(AgentAction::Send { link: Secret(arg), name: "Notes for Sam · Meeting Copilot".into(), project: w.auto_project().map(|p| p.id.clone()), consent: true }),
         "agent-back" => WorkbenchAction::Agent(AgentAction::CallBack),
         "agent-fetch" => WorkbenchAction::Agent(AgentAction::Fetch(w.agent.left.first()?.id.clone())),
-        // room-pass <pass>: what "Join with a pass" does. A script cannot read the clipboard, so it
-        // makes its own. room-notes: what the dialog does without its tick.
-        "room-pass" => WorkbenchAction::Room(RoomAction::JoinPass(Secret(arg))),
+        // room-pass <pass>: what pasting one into the dialog does. room-pass-join: its button.
+        // room-notes: what the dialog of the notes does without its tick.
+        "room-pass" => WorkbenchAction::Room(RoomAction::ReadPass(Secret(arg))),
+        "room-pass-join" => WorkbenchAction::Room(RoomAction::JoinPass),
         "room-notes" => WorkbenchAction::Room(RoomAction::StartNotes { consent: false, project: None }),
         "room-join" => WorkbenchAction::Room(RoomAction::Join(project()?)),
         "room-leave" => WorkbenchAction::Room(RoomAction::Leave),
@@ -683,8 +684,10 @@ fn room_json(w: &WorkbenchState) -> serde_json::Value {
         "passphrase": w.room.has_passphrase,
         "form": w.room.form.as_ref().map(|f| format!("{f:?}").split('(').next().unwrap_or_default().to_string()),
         "problem": w.room.problem,
+        "offer": w.room.offer.as_ref().map(|o| serde_json::json!({ "host": o.host, "title": o.title })),
         "call": w.room.call.as_ref().map(|c| serde_json::json!({
             "title": c.title,
+            "host": c.host,
             "words": c.words(),
             "over": c.over(),
             "me": c.me,

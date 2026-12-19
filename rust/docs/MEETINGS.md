@@ -11,7 +11,7 @@ Every meeting ends the same way: a transcript in **Saved meetings**, notes, and 
 
 One recorder for each meeting. While this PC is in a room, it does not listen to its own speakers, or the other voices would be in the transcript twice.
 
-**Consent.** Transcribing a meeting can need the consent of the people in it. Tell them before you start. The agent and the notes of a room do not start without a tick that says you did. An agent always carries the name you gave it and writes one line in the chat of the meeting, where the service can do that. The app never hides it and never gets around a lobby or a sign-in. A meeting that does not let it in is a normal end, said in words.
+**Consent.** Transcribing a meeting can need the consent of the people in it. Tell them before you start. The agent and the notes of a room do not start without a tick that says you did. In a room only people of the team can take notes, never a guest with a pass. An agent always carries the name you gave it and writes one line in the chat of the meeting, where the service can do that. The app never hides it and never gets around a lobby or a sign-in. A meeting that does not let it in is a normal end, said in words.
 
 ## Files
 
@@ -51,6 +51,10 @@ You need an account at one of two services, with a key of your own. The app has 
 4. At the end the words are saved here and the service is asked to delete its copy, unless you chose to keep it there.
 
 When the app was closed in between, the Meeting page offers the transcript. Nothing is fetched by itself.
+
+**Where the key and the link go.** Only to the address in Settings. `COPILOT_AGENT_BASE_URL` counts only in a run with a data folder of its own (`COPILOT_DATA_DIR`), which is how the tests run: the environment can also come from a `.env` file, and Settings would not show it.
+
+**The live connection** gets no key, and its address comes from an answer of the service. The app opens it only to the same host, or within `skribby.io` for the usual address. Otherwise the log says that it was not opened, and the words come when the app asks again. Skribby's documents do not name the host, so this was not seen with the real service.
 
 ## Where it is in the code
 

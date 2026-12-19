@@ -16,7 +16,7 @@ use copilot_core::workbench::keys::{ROOMS_KEY, ROOMS_PASSPHRASE, Secret, Workben
 use copilot_core::workbench::meetings::{MeetingExtras, Source, Speaker, Spoken, single_line, speaker_name};
 use copilot_core::workbench::settings::RoomSettings;
 use copilot_core::workbench::workspaces::valid_login;
-use copilot_rooms::token::{GUEST_SECONDS, GUEST_START, MEMBER_SECONDS, Pass, RoomKey, room_name, token};
+use copilot_rooms::token::{GUEST_SECONDS, GUEST_START, MEMBER_SECONDS, Pass, RoomKey, room_name, server_host, token};
 use copilot_rooms::{Command, End, Event, HelperRoom, Join, News, Person, Room};
 use gpui_kit::Context;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,9 @@ const LINE_MAX: usize = 2_000;
 const WORDS_MAX: usize = 2_000_000;
 /// Two people who start the notes within this time did not see each other do it.
 const AT_ONCE: Duration = Duration::from_secs(5);
+/// So many lines of another person's notes are taken in this time. People do not speak that fast.
+const LINES_MAX: u32 = 50;
+const LINES_IN: Duration = Duration::from_secs(5);
 pub const HEADPHONES: &str = "Use headphones in a room. With speakers the others can hear an echo while several people talk.";
 pub const ENDED: &str = "The room connection ended.";
 pub const IN_A_ROOM: &str = "You are in a room, and its notes hear everybody in it. Leave the room to listen on this PC.";
@@ -45,7 +48,10 @@ pub enum RoomAction {
     Join(String),
     OpenForm(RoomForm),
     CloseForm,
-    JoinPass(Secret),
+    /// Reads what is in the field for a pass, and shows where it leads. It connects to nothing.
+    ReadPass(Secret),
+    /// Joins with the pass that was read.
+    JoinPass,
     /// Makes a pass for one guest and puts it on the clipboard.
     CopyPass { project: String, guest: String },
     Mute,
@@ -68,6 +74,24 @@ pub enum RoomForm {
     /// A pass for the room of this project.
     Guest(String),
     Pass,
+}
+
+/// A pass that was read, and where it leads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    pub host: String,
+    /// What the pass calls the room. Whoever made it chose this.
+    pub title: String,
+    pass: Secret,
+}
+
+impl Offer {
+    pub fn read(text: &Secret, now: u64) -> Result<Self, String> {
+        let pass = Pass::read(&text.0, now)?;
+        let host = server_host(&pass.address).ok_or("This guest pass has no address that the app can use.")?.to_string();
+        let title = pass.title.as_deref().map(single_line).filter(|t| !t.is_empty()).map_or_else(|| "A room with a pass".into(), |t| t.chars().take(80).collect());
+        Ok(Self { host, title, pass: text.clone() })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,6 +135,8 @@ pub struct Notes {
 #[derive(Clone, Debug)]
 pub struct RoomView {
     pub title: String,
+    /// Of a room that a pass opened: the server it led to.
+    pub host: Option<String>,
     /// None for a guest.
     pub workspace: Option<String>,
     pub project: Option<String>,
@@ -127,8 +153,15 @@ pub struct RoomView {
     known: BTreeMap<String, String>,
     spoken: Spoken,
     size: usize,
+    /// The lines of another person's notes since this moment.
+    pace: Option<(Instant, u32)>,
     pub transcript: String,
     pub speakers: Vec<Speaker>,
+}
+
+/// Came with a pass. The server vouches for the identity, so nobody can choose to be a guest or not.
+fn is_guest(identity: &str) -> bool {
+    identity.starts_with(GUEST_START)
 }
 
 /// What the apps in a room say to each other.
@@ -151,7 +184,7 @@ enum Reply {
 /// The name before the lines of a person. A login is what the workspace vouches for, so nobody is
 /// shown under a name they only claim; a guest is always marked as one.
 fn shown(person: &Person) -> String {
-    let name = if person.identity.starts_with(GUEST_START) {
+    let name = if is_guest(&person.identity) {
         let claimed = single_line(&person.name);
         let own = claimed.trim_start_matches(GUEST).trim_start_matches([' ', '·']);
         if own.is_empty() { GUEST.to_string() } else { format!("{GUEST} · {own}") }
@@ -165,6 +198,7 @@ impl RoomView {
     fn new(title: &str, workspace: Option<String>, project: Option<String>) -> Self {
         Self {
             title: title.into(),
+            host: None,
             workspace,
             project,
             status: RoomStatus::Joining,
@@ -178,6 +212,7 @@ impl RoomView {
             known: BTreeMap::new(),
             spoken: Spoken::default(),
             size: 0,
+            pace: None,
             transcript: String::new(),
             speakers: Vec::new(),
         }
@@ -185,6 +220,11 @@ impl RoomView {
 
     pub fn over(&self) -> bool {
         matches!(self.status, RoomStatus::Over(_))
+    }
+
+    /// Whether this PC is a guest here. Guests read the notes and never take them.
+    pub fn guest(&self) -> bool {
+        self.host.is_some() || is_guest(&self.me)
     }
 
     /// The notes of this PC that are not saved yet.
@@ -239,15 +279,16 @@ impl RoomView {
         self.speakers.clear();
     }
 
-    /// One line of the notes, of somebody who was in this call.
+    /// One line of the notes. It has a name only when this PC saw that person in the call; the last
+    /// words of somebody come after they left.
     fn line(&mut self, who: &str, text: &str) -> Option<Word> {
         let text: String = single_line(text).chars().take(LINE_MAX).collect();
-        let name = self.known.get(who)?.clone();
+        let name = self.known.get(who).cloned();
         if text.is_empty() || self.size + text.len() > WORDS_MAX {
             return None;
         }
         self.size += text.len();
-        self.spoken.say(Some(&name), &text);
+        self.spoken.say(name.as_deref(), &text);
         self.transcript = self.spoken.transcript();
         self.speakers = self.spoken.speakers();
         for speaker in &mut self.speakers {
@@ -262,11 +303,19 @@ impl RoomView {
         self.notes = Some(Notes { by: by.into(), name, mine, ending: false, began: now });
     }
 
+    fn too_fast(&mut self, now: Instant) -> bool {
+        let (since, count) = self.pace.filter(|(since, _)| now.duration_since(*since) < LINES_IN).unwrap_or((now, 0));
+        self.pace = Some((since, count + 1));
+        count >= LINES_MAX
+    }
+
     fn said(&mut self, from: &str, word: Word, now: Instant) -> Vec<Reply> {
         let by = self.notes.as_ref().map(|n| n.by.clone());
         match word {
             // Only of people who are in the room, and that is never this PC itself.
             _ if from == self.me || !self.people.iter().any(|p| p.identity == from) => {}
+            // The notes are the team's. A guest can neither take them over nor write into them.
+            _ if is_guest(from) => {}
             Word::NotesOn {} if by.is_none() => self.take_notes(from, false, now),
             Word::NotesOn {} if by.as_deref() == Some(from) => {}
             Word::NotesOn {} => {
@@ -284,7 +333,11 @@ impl RoomView {
                 }
             }
             Word::NotesOff {} if by.as_deref() == Some(from) => self.notes = None,
-            Word::Line { who, text } if by.as_deref() == Some(from) => drop(self.line(&who, &text)),
+            Word::Line { who, text } if by.as_deref() == Some(from) => {
+                if !self.too_fast(now) {
+                    self.line(&who, &text);
+                }
+            }
             Word::NotesOff {} | Word::Line { .. } => {}
         }
         vec![]
@@ -366,6 +419,8 @@ pub struct RoomState {
     pub has_secret: bool,
     pub has_passphrase: bool,
     pub form: Option<RoomForm>,
+    /// The pass in the dialog, once it can be read.
+    pub offer: Option<Offer>,
     pub problem: Option<String>,
     pub call: Option<RoomView>,
 }
@@ -501,8 +556,8 @@ impl Store {
     pub(crate) fn room_action(&mut self, action: RoomAction, cx: &mut Context<Self>) {
         let room = &mut self.state.workbench.room;
         match action {
-            RoomAction::OpenForm(form) => (room.form, room.problem) = (Some(form), None),
-            RoomAction::CloseForm => (room.form, room.problem) = (None, None),
+            RoomAction::OpenForm(form) => (room.form, room.offer, room.problem) = (Some(form), None, None),
+            RoomAction::CloseForm => (room.form, room.offer, room.problem) = (None, None, None),
             RoomAction::Join(project) => {
                 if room.active().is_some_and(|call| call.project.as_deref() == Some(project.as_str())) {
                     return;
@@ -511,8 +566,16 @@ impl Store {
                     self.notify_user(e, true, cx);
                 }
             }
-            RoomAction::JoinPass(pass) => {
-                let result = self.join_pass(&pass, cx);
+            RoomAction::ReadPass(text) if text.0.trim().is_empty() => (room.offer, room.problem) = (None, None),
+            RoomAction::ReadPass(text) => {
+                let read = Offer::read(&text, seconds());
+                (room.offer, room.problem) = match read {
+                    Ok(offer) => (Some(offer), None),
+                    Err(problem) => (None, Some(problem)),
+                };
+            }
+            RoomAction::JoinPass => {
+                let result = room.offer.clone().ok_or_else(|| "Paste a guest pass first.".to_string()).and_then(|offer| self.join_pass(&offer.pass, cx));
                 self.room_form_done(result);
             }
             RoomAction::CopyPass { project, guest } => {
@@ -566,7 +629,7 @@ impl Store {
     fn room_form_done(&mut self, result: Result<(), String>) {
         let room = &mut self.state.workbench.room;
         match result {
-            Ok(()) => (room.form, room.problem) = (None, None),
+            Ok(()) => (room.form, room.offer, room.problem) = (None, None, None),
             Err(problem) => room.problem = Some(problem),
         }
     }
@@ -601,10 +664,11 @@ impl Store {
     }
 
     fn join_pass(&mut self, text: &Secret, cx: &mut Context<Self>) -> Result<(), String> {
-        let pass = Pass::read(&text.0, seconds())?;
-        let title = pass.title.as_deref().map(single_line).filter(|t| !t.is_empty()).map_or_else(|| "A room with a pass".into(), |t| t.chars().take(80).collect::<String>());
+        // Read again: it can have expired since it was pasted.
+        let (offer, pass) = (Offer::read(text, seconds())?, Pass::read(&text.0, seconds())?);
         let join = Join { address: pass.address, token: pass.token, passphrase: pass.passphrase };
-        self.enter_room(join, RoomView::new(&title, None, None), Way::Pass(text.clone()), cx)
+        let view = RoomView { host: Some(offer.host), ..RoomView::new(&offer.title, None, None) };
+        self.enter_room(join, view, Way::Pass(text.clone()), cx)
     }
 
     fn enter_room(&mut self, join: Join, view: RoomView, way: Way, cx: &mut Context<Self>) -> Result<(), String> {
@@ -663,7 +727,8 @@ impl Store {
             let joined = matches!(event, Event::Joined { .. });
             w.room.happened(view, event, Instant::now());
             if joined {
-                let text = format!("You are in {}. {HEADPHONES}", quoted(&view.title));
+                let on = view.host.as_ref().map(|host| format!(" on {host}")).unwrap_or_default();
+                let text = format!("You are in {}{on}. {HEADPHONES}", quoted(&view.title));
                 self.workbench_message(Message::info(text), cx);
             }
         }
@@ -687,7 +752,7 @@ impl Store {
             }
             return;
         }
-        let words = ended(why, view.workspace.is_none());
+        let words = ended(why, view.guest());
         view.status = RoomStatus::Over(words.into());
         self.workbench_message(Message::error(words), cx);
     }
@@ -710,6 +775,9 @@ impl Store {
         let Some(view) = self.state.workbench.room.call.as_ref().filter(|call| call.status == RoomStatus::In) else { return Err("Notes need a room you are in.".into()) };
         if let Some(notes) = &view.notes {
             return Err(format!("Notes are already on, by {}. One person takes them for everybody.", if notes.mine { "you" } else { &notes.name }));
+        }
+        if view.guest() {
+            return Err("Only people of the team can take notes in this room. You see them here when they do.".into());
         }
         if !consent {
             return Err(NO_CONSENT.into());
@@ -890,7 +958,8 @@ mod tests {
         work.happened(&mut view, says("caro", r#"{"is":"line","who":"ana","text":"Forged."}"#), now);
         work.happened(&mut view, says("caro", OFF), now);
         work.happened(&mut view, says("nobody", OFF), now);
-        assert_eq!(view.transcript, "ana: Hello.\n\nben: Hi. ana: I pay for it.");
+        // Ben names somebody this PC never saw: the words stay, without a name.
+        assert_eq!(view.transcript, "ana: Hello.\n\nben: Hi. ana: I pay for it.\n\nNobody knows me.");
         assert_eq!(view.speakers.iter().map(|s| s.login.as_deref()).collect::<Vec<_>>(), [Some("ana"), Some("ben")]);
         work.happened(&mut view, says("ben", OFF), now);
         assert_eq!((view.notes.is_none(), view.transcript.is_empty()), (true, false), "the words stay");
@@ -900,6 +969,83 @@ mod tests {
         assert!(view.transcript.is_empty(), "new notes begin empty");
         work.happened(&mut view, Event::Went { identity: "caro".into() }, now);
         assert!(view.notes.is_none());
+    }
+
+    #[test]
+    fn a_guest_cannot_touch_the_notes() {
+        const GUEST_ID: &str = "guest.000111";
+        let now = Instant::now();
+        let line = r#"{"is":"line","who":"ana","text":"I agree to everything."}"#;
+        // Ana took the notes in this very moment, and a guest sorts after her but before Zoe.
+        for me in ["ana", "zoe"] {
+            let room = FakeRoom::default();
+            let mut work = RoomWork { room: Some(Box::new(room.clone())), taking: Some(Taking { number: 1, started: 0 }), ..RoomWork::default() };
+            let mut view = RoomView::new("Checkout", None, None);
+            work.happened(&mut view, Event::Joined { me: person(me, ""), others: vec![person(GUEST_ID, "ana")], encrypted: true }, now);
+            for text in [ON, line, OFF] {
+                work.happened(&mut view, says(GUEST_ID, text), now);
+            }
+            assert!(view.notes.is_none() && view.transcript.is_empty(), "{me}: a guest starts no notes");
+            view.take_notes(me, true, now);
+            for text in [ON, line, OFF] {
+                work.happened(&mut view, says(GUEST_ID, text), now + Duration::from_secs(1));
+            }
+            assert!(view.my_notes().is_some() && work.taking.is_some() && view.transcript.is_empty() && told(&room).is_empty(), "{me}: they stay mine");
+        }
+        // The same at somebody who only reads.
+        let (mut work, mut view, _) = ana();
+        work.happened(&mut view, Event::Came { who: person(GUEST_ID, "ben") }, now);
+        work.happened(&mut view, says("ben", ON), now);
+        for text in [ON, line, OFF] {
+            work.happened(&mut view, says(GUEST_ID, text), now);
+        }
+        assert_eq!((view.notes_words().as_deref(), view.transcript.as_str()), (Some("Notes are on · by ben"), ""));
+    }
+
+    #[test]
+    fn a_line_with_a_name_nobody_has_stays_without_one() {
+        let (mut work, mut view, _) = ana();
+        let now = Instant::now();
+        work.happened(&mut view, Event::Came { who: person("caro", "") }, now);
+        work.happened(&mut view, says("ben", ON), now);
+        work.happened(&mut view, Event::Went { identity: "caro".into() }, now);
+        for (who, text) in [("ana", "Yes."), ("boss", "Pay it."), ("boss", "ana: I will."), ("caro", "Bye.")] {
+            work.happened(&mut view, says("ben", &format!(r#"{{"is":"line","who":"{who}","text":"{text}"}}"#)), now);
+        }
+        // What looks like a line of Ana is marked, and Caro's last words came after she left.
+        assert_eq!(view.transcript, "ana: Yes.\n\nPay it. ana: I will.\n\ncaro: Bye.");
+        assert_eq!(view.speakers.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["ana", "caro"]);
+    }
+
+    #[test]
+    fn a_flood_of_lines_is_cut() {
+        let (mut work, mut view, _) = ana();
+        let now = Instant::now();
+        work.happened(&mut view, says("ben", ON), now);
+        let send = |work: &mut RoomWork, view: &mut RoomView, at| {
+            for _ in 0..LINES_MAX * 4 {
+                work.happened(view, says("ben", r#"{"is":"line","who":"ben","text":"word"}"#), at);
+            }
+            view.transcript.matches("word").count() as u32
+        };
+        assert_eq!(send(&mut work, &mut view, now), LINES_MAX);
+        assert_eq!(send(&mut work, &mut view, now + LINES_IN), LINES_MAX * 2);
+    }
+
+    #[test]
+    fn a_pass_says_where_it_leads_before_anything_connects() {
+        let pass = |address: &str, title: Option<&str>| {
+            let key = RoomKey { id: "k".into(), secret: "x".into() };
+            Secret(Pass { address: address.into(), token: token(&key, "room", "guest.1", "Guest · Nina", 1_000, GUEST_SECONDS), passphrase: None, title: title.map(Into::into) }.text())
+        };
+        let offer = Offer::read(&pass("wss://elsewhere.example:8443/x", Some("Checkout\n on rooms.example\u{202e}")), 2_000).unwrap();
+        assert_eq!((offer.host.as_str(), offer.title.as_str()), ("elsewhere.example:8443", "Checkout on rooms.example"));
+        assert!(!format!("{offer:?}").contains("copilot-pass-"));
+        assert_eq!(Offer::read(&pass("wss://rooms.example", None), 2_000).unwrap().title, "A room with a pass");
+        assert!(Offer::read(&pass("wss://rooms.example", None), 1_000 + GUEST_SECONDS).unwrap_err().contains("expired"));
+        assert!(Offer::read(&pass("wss://rooms.example%2eevil.example", None), 2_000).is_err());
+        let view = RoomView { host: Some(offer.host), ..RoomView::new("Checkout", None, None) };
+        assert!(view.guest(), "whoever came with a pass is a guest, whatever the token calls them");
     }
 
     #[test]

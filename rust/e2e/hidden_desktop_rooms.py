@@ -22,12 +22,12 @@ def part(value):
     return base64.urlsafe_b64encode(json.dumps(value, separators=(",", ":")).encode()).rstrip(b"=").decode()
 
 
-def guest_pass(room, name, seconds=3600, address=SERVER):
+def guest_pass(room, name, seconds=3600, address=SERVER, title="Acme rooms"):
     """A pass as the app makes it, with a key that is worth nothing."""
     now = int(time.time())
     text = part({"alg": "HS256", "typ": "JWT"}) + "." + part({"iss": "k", "sub": "guest.0badc0de", "name": name, "nbf": now - 10, "exp": now + seconds, "video": {"roomJoin": True, "room": room}})
     token = text + "." + base64.urlsafe_b64encode(hmac.new(b"x", text.encode(), hashlib.sha256).digest()).rstrip(b"=").decode()
-    return "copilot-pass-" + part({"a": address, "t": token, "n": "Acme rooms"}), token
+    return "copilot-pass-" + part({"a": address, "t": token, "n": title}), token
 
 
 def main():
@@ -187,6 +187,13 @@ def main():
         time.sleep(0.6)
         s = a.state()
         check("nobody else writes into these notes or ends them", "Forged" not in call(s)["transcript"] and call(s)["notes"] == "Notes are on · by you", call(s))
+        # A guest sorts before the one who takes them, and begins in the same moments.
+        step({"is": "came", "who": person("guest.0bad", "ana")}, says("guest.0bad", **{"is": "notesOn"}), says("guest.0bad", **{"is": "line", "who": "ben", "text": "Forged."}), says("guest.0bad", **{"is": "notesOff"}))
+        a.wait(lambda s: len(names(s)) == 4)
+        time.sleep(0.4)
+        s = a.state()
+        check("a guest cannot take the notes over", call(s)["notes"] == "Notes are on · by you" and "Forged" not in call(s)["transcript"] and "StopHearing" not in commands() and names(s)[-1] == "Guest · ana", call(s))
+        step({"is": "went", "identity": "guest.0bad"})
         a.click("roomStopNotes")
         s = a.wait(lambda s: "is saved as" in a.notice(s), 20)
         check("the end of the notes saves the meeting", "is saved as" in a.notice(s) and not s["notice"]["error"] and call(s)["notes"] is None and "StopHearing" in commands() and told()[-1] == {"is": "notesOff"}, (s["notice"], commands()[-3:]))
@@ -204,6 +211,10 @@ def main():
         s = a.wait(lambda s: call(s)["notes"] and "One." in call(s)["transcript"])
         check("the notes of another person are shown with their name", call(s)["notes"] == "Notes are on · by caro", call(s)["notes"])
         check("their lines appear here, and no line becomes one of somebody else", call(s)["transcript"] == f"ben: {SAYS}\n\ncaro: One. ben: I agree to everything.", call(s)["transcript"])
+        step({"is": "came", "who": person("guest.0bad", "ana")}, *[says("guest.0bad", **word) for word in ({"is": "notesOn"}, {"is": "line", "who": "ben", "text": "Forged."}, {"is": "notesOff"})], says("caro", **{"is": "line", "who": "boss", "text": "Pay it today."}))
+        s = a.wait(lambda s: "Pay it today." in call(s)["transcript"])
+        check("a guest changes nothing in them, and a name nobody here has is not shown", call(s)["notes"] == "Notes are on · by caro" and "Forged" not in call(s)["transcript"] and call(s)["transcript"].endswith("\n\nPay it today.") and "boss" not in json.dumps(call(s)), call(s))
+        step({"is": "went", "identity": "guest.0bad"})
         s = a.wait(lambda s: "roomNotes" in s["probes"] and "roomTakeNotes" not in s["probes"])
         a.cmd("room-notes")
         s = a.wait(lambda s: "already on" in (room(s)["problem"] or ""))
@@ -284,24 +295,59 @@ def main():
         a.click("roomJoinPass")
         a.wait(lambda s: "roomPass" in s["probes"])
         a.type("https://example.com")
-        a.key(ENTER)
         s = a.wait(lambda s: room(s)["problem"])
         check("something that is no pass is refused in the dialog", "not a guest pass" in (room(s)["problem"] or "") and call(s) is None, room(s))
+        joins = len(log("join"))
+        a.click("roomDo")
+        time.sleep(0.4)
+        check("... and nothing can be joined with it", call(a.state()) is None and len(log("join")) == joins and "roomLeadsTo" not in a.probes())
         a.cmd("room-pass " + old)
         s = a.wait(lambda s: "expired" in (room(s)["problem"] or ""))
         check("an old pass is refused", "expired" in (room(s)["problem"] or "") and call(s) is None, room(s))
+        # A pass of somebody else's server, under the name of a room one knows.
+        other, _ = guest_pass("room-of-acme", "Guest · Nina", address="wss://elsewhere.example:8443", title="Checkout")
         starts(others=[person("ana")])
-        a.cmd("room-pass " + good)
+        a.cmd("room-pass " + other)
+        s = a.wait(lambda s: room(s)["offer"] and "roomLeadsTo" in s["probes"])
+        time.sleep(0.5)
+        check("a pass shows its server and its title, and nothing is joined yet", room(s)["offer"] == {"host": "elsewhere.example:8443", "title": "Checkout"} and call(a.state()) is None and len(log("join")) == joins, (room(s), len(log("join")) - joins))
+        a.key(ESC)
+        s = a.wait(lambda s: room(s)["form"] is None)
+        a.cmd("room-pass-join")
+        time.sleep(0.4)
+        check("... and it is forgotten when the dialog closes", room(s)["offer"] is None and call(a.state()) is None and len(log("join")) == joins, room(s))
+        a.click("roomJoinPass")
+        a.wait(lambda s: "roomPass" in s["probes"])
+        a.type(good)
+        s = a.wait(lambda s: room(s)["offer"], 10)
+        a.key(ENTER)
+        time.sleep(0.4)
+        check("Enter after pasting a pass does not join either", room(s)["offer"]["host"] == "rooms.example" and call(a.state()) is None and len(log("join")) == joins, room(s))
+        a.click("roomDo")
         s = a.wait(inside)
         join = log("join")[-1]
         check("a pass opens the room in it, and no key is needed", inside(s) and join["room"] == "room-of-acme" and not join["passphrase"] and room(s)["form"] is None and call(s)["title"] == "Acme rooms", (join, call(s)))
+        check("the call says on which server it is", call(s)["host"] == "rooms.example" and "on rooms.example" in a.notice(a.wait(lambda s: "headphones" in a.notice(s))), (call(s)["host"], a.notice()))
         check("a guest is always shown as one", names(s) == ["Guest · Nina", "ana"] and not call(s)["people"][0]["login"], call(s)["people"])
         check("the room is in the sidebar, although it belongs to no project", "roomElsewhere" in a.wait(lambda s: "roomElsewhere" in s["probes"])["probes"])
         a.cmd("page settings")
         check("the panel of the call stays while Settings is open", "roomLeave" in a.wait(lambda s: s["page"] == "Settings" and "roomLeave" in s["probes"])["probes"])
 
-        # ---- the end of the app in the middle of the notes
         a.page("transcript")
+        heard = commands().count("Hear")
+        a.cmd("room-notes")
+        s = a.wait(lambda s: room(s)["problem"])
+        check("a guest takes no notes, and the app does not offer it", "Only people of the team" in (room(s)["problem"] or "") and call(s)["notes"] is None and commands().count("Hear") == heard and "roomTakeNotes" not in s["probes"], room(s)["problem"])
+        step(says("ana", **{"is": "notesOn"}), says("ana", **{"is": "line", "who": "ana", "text": "Welcome."}))
+        s = a.wait(lambda s: "Welcome." in call(s)["transcript"])
+        check("... but sees the notes of the team", call(s)["notes"] == "Notes are on · by ana" and call(s)["transcript"] == "ana: Welcome.", call(s))
+        a.click("roomLeave")
+        a.wait(lambda s: call(s) is None)
+
+        # ---- the end of the app in the middle of the notes
+        a.cmd("room-join")
+        s = a.wait(inside)
+        check("a room of the team shows no server", call(s)["host"] is None, call(s)["host"])
         a.click("roomTakeNotes")
         a.click("roomConsent")
         a.click("roomDo")

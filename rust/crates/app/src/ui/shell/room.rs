@@ -119,13 +119,15 @@ pub(super) fn panel(view: &WorkspaceView, state: &AppState) -> Option<Div> {
         RoomStatus::Joining | RoomStatus::Reconnecting => (t::yellow(), icons::ROOM),
         RoomStatus::Over(_) => (t::help(), icons::END),
     };
-    let (word, line) = if call.over() { (call.title.clone(), call.words().to_string()) } else { (call.words().to_string(), call.trouble.clone().unwrap_or_else(|| call.title.clone())) };
+    let (word, line) = if call.over() { (call.title.clone(), call.words().to_string()) } else { (call.words().to_string(), call.trouble.clone().unwrap_or_else(|| call.host.clone().unwrap_or_else(|| call.title.clone()))) };
     let safety = match (call.over(), call.encrypted) {
         (true, _) => call.words().to_string(),
         (false, true) => "What is said is encrypted with the passphrase. The room server cannot hear it.".into(),
         (false, false) => "The room server could hear what is said. A passphrase in Settings, Rooms prevents that.".into(),
     };
     let store = view.store.clone();
+    // A pass chose the title of its room, so the server is there too.
+    let safety = call.host.as_ref().map_or(safety.clone(), |host| format!("On the server {host}. {safety}"));
     let words = kit::with_tip(div().id("room-open"), "room-open", Tip::new(call.trouble.clone().unwrap_or_else(|| quoted(&call.title))).line(safety))
         .relative()
         .flex_1()
@@ -184,6 +186,7 @@ fn tools(view: &WorkspaceView, call: &RoomView) -> Div {
             .child(kit::icon(icons::RECORD, 16.).flex_none().text_color(t::red_text()))
             .child(div().flex_1().min_w_0().cut().type_small().text_color(t::strong()).child(words))
             .child(probe("roomNotes")),
+        None if call.guest() => div().flex_1().min_w_0().flex().justify_end().child(kit::small("Notes are off").cut()),
         None => div().flex_1().min_w_0().flex().justify_end().child(kit::button("room-notes", "Take notes").quiet().icon(icons::FILE_NOTES).disabled(call.status != RoomStatus::In).probe("roomTakeNotes").on_click(move |_, window, cx| open(&entity, RoomForm::Notes, window, cx))),
     };
     div()

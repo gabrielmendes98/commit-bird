@@ -18,7 +18,8 @@ is gone and the app goes on.
 
 The helper gets the address, the token for one room and the passphrase as the first message on its
 stdin. They are in no argument, no environment variable and no file. It never gets the key of the room
-server. It is ended by Windows when the app ends, also when the app crashes.
+server. It is ended by Windows when the app ends, also when the app crashes. When Windows cannot promise
+that, the helper is not started, and the app says so.
 
 ## In the app
 
@@ -45,10 +46,23 @@ one. Who has another one or none is not heard, and the sidebar says so.
 **Notes.** One person takes them for everybody, with their own transcription key. The others see "Notes are
 on · by …" the whole time, read the lines as they come, and cannot start a second set. Only the PC of the
 one who takes them saves the meeting, with the logins as speakers. They end when that person stops them or
-leaves. Lines come only from that person's connection; they are text and start nothing.
+leaves.
+
+The live lines that the others read are those of the person who takes the notes, and only as trustworthy as
+that person: their app says who said what. The other apps keep to this:
+
+- Lines come only from that person's connection. They are text and start nothing.
+- A line has a name only when this PC saw that person in the call. Otherwise it stands there without one.
+- At most 50 lines in 5 seconds are taken. What is more is left out on this PC, not in the saved meeting.
+- A guest never takes the notes. Their app does not offer it, and every app ignores what a guest's
+  connection says about notes. The server vouches for that identity, so a guest cannot choose another one.
 
 **Guests.** "Copy a guest pass" puts a pass for one person on the clipboard. It opens that one room for one
 hour and has the passphrase in it, so it is a secret. Every pass begins with `copilot-pass-`.
+
+A pass can lead to any server, and whoever made it chose the title of the room. So "Join with a pass" shows
+the server first. Nothing is connected before **Join** is pressed, and Enter in the field does not press it.
+During the call the server stands in the panel.
 
 **Headphones.** The app asks for them, because an echo is not always taken away (criterion 3 below).
 
@@ -80,7 +94,7 @@ them again. Microphones and speakers are WAV files with made-up voices, the serv
 | | Criterion | Result |
 | --- | --- | --- |
 | 1 | The helper builds and leaves the app alone | **Met.** Clean build 290 s with the download, 29.4 MB, build folder 2.0 GB. It imports 17 libraries of Windows and none of the C runtime (the same check finds 10 in the app). `cargo tree -p meeting-copilot`: 4,320 lines, none with WebRTC or LiveKit. All unit tests of the app's workspace pass. |
-| 2 | Two hear each other, every person is a stream of their own | **Met, with a soft start.** Three people talk at once. Over eight runs a stream is 0.85 to 1.00 like what that person's helper sent, and at most 0.46 like another one (1 is the same; loudness over 5 s). The plan names no number; the limit of 0.9 in the script is our own, and the third person missed it in two of the eight runs (0.847 and 0.864). With one speaker it is 0.98 to 1.00 like the recording. Microphone to speakers: 43 to 53 ms, without a network between them. |
+| 2 | Two hear each other, every person is a stream of their own | **Met, with a soft start.** Three people talk at once. Over nine runs a stream is 0.85 to 1.00 like what that person's helper sent, and at most 0.46 like another one (1 is the same; loudness over 5 s). The plan names no number; the limit of 0.9 in the script is our own, and the third person missed it in three of the nine runs (0.847, 0.864 and 0.897). With one speaker it is 0.98 to 1.00 like the recording. Microphone to speakers: 43 to 53 ms, without a network between them. |
 | 3 | Echo at least 15 dB lower | **Not always met, so rooms ask for headphones.** While only the others speak: 37 to 52 dB lower. While both speak, for five pairs of voices: 36, 28, 22, 15 and 9 dB. The pair with nearly the same pitch misses it. |
 | 4 | Data both ways, tokens that open one room | **Met.** 50 of 50 messages in order. A token that was changed, is too old or is signed with another secret is refused (401). With a good one nobody can list, make or close rooms, or put somebody out (401). Tokens of two rooms never meet. |
 | 5 | End-to-end encryption | **Met.** With the same passphrase two people hear each other. Without it, or with another one, somebody hears and reads nothing, is not heard, and everybody is told. |
@@ -88,7 +102,7 @@ them again. Microphones and speakers are WAV files with made-up voices, the serv
 
 What the numbers do not say:
 
-- Why the third person was below 0.9 in two runs was not found. Two runs were compared second by second,
+- Why the third person was below 0.9 in three runs was not found. Two runs were compared second by second,
   a good one and a low one. After two seconds each second is 0.94 to 1.00 like the original in both.
 - A stream begins softly, also in the good run: the first second of the third person arrives 26 dB quieter
   than it was sent. The first word of somebody who just came can be lost.

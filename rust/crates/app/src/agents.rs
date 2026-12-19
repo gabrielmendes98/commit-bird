@@ -187,6 +187,17 @@ fn pace() -> Pace {
     Pace::default()
 }
 
+/// Where the key and the link go. A test says it with `COPILOT_AGENT_BASE_URL` and never reaches a
+/// real service. Anywhere else only Settings counts: the environment can come from a `.env` file that
+/// happens to be there, and Settings would still show the usual address.
+fn service_at(isolated: bool, given: Option<&str>, settings: &AgentSettings) -> Result<String, String> {
+    match given {
+        _ if !isolated => Ok(settings.address().to_string()),
+        Some(base) => Ok(format!("{}/{}", base.trim_end_matches('/'), settings.service.id())),
+        None => Err("The agent service is off while the app runs with a data folder of its own.".into()),
+    }
+}
+
 impl Store {
     pub(crate) fn agent_action(&mut self, action: AgentAction, cx: &mut Context<Self>) {
         let agent = &mut self.state.workbench.agent;
@@ -252,12 +263,7 @@ impl Store {
             return Err(format!("This agent was sent with {}. Choose it in Settings, Meeting agent, first.", service.label()));
         }
         let Some(key) = w.agent.keys.get(service.key()) else { return Err(format!("Add your key of {} in Settings, Meeting agent.", service.label())) };
-        let address = match s.env.get("COPILOT_AGENT_BASE_URL") {
-            Some(base) => format!("{}/{}", base.trim_end_matches('/'), service.id()),
-            // A test never reaches a real service.
-            None if w.isolated() => return Err("The agent service is off while the app runs with a data folder of its own.".into()),
-            None => settings.address().to_string(),
-        };
+        let address = service_at(w.isolated(), s.env.get("COPILOT_AGENT_BASE_URL").map(String::as_str), &settings)?;
         meeting_agent(service, &address, settings.model(), key)
     }
 
@@ -525,6 +531,18 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_test_can_lead_the_key_to_another_address() {
+        let settings = AgentSettings::default();
+        let usual = settings.address().to_string();
+        assert!(usual.starts_with("https://"));
+        for given in [Some("http://127.0.0.1:9/"), Some("https://other.example"), None] {
+            assert_eq!(service_at(false, given, &settings), Ok(usual.clone()), "{given:?}");
+        }
+        assert_eq!(service_at(true, Some("http://127.0.0.1:9/"), &settings), Ok("http://127.0.0.1:9/skribby".into()));
+        assert!(service_at(true, None, &settings).is_err());
+    }
 
     #[test]
     fn the_agent_says_whose_notes_it_takes() {
