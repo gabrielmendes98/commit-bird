@@ -471,25 +471,12 @@ impl Session {
     /// wheel, a full-screen program without it (a pager) gets arrow keys, and otherwise this
     /// is [`Session::scroll`].
     pub fn wheel(&self, lines: i32, at: CellPoint) {
-        let mode = self.mode();
-        let up = lines > 0;
-        let one = if mode.intersects(TermMode::MOUSE_MODE) {
-            let button = if up { 64 } else { 65 };
-            if mode.contains(TermMode::SGR_MOUSE) {
-                format!("\x1b[<{button};{};{}M", u32::from(at.column) + 1, u32::from(at.row) + 1).into_bytes()
-            } else {
-                // The old form has one byte for each coordinate.
-                let byte = |n: u16| (n.min(222) + 33) as u8;
-                vec![0x1b, b'[', b'M', button + 32, byte(at.column), byte(at.row)]
+        match keys::wheel(lines > 0, at.column, at.row, self.mode()) {
+            Some(step) if lines != 0 => {
+                self.shared.send(step.repeat(lines.unsigned_abs().min(WHEEL_MAX) as usize));
             }
-        } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
-            let key = if up { Key::Up } else { Key::Down };
-            keys::encode(key, Modifiers::NONE, mode.contains(TermMode::APP_CURSOR)).unwrap_or_default()
-        } else {
-            return self.scroll(lines);
-        };
-        if lines != 0 {
-            self.shared.send(one.repeat(lines.unsigned_abs().min(WHEEL_MAX) as usize));
+            Some(_) => {}
+            None => self.scroll(lines),
         }
     }
 

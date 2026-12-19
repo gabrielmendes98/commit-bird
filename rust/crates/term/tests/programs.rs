@@ -77,13 +77,15 @@ fn pager(shell: &Shell, line: &str) {
     let first = |text: &'static str| move |s: &Snapshot| s.rows[0].text() == text;
     let snapshot = open.see("less", first("row 1"));
     println!("modes in less: {:?}", snapshot.modes);
+    let history = snapshot.scroll.history;
     open.session.key(Key::Down, Modifiers::NONE);
     open.session.key(Key::Down, Modifiers::NONE);
     open.see("two rows down", first("row 3"));
     open.session.key(Key::Up, Modifiers::NONE);
     open.see("one row up", first("row 2"));
     open.session.key(Key::PageDown, Modifiers::NONE);
-    open.see("a page down", first("row 13"));
+    let paged = open.see("a page down", first("row 13")).scroll.history;
+    println!("{}: lines a pager leaves in the scrollback: {}", shell.id, paged - history);
     open.session.write(b"G");
     open.see("the end", |s| s.text().contains("row 200"));
     open.session.write(b"g");
@@ -166,6 +168,25 @@ fn the_screen_is_the_one_of_the_console_after_every_size() {
     }
 }
 
+/// The guess about wrapped rows takes a line that is exactly as wide as the screen for a
+/// wrapped one. The console does the same with its copy, so a resize stays right. (A selection
+/// joins the two lines.)
+#[cfg(windows)]
+#[test]
+fn a_line_exactly_as_wide_as_the_screen_counts_as_wrapped() {
+    let Some((open, folder)) = keys(80, &format!("{}\r\nnext\r\n", "=".repeat(80))) else { return };
+    let file = folder.path().join("screen.txt");
+    for columns in [60, 80, 100] {
+        open.session.resize(columns, 30);
+        open.see("the size", |s| s.columns == columns);
+        let _ = std::fs::remove_file(&file);
+        open.session.write(b"s");
+        let own = common::wait("the screen of the console", || std::fs::read_to_string(&file).ok());
+        let ours = open.session.snapshot().text();
+        assert_eq!(ours.trim_end(), own.trim_end(), "{columns} columns");
+    }
+}
+
 #[test]
 fn a_line_that_is_wrapped_is_copied_as_one() {
     let Some(bash) = shell("git-bash") else { return };
@@ -222,6 +243,14 @@ fn what_the_console_passes_on() {
     assert!(inverse.inverse || (inverse.foreground, inverse.background) == swapped, "{inverse:?}");
     assert!(open.session.title().contains("a title"));
     assert!(run("link").link.is_none_or(|address| &*address == "https://example.com/a"));
+    // The focus: it arrives whole or not at all, and the next key arrives as it is.
+    let rows = snapshot.rows.iter().filter(|r| !r.runs.is_empty()).count();
+    open.session.focus(true);
+    open.session.write(b"z");
+    let arrived = |s: &Snapshot| s.rows[rows..].iter().map(|r| r.text()).collect::<String>().replace("><", " ");
+    let text = arrived(&open.see("the key", |s| arrived(s).ends_with("7a>")));
+    println!("the focus reaches the program: {}", text != "<7a>");
+    assert!(text == "<7a>" || text == "<1b 5b 49 7a>", "{text}");
     let bells = open.events.try_iter().filter(|e| *e == Event::Bell).count();
     println!("bells: {bells}");
 }

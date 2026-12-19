@@ -154,14 +154,20 @@ Between a program and the screen sits the console of Windows. It draws a screen 
 | Inverse | Black on white (`Indexed(0)` on `Indexed(7)`), not the `inverse` flag |
 | Colours 16 to 255 | The same colour as `Rgb` |
 | Dim, links (OSC 8) | Plain text, without the style or the address |
-| Marked pastes, focus | The mode is seen. The marks of a paste do not reach the program, only its text |
+| Marked pastes, focus | The mode is seen. The way back is closed: of a paste only the text reaches the program, and it is not told about the focus |
 | Alternate screen, application cursor, mouse | Never seen: `Modes` says false. The program itself works, with the keyboard |
-| A wrapped row | Ends like a line. A row that is full to its last column therefore counts as wrapped, as in xterm.js, except when it ends with the frame of a box |
+| A wrapped row | Ends like a line. A row that is full to its last column therefore counts as wrapped, as in xterm.js, except when it ends with the frame of a box. A line exactly as wide as the terminal is copied together with the next one |
 
 What follows for the UI:
 - A light theme needs a colour 15 that can be read on its background.
-- The wheel scrolls the scrollback also in a pager or an editor, because the terminal does not know that one is open.
+- The wheel scrolls the scrollback also in a pager or an editor, because the terminal does not know that one is open. For the same reason the pages of a pager stay in the scrollback.
 - In `less` (`git log`, `git diff`) the arrow keys work through four variables the session sets (`LESS_TERMCAP_ku` and so on). Home and End do nothing there, `g` and `G` do.
+
+### Not tested
+
+- Windows PowerShell and Command Prompt with the start-up files of a person. The tests start them without, and Git Bash with a profile in a temporary folder.
+- PowerShell 7, because the PC of the tests has none. It gets the same line as Windows PowerShell.
+- The real Claude Code and Codex.
 
 ### Measured
 
