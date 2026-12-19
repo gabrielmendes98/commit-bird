@@ -60,6 +60,46 @@ const MAX_XML_DEPTH: usize = 256;
 // ---------------------------------------------------------------------------
 // Extraction
 
+/// What a document is known by in the library: its absolute path.
+pub fn document_key(path: &Path) -> String {
+    std::path::absolute(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The name a document with this key is listed under.
+pub fn document_name(key: &str) -> String {
+    Path::new(key)
+        .file_name()
+        .map_or_else(|| key.to_string(), |name| name.to_string_lossy().into_owned())
+}
+
+/// A document that was read and is not in the library yet, see [`ContextLibrary::add`].
+#[derive(Debug)]
+pub struct Document {
+    key: String,
+    /// Its text and size, or why it cannot be used.
+    read: Result<(String, u64), String>,
+}
+
+impl Document {
+    /// Reads the document with this key. It can take seconds and uses nothing of the library, so
+    /// it can run on any thread.
+    pub fn read(key: &str) -> Self {
+        let read = extract_text(key).and_then(|text| {
+            let size = fs::metadata(key).map_err(|error| error.to_string())?.len();
+            Ok((text, size))
+        });
+        Self { key: key.to_string(), read }
+    }
+
+    /// One that could not even be tried.
+    pub fn failed(key: &str, error: &str) -> Self {
+        Self { key: key.to_string(), read: Err(error.to_string()) }
+    }
+}
+
 /// `extractContextDocument`: the trimmed text of a PDF, DOCX, PPTX or UTF-8
 /// text/code file, with the original's limits and messages.
 pub fn extract_text(path: impl AsRef<Path>) -> Result<String, String> {
@@ -744,47 +784,47 @@ impl ContextLibrary {
     /// error. The originals are never modified.
     pub fn add_paths(&self, paths: &[PathBuf]) -> Result<Vec<ContextFile>, String> {
         for path in paths {
-            let path = std::path::absolute(path).unwrap_or_else(|_| path.clone());
-            let key = path.to_string_lossy().into_owned();
-            if self.read()?.iter().any(|file| file.path == key) {
-                continue;
+            let key = document_key(path);
+            if !self.has(&key)? {
+                self.add(Document::read(&key))?;
             }
-            let mut entry = StoredFile {
-                id: uuid::Uuid::new_v4().to_string(),
-                name: path
-                    .file_name()
-                    .map_or_else(|| key.clone(), |name| name.to_string_lossy().into_owned()),
-                path: key.clone(),
-                size: 0,
-                added_at: iso_string(now_ms())?,
-                text: None,
-                error: None,
-            };
-            let snapshot = (|| -> Result<(), String> {
-                entry.text = Some(extract_text(&path)?);
-                entry.size = fs::metadata(&path)
-                    .map_err(|error| error.to_string())?
-                    .len();
-                let files = self.read()?;
-                let texts = files
-                    .iter()
-                    .filter_map(|file| file.text.as_deref())
-                    .chain(entry.text.as_deref());
-                validate_size(texts, &self.text()?)
-            })();
-            if let Err(error) = snapshot {
-                entry.text = None;
-                entry.error = Some(error);
-            }
-            // Re-read after extraction so concurrent removals or imports cannot be overwritten.
-            let mut files = self.read()?;
-            if files.iter().any(|file| file.path == key) {
-                continue;
-            }
-            files.push(entry);
-            self.write(&files)?;
         }
         self.list()
+    }
+
+    /// Whether a document with this key is in the library.
+    pub fn has(&self, key: &str) -> Result<bool, String> {
+        Ok(self.read()?.iter().any(|file| file.path == key))
+    }
+
+    /// The second half of [`Self::add_paths`]: takes in a document that was read, at the end of the
+    /// list. One that is already there, or is there meanwhile, is left out.
+    pub fn add(&self, document: Document) -> Result<(), String> {
+        let mut files = self.read()?;
+        if files.iter().any(|file| file.path == document.key) {
+            return Ok(());
+        }
+        let read = document.read.and_then(|(text, size)| {
+            let texts = files
+                .iter()
+                .filter_map(|file| file.text.as_deref())
+                .chain([text.as_str()]);
+            match validate_size(texts, &self.text()?) {
+                Ok(()) => Ok((Some(text), size, None)),
+                Err(error) => Ok((None, size, Some(error))),
+            }
+        });
+        let (text, size, error) = read.unwrap_or_else(|error| (None, 0, Some(error)));
+        files.push(StoredFile {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: document_name(&document.key),
+            path: document.key,
+            size,
+            added_at: iso_string(now_ms())?,
+            text,
+            error,
+        });
+        self.write(&files)
     }
 
     /// `getAgentContext`: a snapshot of every usable document (only those in

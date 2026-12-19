@@ -39,7 +39,9 @@ pub struct MeetingListItem {
     pub started_at: i64,
     pub ended_at: i64,
     pub has_notes: bool,
-    /// What it was about in one line: the first of the notes, else how the transcript begins.
+    /// What it was about in one line: the first of the notes, else how the transcript begins. Only
+    /// for the window: it is not part of the list as the original app gives it.
+    #[serde(skip)]
     pub line: String,
 }
 

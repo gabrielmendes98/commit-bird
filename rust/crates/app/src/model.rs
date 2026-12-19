@@ -108,6 +108,15 @@ pub struct ContextFile {
     pub error: Option<String>,
 }
 
+/// A file on its way into the context library.
+#[derive(Clone, Debug)]
+pub struct ReadingFile {
+    pub id: u64,
+    pub name: String,
+    /// What the library will know it by.
+    pub key: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct MeetingItem {
     pub id: String,
@@ -154,6 +163,11 @@ pub fn heard_marks(mut marks: Vec<(usize, i64)>, before: &str, after: &str, now:
     marks
 }
 
+/// When the words at this byte of a transcript were heard.
+pub fn heard_time(marks: &[(usize, i64)], at: usize) -> Option<i64> {
+    marks.iter().rev().find(|(from, _)| *from <= at).map(|(_, time)| *time)
+}
+
 /// Everything the windows render. The controller is the only writer.
 #[derive(Clone, Debug)]
 pub struct AppState {
@@ -188,6 +202,8 @@ pub struct AppState {
     pub modes: Vec<ModeInfo>,
     pub selected_mode: String,
     pub context_files: Vec<ContextFile>,
+    /// The first one is being read, the others wait.
+    pub context_reading: Vec<ReadingFile>,
     pub context_text: String,
     /// What the search of Saved meetings found.
     pub meetings: Vec<MeetingItem>,

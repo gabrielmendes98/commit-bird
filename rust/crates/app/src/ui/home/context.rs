@@ -1,96 +1,166 @@
-//! Context library: the notes that are always sent, and the files as cards.
+//! Context library: the notes that are always sent, and the files as rows. Files can be dropped
+//! anywhere on the page.
+use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::act;
-use crate::controller::Action;
-use crate::model::{AppState, ContextFile, Page};
+use crate::controller::{Action, Store};
+use crate::model::{AppState, ContextFile, Page, ReadingFile};
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::fields;
-use crate::ui::kit::{self, Tone, icons};
+use crate::ui::kit::{self, icons};
 use crate::ui::probe::probe;
-use crate::ui::shell::{Frame, body_width, page_header};
+use crate::ui::shell::{Frame, page_header};
 use crate::ui::workspace::WorkspaceView;
 
-/// Context library: the notes that are always sent, and the files.
+/// What can be added. The rest is said at the file it is about.
+pub(super) const KINDS: &str = "PDF, Word, PowerPoint, text or code, up to 20 MB each";
+/// A list of files is read from the left; wider rows would part a name from its button.
+const LIST: Pixels = px(920.);
+
 pub fn context(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Context<WorkspaceView>) -> Frame {
     let (store, ps) = (&view.store, &view.page_state);
     let text = fields::textarea_value(&ps.context_text, cx);
     let dirty = text != state.context_text;
-    let hint = if state.context_text.trim().is_empty() { "Save text to include it with your documents." } else { "Saved text is included with your documents." };
+    let saved = !dirty && !text.trim().is_empty();
 
-    let columns = (f32::from(body_width(window)) / 380.).floor().clamp(1., 3.) as u16;
-    let files = if state.context_files.is_empty() {
-        kit::empty_state(icons::FILE, "Add your reference documents", "Choose multiple files, including different formats, to use together. Removing a document leaves the original file intact.")
+    let none = state.context_files.is_empty() && state.context_reading.is_empty();
+    let files = if none {
+        kit::empty_state(icons::CONTEXT, "Add your reference documents", "Drop files here or choose them. The originals stay as they are.")
             .border_1()
             .border_dashed()
             .border_color(t::border())
             .rounded(t::RADIUS_8)
-            .child(kit::button("add-context-empty", "Choose files").disabled(state.busy).probe("chooseFiles").on_click(act(store, Action::AddContext)))
+            .child(kit::button("add-context-empty", "Choose files").primary().disabled(state.busy).probe("chooseFiles").on_click(act(store, Action::AddContext)))
     } else {
-        let cards = state.context_files.iter().map(|file| card(file, act(store, Action::RemoveContext(file.id.clone()))));
-        div().relative().grid().grid_cols(columns).gap(px(12.)).children(cards).child(probe("contextFiles"))
+        let rows = state.context_files.iter().enumerate().map(|(n, file)| row(n, file, act(store, Action::RemoveContext(file.id.clone()))).into_any_element());
+        let reading = state.context_reading.iter().enumerate().map(|(n, file)| reading(n, file, act(store, Action::StopReading(file.id))).into_any_element());
+        div().relative().mx(px(-8.)).flex().flex_col().children(rows).children(reading).child(probe("contextFiles"))
     };
+    let add = kit::button("add-context", "Add files").primary().icon(icons::ADD).disabled(state.busy).probe("addContext").on_click(act(store, Action::AddContext));
+    let count = state.context_files.len();
     let body = div()
+        .max_w(LIST)
+        .flex()
+        .flex_col()
         .child(
-            kit::banner(Tone::Info, "Ready documents and saved text provide background for live AI requests. Edit a custom mode to select which documents it uses.").title("Your references, working together"),
+            div()
+                .flex()
+                .items_center()
+                .child(div().flex_1().child(kit::section_title("Your notes")))
+                .when(saved, |d| d.child(div().relative().flex().items_center().gap(px(4.)).text_color(t::green_text()).child(kit::icon(icons::CHECK, 12.)).child(kit::small("Saved")).child(probe("contextSaved")))),
         )
-        .child(kit::section_title("Direct context").mt(px(24.)))
-        .child(kit::help("Paste background information, project details, or meeting preparation notes.").mt(px(4.)).mb(px(12.)))
-        .child(kit::text_area(&ps.context_text, 120.).label("Your notes").help(hint).probe("contextText"))
-        .child(div().mt(px(28.)).flex().items_center().gap(px(8.)).child(kit::section_title("Documents")).when(!state.context_files.is_empty(), |d| d.child(kit::count(state.context_files.len()))))
+        .child(div().mt(px(8.)).child(kit::grow_area(&ps.context_text, "contextText", window, cx)))
         .child(
-            kit::help("PDF, DOCX, PowerPoint (.pptx), text, Markdown, CSV, JSON, and source code, up to 20 MB per file and 120,000 characters across all context. Readable text is saved locally at import. Remove and re-add a document to update it. PowerPoint imports slide text in presentation order; images and speaker notes are excluded. Scanned PDFs require OCR.")
-                .mt(px(4.))
-                .mb(px(12.)),
+            div()
+                .mt(px(24.))
+                .mb(px(8.))
+                .min_h(t::BUTTON)
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().flex_none().child(kit::section_title("Documents")))
+                .when(count > 0, |d| d.child(kit::count(count)))
+                .child(div().flex_1().min_w_0().cut().type_label().text_color(t::muted()).child(KINDS))
+                .when(!none, |d| d.child(add)),
         )
         .child(files);
 
     let unsaved = dirty.then(|| {
         let (entity, saved) = (cx.entity(), state.context_text.clone());
-        kit::unsaved_bar("Unsaved changes. Save to use this text with your documents.")
+        kit::unsaved_bar("Your notes have unsaved changes.")
             .child(kit::button("reset-context-text", "Reset").link().probe("resetContext").on_click(move |_, window, cx| {
                 let saved = saved.clone();
                 entity.update(cx, |v, cx| v.page_state.context_text.update(cx, |i, cx| i.set_value(saved, window, cx)))
             }))
             .child(kit::button("save-context-text", "Save text").save().probe("saveContext").on_click(act(store, Action::SaveContextText(text))))
     });
-    let add = kit::button("add-context", "Add files").primary().icon(icons::ADD).disabled(state.busy).probe("addContext").on_click(act(store, Action::AddContext));
-    Frame::new(page_header(Page::Context).tool(add), body).foot(unsaved)
+    Frame::new(page_header(Page::Context), body).foot(unsaved.map(super::over))
 }
 
-/// A document: what it is, if it goes with the questions, and how to take it out.
-fn card(file: &ContextFile, remove: kit::Click) -> Div {
-    let kind = file.name.rsplit_once('.').map(|(_, end)| end.to_uppercase()).unwrap_or_default();
-    let size = if file.size < 1024 { format!("{} B", file.size) } else { format!("{} KB", file.size.div_ceil(1024)) };
-    let added = chrono::DateTime::parse_from_rfc3339(&file.added_at).map(|d| d.with_timezone(&chrono::Local).format("Added %b %-d, %Y").to_string()).unwrap_or_default();
-    kit::card()
-        .min_w_0()
-        .flex()
-        .gap(px(12.))
-        .child(kit::icon_tile(icons::FILE))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(file.name.clone()))
-                .child(match &file.error {
-                    Some(error) => div().type_small().text_color(t::red_text()).child(error.clone()),
-                    None => div().cut().type_small().text_color(t::help()).child(added),
-                })
-                .child(
-                    div()
-                        .mt(px(10.))
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(if file.available { kit::tag("Ready", Tone::Good) } else { kit::tag("Not included", Tone::Bad) })
-                        .when(!kind.is_empty(), |d| d.child(kit::small(kind)))
-                        .child(kit::small(size)),
-                ),
-        )
-        .child(
-            div().flex_none().child(kit::icon_button(SharedString::from(format!("remove-{}", file.id)), icons::DELETE, "Remove").line("The original file stays.").on_click(remove)),
-        )
+/// The whole page of the Context library, with its header and foot, takes files that are dragged
+/// onto it, and says so while they are over it.
+pub fn takes_files(page: Div, view: &WorkspaceView, state: &AppState) -> AnyElement {
+    if state.page != Page::Context {
+        return page.into_any_element();
+    }
+    let store = view.store.clone();
+    let note = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .p(px(16.))
+        .invisible()
+        .group_drag_over::<ExternalPaths>("drop-files", |s| s.visible())
+        .child(kit::drop_note(icons::CONTEXT, "Drop to add to the Context library", KINDS));
+    page.id("drop-files")
+        .group("drop-files")
+        .relative()
+        .child(note)
+        .on_drop::<ExternalPaths>(move |paths, _, cx| Store::dispatch_paths(&store, paths.paths().to_vec(), cx))
+        .into_any_element()
+}
+
+fn sign(name: &str) -> IconName {
+    match ending(name).as_str() {
+        "pdf" | "" => icons::FILE,
+        "docx" => icons::FILE_WORD,
+        "pptx" => icons::FILE_SLIDES,
+        "csv" | "tsv" => icons::FILE_TABLE,
+        "json" | "jsonl" | "yaml" | "yml" | "toml" | "xml" => icons::FILE_DATA,
+        "txt" | "md" | "markdown" | "rst" | "log" => icons::FILE_NOTES,
+        _ => icons::FILE_CODE,
+    }
+}
+
+fn ending(name: &str) -> String {
+    name.rsplit_once('.').map(|(_, end)| end.to_lowercase()).unwrap_or_default()
+}
+
+/// "830 B", "243 KB", "1.8 MB".
+fn size(bytes: u64) -> String {
+    match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{} KB", bytes.div_ceil(1024)),
+        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.),
+    }
+}
+
+/// A document: what it is, or why it does not go with the questions, and how to take it out.
+fn row(n: usize, file: &ContextFile, remove: kit::Click) -> impl IntoElement {
+    let added = chrono::DateTime::parse_from_rfc3339(&file.added_at).map(|d| d.with_timezone(&chrono::Local).format("added %b %-d, %Y").to_string()).unwrap_or_default();
+    let kind = ending(&file.name);
+    // What is left out of a file that is used.
+    let part = if kind == "pptx" { Some("only the words of the slides") } else { None };
+    let line = [Some(size(file.size)), part.map(Into::into), Some(added)].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+    let bin = SharedString::from(format!("remove-{}", file.id));
+    let button = kit::icon_button(bin.clone(), icons::DELETE, "Remove").line("The original file stays.").probe(format!("removeFile{n}")).on_click(remove);
+    let error = file.error.clone().or((!file.available).then(|| "Could not read this file.".to_string())).map(|error| format!("Not included. {error}"));
+    kit::file_row(SharedString::from(format!("file-{}", file.id)), sign(&file.name), file.name.clone())
+        .line(line)
+        .error(error)
+        .tip(kit::Tip::new(file.name.clone()).line("Its text was kept when it was added. Remove it and add it again to update it."))
+        .tool(bin, button)
+}
+
+/// A file that is being read, or waits for it.
+fn reading(n: usize, file: &ReadingFile, stop: kit::Click) -> impl IntoElement {
+    let bin = SharedString::from(format!("stop-reading-{}", file.id));
+    let button = kit::icon_button(bin.clone(), icons::CLOSE, "Do not add").probe(format!("stopReading{n}")).on_click(stop);
+    kit::file_row(SharedString::from(format!("reading-{}", file.id)), sign(&file.name), file.name.clone()).line(if n == 0 { "Reading…" } else { "Waiting" }).working(n == 0).tool(bin, button)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{sign, size};
+    use crate::ui::kit::icons;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_file_has_a_size_that_can_be_read_and_a_sign_of_its_kind() {
+        assert_eq!([830, 6100, 248_000, 1_048_575, 1_900_000, 20 << 20].map(size), ["830 B", "6 KB", "243 KB", "1024 KB", "1.8 MB", "20.0 MB"]);
+        assert!(sign("Q4 plan.PDF") == icons::FILE && sign("a.docx") == icons::FILE_WORD && sign("x.min.ts") == icons::FILE_CODE && sign("README") == icons::FILE);
+    }
 }

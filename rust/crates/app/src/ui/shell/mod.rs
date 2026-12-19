@@ -141,7 +141,7 @@ pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Win
                         .border_color(t::divider())
                         .rounded_tl(t::RADIUS_8)
                         .child(sidebar::sidebar(view, state, place, cx))
-                        .child(page(view, state, frame, wide)),
+                        .child(crate::ui::home::takes_files(page(view, state, frame, wide), view, state)),
                 ),
         )
         .child(foot::panels(view, state, place))

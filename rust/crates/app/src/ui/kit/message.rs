@@ -9,7 +9,7 @@ use crate::theme::{self as t, TypeStyles as _};
 ///
 /// `kit::message("answer-3", "Copilot").tag("App").time("12:37").body(text).tools([copy, retry])`
 pub fn message(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Message {
-    Message { id: id.into(), name: name.into(), picture: None, tag: None, time: None, body: vec![], tools: vec![], error: false, look: Look::Rest, probe: None }
+    Message { id: id.into(), name: name.into(), picture: None, tag: None, note: None, time: None, body: vec![], tools: vec![], error: false, look: Look::Rest, probe: None }
 }
 
 #[derive(IntoElement)]
@@ -18,6 +18,7 @@ pub struct Message {
     name: SharedString,
     picture: Option<AnyElement>,
     tag: Option<SharedString>,
+    note: Option<SharedString>,
     time: Option<SharedString>,
     body: Vec<AnyElement>,
     tools: Vec<AnyElement>,
@@ -35,6 +36,11 @@ impl Message {
     /// A word after the name: "App", "Claude Code".
     pub fn tag(mut self, text: impl Into<SharedString>) -> Self {
         self.tag = Some(text.into());
+        self
+    }
+    /// A quiet word after the name, for what is only news now and then: the mode of an answer.
+    pub fn note(mut self, text: impl Into<SharedString>) -> Self {
+        self.note = Some(text.into());
         self
     }
     pub fn time(mut self, text: impl Into<SharedString>) -> Self {
@@ -94,6 +100,7 @@ impl RenderOnce for Message {
                     .when_some(self.tag, |d, tag| {
                         d.child(div().h(px(16.)).px(px(4.)).rounded(t::RADIUS_4).bg(t::brand()).text_color(t::on_fill()).type_small().font_weight(t::WEIGHT_TAG).child(tag))
                     })
+                    .when_some(self.note, |d, note| d.child(super::small(note)))
                     .when_some(self.time, |d, time| d.child(super::small(time))),
             )
             .child(div().min_w_0().flex().flex_col().gap(px(8.)).type_body().text_color(if self.error { Tone::Bad.ink() } else { t::text() }).children(self.body))

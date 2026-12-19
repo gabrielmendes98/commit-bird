@@ -658,6 +658,7 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         "selectedMode": s.selected_mode,
         "modes": s.modes.iter().map(|m| m.id.clone()).collect::<Vec<_>>(),
         "contextFiles": s.context_files.iter().map(|f| serde_json::json!({"name": f.name, "available": f.available, "error": f.error})).collect::<Vec<_>>(),
+        "contextReading": s.context_reading.iter().map(|f| f.name.clone()).collect::<Vec<_>>(),
         "contextText": s.context_text,
         "meetings": s.meetings.iter().map(|m| serde_json::json!({"title": m.title, "hasNotes": m.has_notes})).collect::<Vec<_>>(),
         "notice": s.notice.as_ref().map(|n| serde_json::json!({"text": n.text, "error": n.error, "link": n.link.map(|p| format!("{p:?}"))})),

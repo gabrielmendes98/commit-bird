@@ -1,0 +1,107 @@
+//! The tickets of a saved meeting: one line with what there is, and a dialog that asks where new
+//! ones go.
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::act;
+use crate::controller::{Action, Store};
+use crate::model::{AppState, Page};
+use crate::theme::{self as t, TypeStyles as _};
+use crate::ui::fields::{self, Opt};
+use crate::ui::kit::{self, icons};
+use crate::ui::probe::probe;
+use crate::ui::workspace::WorkspaceView;
+use crate::workbench::{WorkbenchAction, WorkbenchState, one_line};
+
+const NO_PROJECT: &str = "";
+const DIALOG: &str = "create-tickets";
+
+/// The projects of the workspace the open meeting belongs to, and the one that is chosen first.
+fn projects(w: &WorkbenchState, meeting: &str) -> (Vec<Opt>, String) {
+    let workspace = w.meeting_workspace(meeting);
+    let mut options = vec![Opt::new(NO_PROJECT, "No project")];
+    options.extend(w.projects_in(&workspace).into_iter().map(|p| Opt::new(p.id.clone(), one_line(&p.name))));
+    (options, w.default_project_in(&workspace).unwrap_or_default())
+}
+
+/// Another meeting is open, or the projects changed. What was chosen stays while it can.
+pub fn follow_projects(v: &mut WorkspaceView, opened: bool, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    let Some(meeting) = v.page_state.selected_meeting.clone() else { return };
+    let (options, default) = projects(&v.store.read(cx).state.workbench, &meeting);
+    let select = v.page_state.tickets_project.clone();
+    let chosen = Some(fields::select_value(&select, cx)).filter(|id| !opened && options.iter().any(|o| o.value.as_ref() == id.as_str())).unwrap_or(default);
+    fields::set_select(&select, Some(options), &chosen, window, cx);
+}
+
+fn count(tickets: usize) -> String {
+    if tickets == 1 { "1 ticket".into() } else { format!("{tickets} tickets") }
+}
+
+pub fn row(view: &WorkspaceView, state: &AppState, meeting: &str, cx: &mut Context<WorkspaceView>) -> Div {
+    let w = &state.workbench;
+    let (existing, focus) = (w.meeting_count(meeting), state.focus_active());
+    let here = w.working.as_ref().is_some_and(|working| working.meeting_id == meeting);
+    let text = match &w.working {
+        Some(_) if here => "Reading the transcript and notes. You can keep using the app.".into(),
+        Some(working) => format!("Creating tickets from {}. One meeting at a time.", one_line(&working.meeting_title)),
+        None if focus => "Meeting focus is on. Create tickets after it ends.".into(),
+        None if existing > 0 => format!("{} on the Board", count(existing)),
+        None => "No tickets from this meeting yet".into(),
+    };
+    let create = kit::button("create-tickets", if existing > 0 { "Create more tickets" } else { "Create tickets" }).raised().disabled(focus || w.working.is_some()).probe("createTickets").on_click(ask(view, w, meeting, cx));
+    kit::card()
+        .mt(px(20.))
+        .px(px(12.))
+        .py(px(7.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(div().flex_none().w(px(24.)).flex().justify_center().child(if here { kit::spinner(20.).into_any_element() } else { kit::icon(icons::BOARD, 20.).text_color(t::help()).into_any_element() }))
+        .child(div().flex_1().min_w_0().cut().type_label().text_color(t::text()).child(text))
+        .when(existing > 0 && !focus, |d| d.child(kit::button("open-board", "View on Board").link().probe("viewOnBoard").on_click(act(&view.store, Action::OpenPage(Page::Board)))))
+        .map(|d| if here { d.child(kit::button("stop-tickets", "Stop").raised().probe("stopTickets").on_click(act(&view.store, Action::Workbench(WorkbenchAction::CancelTickets)))) } else { d.child(create) })
+}
+
+/// Creates them, after asking for what is not clear: a project, a workspace, or if a meeting that
+/// has tickets gets more.
+fn ask(view: &WorkspaceView, w: &WorkbenchState, meeting: &str, cx: &mut Context<WorkspaceView>) -> kit::Click {
+    let clear = w.workspaces.len() <= 1 && w.projects_in(&w.meeting_workspace(meeting)).is_empty() && w.meeting_count(meeting) == 0;
+    let (store, select, entity, meeting) = (view.store.clone(), view.page_state.tickets_project.clone(), cx.entity(), meeting.to_string());
+    let create = move |again: bool, cx: &mut App| {
+        let project = Some(fields::select_value(&select, cx)).filter(|id| id != NO_PROJECT);
+        Store::dispatch(&store, Action::Workbench(WorkbenchAction::CreateTickets { meeting: meeting.clone(), project, again }), cx);
+    };
+    if clear {
+        return Box::new(move |_, _, cx| create(false, cx));
+    }
+    let create = std::rc::Rc::new(create);
+    Box::new(move |_, window, cx| {
+        let (entity, create) = (entity.clone(), create.clone());
+        kit::open_dialog(DIALOG, window, cx, move |_, cx| dialog(&entity, create.clone(), cx));
+    })
+}
+
+/// Reads what there is in every frame: the workspace can be changed in it.
+fn dialog(entity: &Entity<WorkspaceView>, create: std::rc::Rc<impl Fn(bool, &mut App) + 'static>, cx: &mut App) -> kit::Dialog {
+    let view = entity.read(cx);
+    let w = &view.store.read(cx).state.workbench;
+    let meeting = view.page_state.selected_meeting.clone().unwrap_or_default();
+    let (existing, many) = (w.meeting_count(&meeting), w.workspaces.len() > 1);
+    let has_projects = !w.projects_in(&w.meeting_workspace(&meeting)).is_empty();
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .when(many, |d| {
+            d.child(div().relative().child(kit::select(&view.github.meeting_workspace).label("Workspace")).child(probe("meetingWorkspace")))
+                .child(kit::help("The tickets go there. The meeting itself stays on this PC."))
+        })
+        .when(has_projects, |d| d.child(div().relative().child(kit::select(&view.page_state.tickets_project).label("Project")).child(probe("ticketsProject"))));
+    let action = kit::button("confirm-tickets", "Create tickets").primary().probe("confirmTickets").on_click(move |_, window, cx| {
+        kit::close_dialog(DIALOG, window, cx);
+        create(existing > 0, cx);
+    });
+    let dialog = kit::dialog(if existing > 0 { "Create more tickets" } else { "Create tickets" }).action(action);
+    let dialog = if existing > 0 { dialog.sentence(format!("This meeting already has {} on the Board.", count(existing))) } else { dialog };
+    if many || has_projects { dialog.body(body) } else { dialog }
+}

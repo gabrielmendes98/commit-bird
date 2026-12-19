@@ -160,7 +160,8 @@ impl RenderOnce for Row {
             .when_some(self.icon, |d, name| d.child(icon(name, 20.).flex_none()))
             .children(self.leading)
             .child(match self.line {
-                None => div().flex_1().min_w_0().cut().child(self.label),
+                // The letters of a channel name: capitals of 11.
+                None => div().flex_1().min_w_0().cut().text_size(px(16.)).line_height(px(20.)).child(self.label),
                 Some(line) => div()
                     .flex_1()
                     .min_w_0()

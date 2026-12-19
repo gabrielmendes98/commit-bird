@@ -3,15 +3,16 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{PageState, act, chat, format_date};
+use super::{PageState, act, format_date};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, MeetingItem, Page};
 use crate::theme as t;
-use crate::ui::kit::{self, Tone, icons};
+use crate::ui::kit::{self, icons};
 use crate::ui::probe::probe;
 use crate::ui::shell::{Frame, Header, body_width, page_header};
 use crate::ui::workspace::WorkspaceView;
-use crate::ui::{board, fields, markdown};
+use crate::ui::{fields, markdown};
+use crate::workbench::ask_pick;
 
 /// What stands for the answer until it is there.
 const THINKING: &str = "Thinking…";
@@ -56,6 +57,7 @@ pub fn meeting_shown(v: &mut WorkspaceView, cx: &mut App) {
     let ps = &mut v.page_state;
     ps.meeting_saved = meeting_words(ps, cx);
     ps.notes_open = ps.meeting_saved.1.is_empty();
+    ps.said = super::Said::new(&ps.meeting_transcript);
 }
 
 /// Saved meetings was pressed, so the list is wanted. A meeting with changes stays open.
@@ -92,15 +94,38 @@ fn chips(state: &AppState, meeting: &MeetingItem) -> Vec<Div> {
 pub fn history(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Context<WorkspaceView>) -> Frame {
     let open = view.page_state.selected_meeting.clone();
     let frame = match &open {
-        Some(id) => post(view, state, id, cx),
+        Some(id) => post(view, state, id, window, cx),
         None => list(view, state, window, cx),
     };
-    frame.foot(Some(foot(view, state, open, cx)))
+    frame.foot(foot(view, state, open, cx).map(super::over))
+}
+
+/// What a question is asked about, in the field it is written in. Nothing when there is nothing
+/// to ask: the same meetings are sent as in `Store::ask_history`.
+fn ask_name(state: &AppState, open: bool, searching: bool) -> Option<String> {
+    if open {
+        return Some("Ask about this meeting".into());
+    }
+    let w = &state.workbench;
+    let active = w.active().id;
+    let here = |meeting: &str| w.meeting_workspace(meeting) == active;
+    let asked = ask_pick(state.meetings.iter().collect(), |m| m.id.as_str(), Some(&here)).len();
+    match asked {
+        0 => None,
+        1 if searching || state.meetings.len() == 1 => Some("Ask this meeting".into()),
+        _ if asked == state.meetings.len() => Some(format!("Ask these {asked} meetings")),
+        1 => Some("Ask the latest meeting of this workspace".into()),
+        // Only the latest ones are sent, or only those of the workspace that is open.
+        _ => Some(format!("Ask the latest {asked} meetings")),
+    }
 }
 
 /// The question, and above it what is not saved.
-fn foot(view: &WorkspaceView, state: &AppState, open: Option<String>, cx: &mut Context<WorkspaceView>) -> Div {
+fn foot(view: &WorkspaceView, state: &AppState, open: Option<String>, cx: &mut Context<WorkspaceView>) -> Option<Div> {
     let (entity, ps) = (cx.entity(), &view.page_state);
+    let search = fields::input_value(&ps.history_search, cx);
+    let searching = open.is_none() && !search.trim().is_empty();
+    let name = ask_name(state, open.is_some(), searching)?;
     let unsaved = open.clone().filter(|_| meeting_edited(ps, cx)).map(|id| {
         let (e, s) = (entity.clone(), view.store.clone());
         let (title, notes) = meeting_words(ps, cx);
@@ -123,14 +148,16 @@ fn foot(view: &WorkspaceView, state: &AppState, open: Option<String>, cx: &mut C
                     .on_click(move |_, _, cx| Store::dispatch(&s, Action::SaveMeeting { id: id.clone(), title: title.clone(), notes: notes.clone() }, cx)),
             )
     });
-    let (name, label) = if open.is_some() { ("ask-this-meeting", "Ask about this meeting") } else { ("submit-history-question", "Ask matches") };
-    let ask = kit::button(name, label)
-        .primary()
+    // With a search its words are the question, until another one is written.
+    let ready = searching || !fields::input_value(&ps.history_question, cx).trim().is_empty();
+    let ask = kit::button("ask-history", "Ask");
+    let ask = if ready { ask.primary() } else { ask.raised() };
+    let ask = ask
         .disabled(state.busy)
         .probe("askHistory")
         .on_click(move |_, window, cx| entity.update(cx, |v, cx| ask_history(v, open.clone(), String::new(), window, cx)));
-    let field = div().flex_1().min_w_0().pl(px(4.)).relative().child(kit::bare_field(&ps.history_question)).child(probe("historyQuestion"));
-    div().flex().flex_col().gap(t::FLOAT).children(unsaved).child(kit::composer().child(field).child(ask))
+    let field = div().flex_1().min_w_0().pl(px(4.)).relative().child(kit::named_field(&ps.history_question, name, cx)).child(probe("historyQuestion"));
+    Some(div().flex().flex_col().gap(t::FLOAT).children(unsaved).child(kit::composer().child(field).child(ask)))
 }
 
 /// The question that was asked here and its answer, as messages.
@@ -152,34 +179,26 @@ fn answer(ps: &PageState, store: &Entity<Store>, open: Option<&str>) -> Option<D
 }
 
 fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Context<WorkspaceView>) -> Frame {
-    let (store, entity, ps) = (&view.store, cx.entity(), &view.page_state);
+    let (store, ps) = (&view.store, &view.page_state);
     let query = fields::input_value(&ps.history_search, cx);
     let searching = !query.trim().is_empty();
     let posts = state.meetings.iter().enumerate().map(|(n, meeting)| {
-        kit::post_card(SharedString::from(format!("meeting-{}", meeting.id)), meeting.title.clone())
+        kit::post_card(SharedString::from(format!("meeting-{}", meeting.id)), meeting.name())
+            .about(meeting.line.clone())
             .line(format_date(meeting.started_at))
             .chips(chips(state, meeting))
             .probe(format!("meeting{n}"))
             .on_click(act(store, Action::OpenMeeting(meeting.id.clone())))
     });
     let posts = if state.meetings.is_empty() {
-        let (title, sentence) = if searching { ("No sessions match that search", "The search reads titles, notes and transcripts.") } else { ("No sessions yet", "Completed meetings with speech will appear here.") };
+        let (title, sentence) = if searching { ("No meetings match that search", "The search reads titles, notes and transcripts.") } else { ("No meetings yet", "Meetings with speech appear here when they end.") };
         kit::empty_state(icons::SAVED, title, sentence)
     } else {
         let columns = (f32::from(body_width(window)) / 300.).floor().clamp(1., 3.) as u16;
         div().grid().grid_cols(columns).gap(px(12.)).children(posts)
     };
-    let ask = searching.then(|| {
-        let q = query.clone();
-        div().mt(px(12.)).child(
-            kit::banner(Tone::Info, "Ask AI uses up to eight recent saved meetings. The list below filters titles, notes and transcripts.").title(format!("Ask “{}”", query.trim())).action(
-                kit::button("history-ask-query", "Ask AI").primary().disabled(state.busy).on_click(move |_, window, cx| entity.update(cx, |v, cx| ask_history(v, None, q.clone(), window, cx))),
-            ),
-        )
-    });
     let body = div()
         .child(kit::search_field(&ps.history_search).probe("historySearch"))
-        .children(ask)
         .children(crate::github::ask_scope_text(&state.workbench).map(|text| div().id("ask-scope").mt(px(12.)).child(kit::help(text))))
         .children(answer(ps, store, None))
         .child(
@@ -189,18 +208,18 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(kit::section_title(if searching { "Matches" } else { "Saved sessions" }))
+                .child(kit::section_title(if searching { "Matches" } else { "Meetings" }))
                 .child(kit::count(state.meetings.len()))
                 .child(div().flex_1())
                 .child(div().flex().items_center().gap(px(6.)).text_color(t::muted()).child(kit::icon(icons::LOCK, 12.)).child(kit::small("Saved on this PC"))),
         )
         .child(posts);
     let refresh = kit::icon_button("history-refresh", icons::REFRESH, "Refresh").on_click(act(store, Action::SearchMeetings(query)));
-    Frame::new(page_header(Page::History).tool(refresh).tool(super::meeting::new_chat_button(view, state, cx)), body)
+    Frame::new(page_header(Page::History).tool(refresh).tool(super::meeting::new_chat_button(state, cx)), body)
 }
 
 /// The open meeting: title, notes, what can be done with them, its tickets and what was said.
-fn post(view: &WorkspaceView, state: &AppState, id: &str, cx: &mut Context<WorkspaceView>) -> Frame {
+fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &mut Context<WorkspaceView>) -> Frame {
     let (store, entity, ps) = (&view.store, cx.entity(), &view.page_state);
     let item = state.meetings.iter().chain(&state.recent_meetings).find(|m| m.id == id);
     let export = |copy: bool| act(store, Action::ExportMeeting { id: id.to_string(), copy });
@@ -219,13 +238,24 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, cx: &mut Context<Works
         let (s, id) = (store.clone(), id.to_string());
         kit::confirm("Delete this transcript and its notes from Meeting Copilot?", move |cx| Store::dispatch(&s, Action::DeleteMeeting(id.clone()), cx))
     };
-    let header = Header::new(icons::SAVED, ps.meeting_saved.0.clone(), item.map(|m| format_date(m.started_at)).unwrap_or_default())
+    let transcript = ps.meeting_transcript.clone();
+    let (for_copy, for_chat) = (store.clone(), cx.entity());
+    let delete = std::rc::Rc::new(delete);
+    let busy = state.busy;
+    // The title stands on the page, where it can be changed.
+    let header = Header::new(icons::SAVED, Page::History.title(), item.map(|m| format_date(m.started_at)).unwrap_or_default())
         .back(kit::icon_button("meeting-back", icons::BACK, "Back to Saved meetings").probe("meetingBack").on_click(back))
         .tool(kit::icon_button("export-meeting", icons::EXPORT, "Export Markdown").on_click(export(false)))
         .tool(kit::icon_button("copy-meeting", icons::COPY, "Copy Markdown").on_click(export(true)))
-        .tool(kit::icon_button("copy-meeting-transcript", icons::TRANSCRIPT, "Copy transcript").on_click(act(store, Action::CopyText(ps.meeting_transcript.clone()))))
-        .tool(kit::icon_button("delete-meeting", icons::DELETE, "Delete").danger().disabled(state.busy).on_click(delete))
-        .tool(super::meeting::new_chat_button(view, state, cx));
+        .tool(kit::icon_button("meeting-more", icons::MORE, "More").probe("meetingMore").menu(move |_, _| {
+            let (store, transcript, chat, delete) = (for_copy.clone(), transcript.clone(), for_chat.clone(), delete.clone());
+            vec![
+                kit::menu_row("Copy transcript").icon(icons::TRANSCRIPT).probe("copyMeetingTranscript").on_pick(move |_, cx| Store::dispatch(&store, Action::CopyText(transcript.clone()), cx)).into(),
+                kit::menu_row("New chat").icon(icons::NEW_CHAT).disabled(busy).on_pick(move |window, cx| super::meeting::new_chat(&chat, window, cx)).into(),
+                kit::menu_separator(),
+                kit::menu_row("Delete meeting").icon(icons::DELETE).danger().disabled(busy).probe("deleteMeeting").on_pick(move |window, cx| delete(&ClickEvent::default(), window, cx)).into(),
+            ]
+        }));
 
     let write = || {
         let e = cx.entity();
@@ -238,7 +268,7 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, cx: &mut Context<Works
         }
     };
     let words = if writing {
-        kit::text_area(&ps.meeting_notes, 240.).probe("meetingNotes").into_any_element()
+        kit::grow_area(&ps.meeting_notes, "meetingNotes", window, cx).into_any_element()
     } else {
         // A press on the words is a press into the field, as it was when they always lay in one.
         div().id("meeting-notes").relative().cursor_text().child(markdown::render_at(&notes, 16., t::text().into())).child(probe("meetingNotes")).on_click(write()).into_any_element()
@@ -249,8 +279,7 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, cx: &mut Context<Works
         let (s, id) = (store.clone(), id.to_string());
         kit::confirm("Replace these notes with a new AI summary?", move |cx| Store::dispatch(&s, Action::GenerateNotes(id.clone()), cx))
     };
-    let mut said = chat::paragraphs(&ps.meeting_transcript).into_iter().map(|text| text.to_string());
-    let speech = kit::message("meeting-speech", "Meeting audio").picture(kit::avatar("Meeting audio", 40.).icon(icons::AUDIO)).body(said.next().unwrap_or_default());
+    let said = ps.said.clone();
 
     let body = div()
         .relative()
@@ -268,9 +297,8 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, cx: &mut Context<Works
                 .child(kit::button("generate-notes", "Generate notes").raised().icon(icons::IMPROVE).disabled(state.busy).on_click(generate))
                 .when(!writing, |d| d.child(kit::button("edit-notes", "Edit notes").raised().icon(icons::EDIT).on_click(write()))),
         )
-        .child(board::create_tickets_row(view, state, id))
-        .children(board::tickets_line(view, state, id))
-        .child(kit::divider_with("Transcript").mt(px(28.)).mb(px(12.)))
-        .child(div().mx(-t::PAGE_PAD).flex().flex_col().gap(px(8.)).child(speech).children(said.enumerate().map(|(n, text)| kit::message_more(("meeting-speech", n), None).child(text))));
+        .child(super::tickets::row(view, state, id, cx))
+        .child(kit::divider_with("Transcript").mt(px(20.)).mb(px(12.)))
+        .child(said.draw(view, window, cx).mx(-t::PAGE_PAD));
     Frame::new(header, body)
 }

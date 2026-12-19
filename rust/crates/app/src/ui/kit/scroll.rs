@@ -30,7 +30,8 @@ pub fn scrollbar_sideways(id: ElementId, handle: &ScrollHandle) -> Div {
 }
 
 fn bar(bar: Scrollbar, id: ElementId) -> Div {
-    let thumb = t::scroll_thumb();
+    // Quiet until it is wanted: the same step from the page as in the reference.
+    let (rest, wanted) = (t::toast(), t::scroll_thumb());
     div().absolute().top_0().left_0().right_0().bottom_0().child(
         bar
             .id(ElementId::from((id, "bar")))
@@ -42,9 +43,9 @@ fn bar(bar: Scrollbar, id: ElementId) -> Div {
                 s.track(track)
                     .track_hover(track)
                     .track_active(track)
-                    .thumb(|bar| bar.bg(thumb).width(px(8.)).inset(px(2.)).radius(px(4.)).min_length(px(40.)))
-                    .thumb_hover(|bar| bar.bg(thumb).width(px(8.)).inset(px(2.)).radius(px(4.)))
-                    .thumb_active(|bar| bar.bg(thumb).width(px(8.)).inset(px(2.)).radius(px(4.)))
+                    .thumb(|bar| bar.bg(rest).width(px(8.)).inset(px(2.)).radius(px(4.)).min_length(px(40.)))
+                    .thumb_hover(|bar| bar.bg(wanted).width(px(8.)).inset(px(2.)).radius(px(4.)))
+                    .thumb_active(|bar| bar.bg(wanted).width(px(8.)).inset(px(2.)).radius(px(4.)))
             }),
     )
 }

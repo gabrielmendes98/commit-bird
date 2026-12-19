@@ -180,6 +180,7 @@ pub fn base_state() -> AppState {
         ],
         selected_mode: "general".into(),
         context_files: vec![],
+        context_reading: vec![],
         context_text: String::new(),
         meetings: vec![],
         recent_meetings: vec![],
@@ -195,6 +196,17 @@ const REPLY: &str = "Lead with the rollback: the 2.4 release stays paused until 
 const TRANSCRIPT: &str = "Okay, let's get started. The main thing today is the 2.4 release and the payment retry issue we saw on Tuesday.\n\nPriya, can you walk us through where the fix is? Sure, the retry logic double-charges when the gateway times out, so I have a patch in review and I'd like to test it in staging tomorrow.";
 const CODE: &str = "**Two Sum** — return the indices of the two numbers that add up to `target`. Each input has exactly one solution.\n\nUse a hash map from value to index and check the complement in one pass.\n\n```python\ndef two_sum(nums, target):\n    seen = {}\n    for i, n in enumerate(nums):\n        if target - n in seen:\n            return [seen[target - n], i]\n        seen[n] = i\n```\n\n- **Time:** O(n), one pass over `nums`.\n- **Space:** O(n) for the map.\n\nEdge case: `[3, 3]` with target 6 returns `[0, 1]`.";
 const SHORT_TRANSCRIPT: &str = "Okay, let's get started. The main thing today is the 2.4 release and the payment retry issue we saw on Tuesday. Priya, can you walk us through where the fix is?";
+
+/// A time on this PC in milliseconds: `2026-11-27T10:00`.
+fn at(iso: &str) -> i64 {
+    chrono::NaiveDateTime::parse_from_str(iso, "%Y-%m-%dT%H:%M").map(|d| d.and_local_timezone(chrono::Local).unwrap().timestamp_millis()).unwrap_or(0)
+}
+
+/// A time for every paragraph of a transcript, two minutes apart.
+fn heard(text: &str) -> Vec<(usize, i64)> {
+    let starts = std::iter::once(0).chain(text.match_indices("\n\n").map(|(at, _)| at));
+    starts.enumerate().map(|(n, from)| (from, at("2026-11-27T10:02") + n as i64 * 120_000)).collect()
+}
 
 /// State and window for each shot in `cook/SHOTS.md`.
 pub fn shot(id: &str) -> (AppState, ShotWindow) {
@@ -228,12 +240,14 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.listening = true;
             s.session_started_at = Some(Instant::now() - Duration::from_secs(754));
             s.transcript = TRANSCRIPT.into();
+            s.heard_at = heard(&s.transcript);
             ShotWindow::Workspace
         }
         // A longer talk, as it is after some minutes.
         "P03" => {
             s = shot("S07").0;
             s.transcript = format!("{TRANSCRIPT}\n\nMarco, what do we tell support? I would send a short timeline today, and the long one after the review. The customers who were charged twice have their money back since Wednesday, all but two, and I call those two this afternoon. I also want one page that says what support can answer and what it has to hand over, because last time three people gave three answers. It does not have to be pretty, it has to be there before the weekend.\n\nFine. Then the release stays paused until the retries pass in staging, and we look at it again on Thursday at ten.");
+            s.heard_at = heard(&s.transcript);
             ShotWindow::Workspace
         }
         // Meeting focus with a conversation and a setup that does not work: the least room there is.
@@ -557,7 +571,6 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
 }
 
 fn meetings() -> Vec<MeetingItem> {
-    let at = |iso: &str| chrono::NaiveDateTime::parse_from_str(iso, "%Y-%m-%dT%H:%M").map(|d| d.and_local_timezone(chrono::Local).unwrap().timestamp_millis()).unwrap_or(0);
     vec![
         MeetingItem { id: "a1".into(), title: "Weekly product sync".into(), started_at: at("2026-11-27T10:00"), ended_at: at("2026-11-27T10:42"), has_notes: true, line: "The 2.4 release stays paused until the payment retries pass in staging.".into() },
         MeetingItem { id: "a2".into(), title: "Payment retry incident review".into(), started_at: at("2026-11-26T15:30"), ended_at: at("2026-11-26T15:58"), has_notes: true, line: "Two customers were charged twice; the gateway timed out and the retry did not know.".into() },

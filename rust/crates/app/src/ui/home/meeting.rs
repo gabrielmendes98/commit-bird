@@ -54,14 +54,16 @@ pub fn question_changed(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) 
 }
 
 /// "New chat", for the headers of Meeting and Saved meetings.
-pub(super) fn new_chat_button(view: &WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> impl IntoElement + use<> {
-    let (entity, _) = (cx.entity(), view);
-    kit::icon_button("new-chat", icons::NEW_CHAT, "New chat").shortcut(state.setting("CLEAR_CHAT_HOTKEY")).disabled(state.busy).probe("newChat").on_click(move |_, window, cx| {
-        entity.update(cx, |v, cx| {
-            Store::dispatch(&v.store, Action::NewChat, cx);
-            Store::dispatch(&v.store, Action::OpenPage(Page::Meeting), cx);
-            v.question.update(cx, |q, cx| q.focus(window, cx));
-        })
+pub(super) fn new_chat_button(state: &AppState, cx: &mut Context<WorkspaceView>) -> impl IntoElement + use<> {
+    let entity = cx.entity();
+    kit::icon_button("new-chat", icons::NEW_CHAT, "New chat").shortcut(state.setting("CLEAR_CHAT_HOTKEY")).disabled(state.busy).probe("newChat").on_click(move |_, window, cx| new_chat(&entity, window, cx))
+}
+
+pub(super) fn new_chat(view: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) {
+    view.update(cx, |v, cx| {
+        Store::dispatch(&v.store, Action::NewChat, cx);
+        Store::dispatch(&v.store, Action::OpenPage(Page::Meeting), cx);
+        v.question.update(cx, |q, cx| q.focus(window, cx));
     })
 }
 
@@ -103,7 +105,7 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
             Store::dispatch(&v.store, Action::OpenPage(Page::Modes), cx);
         })
     });
-    let header = page_header(Page::Meeting).tool(edit_mode).tool(new_chat_button(view, state, cx));
+    let header = page_header(Page::Meeting).tool(edit_mode).tool(new_chat_button(state, cx));
 
     let chat = &view.page_state.conversation;
     let messages = !chat.read(cx).is_empty();

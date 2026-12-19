@@ -77,6 +77,8 @@ pub enum Action {
     // Context library (`app-context-*`).
     AddContext,
     RemoveContext(String),
+    /// A file that is still being read.
+    StopReading(u64),
     SaveContextText(String),
     // Permissions (`app-permissions`, `app-request-microphone`).
     CheckPermissions,
@@ -162,6 +164,8 @@ pub struct Store {
     pending_quiet: Option<u64>,
     /// How much of the transcript has been answered (`answeredThrough`).
     answered_through: usize,
+    /// How many files were added so far: the last id of `context_reading`.
+    pub files_seen: u64,
 }
 
 impl EventEmitter<StoreEvent> for Store {}
@@ -181,6 +185,7 @@ impl Store {
             quiet: QuietTurn::default(),
             pending_quiet: None,
             answered_through: 0,
+            files_seen: 0,
         }
     }
 
@@ -198,13 +203,7 @@ impl Store {
     /// Adds files to the context library without the file dialog (automation, drops).
     pub fn dispatch_paths(this: &Entity<Store>, paths: Vec<std::path::PathBuf>, cx: &mut App) {
         this.update(cx, |store, cx| {
-            if let Some(s) = store.services.as_mut() {
-                if let Err(e) = s.context.add_paths(&paths) {
-                    store.notify_user(e, true, cx);
-                }
-            }
-            store.refresh_from_services();
-            cx.notify();
+            store.add_files(&paths, cx);
         });
     }
 
@@ -508,6 +507,7 @@ impl Store {
                 }
                 self.refresh_from_services();
             }
+            Action::StopReading(id) => self.stop_reading(id, cx),
             Action::SaveContextText(text) => match self.svc().context.save_text(&text) {
                 Ok(saved) => {
                     self.notify_user(if saved.trim().is_empty() { "Context text cleared." } else { "Context text saved." }, false, cx);
@@ -1604,14 +1604,7 @@ impl Store {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Add to context library".into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
-                let _ = this.update(cx, |s, cx| {
-                    if let Err(e) = s.svc().context.add_paths(&paths) {
-                        s.notify_user(e, true, cx);
-                    }
-                    s.refresh_from_services();
-                    cx.emit(StoreEvent::ContextImported);
-                    cx.notify();
-                });
+                let _ = this.update(cx, |s, cx| s.add_files(&paths, cx));
             }
         })
         .detach();

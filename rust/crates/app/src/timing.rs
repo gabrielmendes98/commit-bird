@@ -4,7 +4,8 @@
 //!
 //! - `time overlay`: from an action to the overlay painted with its result;
 //! - `time answer <question>`: from the question to the overlay painted with the first text;
-//! - `time segment`: from the last sample of a spoken segment to its words in the transcript.
+//! - `time segment`: from the last sample of a spoken segment to its words in the transcript;
+//! - `time stops on` to `time stops off`: how long the window did not get to anything new.
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::mpsc::Sender;
@@ -33,6 +34,8 @@ struct Watch {
 }
 
 struct Timing {
+    /// Looks every few milliseconds if the main thread still answers.
+    stops: bool,
     watch: Option<Watch>,
     /// Milliseconds, in the order they were measured.
     times: BTreeMap<&'static str, Vec<f64>>,
@@ -42,7 +45,7 @@ struct Timing {
     spoken: Duration,
 }
 
-static TIMING: Mutex<Timing> = Mutex::new(Timing { watch: None, times: BTreeMap::new(), audio: None, spoken: Duration::ZERO });
+static TIMING: Mutex<Timing> = Mutex::new(Timing { stops: false, watch: None, times: BTreeMap::new(), audio: None, spoken: Duration::ZERO });
 
 const RATE: u32 = 16_000;
 /// The length at which the live transcription cuts (`Chunker::MAX_SECONDS`).
@@ -117,6 +120,26 @@ pub fn command(what: &str, store: &Entity<Store>, cx: &mut App) {
             timing.spoken = at + SEGMENT;
             let _ = audio.send(AudioFrame { device: CaptureDevice::System, sample_rate: RATE, channels: 1, samples: tone(), at });
             timing.watch = Some(Watch { name: "segment", from: Instant::now(), until: Until::Transcript(length) });
+        }
+        "stops" => {
+            let on = text == "on";
+            let Ok(mut timing) = TIMING.lock() else { return };
+            if !std::mem::replace(&mut timing.stops, on) && on {
+                cx.spawn(async |cx| {
+                    let mut last = Instant::now();
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(1)).await;
+                        let Ok(mut timing) = TIMING.lock() else { return };
+                        let gap = last.elapsed().as_secs_f64() * 1000.;
+                        timing.times.entry("stops").or_default().push(gap);
+                        if !timing.stops {
+                            return;
+                        }
+                        last = Instant::now();
+                    }
+                })
+                .detach();
+            }
         }
         "clear" => {
             if let Ok(mut timing) = TIMING.lock() {

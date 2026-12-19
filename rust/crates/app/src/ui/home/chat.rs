@@ -13,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
-use crate::model::{AppState, Status};
+use crate::model::{AppState, Status, heard_time};
 use crate::theme as t;
 use crate::ui::kit::{self, icons};
 use crate::ui::{markdown, probe};
@@ -58,11 +58,13 @@ pub struct Line {
     current: bool,
     /// "Improve solution": none for an answer without code, else if it can be pressed now.
     improve: Option<bool>,
+    /// When it was heard, for speech: milliseconds since 1970.
+    at: Option<i64>,
 }
 
 impl Line {
     fn new(kind: Kind, text: impl Into<SharedString>) -> Self {
-        Self { kind, text: text.into(), current: false, improve: None }
+        Self { kind, text: text.into(), current: false, improve: None, at: None }
     }
 
     fn same(&self, other: &Line) -> bool {
@@ -130,8 +132,13 @@ pub(super) fn paragraphs(text: &str) -> Vec<&str> {
     out
 }
 
-fn transcript(text: &str) -> Vec<Line> {
-    paragraphs(text).into_iter().enumerate().map(|(ix, text)| Line::new(if ix == 0 { Kind::Heard } else { Kind::HeardMore }, text.to_string())).collect()
+/// The transcript as paragraphs with the time each was heard. The text itself has no times.
+fn transcript(text: &str, marks: &[(usize, i64)]) -> Vec<Line> {
+    let line = |(ix, words): (usize, &str)| {
+        let from = words.as_ptr() as usize - text.as_ptr() as usize;
+        Line { at: heard_time(marks, from), ..Line::new(if ix == 0 { Kind::Heard } else { Kind::HeardMore }, words.to_string()) }
+    };
+    paragraphs(text).into_iter().enumerate().map(line).collect()
 }
 
 /// How the old messages become the new ones: the first `front` go, the next `keep` stay as they
@@ -192,7 +199,7 @@ pub fn follow(chat: &Entity<Chat>, seen: bool, cx: &mut App) {
         Of::Conversation => (conversation(state, this.asked.as_deref()), state.active_mode().map(|mode| SharedString::from(mode.title.clone()))),
         Of::Transcript if this.heard == state.transcript => return,
         Of::Transcript => {
-            let (lines, heard) = (transcript(&state.transcript), state.transcript.clone());
+            let (lines, heard) = (transcript(&state.transcript, &state.heard_at), state.transcript.clone());
             chat.update(cx, |chat, _| chat.heard = heard);
             (lines, None)
         }
@@ -202,7 +209,8 @@ pub fn follow(chat: &Entity<Chat>, seen: bool, cx: &mut App) {
 
 impl Chat {
     pub fn new(of: Of, store: &Entity<Store>) -> Self {
-        let list = ListState::new(0, ListAlignment::Top, px(200.));
+        // Speech grows from the bar upwards, as a channel does; an answer is read from its start.
+        let list = ListState::new(0, if of == Of::Transcript { ListAlignment::Bottom } else { ListAlignment::Top }, px(200.));
         list.set_follow_mode(FollowMode::Tail);
         Self { of, store: store.clone(), list, rows: Vec::new(), heard: String::new(), asked: None, width: px(0.), moved: Rc::default() }
     }
@@ -243,7 +251,7 @@ impl Chat {
                 .iter()
                 .map(|line| {
                     let (store, line, time, tag) = (self.store.clone(), line.clone(), time.clone(), tag.clone().filter(|_| seen));
-                    cx.new(|_| MessageView { store, line, time, tag, pointed: false, height: Rc::default(), at: Rc::default() })
+                    cx.new(|_| MessageView { store, line, time, mode: tag, mode_is_new: false, pointed: false, height: Rc::default(), at: Rc::default() })
                 })
                 .collect();
             self.list.splice(old.clone(), added.len());
@@ -259,7 +267,7 @@ impl Chat {
                 // An answer keeps the time it began at; another message in its place has its own.
                 if !row.line.kind.pending() && row.line.text != line.text && !line.text.starts_with(&*row.line.text) {
                     row.time = seen.then(now);
-                    row.tag = tag.clone().filter(|_| seen);
+                    row.mode = tag.clone().filter(|_| seen);
                 }
                 row.line = line;
                 row.height.set(None);
@@ -269,9 +277,33 @@ impl Chat {
             changed = true;
         }
         if changed {
+            self.mark_modes(cx);
             cx.notify();
         }
     }
+
+    /// An answer says its mode only when it is another one than the answer before had.
+    fn mark_modes(&mut self, cx: &mut Context<Self>) {
+        let mut before: Option<SharedString> = None;
+        for (ix, row) in self.rows.iter().enumerate() {
+            let (mode, was) = (row.read(cx).mode.clone(), row.read(cx).mode_is_new);
+            let Some(mode) = mode.filter(|_| row.read(cx).line.kind.from() == 1) else { continue };
+            let new = before.as_ref().is_some_and(|before| *before != mode);
+            before = Some(mode);
+            if was != new {
+                row.update(cx, |row, cx| {
+                    row.mode_is_new = new;
+                    row.height.set(None);
+                    cx.notify();
+                });
+                self.list.remeasure_items(ix..ix + 1);
+            }
+        }
+    }
+}
+
+fn clock(ms: i64) -> SharedString {
+    chrono::DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&chrono::Local).format("%-I:%M %p").to_string()).unwrap_or_default().into()
 }
 
 /// The time of a message. A still has always the same.
@@ -293,14 +325,15 @@ impl Render for Chat {
         let rows = list(self.list.clone(), move |ix, _, cx| {
             let Some(row) = chat.read(cx).rows.get(ix).cloned() else { return div().into_any_element() };
             let more = row.read(cx).line.kind == Kind::HeardMore;
-            div().w_full().when(!more, |d| d.pt(px(8.))).child(MessageView::place(row, &moved, cx)).into_any_element()
+            // Paragraphs are 8 apart, with the 2 that every message has above and below its words.
+            div().w_full().pt(px(if more { 4. } else { 8. })).child(MessageView::place(row, &moved, cx)).into_any_element()
         });
         let name = if self.of == Of::Conversation { "conversation" } else { "heard" };
         let behind = !self.list.is_following_tail() && !self.rows.is_empty();
         div()
             .size_full()
             .relative()
-            .child(rows.size_full().pt(px(8.)).pb(px(16.)))
+            .child(rows.size_full().pt(px(8.)).pb(px(24.)))
             .child(kit::scrollbar(name.into(), &self.list))
             .when(behind, |d| {
                 let jump = kit::button((name, 1_usize), "Jump to the newest").raised().icon(icons::DOWN).on_click(cx.listener(|this, _, _, cx| this.to_the_end(cx)));
@@ -315,8 +348,9 @@ struct MessageView {
     line: Line,
     /// When it was first seen in this window.
     time: Option<SharedString>,
-    /// The mode it was answered in.
-    tag: Option<SharedString>,
+    /// The mode it was answered in, and if that is another one than for the answer before.
+    mode: Option<SharedString>,
+    mode_is_new: bool,
     /// The pointer is on it, so it has its toolbar.
     pointed: bool,
     /// How high it was drawn, until something of it changes.
@@ -366,11 +400,12 @@ impl Render for MessageView {
             .then(|| kit::icon_button(("copy-message", key), icons::COPY, "Copy").on_click(self.act(Action::CopyText(line.text.to_string()))));
         let message = kit::message(("message", key), name)
             .picture(picture)
-            .when_some(self.tag.clone().filter(|_| line.kind.from() == 1), |m, tag| m.tag(tag))
-            .when_some(self.time.clone(), |m, time| m.time(time));
+            .when_some(self.mode.clone().filter(|_| self.mode_is_new), |m, mode| m.note(mode))
+            .when_some(line.at.map(clock).or(self.time.clone()), |m, time| m.time(time));
         let content = match line.kind {
-            Kind::HeardMore => kit::message_more(("message", key), self.time.clone()).child(line.text.clone()).into_any_element(),
-            Kind::Heard | Kind::Asked => message.tools(copy).body(line.text.clone()).into_any_element(),
+            Kind::HeardMore => kit::message_more(("message", key), line.at.map(clock)).child(kit::spoken(line.text.clone())).into_any_element(),
+            Kind::Heard => message.tools(copy).body(kit::spoken(line.text.clone())).into_any_element(),
+            Kind::Asked => message.tools(copy).body(line.text.clone()).into_any_element(),
             Kind::Working => message.body(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(line.text.clone())).into_any_element(),
             Kind::Failed => message.tools(copy).error(true).body(div().font_weight(t::WEIGHT_ATTENTION).child("Something needs attention")).body(line.text.clone()).into_any_element(),
             Kind::Answered | Kind::Answering => message
@@ -403,6 +438,23 @@ mod tests {
     use super::{Change, Kind, Line, change, conversation, paragraphs};
     use crate::model::{AppState, OverlayState, Status, Turn};
     use crate::shots::base_state;
+
+    #[test]
+    fn a_paragraph_has_the_time_it_was_heard_and_the_text_none() {
+        use crate::model::heard_marks;
+        let (first, second) = ("Hello. ", "Hello. How are you?\n\nFine.");
+        let marks = heard_marks(vec![], "", first, 1_000);
+        let marks = heard_marks(marks, first, second, 61_000);
+        assert_eq!(marks, [(0, 1_000), (7, 61_000)]);
+        let lines = super::transcript(second, &marks);
+        assert_eq!(lines.iter().map(|l| (&*l.text, l.at)).collect::<Vec<_>>(), [("Hello. How are you?", Some(1_000)), ("Fine.", Some(61_000))]);
+        // Nobody knows when the words of before were heard.
+        assert_eq!(super::transcript(second, &[])[0].at, None);
+        assert_eq!(super::transcript(second, &[(9, 5)])[0].at, None);
+        // Other words in the place of old ones are new, what is the same keeps its time.
+        assert_eq!(heard_marks(marks.clone(), second, "Hello. Who is it?", 90_000), [(0, 1_000), (10, 90_000)]);
+        assert_eq!(heard_marks(marks.clone(), second, second, 90_000), marks);
+    }
 
     fn turns(range: std::ops::Range<usize>) -> Vec<Turn> {
         range.map(|n| Turn { question: format!("question {n}"), answer: format!("answer {n}") }).collect()

@@ -8,7 +8,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use copilot_core::context::{
-    ContextLibrary, MAX_CONTEXT_CHARACTERS, MAX_DOCUMENT_BYTES, extract_text,
+    ContextLibrary, Document, MAX_CONTEXT_CHARACTERS, MAX_DOCUMENT_BYTES, document_key,
+    extract_text,
 };
 use regex::Regex;
 use serde_json::json;
@@ -292,6 +293,58 @@ fn size_limits_reject_only_the_overflowing_import_and_legacy_references_remain_r
     assert_eq!(
         error,
         "Could not read context document \"first.txt\". Remove it and import it again."
+    );
+}
+
+#[test]
+fn reading_first_and_adding_later_gives_the_same_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: String| {
+        let path = dir.path().join(name);
+        fs::write(&path, text).unwrap();
+        path
+    };
+    let half = MAX_CONTEXT_CHARACTERS / 2 + 1;
+    let paths = [
+        write("first.txt", "x".repeat(half)),
+        write("too-much.txt", "y".repeat(half)),
+        write("empty.txt", " ".into()),
+        write("last.md", "Budget: 500 dollars".into()),
+        dir.path().join("missing.txt"),
+    ];
+    let at_once = ContextLibrary::new(dir.path().join("at-once"));
+    at_once.add_paths(&paths).unwrap();
+    let in_steps = ContextLibrary::new(dir.path().join("in-steps"));
+    let keys = paths.each_ref().map(|path| document_key(path));
+    let read = keys.each_ref().map(|key| Document::read(key));
+    for document in read {
+        in_steps.add(document).unwrap();
+    }
+    let plain = |library: &ContextLibrary| {
+        let files = library.list().unwrap();
+        let plain = files
+            .into_iter()
+            .map(|f| (f.name, f.size, f.available, f.error));
+        plain.collect::<Vec<_>>()
+    };
+    assert_eq!(plain(&in_steps), plain(&at_once));
+    assert_eq!(plain(&in_steps).len(), 5);
+
+    // One that was removed while another was read stays away, and no file is in it twice.
+    let late = Document::read(&keys[3]);
+    in_steps
+        .remove(&in_steps.list().unwrap()[0].id.clone())
+        .unwrap();
+    in_steps.add(late).unwrap();
+    assert!(!in_steps.has(&keys[0]).unwrap() && in_steps.has(&keys[3]).unwrap());
+    assert_eq!(in_steps.list().unwrap().len(), 4);
+    in_steps
+        .add(Document::failed(&keys[0], "Could not read this document."))
+        .unwrap();
+    let last = in_steps.list().unwrap().pop().unwrap();
+    assert_eq!(
+        (last.name.as_str(), last.available, last.error.as_deref()),
+        ("first.txt", false, Some("Could not read this document."))
     );
 }
 
