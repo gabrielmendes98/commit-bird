@@ -19,10 +19,6 @@ pub fn app_tile(scale: f32) -> Arc<Image> {
     TILES[sharp].get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))).clone()
 }
 
-pub fn app_icon_png() -> &'static [u8] {
-    include_bytes!("../../../../build/icon.png")
-}
-
 /// The tray icon: the app icon (Windows shows colour tray icons).
 pub fn tray_icon_png() -> &'static [u8] {
     include_bytes!("../../../../build/icon.png")

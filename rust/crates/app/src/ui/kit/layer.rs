@@ -602,7 +602,7 @@ fn menu_row_el(n: usize, row: MenuRow, here: bool) -> AnyElement {
 /// });
 /// ```
 pub fn dialog(title: impl Into<SharedString>) -> Dialog {
-    Dialog { title: title.into(), sentence: None, body: None, cancel: Some("Cancel".into()), action: None, width: f32::from(t::DIALOG), first: None, on_close: None }
+    Dialog { title: title.into(), sentence: None, body: None, cancel: Some("Cancel".into()), action: None, width: f32::from(t::DIALOG), done: false, first: None, on_close: None }
 }
 
 pub struct Dialog {
@@ -612,6 +612,8 @@ pub struct Dialog {
     cancel: Option<SharedString>,
     action: Option<Button>,
     width: f32,
+    /// One button alone, at the right.
+    done: bool,
     first: Option<FocusHandle>,
     on_close: Option<Act>,
 }
@@ -630,6 +632,11 @@ impl Dialog {
     pub fn cancel(mut self, label: impl Into<SharedString>) -> Self {
         self.cancel = Some(label.into());
         self
+    }
+    /// A dialog whose rows do their work at once: one button at the right that closes it.
+    pub fn done(mut self, label: impl Into<SharedString>) -> Self {
+        self.done = true;
+        self.cancel(label)
     }
     /// The main action. Its click closes nothing by itself: call [`close_dialog`], or change the
     /// state the dialog stands for.
@@ -797,8 +804,10 @@ fn dialog_card(key: SharedString, dialog: Dialog, scroll: &ScrollHandle, width: 
                     .pb(px(24.))
                     .flex()
                     .gap(px(8.))
+                    .when(dialog.done, |d| d.justify_end())
                     .when_some(dialog.cancel, |d, label| {
-                        d.child(div().flex_1().min_w_0().child(super::button("dialog-cancel", label).large().full().raised().probe("dialogCancel").on_click(move |_, window, cx| dismiss(&on_cancel, window, cx))))
+                        let close = super::button("dialog-cancel", label).large().raised().probe("dialogCancel").on_click(move |_, window, cx| dismiss(&on_cancel, window, cx));
+                        d.child(if dialog.done { div().flex_none().child(close) } else { div().flex_1().min_w_0().child(close.full()) })
                     })
                     .when_some(dialog.action, |d, action| d.child(div().flex_1().min_w_0().child(action.large().full().raised()))),
             )

@@ -41,11 +41,9 @@ pub(super) fn section(view: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div 
                 .control(kit::text_field(&f.opacity).probe("overlayOpacity"))
                 .width(super::CONTROL),
         )
-        .child(
-            kit::listed(div().py(px(16.)).flex().flex_col().gap(px(4.)))
-                .children(shortcuts::field(view, FOCUS_HOTKEY, None, cx))
-                .child(kit::help("Hides your workspaces and holds their messages. It is always on while you listen.")),
-        )
+        .children(shortcuts::field(view, FOCUS_HOTKEY, false, cx).map(|keys| {
+            kit::settings_row("Meeting focus", "Hides your workspaces and holds their messages. Always on while you listen.").control(keys).width(super::CONTROL).last()
+        }))
         .child(
             super::part("Repository folders")
                 .child(kit::help("Find repositories on the Projects page searches these.").mb(px(16.)))

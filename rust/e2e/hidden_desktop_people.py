@@ -58,7 +58,7 @@ ALICE_TOKEN, BOB_TOKEN = "ghp_alice_fake_token_0001", "ghp_bob_fake_token_0002"
 ACCEPT = "Accept: application/vnd.github+json"
 SCOPE_COMMAND = "gh auth refresh -h github.com -s admin:org"
 PERSONAL_TEXT = "People are per GitHub workspace. Personal stays on this PC."
-TICK = "I understand that GitHub sends this invitation now"
+TICK = "I checked who is invited, and where"
 NEW_MAIL = "new.person@example.com"
 WAITS = "Meeting focus is on. GitHub waits until it ends."
 ACME_READS = ["user/memberships/orgs/acme", "orgs/acme/members?role=admin&per_page=100", "orgs/acme/members?role=member&per_page=100", "orgs/acme/invitations?per_page=100", "orgs/acme/teams?per_page=100"]
@@ -471,7 +471,7 @@ def main():
         n = len(gh_log())
         do("type-invite dave")
         s = press("inviteOpen", lambda s: people(s)["confirm"])
-        ok_if("Invite opens a panel that names organization, person, role, team and account", lambda s: people(s)["confirm"]["rows"] == {"Organization": "acme", "Invited": "dave", "Role": "Member", "Team": "no team", "Account": "alice"}, s)
+        ok_if("Invite opens a panel that names organization, person, role, team and account", lambda s: people(s)["confirm"]["rows"] == {"Organization": "acme", "Invited": "dave", "Role": "Member", "Team": "no team", "Sent by": "alice"}, s)
         ok_if("... and the seats", lambda s: people(s)["confirm"]["notes"] == ["This uses one paid seat: 7 of 10 used on the Team plan."], s)
         ok_if("... with a tick that is off", lambda s: people(s)["confirm"]["tick"] == TICK and not people(s)["confirm"]["understood"], s)
         check("until here it only read: the people again, the login, the plan", reads(n) == ACME_READS + ["users/dave", "orgs/acme"] and not writes(n), reads(n))
@@ -500,7 +500,7 @@ def main():
         # ---- by e-mail
         n = len(gh_log())
         s = panel(NEW_MAIL, ";team=Design")
-        ok_if("the panel for an address names it, the team, and that it cannot be compared with the members", lambda s: people(s)["confirm"]["rows"] == {"Organization": "acme", "Invited": NEW_MAIL, "Role": "Member", "Team": "Design", "Account": "alice"}
+        ok_if("the panel for an address names it, the team, and that it cannot be compared with the members", lambda s: people(s)["confirm"]["rows"] == {"Organization": "acme", "Invited": NEW_MAIL, "Role": "Member", "Team": "Design", "Sent by": "alice"}
               and len(people(s)["confirm"]["notes"]) == 2 and "cannot be compared with the members" in people(s)["confirm"]["notes"][1], s)
         check("an address is not looked up as a login", reads(n) == ACME_READS + ["orgs/acme"], reads(n))
         n = len(gh_log())
@@ -735,7 +735,7 @@ def main():
         check("it read exactly that", reads(n) == LIB_READS and not writes(n), reads(n))
         for login, permission, word in (("dave", "Read", "pull"), ("frank", "Triage", "triage"), ("grace", "Write", "push")):
             s = panel(login, f";permission={permission.lower()}")
-            ok_if(f"the panel names repository, person, permission {permission}, visibility and account", lambda s: people(s)["confirm"]["rows"] == {"Repository": "octo/lib", "Invited": login, "Permission": permission, "Visibility": "Private", "Account": "alice"}
+            ok_if(f"the panel names repository, person, permission {permission}, visibility and account", lambda s: people(s)["confirm"]["rows"] == {"Repository": "octo/lib", "Invited": login, "Permission": permission, "Visibility": "Private", "Sent by": "alice"}
                   and people(s)["confirm"]["notes"] == ["In a repository of a personal account GitHub may give write access, whatever permission is chosen here."], s)
             n = len(gh_log())
             s = do("invite-understood on" + chr(10) + "invite-confirm" + chr(10) + "invite-confirm", lambda s: login in who(s))

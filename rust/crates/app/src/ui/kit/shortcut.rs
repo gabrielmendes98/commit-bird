@@ -10,7 +10,8 @@ use crate::ui::probe::probe;
 
 type Press = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// What the action is at the left, its keys at the right, 40 high. Keys that arrive while it
+/// What the action is at the left, its keys at the right, 40 high. Without a label only the keys,
+/// as the control of a `settings_row`. Keys that arrive while it
 /// records do not come here: the page gets them from the store and gives the new value.
 ///
 /// `kit::shortcut_field("new-chat", "Start a new chat", "Ctrl+R").recording(now).on_record(start).on_stop(stop)`
@@ -142,7 +143,7 @@ impl RenderOnce for ShortcutField {
             .flex()
             .items_start()
             .gap(px(24.))
-            .child(div().flex_1().min_w_0().h(t::INPUT).flex().items_center().child(div().min_w_0().type_heading().text_color(t::text()).child(self.label)))
+            .when(!self.label.is_empty(), |d| d.child(div().flex_1().min_w_0().h(t::INPUT).flex().items_center().child(div().min_w_0().type_heading().text_color(t::text()).child(self.label))))
             .child(
                 div().flex_none().w(px(280.)).flex().flex_col().gap(px(4.)).child(field).when_some(says, |d, (text, color)| {
                     let warns = color != t::muted();

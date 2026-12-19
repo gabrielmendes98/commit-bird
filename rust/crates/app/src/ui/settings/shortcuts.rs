@@ -114,8 +114,8 @@ pub fn on_the_form(all: &[Shortcut]) -> serde_json::Value {
     all.iter().map(|s| (s.key.to_string(), serde_json::json!({ "keys": s.value, "error": error(all, s) }))).collect::<serde_json::Map<_, _>>().into()
 }
 
-/// The row of one shortcut. `label`: another name than the one in the messages.
-pub(super) fn field(view: &WorkspaceView, key: &'static str, label: Option<&'static str>, cx: &App) -> Option<kit::ShortcutField> {
+/// The row of one shortcut. `named`: with its name at the left, else only its keys.
+pub(super) fn field(view: &WorkspaceView, key: &'static str, named: bool, cx: &App) -> Option<kit::ShortcutField> {
     let all = &view.settings.shortcuts;
     let s = all.iter().find(|s| s.key == key)?;
     let store = view.store.read(cx);
@@ -127,7 +127,7 @@ pub(super) fn field(view: &WorkspaceView, key: &'static str, label: Option<&'sta
         }
     };
     Some(
-        kit::shortcut_field(SharedString::from(format!("shortcut-{key}")), label.unwrap_or(s.label), s.value.clone())
+        kit::shortcut_field(SharedString::from(format!("shortcut-{key}")), if named { s.label } else { "" }, s.value.clone())
             .recording(recording)
             .missing(view.settings.missing)
             .error(error(all, s))
@@ -149,7 +149,7 @@ pub(super) fn field(view: &WorkspaceView, key: &'static str, label: Option<&'sta
 /// The shortcuts of a section, a row each under the name of their group.
 pub(super) fn section(view: &WorkspaceView, groups: Groups, cx: &App) -> Div {
     div().flex().flex_col().gap(px(24.)).children(groups.iter().map(|(name, rows)| {
-        div().flex().flex_col().gap(px(8.)).child(kit::group_name(*name)).children(rows.iter().filter_map(|(key, _)| field(view, key, None, cx)))
+        div().flex().flex_col().gap(px(8.)).child(kit::group_name(*name)).children(rows.iter().filter_map(|(key, _)| field(view, key, true, cx)))
     }))
 }
 
