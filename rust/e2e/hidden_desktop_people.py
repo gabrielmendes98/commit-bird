@@ -1101,7 +1101,11 @@ def main():
         check("the fake refused nothing", not [c for c in calls if c["refused"]], [c for c in calls if c["refused"]])
         check("every call had its own token, no ambient one, no console window and prompts off", all(c["token_account"] in ("alice", "bob") and c["prompt_disabled"] == "1" for c in apis) and not any(c["github_token_set"] or c["gh_debug_set"] or c["console_window"] for c in calls), "")
         asked = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/__requests", timeout=5).read())
-        check("nothing about people went to the AI", asked == [], asked)
+        # The app listened for a moment above. A sound this PC made then is sent as audio, and the
+        # stand-in answers with a text of its own, from which notes are made.
+        of_a_sound = [r for r in asked if r["path"] == "/v1/audio/transcriptions" or r["summary"].get("reply_kind") == "notes"]
+        named = [r for r in asked if any(word in json.dumps(r).lower() for word in [*(f'"{login}"' for login in IDS), "example.com", "invitation", "collaborator"])]
+        check("nothing about people went to the AI", named == [] and len(of_a_sound) == len(asked), asked)
         check("no step touched the overlay, the busy flag or the session", not untouched, untouched[:2])
         stop()
         found = []
