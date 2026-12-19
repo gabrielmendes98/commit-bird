@@ -157,7 +157,7 @@ pub fn command_chip(text: impl Into<SharedString>, copy: impl IntoElement) -> Di
         .child(
             div()
                 .min_w_0()
-                .min_h(px(36.))
+                .min_h(t::BUTTON)
                 .pl(px(12.))
                 .pr(px(2.))
                 .flex()

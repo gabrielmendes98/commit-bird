@@ -46,7 +46,6 @@ pub fn context(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     let body = div()
         .w_full()
         .max_w(LIST)
-        .mx_auto()
         .flex()
         .flex_col()
         .child(

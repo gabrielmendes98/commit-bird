@@ -707,7 +707,7 @@ fn main_button(step: &Step, ticket: &Ticket, w: &WorkbenchState, store: &Entity<
             let hint = match ticket.status {
                 _ if w.code.session_of(&ticket.id).is_some() => "Its work is open in Code.",
                 TicketStatus::Todo => "Approved. The work can start.",
-                _ => "Not started on this PC yet.",
+                _ => "Its work is not on this PC.",
             };
             (hint.into(), button("ticket-open-code", "Open in Code", WorkbenchAction::Code(CodeAction::Choose(id()))))
         }

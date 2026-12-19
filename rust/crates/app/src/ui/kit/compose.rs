@@ -36,8 +36,18 @@ pub fn message_more(id: impl Into<ElementId>, time: Option<SharedString>) -> Sta
 }
 
 /// The picture of a message when it is neither a person nor an icon: a circle of 40 around it.
-pub fn picture_of(content: impl IntoElement) -> Div {
+fn picture_of(content: impl IntoElement) -> Div {
     div().size(px(40.)).rounded_full().flex().items_center().justify_center().bg(t::secondary_raised()).child(content)
+}
+
+/// The picture of what the app itself says.
+#[derive(IntoElement)]
+pub struct AppPicture;
+
+impl RenderOnce for AppPicture {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        picture_of(img(crate::assets::app_mark(true, window.scale_factor())).size(px(30.)))
+    }
 }
 
 /// The icon of a card, on a square of 40: what kind of thing it is. `kit::icon_tile(icons::FILE)`

@@ -174,7 +174,7 @@ const LOGIN: &str = "gh auth login";
 /// A command to run in a terminal, with a button that copies it and says so.
 pub(super) fn command(id: impl Into<ElementId>, text: &'static str, probe: impl Into<String>, store: &Entity<Store>) -> Div {
     let store = store.clone();
-    kit::command_chip(text, kit::icon_button(id, icons::COPY, "Copy").size(32., 16.).probe(probe).on_click(move |_, _, cx| Store::dispatch(&store, Action::CopyText(text.into()), cx)))
+    kit::command_chip(text, kit::icon_button(id, icons::COPY, "Copy").size(28., 16.).probe(probe).on_click(move |_, _, cx| Store::dispatch(&store, Action::CopyText(text.into()), cx)))
 }
 
 /// An account of `gh`: whether it works, and the workspaces that use it.

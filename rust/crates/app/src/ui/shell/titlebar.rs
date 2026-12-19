@@ -28,7 +28,7 @@ pub(super) fn titlebar(state: &AppState, place: Place, window: &Window) -> Div {
         .px(px(150.))
         .window_control_area(WindowControlArea::Drag)
         .child(probe("titleBar"))
-        .child(img(crate::assets::app_icon()).flex_none().size(px(18.)))
+        .child(img(crate::assets::app_mark(false, window.scale_factor())).flex_none().size(px(18.)))
         .child(div().min_w_0().cut().in_middle().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(name))
         // Over the scrim of a dialog as well: the window can always be closed.
         .child(div().absolute().top_0().right_0().child(deferred(captions(window)).with_priority(2)))

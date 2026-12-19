@@ -169,7 +169,7 @@ fn answer(ps: &PageState, store: &Entity<Store>, open: Option<&str>) -> Option<D
     if asked.is_some_and(|(id, _)| id.as_deref() != open) {
         return None;
     }
-    let reply = kit::message("history-answer", "Copilot").picture(kit::picture_of(img(crate::assets::app_icon()).size(px(30.))));
+    let reply = kit::message("history-answer", "Copilot").picture(kit::AppPicture);
     let reply = if text == THINKING {
         reply.body(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(THINKING))
     } else {

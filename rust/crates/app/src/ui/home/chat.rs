@@ -435,7 +435,7 @@ impl Render for MessageView {
         let (name, picture) = match line.kind {
             Kind::Heard | Kind::HeardMore => ("Meeting audio", kit::avatar("Meeting audio", 40.).icon(icons::AUDIO).into_any_element()),
             Kind::Asked => ("You", kit::avatar("You", 40.).icon(icons::PERSON).into_any_element()),
-            _ => ("Copilot", kit::picture_of(img(crate::assets::app_icon()).size(px(30.))).into_any_element()),
+            _ => ("Copilot", kit::AppPicture.into_any_element()),
         };
         let mode = self.mode.clone().filter(|_| self.mode_is_new);
         let head = head(name, mode.into_iter().chain(line.at.map(clock).or(self.time.clone())));
