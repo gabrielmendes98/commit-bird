@@ -12,6 +12,7 @@ mod services;
 mod shortcuts;
 mod shots;
 mod theme;
+mod timing;
 mod tray;
 mod ui;
 mod win;

@@ -37,22 +37,22 @@ pub fn all_overlay() -> BTreeMap<String, [f32; 4]> {
 
 /// An invisible element that fills its (relatively positioned) parent and notes where it is.
 pub fn probe(name: impl Into<String>) -> impl IntoElement {
-    measure(&PROBES, name.into())
+    measure(&PROBES, name.into(), || {})
 }
 
 /// The same for an element of the overlay.
 pub fn overlay_probe(name: &'static str) -> impl IntoElement {
-    measure(&OVERLAY, name.into())
+    measure(&OVERLAY, name.into(), crate::timing::overlay_painted)
 }
 
-fn measure(places: &'static Places, name: String) -> impl IntoElement {
+fn measure(places: &'static Places, name: String, painted: fn()) -> impl IntoElement {
     canvas(
         move |bounds, _, _| {
             if let Ok(mut probes) = places.lock() {
                 probes.insert(name.clone(), [bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height].map(f32::from));
             }
         },
-        |_, _, _, _| {},
+        move |_, _, _, _| painted(),
     )
     .absolute()
     .top_0()

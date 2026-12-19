@@ -33,6 +33,8 @@ struct Opened {
     view: Entity<TerminalView>,
     size: Option<(f32, f32)>,
     shown: bool,
+    /// Started here, not a tab of the store.
+    ours: bool,
 }
 
 struct Painted {
@@ -74,7 +76,7 @@ pub(super) fn body(room: Pixels, cx: &mut App) -> Option<Div> {
     Some(div().h(room).flex().flex_col().gap(px(8.)).children(slots.collect::<Vec<_>>()))
 }
 
-fn keep(view: Entity<TerminalView>, size: Option<(f32, f32)>, cx: &mut App) {
+fn keep(view: Entity<TerminalView>, size: Option<(f32, f32)>, ours: bool, cx: &mut App) {
     cx.subscribe(&view, |_, event: &TerminalEvent, cx| {
         let event = match event {
             TerminalEvent::Cursor(inside) => format!("cursor {inside}"),
@@ -84,12 +86,16 @@ fn keep(view: Entity<TerminalView>, size: Option<(f32, f32)>, cx: &mut App) {
         cx.global_mut::<Bench>().events.push(event);
     })
     .detach();
-    cx.global_mut::<Bench>().grids.push(Opened { view, size, shown: true });
+    cx.global_mut::<Bench>().grids.push(Opened { view, size, shown: true, ours });
 }
 
 /// Opens the terminals of a file. They start on a worker.
 pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut App) {
     let Some(Value::Array(wanted)) = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()) else { return };
+    // The task below holds its session for as long as the programs in it print.
+    for before in cx.try_global::<Bench>().iter().flat_map(|bench| &bench.grids).filter(|grid| grid.ours) {
+        before.view.read(cx).session().kill();
+    }
     cx.set_global(Bench::default());
     // The slots of the terminals before are given up with the next picture of the page.
     store.update(cx, |_, cx| cx.notify());
@@ -132,7 +138,7 @@ pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut Ap
                         }
                     });
                     answer_paste(&view, window, cx);
-                    keep(view.clone(), size, cx);
+                    keep(view.clone(), size, true, cx);
                     store.update(cx, |_, cx| cx.notify());
                     view
                 });
@@ -171,7 +177,7 @@ pub(super) fn command(what: &str, arg: &str, store: &Entity<Store>, window: &mut
             let tab = store.read(cx).state.workbench.code.active.clone();
             if let Some(view) = tab.and_then(|tab| TerminalView::open(store, &tab, window, cx)) {
                 cx.set_global(Bench::default());
-                keep(view, None, cx);
+                keep(view, None, false, cx);
                 store.update(cx, |_, cx| cx.notify());
             }
         }

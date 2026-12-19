@@ -22,6 +22,7 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
     let notified = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let count = notified.clone();
     cx.observe(&store, move |_, _| count.set(count.get() + 1)).detach();
+    crate::timing::start(&store, cx);
     cx.spawn(async move |cx| {
         let mut done = 0usize;
         loop {
@@ -83,6 +84,7 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             return;
         }
         "trial" => return crate::ui::code::trial::command(&arg, store, cx),
+        "time" => return crate::timing::command(&arg, store, cx),
         // scroll-main <pixels>: the page of the workspace, scrolled down by that much
         "scroll-main" => {
             if let Some((handle, view, _)) = cx.global::<AppWindows>().workspace.clone() {
@@ -671,6 +673,7 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         if let Some((_, view, _)) = windows.workspace.as_ref() {
             all.insert("boardLayout".into(), view.read(cx).board.layout(cx, &s.workbench));
             all.insert("renders".into(), crate::ui::probe::renders());
+            all.insert("times".into(), crate::timing::state());
             all.insert("trial".into(), crate::ui::code::trial::state(cx));
             all.insert("probes".into(), serde_json::json!(crate::ui::probe::all()));
             all.insert("overlayProbes".into(), serde_json::json!(crate::ui::probe::all_overlay()));
