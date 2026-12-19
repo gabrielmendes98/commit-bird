@@ -21,7 +21,7 @@ mod transcript;
 
 use chat::{Chat, Of};
 pub use context::context;
-pub use meeting::{answered, ask, meeting, new_question};
+pub use meeting::{answered, ask, meeting, new_question, question_changed};
 pub use meetings::{ask_history, history, history_failed, history_opened, meeting_shown};
 pub use modes::{apply_mode_import, modes, open_mode_editor, open_selected_mode, save_mode};
 pub use transcript::transcript;
@@ -58,6 +58,8 @@ pub struct PageState {
     pub conversation: Entity<Chat>,
     /// What was heard, for the Transcript page.
     pub heard: Entity<Chat>,
+    /// The field of the Meeting page has words in it.
+    pub written: bool,
     /// How high the foot of the page was when it was last drawn.
     foot: Rc<Cell<Pixels>>,
 }
@@ -93,6 +95,7 @@ impl PageState {
             search_generation: 0,
             conversation,
             heard,
+            written: false,
             foot: Rc::new(Cell::new(t::COMPOSER + t::FLOAT)),
         }
     }
@@ -118,13 +121,17 @@ pub fn follow(v: &WorkspaceView, cx: &mut App) {
 /// scrolls itself. The frame of the shell scrolls every page as one and pads it; this takes the
 /// padding back and is exactly as high as what is seen, so that the page itself never scrolls.
 fn fill(view: &WorkspaceView, state: &AppState, window: &Window) -> Div {
-    let size = window.viewport_size();
-    // The line of Meeting focus, which is under the header while it is on by hand.
-    let focus = if state.focus_active() && !state.session_open() { px(48.) } else { px(0.) };
-    let height = size.height - t::TITLE_BAR - px(1.) - t::HEADER - focus - view.page_state.foot.get();
+    let (size, height) = (window.viewport_size(), room(view, state, window));
     let width = size.width - t::RAIL - t::SIDEBAR - px(1.);
     let side = (width - crate::ui::shell::body_width(window)) / 2.;
-    div().mt(px(-16.)).mb(px(-24.)).ml(-side).w(width).h(height.max(px(0.))).flex().flex_col()
+    div().mt(px(-16.)).mb(px(-24.)).ml(-side).w(width).h(height).flex().flex_col()
+}
+
+/// How high [`fill`] is.
+fn room(view: &WorkspaceView, state: &AppState, window: &Window) -> Pixels {
+    // The line of Meeting focus, which is under the header while it is on by hand.
+    let focus = if state.focus_active() && !state.session_open() { px(48.) } else { px(0.) };
+    (window.viewport_size().height - t::TITLE_BAR - px(1.) - t::HEADER - focus - view.page_state.foot.get()).max(px(0.))
 }
 
 /// Puts something at the foot of a page that uses [`fill`], and notes how high it is.

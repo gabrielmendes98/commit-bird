@@ -81,6 +81,8 @@ fn conversation(state: &AppState, asked: Option<&str>) -> Vec<Line> {
     let last = state.conversation.last().map(|turn| turn.answer.as_str());
     let (status, text) = (state.overlay.status, state.overlay.text.as_str());
     let pending = match status {
+        // Why nothing is heard any more is said at the top of the page.
+        Status::Error if text == state.listen_problem => None,
         Status::Error if !text.is_empty() => Some(Line::new(Kind::Failed, text.to_string())),
         Status::Answer if state.busy && !text.is_empty() && last != Some(text) => Some(Line::new(Kind::Answering, text.to_string())),
         Status::Thinking | Status::Transcribing if state.busy && !text.is_empty() => Some(Line::new(Kind::Working, text.to_string())),

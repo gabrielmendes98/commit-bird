@@ -115,6 +115,19 @@ pub struct MeetingItem {
     pub started_at: i64,
     pub ended_at: i64,
     pub has_notes: bool,
+    /// One line of the notes, or of the transcript when there are none.
+    pub line: String,
+}
+
+impl MeetingItem {
+    /// Nobody gave it a name: its title is only the time it began.
+    pub fn unnamed(&self) -> bool {
+        self.title == copilot_core::history::meeting_title(self.started_at)
+    }
+    /// The title for a place that shows the date as well.
+    pub fn name(&self) -> String {
+        if self.unnamed() { "Meeting".into() } else { self.title.clone() }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -126,6 +139,21 @@ pub struct Notice {
     pub link: Option<Page>,
 }
 
+/// The times that belong to a transcript after it changed from `before` to `after`.
+pub fn heard_marks(mut marks: Vec<(usize, i64)>, before: &str, after: &str, now: i64) -> Vec<(usize, i64)> {
+    if after.len() > before.len() && after.starts_with(before) {
+        marks.push((before.len(), now));
+    } else if after != before {
+        // Other words than before: what is the same keeps its time.
+        let same = before.bytes().zip(after.bytes()).take_while(|(a, b)| a == b).count();
+        marks.retain(|(from, _)| *from < same);
+        if same < after.len() {
+            marks.push((same, now));
+        }
+    }
+    marks
+}
+
 /// Everything the windows render. The controller is the only writer.
 #[derive(Clone, Debug)]
 pub struct AppState {
@@ -135,6 +163,11 @@ pub struct AppState {
     pub overlay_opacity: f32,
     pub latest_reply: String,
     pub transcript: String,
+    /// From which byte of the transcript on words were heard at which time (milliseconds since
+    /// 1970). It is kept beside the text: what is saved and what the AI gets has no times.
+    pub heard_at: Vec<(usize, i64)>,
+    /// Why listening did not start, or stopped by itself. Empty once it works again.
+    pub listen_problem: String,
     pub busy: bool,
     pub listening: bool,
     pub live: bool,

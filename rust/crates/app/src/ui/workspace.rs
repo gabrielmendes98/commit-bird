@@ -133,6 +133,11 @@ impl WorkspaceView {
                 Store::dispatch(&this.store, Action::ChooseMode(id), cx);
             }
         }));
+        subs.push(cx.subscribe_in(&question, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                pages::question_changed(this, cx);
+            }
+        }));
         // History search updates as you type, 160 ms after the last key (`workflows.js`).
         subs.push(cx.subscribe_in(&page_state.history_search, window, |this, input, event: &InputEvent, _, cx| {
             if !matches!(event, InputEvent::Change) {
