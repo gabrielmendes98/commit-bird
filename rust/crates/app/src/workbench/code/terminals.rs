@@ -1,0 +1,802 @@
+//! The live terminals of the Code page. They are in the `Store` beside its state, because the
+//! state is cloned for every frame.
+//!
+//! Events of all terminals go through one channel to one task on the UI thread:
+//! - New output touches neither the state nor the store. It only calls what the view of the
+//!   terminal registered with [`Store::on_terminal_output`], and only while that terminal is the
+//!   one on the open page. At most one such message per terminal waits in the channel.
+//! - A title, a bell and the end of a shell change the [`Tab`]. Titles are collected for half a
+//!   second, because some programs animate theirs.
+//! - During Meeting focus nothing is drawn and nobody is called. What ended or rang is said once
+//!   after it.
+//!
+//! An event of a terminal that was closed or started again is dropped: every start has a number.
+use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use copilot_core::workbench::new_id;
+use copilot_term::{Cli, Event, Run, Start, Task};
+
+use super::*;
+
+/// The live terminal of the app.
+pub type Live = copilot_term::Session;
+
+/// What the view of a terminal registers: it draws itself again, usually
+/// `view.update(cx, |_, cx| cx.notify())`.
+pub type OutputListener = Rc<dyn Fn(&mut App)>;
+
+/// How often it is looked whether a program is open in a terminal.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// A CLI counts as running for this long before it was seen: a shell needs a moment to start it.
+const CLI_STARTS: Duration = Duration::from_secs(15);
+/// Titles are written to the state this often at most.
+const TITLE_EVERY: Duration = Duration::from_millis(500);
+/// How long closing waits for the programs of a session to be gone.
+const GONE_WITHIN: Duration = Duration::from_secs(5);
+const TITLE_MAX: usize = 80;
+
+/// What the registry needs of a terminal. The tests have one without a process.
+pub trait Terminal: Send + Sync + 'static {
+    /// Ends the shell and everything started in it. Returns at once.
+    fn kill(&self);
+    /// The shell and everything started in it. Looks through all processes: not for the UI
+    /// thread.
+    fn process_count(&self) -> usize;
+    fn is_running(&self) -> bool;
+}
+
+impl Terminal for Live {
+    fn kill(&self) {
+        Live::kill(self);
+    }
+
+    fn process_count(&self) -> usize {
+        self.processes().len()
+    }
+
+    fn is_running(&self) -> bool {
+        Live::is_running(self)
+    }
+}
+
+/// How a shell ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub code: u32,
+    /// Ended by the app; the code says nothing then.
+    pub killed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Signal {
+    Output,
+    Title(String),
+    Bell,
+    Exited(Ended),
+}
+
+/// A signal and the start it belongs to.
+#[derive(Clone, Debug)]
+pub(super) struct Heard {
+    tab: String,
+    run: u64,
+    signal: Signal,
+}
+
+/// What a signal asks of the store.
+#[derive(Default)]
+pub(super) struct Answer {
+    /// The state changed and the pages are drawn again.
+    pub(super) changed: bool,
+    /// The views that draw their terminal again.
+    pub(super) views: Vec<OutputListener>,
+    /// A session whose work is read, because a program in it ended.
+    pub(super) read: Option<String>,
+    /// [`Terminals::write_titles`] has to be called in half a second.
+    pub(super) titles: bool,
+}
+
+struct Entry<T> {
+    terminal: Arc<T>,
+    run: u64,
+    /// The processes of the shell alone.
+    own: usize,
+    started: Instant,
+    /// A program was seen in it.
+    seen: bool,
+}
+
+struct Current {
+    run: u64,
+    /// An output message of this start waits in the channel.
+    waiting: Arc<AtomicBool>,
+}
+
+/// What happened during Meeting focus.
+#[derive(Default)]
+struct Quiet {
+    rang: BTreeSet<String>,
+    ended: BTreeSet<String>,
+    read: BTreeSet<String>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct FocusEnded {
+    /// The one message about the terminals.
+    pub(super) text: Option<String>,
+    /// Sessions whose work is read now.
+    pub(super) read: Vec<String>,
+}
+
+pub struct Terminals<T: Terminal = Live> {
+    live: BTreeMap<String, Entry<T>>,
+    /// The newest start of every tab, also while it is being made.
+    current: BTreeMap<String, Current>,
+    runs: u64,
+    sender: async_channel::Sender<Heard>,
+    /// Taken by the one task that reads the events.
+    receiver: Option<async_channel::Receiver<Heard>>,
+    views: BTreeMap<String, Vec<Weak<dyn Fn(&mut App)>>>,
+    titles: BTreeMap<String, String>,
+    titles_wait: bool,
+    quiet: Quiet,
+    /// The tab whose grid has the keyboard.
+    cursor: Option<String>,
+    looking: bool,
+    /// The programs are being counted for the question before quitting.
+    asking: bool,
+    /// Output messages that came through, for the checks.
+    outputs: u64,
+}
+
+impl<T: Terminal> Default for Terminals<T> {
+    fn default() -> Self {
+        let (sender, receiver) = async_channel::unbounded();
+        Self {
+            live: BTreeMap::new(),
+            current: BTreeMap::new(),
+            runs: 0,
+            sender,
+            receiver: Some(receiver),
+            views: BTreeMap::new(),
+            titles: BTreeMap::new(),
+            titles_wait: false,
+            quiet: Quiet::default(),
+            cursor: None,
+            looking: false,
+            asking: false,
+            outputs: 0,
+        }
+    }
+}
+
+impl<T: Terminal> Terminals<T> {
+    pub fn get(&self, tab: &str) -> Option<Arc<T>> {
+        self.live.get(tab).map(|e| Arc::clone(&e.terminal))
+    }
+
+    /// A new start in `tab`: its number, and where its terminal sends what happens.
+    pub(super) fn begin(&mut self, tab: &str) -> (u64, impl Fn(Signal) + Send + 'static) {
+        self.runs += 1;
+        let (run, waiting) = (self.runs, Arc::new(AtomicBool::new(false)));
+        self.current.insert(tab.into(), Current { run, waiting: Arc::clone(&waiting) });
+        let (sender, tab) = (self.sender.clone(), tab.to_string());
+        let send = move |signal: Signal| {
+            // One message says that there is output; more would only fill the channel.
+            if signal == Signal::Output && waiting.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            let _ = sender.try_send(Heard { tab: tab.clone(), run, signal });
+        };
+        (run, send)
+    }
+
+    /// Keeps a started terminal. One whose tab was closed or started again meanwhile is ended.
+    pub(super) fn insert(&mut self, tab: &str, run: u64, terminal: T, own: usize) -> Result<(), Arc<T>> {
+        let terminal = Arc::new(terminal);
+        if self.current.get(tab).is_none_or(|c| c.run != run) {
+            terminal.kill();
+            return Err(terminal);
+        }
+        if let Some(older) = self.live.insert(tab.into(), Entry { terminal, run, own, started: Instant::now(), seen: false }) {
+            older.terminal.kill();
+        }
+        Ok(())
+    }
+
+    /// Ends a terminal and forgets it. Views may still hold it: it is killed, not only dropped.
+    pub(super) fn remove(&mut self, tab: &str) -> Option<Arc<T>> {
+        self.current.remove(tab);
+        self.views.remove(tab);
+        self.titles.remove(tab);
+        if self.cursor.as_deref() == Some(tab) {
+            self.cursor = None;
+        }
+        let entry = self.live.remove(tab)?;
+        entry.terminal.kill();
+        Some(entry.terminal)
+    }
+
+    /// Ends all of them, when the app quits.
+    pub(super) fn end_all(&mut self) {
+        for entry in self.live.values() {
+            entry.terminal.kill();
+        }
+        self.live.clear();
+        self.current.clear();
+    }
+
+    pub(super) fn set_cursor(&mut self, tab: Option<String>) {
+        self.cursor = tab;
+    }
+
+    /// The cursor is in the grid of this tab, or left it. The order in which two views say so
+    /// does not matter.
+    fn cursor_moved(&mut self, tab: &str, inside: bool) {
+        if inside {
+            self.cursor = Some(tab.into());
+        } else if self.cursor.as_deref() == Some(tab) {
+            self.cursor = None;
+        }
+    }
+
+    /// Whether the grid on the page has the cursor. The tab has to be there still.
+    pub(super) fn has_cursor(&self, code: &CodeState) -> bool {
+        self.cursor.is_some() && self.cursor == code.active && self.cursor.as_deref().is_some_and(|tab| code.tab(tab).is_some())
+    }
+
+    pub(super) fn listen(&mut self, tab: &str, draw: OutputListener) -> OutputListener {
+        let views = self.views.entry(tab.into()).or_default();
+        views.retain(|v| v.strong_count() > 0);
+        views.push(Rc::downgrade(&draw));
+        draw
+    }
+
+    /// Takes in a signal. `page`: the Code page is open. During Meeting focus the state is kept
+    /// right, and nothing is asked for.
+    pub(super) fn hear(&mut self, code: &mut CodeState, heard: Heard, page: bool, focus: bool) -> Answer {
+        let mut answer = Answer::default();
+        let Heard { tab: id, run, signal } = heard;
+        let Some(current) = self.current.get(&id).filter(|c| c.run == run) else { return answer };
+        if signal == Signal::Output {
+            // Cleared first: what is written from now on sends a new message.
+            current.waiting.store(false, Ordering::Release);
+            self.outputs += 1;
+            if page && !focus && code.active.as_deref() == Some(id.as_str()) {
+                answer.views = self.views.get(&id).into_iter().flatten().filter_map(Weak::upgrade).collect();
+            }
+            return answer;
+        }
+        let on_page = page && !focus && code.active.as_deref() == Some(id.as_str());
+        let Some(tab) = code.tab_mut(&id) else { return answer };
+        match signal {
+            Signal::Output => {}
+            Signal::Title(title) => {
+                self.titles.insert(id, title);
+                answer.titles = !std::mem::replace(&mut self.titles_wait, true);
+            }
+            Signal::Bell => {
+                if focus {
+                    self.quiet.rang.insert(id);
+                }
+                if !on_page && !tab.bell {
+                    tab.bell = true;
+                    answer.changed = !focus;
+                }
+            }
+            Signal::Exited(ended) => {
+                (tab.running, tab.program, tab.starting, tab.exit) = (false, false, false, Some(ended));
+                let session = tab.session.clone();
+                if focus {
+                    self.quiet.ended.insert(id);
+                    self.quiet.read.insert(session);
+                } else {
+                    (answer.changed, answer.read) = (true, Some(session));
+                }
+            }
+        }
+        answer
+    }
+
+    /// Writes the collected titles to the tabs. True when one changed.
+    pub(super) fn write_titles(&mut self, code: &mut CodeState) -> bool {
+        self.titles_wait = false;
+        let mut changed = false;
+        for (id, said) in std::mem::take(&mut self.titles) {
+            if let Some(tab) = code.tab_mut(&id) {
+                let title = tab_title(&tab.name, &said);
+                changed |= tab.title != title;
+                tab.title = title;
+            }
+        }
+        changed
+    }
+
+    /// The running terminals, to count their processes on a worker.
+    pub(super) fn running(&self) -> Vec<(String, u64, Arc<T>)> {
+        self.live.iter().filter(|(_, e)| e.terminal.is_running()).map(|(id, e)| (id.clone(), e.run, Arc::clone(&e.terminal))).collect()
+    }
+
+    /// Takes in what [`count`] found. Returns whether a tab changed, and the sessions in which a
+    /// program ended.
+    pub(super) fn counted(&mut self, code: &mut CodeState, counts: &[(String, u64, usize)], focus: bool) -> (bool, Vec<String>) {
+        let (mut changed, mut read) = (false, Vec::new());
+        for (id, run, count) in counts {
+            let Some(entry) = self.live.get_mut(id).filter(|e| e.run == *run) else { continue };
+            let Some(tab) = code.tab_mut(id).filter(|t| t.running) else { continue };
+            let open = *count > entry.own;
+            entry.seen |= open;
+            let starts = matches!(tab.kind, TabKind::Cli(_)) && !entry.seen && entry.started.elapsed() < CLI_STARTS;
+            let program = open || starts;
+            if std::mem::replace(&mut tab.program, program) == program {
+                continue;
+            }
+            changed = true;
+            if !program {
+                let session = tab.session.clone();
+                if focus {
+                    self.quiet.ended.insert(id.clone());
+                    self.quiet.read.insert(session);
+                } else if !read.contains(&session) {
+                    read.push(session);
+                }
+            }
+        }
+        (changed && !focus, read)
+    }
+
+    /// Meeting focus ended: one message for everything that ended or rang.
+    pub(super) fn focus_ended(&mut self, code: &mut CodeState) -> FocusEnded {
+        let Quiet { mut rang, ended, read } = std::mem::take(&mut self.quiet);
+        rang.retain(|id| !ended.contains(id) && code.tab(id).is_some());
+        let name = |ids: &BTreeSet<String>| {
+            let tab = code.tab(ids.first()?)?;
+            let number = code.sessions.iter().find(|s| s.id == tab.session)?.ticket_number;
+            Some(format!("{} for ticket {number}", tab.name))
+        };
+        let text = match (ended.len(), rang.len()) {
+            (0, 0) => None,
+            (1, 0) => name(&ended).map(|n| format!("{n} ended.")),
+            (0, 1) => name(&rang).map(|n| format!("{n} asks for you.")),
+            (n, 0) => Some(format!("{n} terminals ended.")),
+            (0, n) => Some(format!("{n} terminals ask for you.")),
+            (a, b) => Some(format!("{} terminals ended or ask for you.", a + b)),
+        };
+        code.clear_bell();
+        FocusEnded { text, read: read.into_iter().collect() }
+    }
+}
+
+/// How many processes run in each terminal. Not for the UI thread.
+pub(super) fn count<T: Terminal>(running: Vec<(String, u64, Arc<T>)>) -> Vec<(String, u64, usize)> {
+    running.into_iter().map(|(id, run, terminal)| (id, run, terminal.process_count())).collect()
+}
+
+/// Waits until nothing of these terminals runs, so that their folders are free.
+pub(super) fn wait_until_gone<T: Terminal>(ending: &[Arc<T>]) {
+    let until = Instant::now() + GONE_WITHIN;
+    while Instant::now() < until && ending.iter().any(|t| t.is_running() || t.process_count() > 0) {
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+/// In how many terminals a program runs.
+pub(super) fn open_programs(code: &CodeState) -> usize {
+    code.tabs.iter().filter(|t| t.running && t.program).count()
+}
+
+/// The title of a tab. Windows gives a shell its own path as the title, which says nothing.
+fn tab_title(name: &str, said: &str) -> String {
+    let said = short_line(said, TITLE_MAX);
+    let program = said.to_ascii_lowercase().ends_with(".exe") && said.contains(['\\', '/']);
+    if said.is_empty() || program { name.into() } else { said }
+}
+
+/// What Quit does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum QuitStep {
+    /// No terminal runs: as before there were any.
+    Quit,
+    /// Programs may run: they are counted first.
+    Count,
+    /// It was asked already: the window with the question comes to the front.
+    ShowAgain,
+    /// They are being counted.
+    Nothing,
+}
+
+pub(super) fn quit_step(asked: bool, counting: bool, terminals: bool) -> QuitStep {
+    match (asked, counting, terminals) {
+        (true, _, _) => QuitStep::ShowAgain,
+        (_, true, _) => QuitStep::Nothing,
+        (_, _, true) => QuitStep::Count,
+        _ => QuitStep::Quit,
+    }
+}
+
+// ---------- starting one ----------
+
+/// The CLIs and shells of this PC, as the state keeps them. Reads the disk.
+pub fn find_programs() -> Programs {
+    let clis = CliKind::ALL.into_iter().map(|kind| CliInfo { kind, path: copilot_term::find_cli(term_cli(kind)) }).collect();
+    let shells = copilot_term::shells().into_iter().map(|s| ShellInfo { id: s.id.into(), name: s.name }).collect();
+    Programs { clis, shells }
+}
+
+fn term_cli(kind: CliKind) -> Cli {
+    match kind {
+        CliKind::Claude => Cli::ClaudeCode,
+        CliKind::Codex => Cli::Codex,
+    }
+}
+
+struct Launch {
+    folder: PathBuf,
+    /// The id of the shell the person chose; the first one when it is not there.
+    shell: Option<String>,
+    cli: Option<(CliKind, Task)>,
+    place: Place,
+}
+
+struct Launched {
+    terminal: Live,
+    /// The name of the shell.
+    shell: String,
+    own: usize,
+}
+
+impl Launch {
+    /// Takes some tens of milliseconds.
+    fn run(self, send: impl Fn(Signal) + Send + 'static) -> Result<Launched, String> {
+        let mut shells = copilot_term::shells();
+        let at = shells.iter().position(|s| Some(s.id) == self.shell.as_deref()).unwrap_or(0);
+        if shells.is_empty() {
+            return Err("No shell was found on this PC.".into());
+        }
+        let shell = shells.swap_remove(at);
+        // Git Bash starts a second process of itself.
+        let (name, own) = (shell.name.clone(), if shell.id == "git-bash" { 2 } else { 1 });
+        let mut start = Start::new(shell, self.folder);
+        if let Some((kind, task)) = self.cli {
+            let cli = copilot_term::find_cli(term_cli(kind)).ok_or_else(|| format!("{} was not found. Install it, or open a terminal without it.", kind.label()))?;
+            start.run = Some(Run { cli, kind: term_cli(kind), task });
+        }
+        if let Some(data) = self.place.data() {
+            // An automated run: no start-up files, no history and no git settings of the person.
+            start.clean = true;
+            start.env = vec![("HOME".into(), data.into()), ("GIT_CONFIG_GLOBAL".into(), data.join("gitconfig").into()), ("GIT_CONFIG_NOSYSTEM".into(), "1".into())];
+        }
+        let events = move |event| {
+            send(match event {
+                Event::Changed => Signal::Output,
+                Event::Title(title) => Signal::Title(title),
+                Event::Bell => Signal::Bell,
+                Event::Exited { code, killed } => Signal::Exited(Ended { code, killed }),
+            });
+        };
+        let terminal = Live::start(start, events).map_err(|e| e.to_string())?;
+        Ok(Launched { terminal, shell: name, own })
+    }
+}
+
+// ---------- the store ----------
+
+impl Store {
+    /// The live terminal of a tab, for the view that draws it and sends it keys. `None` while it
+    /// is being started.
+    pub fn terminal(&self, tab: &str) -> Option<Arc<Live>> {
+        self.terminals.get(tab)
+    }
+
+    /// Calls `draw` when there is new output in this tab, at most 60 times a second, and only
+    /// while it is the one on the open page. The view keeps what this returns; dropping it ends
+    /// the calls. `draw` must not change the store.
+    pub fn on_terminal_output(&mut self, tab: &str, draw: impl Fn(&mut App) + 'static) -> OutputListener {
+        self.terminals.listen(tab, Rc::new(draw))
+    }
+
+    /// The view says when its grid gets and loses the keyboard.
+    pub fn terminal_cursor(&mut self, tab: &str, inside: bool) {
+        self.terminals.cursor_moved(tab, inside);
+    }
+
+    /// Whether the keys of the workspace window belong to a terminal: the Code page is open, no
+    /// Meeting focus, and the grid of the open tab has the cursor. Worked out anew every time, so
+    /// it cannot be left over from a tab that is gone.
+    pub fn terminal_has_cursor(&self) -> bool {
+        self.state.page == Page::Code && !self.state.focus_active() && self.terminals.has_cursor(&self.state.workbench.code)
+    }
+
+    /// Output messages so far and how often each live screen changed, for the checks.
+    pub fn terminal_counts(&self) -> (u64, BTreeMap<String, u64>) {
+        (self.terminals.outputs, self.terminals.live.iter().map(|(id, e)| (id.clone(), e.terminal.generation())).collect())
+    }
+
+    pub(super) fn open_cli(&mut self, session: &str, plan_only: bool, cx: &mut Context<Self>) -> Result<(), String> {
+        let code = &self.state.workbench.code;
+        let author = code.session(session).and_then(|s| s.author_cli.as_deref()).and_then(|names| names.split(',').next()).and_then(CliKind::named);
+        let saved = self.workbench.as_ref().and_then(|w| w.settings.code_cli.as_deref()).and_then(CliKind::named);
+        let kind = pick_cli(code.cli.or(author).or(saved), &code.clis).ok_or("Claude Code and Codex were not found. Install one, then check again, or open a terminal without it.")?;
+        self.open_terminal(session, Some(kind), plan_only, cx)
+    }
+
+    /// Opens a tab in the folder of a session and starts a shell in it, with a CLI when `cli`
+    /// says so.
+    pub(super) fn open_terminal(&mut self, session: &str, cli: Option<CliKind>, plan_only: bool, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(w) = self.workbench.as_ref() else { return Ok(()) };
+        let (found, place) = (w.open_session(session)?, w.place());
+        let wanted = found.shell.or_else(|| w.settings.shell.clone());
+        let code = &mut self.state.workbench.code;
+        let shell = pick_shell(wanted.as_deref(), &code.shells).or(wanted);
+        let name = match cli {
+            Some(kind) => kind.label().to_string(),
+            None => code.shells.iter().find(|s| Some(&s.id) == shell.as_ref()).map_or_else(|| "Terminal".into(), |s| s.name.clone()),
+        };
+        let tab = Tab {
+            id: new_id(),
+            session: session.into(),
+            title: name.clone(),
+            name,
+            kind: cli.map_or(TabKind::Shell, TabKind::Cli),
+            starting: true,
+            running: true,
+            program: cli.is_some(),
+            exit: None,
+            started_at: now_ms(),
+            bell: false,
+        };
+        let id = tab.id.clone();
+        code.tabs.push(tab);
+        code.select(&id);
+        let task = if plan_only { Task::Plan } else { Task::Work };
+        self.launch(id, Launch { folder: found.folder, shell, cli: cli.map(|kind| (kind, task)), place }, true, cx);
+        Ok(())
+    }
+
+    pub(super) fn restart_tab(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(w) = self.workbench.as_ref() else { return Ok(()) };
+        let code = &mut self.state.workbench.code;
+        let Some(tab) = code.tab(id).cloned() else { return Ok(()) };
+        if tab.running {
+            return Err("This terminal is still running.".into());
+        }
+        let (found, place) = (w.open_session(&tab.session)?, w.place());
+        let shell = pick_shell(found.shell.as_deref().or(w.settings.shell.as_deref()), &code.shells);
+        // The first message was sent already. The person goes on from what is there.
+        let cli = match tab.kind {
+            TabKind::Cli(kind) => Some((kind, Task::Open)),
+            TabKind::Shell => None,
+        };
+        if let Some(tab) = code.tab_mut(id) {
+            (tab.starting, tab.running, tab.program, tab.exit, tab.started_at) = (true, true, cli.is_some(), None, now_ms());
+            tab.title.clone_from(&tab.name);
+        }
+        self.launch(id.into(), Launch { folder: found.folder, shell, cli, place }, false, cx);
+        Ok(())
+    }
+
+    /// Starts the shell of a tab on a worker. `fresh`: the tab goes away when that fails.
+    fn launch(&mut self, tab: String, launch: Launch, fresh: bool, cx: &mut Context<Self>) {
+        self.read_events(cx);
+        let Some(w) = self.workbench.as_ref() else { return };
+        let kind = launch.cli.as_ref().map(|(kind, _)| *kind);
+        let (run, send) = self.terminals.begin(&tab);
+        let running = w.runtime().spawn_blocking(move || launch.run(send));
+        cx.spawn(async move |this, cx| {
+            let result = running.await.unwrap_or_else(|_| Err("It stopped while it was starting.".into()));
+            let _ = this.update(cx, |store, cx| store.launched(&tab, run, kind, fresh, result, cx));
+        })
+        .detach();
+    }
+
+    fn launched(&mut self, id: &str, run: u64, kind: Option<CliKind>, fresh: bool, result: Result<Launched, String>, cx: &mut Context<Self>) {
+        let code = &mut self.state.workbench.code;
+        match result {
+            Ok(Launched { terminal, shell, own }) => {
+                let running = Terminal::is_running(&terminal);
+                // The tab was closed meanwhile.
+                if self.terminals.insert(id, run, terminal, own).is_err() {
+                    return;
+                }
+                let Some(tab) = code.tab_mut(id) else { return drop(self.terminals.remove(id)) };
+                (tab.starting, tab.running) = (false, running);
+                if kind.is_none() && tab.name != shell {
+                    if tab.title == tab.name {
+                        tab.title.clone_from(&shell);
+                    }
+                    tab.name = shell;
+                }
+                let session = tab.session.clone();
+                if let (Some(kind), Some(w)) = (kind, self.workbench.as_mut())
+                    && let Err(error) = w.remember_author(&mut self.state.workbench, &session, kind)
+                {
+                    self.workbench_message(Message::error(format!("Which CLI worked here was not saved, so choose the reviewer yourself. {error}")), cx);
+                }
+                self.look_at_programs(cx);
+                let _ = self.read_work(&session, cx);
+            }
+            Err(error) => {
+                let current = self.terminals.current.get(id).is_some_and(|c| c.run == run);
+                if !current {
+                    return;
+                }
+                if fresh {
+                    self.terminals.remove(id);
+                    code.remove_tab(id);
+                } else if let Some(tab) = code.tab_mut(id) {
+                    (tab.starting, tab.running, tab.program) = (false, false, false);
+                }
+                self.workbench_message(Message::error(format!("The terminal did not open. {error}")), cx);
+            }
+        }
+        self.code_changed(cx);
+    }
+
+    /// The one task that reads the events of all terminals.
+    fn read_events(&mut self, cx: &mut Context<Self>) {
+        let Some(events) = self.terminals.receiver.take() else { return };
+        cx.spawn(async move |this, cx| {
+            while let Ok(heard) = events.recv().await {
+                let Ok(views) = this.update(cx, |store, cx| store.terminal_event(heard, cx)) else { return };
+                // Outside of the store, so that a view may read it.
+                if !views.is_empty() {
+                    cx.update(|cx| views.iter().for_each(|draw| draw(cx)));
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn terminal_event(&mut self, heard: Heard, cx: &mut Context<Self>) -> Vec<OutputListener> {
+        let (page, focus) = (self.state.page == Page::Code, self.state.focus_active());
+        let answer = self.terminals.hear(&mut self.state.workbench.code, heard, page, focus);
+        if answer.titles {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(TITLE_EVERY).await;
+                let _ = this.update(cx, |store, cx| {
+                    if store.terminals.write_titles(&mut store.state.workbench.code) {
+                        store.code_changed(cx);
+                    }
+                });
+            })
+            .detach();
+        }
+        if let Some(session) = answer.read {
+            let _ = self.read_work(&session, cx);
+        }
+        if answer.changed {
+            self.code_changed(cx);
+        }
+        answer.views
+    }
+
+    /// Looks once a second whether programs are open in the terminals, while there are any.
+    fn look_at_programs(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.terminals.looking, true) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOK_EVERY).await;
+                let counting = this.update(cx, |store, _| {
+                    let running = store.terminals.running();
+                    let handle = store.workbench.as_ref().map(|w| w.runtime().handle().clone()).filter(|_| !running.is_empty());
+                    store.terminals.looking = handle.is_some();
+                    handle.map(|h| h.spawn_blocking(move || count(running)))
+                });
+                let Ok(Some(counting)) = counting else { return };
+                let Ok(counts) = counting.await else { continue };
+                if this.update(cx, |store, cx| store.programs_counted(&counts, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn programs_counted(&mut self, counts: &[(String, u64, usize)], cx: &mut Context<Self>) {
+        let focus = self.state.focus_active();
+        let (changed, read) = self.terminals.counted(&mut self.state.workbench.code, counts, focus);
+        for session in read {
+            let _ = self.read_work(&session, cx);
+        }
+        let code = &mut self.state.workbench.code;
+        let open = open_programs(code);
+        // The question before quitting stays right, also during Meeting focus.
+        if code.quit.is_some_and(|asked| asked != open) {
+            code.quit = Some(open);
+            cx.notify();
+        }
+        if changed {
+            self.code_changed(cx);
+        }
+    }
+
+    pub(super) fn step_tab(&mut self, step: isize) -> Result<(), String> {
+        let code = &mut self.state.workbench.code;
+        if let Some(next) = code.neighbour(step) {
+            code.select(&next);
+        }
+        Ok(())
+    }
+
+    pub(super) fn close_tab(&mut self, id: String, confirmed: bool, cx: &mut Context<Self>) -> Result<(), String> {
+        let entry = self.terminals.live.get(&id).filter(|e| e.terminal.is_running()).map(|e| (id.clone(), e.run, Arc::clone(&e.terminal)));
+        let (Some(entry), Some(w)) = (entry.filter(|_| !confirmed), self.workbench.as_ref()) else {
+            self.tab_closed(&id, cx);
+            return Ok(());
+        };
+        let counting = w.runtime().spawn_blocking(move || count(vec![entry]));
+        cx.spawn(async move |this, cx| {
+            let counts = counting.await.unwrap_or_default();
+            let _ = this.update(cx, |store, cx| {
+                store.programs_counted(&counts, cx);
+                if store.state.workbench.code.tab(&id).is_some_and(|t| t.running && t.program) {
+                    store.state.workbench.code.close_tab = Some(id);
+                } else {
+                    store.tab_closed(&id, cx);
+                }
+                store.code_changed(cx);
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    fn tab_closed(&mut self, id: &str, cx: &mut Context<Self>) {
+        let ended = self.terminals.remove(id);
+        let Some(tab) = self.state.workbench.code.remove_tab(id) else { return };
+        let (Some(ended), Some(w)) = (ended, self.workbench.as_ref()) else { return };
+        let gone = w.runtime().spawn_blocking(move || wait_until_gone(&[ended]));
+        cx.spawn(async move |this, cx| {
+            let _ = gone.await;
+            let _ = this.update(cx, |store, cx| {
+                let _ = store.read_work(&tab.session, cx);
+                store.code_changed(cx);
+            });
+        })
+        .detach();
+    }
+
+    // ---------- quitting ----------
+
+    /// Quit, from wherever it comes. Asks once when programs run in terminals.
+    pub fn ask_quit(&mut self, cx: &mut Context<Self>) {
+        let asked = self.state.workbench.code.quit.is_some();
+        let running = self.terminals.running();
+        match quit_step(asked, self.terminals.asking, !running.is_empty()) {
+            QuitStep::Quit => cx.emit(StoreEvent::Quit),
+            QuitStep::ShowAgain => cx.emit(StoreEvent::WorkspaceRequested),
+            QuitStep::Nothing => {}
+            QuitStep::Count => {
+                let Some(w) = self.workbench.as_ref() else { return cx.emit(StoreEvent::Quit) };
+                self.terminals.asking = true;
+                let counting = w.runtime().spawn_blocking(move || count(running));
+                cx.spawn(async move |this, cx| {
+                    // Without an answer the programs of the last look count.
+                    let counts = counting.await.unwrap_or_default();
+                    let _ = this.update(cx, |store, cx| {
+                        store.terminals.asking = false;
+                        store.programs_counted(&counts, cx);
+                        match open_programs(&store.state.workbench.code) {
+                            0 => cx.emit(StoreEvent::Quit),
+                            open => {
+                                store.state.workbench.code.quit = Some(open);
+                                cx.emit(StoreEvent::WorkspaceRequested);
+                                cx.notify();
+                            }
+                        }
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    /// The app ends: after the open meeting was saved, and without a question.
+    pub fn end_terminals(&mut self) {
+        self.terminals.end_all();
+    }
+}

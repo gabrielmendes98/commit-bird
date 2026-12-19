@@ -144,6 +144,10 @@ pub struct Store {
     pub state: AppState,
     pub services: Option<Services>,
     pub workbench: Option<WorkbenchServices>,
+    /// The live terminals of the Code page. Not in the state, which is cloned.
+    pub terminals: crate::workbench::code::Terminals,
+    /// The workspace is the window in front.
+    workspace_in_front: bool,
     pub overlay_suppressed: bool,
     pub stealth_transition: bool,
     /// Auto-answer: the pause being waited for or answered (`quietTurn`).
@@ -164,6 +168,8 @@ impl Store {
             state,
             services: None,
             workbench: None,
+            terminals: Default::default(),
+            workspace_in_front: false,
             overlay_suppressed: false,
             stealth_transition: false,
             quiet: QuietTurn::default(),
