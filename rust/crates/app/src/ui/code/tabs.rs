@@ -33,7 +33,7 @@ impl Views {
     fn follow(&mut self, store: &Entity<Store>, code: &CodeState, window: &mut Window, cx: &mut App) -> Option<Entity<TerminalView>> {
         self.views.retain(|id, _| code.tab(id).is_some());
         let id = code.active.clone()?;
-        let session = store.read(cx).terminal(&id)?;
+        let Some(session) = store.read(cx).terminal(&id) else { return super::bench::sample(&id, cx) };
         let known = self.views.get(&id).is_some_and(|(view, _)| std::sync::Arc::ptr_eq(view.read(cx).session(), &session));
         if !known {
             let view = TerminalView::open(store, &id, window, cx)?;
@@ -49,10 +49,13 @@ impl Views {
         }
         let view = self.views.get(&id)?.0.clone();
         if !known || self.shown.as_ref() != Some(&id) {
-            if !kit::dialog_is_open(cx) {
-                let focus = view.read(cx).focus_handle();
-                window.focus(&focus, cx);
-            }
+            // After this picture: a focus that moves while one is made is not told to the view.
+            let focus = view.read(cx).focus_handle();
+            window.defer(cx, move |window, cx| {
+                if !kit::dialog_is_open(cx) {
+                    window.focus(&focus, cx);
+                }
+            });
             if let Some(at) = code.tab(&id).and_then(|tab| code.tabs_of(&tab.session).iter().position(|t| t.id == id)) {
                 self.strip.scroll_to_item(at);
             }
@@ -93,7 +96,7 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, session: &Code
     let body = match (active, terminal) {
         _ if tabs.is_empty() => nothing_open(view, c, session).into_any_element(),
         (Some(_), Some(terminal)) => surface().relative().p(px(8.)).child(super::slot(terminal.into(), cx)).child(probe("codeTerminal")).into_any_element(),
-        _ => surface().flex().items_center().justify_center().child(kit::help("The terminal is being opened…")).into_any_element(),
+        (tab, _) => surface().flex().items_center().justify_center().children(tab.filter(|t| t.starting).map(|_| kit::help("The terminal is being opened…"))).into_any_element(),
     };
     div()
         .size_full()
@@ -134,7 +137,7 @@ fn strip(view: &WorkspaceView, c: &CodeState, session: &CodeSession, tabs: &[&Ta
             _ => (None, "No program is running."),
         };
         let (open, close) = ((store.clone(), tab.id.clone()), (store.clone(), tab.id.clone()));
-        kit::tab(SharedString::from(format!("terminal-{}", tab.id)), tab.title.clone())
+        kit::tab(SharedString::from(format!("terminal-{}", tab.id)), short(&tab.title))
             .icon(if matches!(tab.kind, TabKind::Cli(_)) { icons::AGENT } else { icons::CODE })
             .status(status)
             .selected(c.active.as_ref() == Some(&tab.id))
@@ -163,6 +166,18 @@ fn strip(view: &WorkspaceView, c: &CodeState, session: &CodeSession, tabs: &[&Ta
                 .children(tabs.iter().enumerate().map(tab)),
         )
         .child(more)
+}
+
+/// The title of a tab without the folders before it: the cmd of Windows puts its own path, and
+/// the path of the program it runs, in front of what a person looks for.
+fn short(title: &str) -> String {
+    let title = match title.split_once(" - ") {
+        Some((shell, runs)) if shell.to_ascii_lowercase().ends_with(".exe") && !runs.trim().is_empty() => runs.trim(),
+        _ => title,
+    };
+    let Some(rest) = title.strip_prefix('"') else { return title.into() };
+    let (path, more) = rest.split_once('"').unwrap_or((rest, ""));
+    format!("{}{more}", path.rsplit(['\\', '/']).next().unwrap_or(path))
 }
 
 /// What can be opened in a session, and with which shell.
@@ -243,4 +258,19 @@ fn ended(view: &WorkspaceView, tab: &Tab) -> kit::Banner {
     let close = kit::button("code-ended-close", "Close").raised().probe("codeEndedClose").on_click(view.act(code(CodeAction::CloseTab { id: tab.id.clone(), confirmed: true })));
     let again = kit::button("code-restart", "Start again").raised().probe("codeRestart").on_click(view.act(code(CodeAction::RestartTab(tab.id.clone()))));
     kit::banner(Tone::Plain, text).action(close).action(again)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_tab_shows_the_program_and_not_its_folder() {
+        assert_eq!(short(r#"C:\Windows\System32\cmd.exe - "C:\Tools\py\python.exe" build.py"#), "python.exe build.py");
+        assert_eq!(short(r"C:\Windows\system32\cmd.exe - npm test"), "npm test");
+        assert_eq!(short("Claude Code"), "Claude Code");
+        assert_eq!(short("fix - the retry"), "fix - the retry");
+        assert_eq!(short(""), "");
+    }
 }

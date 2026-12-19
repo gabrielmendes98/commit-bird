@@ -40,6 +40,13 @@ struct OpenFile {
     scroll: DiffScroll,
 }
 
+impl Changes {
+    /// Shows the changes of this file. They are read by [`PullAction::OpenChanges`].
+    pub fn show_file(&mut self, ticket: &str, repository: &str, path: &str) {
+        self.open = Some(OpenFile { ticket: ticket.into(), repository: repository.into(), path: path.into(), rows: None, scroll: DiffScroll::default() });
+    }
+}
+
 fn pull(action: PullAction) -> Action {
     Action::Workbench(WorkbenchAction::Pull(action))
 }
@@ -158,9 +165,8 @@ fn changed(session: &CodeSession, n: usize, at: usize, tree: &TreeRead, file: &W
     let (entity, ticket, repository, path) = (cx.entity(), session.ticket_id.clone(), tree.name.clone(), file.path.clone());
     row.on_click(move |_, _, cx| {
         let read = PullAction::OpenChanges { ticket: ticket.clone(), repository: repository.clone() };
-        let open = OpenFile { ticket: ticket.clone(), repository: repository.clone(), path: path.clone(), rows: None, scroll: DiffScroll::default() };
         let store = entity.update(cx, |v, cx| {
-            v.code.changes.open = Some(open);
+            v.code.changes.show_file(&ticket, &repository, &path);
             cx.notify();
             v.store.clone()
         });

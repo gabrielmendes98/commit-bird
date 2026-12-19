@@ -229,6 +229,27 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.workbench = code_setup();
             ShotWindow::Workspace
         }
+        // Its terminals are the ones of the file in `COPILOT_TRIAL`, by the name of the tab.
+        "S41" => {
+            s.page = Page::Code;
+            s.workbench = code_session();
+            ShotWindow::Workspace
+        }
+        // The same with the changes of a file, and with more of everything than fits.
+        "S41D" => {
+            s.page = Page::Code;
+            s.workbench = code_session();
+            let diff = std::sync::Arc::new(copilot_core::workbench::pulls::parse_diff(SAMPLE_PATCH.as_bytes()));
+            let read = crate::workbench::pulls::LocalRead { head: "8f39f40".into(), diff, uncommitted: 1, read_at: 1_764_234_000_000 };
+            s.workbench.pulls.changes = Some(crate::workbench::pulls::LocalChanges { ticket: SAMPLE_TICKET.into(), repository: "checkout-api".into(), branch: "ticket-1-checkout-retry".into(), read: Some(read) });
+            ShotWindow::Workspace
+        }
+        "S41L" => {
+            s.page = Page::Code;
+            s.workbench = code_session();
+            code_too_much(&mut s.workbench);
+            ShotWindow::Workspace
+        }
         "S45" => {
             use copilot_core::workbench::{Workspace, WorkspaceKind};
             s.page = Page::Board;
@@ -564,6 +585,103 @@ fn code_setup() -> crate::workbench::WorkbenchState {
 }
 
 /// Two projects and eight tickets, for the stills of the WORK pages.
+/// The ticket of the samples of the Code page.
+pub const SAMPLE_TICKET: &str = "t1";
+
+const SAMPLE_PATCH: &str = "diff --git a/src/payments/retry.rs b/src/payments/retry.rs\nindex 3f1c2aa..91b7d04 100644\n--- a/src/payments/retry.rs\n+++ b/src/payments/retry.rs\n@@ -1,9 +1,12 @@\n use std::time::Duration;\n \n-use crate::gateway::{Charge, Gateway};\n+use crate::gateway::{Charge, Declined, Gateway};\n+\n+/// A card that was declined is not asked again.\n+const MAX_ATTEMPTS: u32 = 4;\n \n pub struct Retry {\n     first_wait: Duration,\n }\n \n impl Retry {\n@@ -54,12 +57,18 @@ impl Retry {\n     pub async fn charge(&self, gateway: &Gateway, charge: &Charge) -> Result<(), Declined> {\n-        loop {\n-            if gateway.charge(charge).await.is_ok() {\n-                return Ok(());\n+        for attempt in 0.. {\n+            match gateway.charge(charge).await {\n+                Ok(()) => return Ok(()),\n+                Err(declined) if declined.is_final() => return Err(declined),\n+                Err(_) if attempt >= MAX_ATTEMPTS => return Err(Declined::GaveUp(attempt)),\n+                Err(_) => {}\n             }\n-            sleep(self.first_wait).await;\n+            let wait = self.first_wait * 2u32.pow(attempt);\n+            tracing::info!(attempt, ?wait, order = %charge.order, \"the card was declined, so the charge waits before it is sent again with the same key\");\n+            sleep(wait).await;\n         }\n+        unreachable!()\n     }\n }\n";
+
+/// Long names, many files and tabs, an error, a move that failed, a terminal that ended.
+fn code_too_much(w: &mut crate::workbench::WorkbenchState) {
+    use crate::workbench::code::{Ended, TicketMove, WorkFile};
+    let long = "Show the retry state on the order page and keep it right while the payment provider answers slowly or not at all";
+    let mut tickets = w.all_tickets.to_vec();
+    tickets.iter_mut().filter(|t| t.id == SAMPLE_TICKET).for_each(|t| t.title = long.into());
+    w.all_tickets = tickets.into();
+    let code = &mut w.code;
+    let first = code.tabs[0].clone();
+    code.tabs.extend((3..12).map(|n| crate::workbench::code::Tab { id: format!("t{n}"), title: format!("npm run build --workspace packages/storefront-{n}"), bell: n == 4, ..first.clone() }));
+    code.tabs[0].running = false;
+    code.tabs[0].program = false;
+    code.tabs[0].exit = Some(Ended { code: 1, killed: false });
+    code.moves.insert(SAMPLE_TICKET.into(), TicketMove::Failed("GitHub did not answer. The session is open, but the ticket is still in TODO.".into()));
+    let work = code.work.get_mut("s1").expect("the work");
+    work.error = Some("The folders could not be read. This is the read before.".into());
+    let mut trees = work.trees.to_vec();
+    trees[0].name = "checkout-api-with-a-name-that-is-much-longer-than-the-column".into();
+    trees[0].branch = "ticket-1-show-the-retry-state-on-the-order-page-and-keep-it-right".into();
+    trees[0].files = (0..200).map(|n| WorkFile { path: format!("src/payments/providers/a_module_with_a_long_name_{n}.rs"), added: Some(n * 13), removed: (n % 3 == 0).then_some(n) }).collect();
+    trees[1].error = Some("The folder is gone.".into());
+    work.trees = trees.into();
+}
+
+/// The session of the same ticket: Claude Code at work in one terminal, a shell in the other.
+fn code_session() -> crate::workbench::WorkbenchState {
+    use crate::workbench::code::{CliKind, Tab, TabKind, TreeRead, WorkFile, WorkRead};
+    use copilot_core::workbench::sessions::{CodeSession, SessionTree};
+    let mut w = code_setup();
+    let plan = w.code.setup.take().and_then(|setup| setup.plan).expect("a plan");
+    let session = CodeSession {
+        id: "s1".into(),
+        ticket_id: plan.ticket.id.clone(),
+        ticket_number: plan.ticket.number,
+        workspace: plan.ticket.workspace.clone(),
+        folder: plan.folder.clone(),
+        created_at: 1_764_234_000_000,
+        updated_at: 1_764_234_000_000,
+        worktrees: plan
+            .trees
+            .iter()
+            .map(|t| SessionTree {
+                repository_id: t.repository_id.clone(),
+                name: t.name.clone(),
+                github: t.github.clone(),
+                original: t.original.clone(),
+                path: t.path.clone(),
+                branch: t.branch.clone(),
+                base_branch: "main".into(),
+                base_commit: "8f39f40".repeat(6),
+                no_change: false,
+                pull: None,
+            })
+            .collect(),
+        author_cli: Some("Claude Code".into()),
+        shell: Some("powershell".into()),
+        closed: false,
+        ticket_file_hash: None,
+    };
+    let tab = |id: &str, title: &str, kind, program| Tab {
+        id: id.into(),
+        session: "s1".into(),
+        name: title.into(),
+        title: title.into(),
+        kind,
+        starting: false,
+        running: true,
+        program,
+        exit: None,
+        started_at: 1_764_234_000_000,
+        bell: false,
+    };
+    let file = |path: &str, added, removed| WorkFile { path: path.into(), added: Some(added), removed: Some(removed) };
+    let tree = |at: usize, ahead, files: Vec<WorkFile>, open: &[&str]| TreeRead {
+        repository: session.worktrees[at].repository_id.clone(),
+        name: session.worktrees[at].name.clone(),
+        branch: session.worktrees[at].branch.clone(),
+        ahead,
+        files,
+        open_files: open.iter().map(|path| path.to_string()).collect(),
+        ..TreeRead::default()
+    };
+    let api = vec![file("src/payments/retry.rs", 84, 12), file("src/payments/mod.rs", 3, 1), file("tests/retry_after_decline.rs", 61, 0)];
+    let trees = vec![tree(0, 2, api, &["src/payments/limits.rs"]), tree(1, 0, vec![], &[])];
+    let code = &mut w.code;
+    code.tabs = vec![tab("t1", "Claude Code", TabKind::Cli(CliKind::Claude), true), tab("t2", "Windows PowerShell", TabKind::Shell, false)];
+    code.active = Some("t1".into());
+    code.work.insert("s1".into(), WorkRead { at: 1_764_234_000_000, loading: false, error: None, trees: trees.into() });
+    code.sessions = vec![session].into();
+    w
+}
+
 fn workbench() -> crate::workbench::WorkbenchState {
     use copilot_core::workbench::{Approval, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus};
     use std::sync::Arc;
@@ -734,6 +852,8 @@ mod tests {
         }
         let code = state("S40").workbench.code;
         assert!(code.current().is_none() && code.setup.is_some_and(|s| s.can_start() && s.plan.unwrap().trees.len() == 2));
+        let code = state("S41").workbench.code;
+        assert!(code.current().is_some_and(|s| code.tabs_of(&s.id).len() == 2) && code.tabs.iter().any(|t| t.program));
         // No em dashes in the new sample texts.
         assert!(!format!("{:?} {NOTES}", board.workbench).contains(['\u{2014}', '\u{2013}']));
     }

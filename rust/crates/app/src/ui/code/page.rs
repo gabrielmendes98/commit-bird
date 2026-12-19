@@ -18,7 +18,7 @@ use crate::workbench::code::{CodeAction, Phase};
 #[derive(Default)]
 pub struct CodeView {
     pub(super) views: Views,
-    pub(super) changes: Changes,
+    pub changes: Changes,
 }
 
 pub(super) fn code(action: CodeAction) -> Action {
