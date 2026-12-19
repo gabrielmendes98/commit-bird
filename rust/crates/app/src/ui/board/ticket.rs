@@ -504,11 +504,6 @@ fn editor(b: &BoardView, ticket: &Ticket) -> Div {
 
 // ---------- the details ----------
 
-/// A name at the left, its value at the right, as high as a row with a field.
-fn fact(name: &'static str, value: impl IntoElement) -> Div {
-    div().min_h(t::BUTTON).flex().items_center().justify_between().gap(px(12.)).type_label().child(div().flex_none().text_color(t::help()).child(name)).child(div().min_w_0().child(value))
-}
-
 /// A name with something wide below it.
 fn group(name: &'static str, el: impl IntoElement) -> Div {
     div().flex().flex_col().gap(px(8.)).child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(name)).child(el)
@@ -520,7 +515,7 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
     let store = &view.store;
     let (of_menu, menu_store) = (ticket.clone(), store.clone());
     let status = kit::pick("ticket-status", column_name(ticket.status)).probe("ticketStatus").menu(move |_, _| move_rows(&of_menu, &menu_store));
-    let owner = owner_of(ticket, 20.).map(|(picture, name)| fact("Owner", div().flex().items_center().gap(px(8.)).child(picture).child(div().cut().text_color(t::text()).child(name))));
+    let owner = owner_of(ticket, 20.).map(|(picture, name)| kit::side_fact("Owner", div().flex().items_center().gap(px(8.)).child(picture).child(div().cut().text_color(t::text()).child(name))));
     let project = fields::select_value(&b.project, cx);
     let rows = repository_rows(form, &project, w);
     let nothing = if project == NO_PROJECT { "Choose a project to name the repositories this ticket changes." } else { "This project has no repositories yet. Add them in Projects." };
@@ -551,7 +546,7 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
                 .child(kit::help("Publish it, so that your team can see it and take it."))
                 .child(kit::button("ticket-publish", "Publish to GitHub").full().icon(icons::PUBLISH).disabled(held(state)).probe("ticketPublish").on_click(act(store, WorkbenchAction::OpenPublish { ids: vec![ticket.id.clone()] }))),
         ),
-        None => fact("Place", div().text_color(t::text()).child("Only on this PC")),
+        None => kit::side_fact("Place", div().text_color(t::text()).child("Only on this PC")),
     };
     let meeting = (!ticket.meeting_title.is_empty()).then(|| {
         group(
@@ -575,7 +570,7 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
                 .gap(px(8.))
                 .child(kit::side_row("Status", status))
                 .child(kit::side_row("Project", project_field(&b.project, cx)))
-                .child(fact("Approval", approval_tag(ticket.approved())))
+                .child(kit::side_fact("Approval", approval_tag(ticket.approved())))
                 .children(owner),
         )
         .child(group(
@@ -586,7 +581,7 @@ fn details(view: &WorkspaceView, ticket: &Ticket, form: &TicketForm, state: &App
                 .gap(px(8.))
                 .when(rows.is_empty(), |d| d.child(kit::help(nothing)))
                 .children(repositories)
-                .when(!rows.is_empty(), |d| d.child(kit::small("The work edits the ones to change. It only reads a reference."))),
+                .when(!rows.is_empty(), |d| d.child(kit::small("Change: its files are edited. Reference: it is only read."))),
         ))
         .child(place)
         .children(meeting)
@@ -712,7 +707,7 @@ fn main_button(step: &Step, ticket: &Ticket, w: &WorkbenchState, store: &Entity<
             let hint = match ticket.status {
                 _ if w.code.session_of(&ticket.id).is_some() => "Its work is open in Code.",
                 TicketStatus::Todo => "Approved. The work can start.",
-                _ => "Nobody works on it on this PC yet.",
+                _ => "Not started on this PC yet.",
             };
             (hint.into(), button("ticket-open-code", "Open in Code", WorkbenchAction::Code(CodeAction::Choose(id()))))
         }

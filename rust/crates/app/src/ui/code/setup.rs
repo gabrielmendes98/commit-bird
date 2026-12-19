@@ -85,8 +85,9 @@ fn problem(view: &WorkspaceView, ticket: &str, n: usize, problem: &SetupProblem,
 fn plan_card(plan: &SessionPlan, setup: &Setup) -> Div {
     let made = |n: usize| setup.phase == Phase::Creating && n < setup.made;
     let references = plan.references.iter().map(|r| {
-        let place = r.path.as_ref().map_or("Not on this PC".to_string(), |p| p.to_string_lossy().into_owned());
-        line(icons::CONTEXT, r.name.clone(), kit::tag("Reference", Tone::Plain)).child(detail(place).text_color(t::muted()))
+        let missing = r.path.is_none().then(|| kit::icon_tag(icons::WARNING, "Not on this PC", Tone::Warn));
+        let tags = div().flex().gap(px(4.)).child(kit::tag("Reference", Tone::Plain)).children(missing);
+        line(icons::CONTEXT, r.name.clone(), tags).children(r.path.as_ref().map(|p| detail(p.to_string_lossy().into_owned()).text_color(t::muted())))
     });
     let notes = plan.notes.iter().map(|note| {
         div().flex().gap(px(8.)).child(slot(icons::INFO)).child(kit::help(note.clone()).flex_1())
@@ -139,8 +140,8 @@ fn choices(view: &WorkspaceView, c: &CodeState, setup: &Setup, ticket: &Ticket) 
     });
     kit::card()
         .py(px(0.))
-        .child(kit::settings_row("AI tool", "Opens in the terminal with the ticket.").compact().control(cli_button(view, c, "code-cli", cli.to_string(), setup.cli).disabled(busy).probe("codeCli")))
-        .child(kit::settings_row("Shell", "The terminal that opens.").compact().control(shell_button(view, c, "code-shell", shell, setup.shell.as_deref()).disabled(busy).probe("codeShell")))
+        .child(kit::settings_row("AI tool", "Opens in the terminal with the ticket.").compact().control(chooser(cli_field(view, c, "code-cli", cli.to_string(), setup.cli).disabled(busy).probe("codeCli"))))
+        .child(kit::settings_row("Shell", "The terminal that opens.").compact().control(chooser(shell_field(view, c, "code-shell", shell, setup.shell.as_deref()).disabled(busy).probe("codeShell"))))
         .child(
             kit::settings_row("Add the meeting text", if excerpt { "Puts what was said about this ticket into TICKET.md." } else { "This ticket has no text from a meeting." })
                 .compact()
@@ -153,10 +154,15 @@ fn shell_name(c: &CodeState, setup: &Setup) -> String {
     setup.shell.as_ref().and_then(|id| c.shells.iter().find(|s| s.id == *id)).map_or("a terminal".to_string(), |s| s.name.clone())
 }
 
+/// The fields of the card are equally wide.
+fn chooser(field: kit::Pick) -> Div {
+    div().w(px(180.)).child(field)
+}
+
 /// The AI tools; one that is not installed says so.
-pub(super) fn cli_button(view: &WorkspaceView, c: &CodeState, id: &'static str, label: String, chosen: Option<CliKind>) -> kit::Button {
+fn cli_field(view: &WorkspaceView, c: &CodeState, id: &'static str, label: String, chosen: Option<CliKind>) -> kit::Pick {
     let (store, clis) = (view.store.clone(), c.clis.clone());
-    kit::button(id, label).raised().menu(move |_, _| {
+    kit::pick(id, label).menu(move |_, _| {
         let row = |kind: CliKind| -> MenuEntry {
             let store = store.clone();
             let there = clis.iter().any(|c| c.kind == kind && c.path.is_some());
@@ -171,9 +177,9 @@ pub(super) fn cli_button(view: &WorkspaceView, c: &CodeState, id: &'static str, 
     })
 }
 
-pub(super) fn shell_button(view: &WorkspaceView, c: &CodeState, id: &'static str, label: String, chosen: Option<&str>) -> kit::Button {
+fn shell_field(view: &WorkspaceView, c: &CodeState, id: &'static str, label: String, chosen: Option<&str>) -> kit::Pick {
     let (store, shells, chosen) = (view.store.clone(), c.shells.clone(), chosen.map(str::to_string));
-    kit::button(id, label).raised().menu(move |_, _| {
+    kit::pick(id, label).menu(move |_, _| {
         let row = |shell: &crate::workbench::code::ShellInfo| -> MenuEntry {
             let (store, id) = (store.clone(), shell.id.clone());
             menu_row(shell.name.clone())
@@ -204,7 +210,7 @@ pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
             kit::button("code-cancel", "Cancel").raised().disabled(setup.cancelling).probe("codeCancel").on_click(view.act(code(CodeAction::CancelStart))),
         ),
         None => bar.child(words(match setup.cli {
-            Some(_) => "Create a plan changes no code. Start working does.".to_string(),
+            Some(_) => "A plan changes no code. Start working edits files.".to_string(),
             None => format!("Start working opens {} without an AI tool.", shell_name(c, setup)),
         })),
     };

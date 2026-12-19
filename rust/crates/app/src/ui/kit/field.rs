@@ -157,7 +157,7 @@ impl RenderOnce for TextField {
             .when_some(self.icon, |d, name| d.child(icon(name, 16.).flex_none().text_color(t::muted())))
             // A press beside the text (icon, padding) puts the cursor in the field as well.
             .when(!self.disabled, |d| d.cursor(CursorStyle::IBeam).on_mouse_down(MouseButton::Left, move |_, window, cx| to_focus.update(cx, |i, cx| i.focus(window, cx))))
-            .child(div().flex_1().min_w_0().child(Input::new(&self.input).appearance(false).disabled(self.disabled).px(px(0.)).text_size(px(14.)).text_color(t::text())))
+            .child(div().flex_1().min_w_0().in_middle().child(Input::new(&self.input).appearance(false).disabled(self.disabled).px(px(0.)).text_size(px(14.)).text_color(t::text())))
             .when(self.clearable && filled && !self.disabled, |d| {
                 d.child(super::icon_button(("clear", self.input.entity_id()), icons::CLOSE, "Clear").size(24., 16.).on_click(move |_, window, cx| {
                     input.update(cx, |i, cx| {

@@ -415,11 +415,11 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
     };
     let add = kit::button("add-address", "Add").disabled(!typed).probe("addAddress").on_click(move |_, _, cx| e_address.update(cx, add_address));
     let address = |add: kit::Button| with_button(kit::text_field(&p.address).probe("repositoryAddress"), Some(add));
-    // With GitHub its list is the first way, and the others are quiet. Without it the address is.
+    // With GitHub its list is the first way. Without it the address is.
     let buttons = div().flex().flex_wrap().gap(px(8.));
     let ways = div().flex().flex_col().gap(px(12.));
     let ways = match repositories::list_button(state, project, store) {
-        Some(list) => ways.child(buttons.child(list).child(find.quiet())).child(address(add.raised())),
+        Some(list) => ways.child(buttons.child(list).child(find.raised())).child(address(add.raised())),
         None => ways.child(address(add.primary())).child(buttons.child(find.raised())),
     };
     let check = w.github.board.get(&project.id).map(|check| {

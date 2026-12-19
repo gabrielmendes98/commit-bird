@@ -451,7 +451,7 @@ def main():
         s = wait(lambda s: {"bannerSettings", "capture", "question"} <= set(s["probes"]), 8)
         check("without a key for the agent the app says so", not s["hasAgentKey"] and s["hasSttKey"] and s["configurationError"], (s["hasAgentKey"], s["hasSttKey"], s["configurationError"]))
         check("... in the message box, where Open settings stands for Ask AI",
-              {"bannerSettings", "question", "chatScreen", "modeSelect"} <= set(s["probes"]) and "submitChat" not in s["probes"]
+              {"bannerSettings", "question"} <= set(s["probes"]) and not {"submitChat", "chatScreen", "modeSelect"} & set(s["probes"])
               and s["probes"]["bannerSettings"][1] > s["probes"]["conversation"][1] + s["probes"]["conversation"][3], sorted(s["probes"]))
         check("... and no line of its own above the conversation", s["probes"]["conversation"][1] == s["probes"]["page"][1], (s["probes"]["page"], s["probes"]["conversation"]))
         press("question")

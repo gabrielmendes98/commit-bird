@@ -1,5 +1,4 @@
 //! "Shortcuts" and "Overlay shortcuts": a row per action, whose keys are recorded.
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::model::AppState;
@@ -164,18 +163,17 @@ pub(super) fn field(view: &WorkspaceView, key: &'static str, cx: &App) -> Option
     Some(div().relative().flex_none().w(px(super::CONTROL)).child(keys).children(tools))
 }
 
-/// The shortcuts of a section under the title of their group: a row each, with a line between two.
+/// The shortcuts of a section under the title of their group: a row each.
 pub(super) fn section(view: &WorkspaceView, groups: Groups, cx: &App) -> Div {
-    let row = |(n, (key, label)): (usize, &(&'static str, &'static str))| {
+    let row = |(key, label): &(&'static str, &'static str)| {
         div()
-            .when(n > 0, |d| d.mt(px(6.)).pt(px(6.)).border_t_1().border_color(t::divider()))
             .flex()
             .items_start()
             .gap(px(24.))
-            .child(div().flex_1().min_w_0().h(t::INPUT).flex().items_center().child(div().min_w_0().type_body().text_color(t::text()).child(*label)))
+            .child(div().flex_1().min_w_0().h(t::INPUT).flex().items_center().child(div().min_w_0().in_middle().type_label().text_color(t::text()).child(*label)))
             .children(field(view, key, cx))
     };
-    div().flex().flex_col().gap(px(28.)).children(groups.iter().map(|(name, rows)| div().child(kit::section_title(*name).mb(px(8.))).children(rows.iter().enumerate().map(row))))
+    div().flex().flex_col().gap(px(28.)).children(groups.iter().map(|(name, rows)| div().child(kit::section_title(*name).mb(px(8.))).child(div().flex().flex_col().gap(px(8.)).children(rows.iter().map(row)))))
 }
 
 #[cfg(test)]

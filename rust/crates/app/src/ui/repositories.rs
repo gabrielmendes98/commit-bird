@@ -103,7 +103,7 @@ pub fn list_button(state: &AppState, project: &Project, store: &Entity<Store>) -
     let w = &state.workbench;
     (!w.is_personal()).then(|| {
         kit::button("add-from-github", "Add from GitHub")
-            .primary()
+            .raised()
             .icon(icons::GITHUB)
             .working(w.github.work == Some(github::Work::Repositories))
             .disabled(blocked(state) || w.github.list.is_some())
@@ -224,6 +224,7 @@ fn list_body(view: &WorkspaceView, state: &AppState, panel: &github::RepoPanel, 
         None
     };
     div()
+        .h_full()
         .flex()
         .flex_col()
         .gap(px(16.))
@@ -237,6 +238,7 @@ fn list_body(view: &WorkspaceView, state: &AppState, panel: &github::RepoPanel, 
                 act(&store, WorkbenchAction::CloseRepositoryList)(event, window, cx);
                 to_address(&entity, window)
             });
-            d.child(div().flex().items_center().justify_between().gap(px(8.)).child(kit::help("Some repositories may be missing from this list.")).child(by_address))
+            // At the foot of the room that the list has.
+            d.child(div().mt_auto().flex().items_center().justify_between().gap(px(8.)).child(kit::help("Some repositories may be missing from this list.")).child(by_address))
         })
 }

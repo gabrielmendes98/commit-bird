@@ -187,21 +187,21 @@ fn actions(store: &Entity<Store>, w: &WorkbenchState, about: &Subject, review: &
         .flex_wrap()
         .items_center()
         .gap(px(8.))
+        .child(kit::small("This is the opinion of an AI tool, not an approval.").w_full().mb(px(4.)))
         .children(post)
         .children(code)
-        .child(kit::small("This is the opinion of an AI tool, not an approval.").flex_1().min_w(px(280.)))
-        .child(kit::button(SharedString::from(format!("delete-{}", review.id)), "Delete").raised().probe("reviewDelete").on_click(delete))
+        .child(div().flex_1())
+        .child(kit::button(SharedString::from(format!("delete-{}", review.id)), "Delete").quiet_danger().raised().probe("reviewDelete").on_click(delete))
 }
 
-/// How bad a finding is, in a column as wide as the longest word, so that the titles line up. Only
-/// the sign has the colour.
+/// How bad a finding is, in a column as wide as the longest word, so that the titles line up.
 fn severity(severity: Severity) -> Div {
     let (sign, tone) = match severity {
         Severity::High => (icons::ERROR, Tone::Bad),
         Severity::Medium => (icons::WARNING, Tone::Warn),
         Severity::Low => (icons::INFO, Tone::Plain),
     };
-    div().flex_none().w(px(68.)).child(kit::quiet_state(Some(sign), severity.label(), tone))
+    div().flex_none().w(px(68.)).child(kit::quiet_state(Some(sign), severity.label(), tone).font_weight(t::WEIGHT_TAG).text_color(tone.ink()))
 }
 
 /// A finding. A press shows its line, also when it is about another repository of the ticket.

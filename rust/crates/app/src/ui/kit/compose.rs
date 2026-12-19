@@ -8,8 +8,9 @@ use gpui_kit::*;
 use super::{field_box, floating};
 use crate::theme::{self as t, TypeStyles as _};
 
-/// The widest a spoken paragraph gets: longer lines are hard to read back.
-const SPOKEN: Pixels = px(760.);
+/// The widest a spoken paragraph gets: longer lines are hard to read back. In a window of 1280 it
+/// ends with the page, like a saved transcript.
+const SPOKEN: Pixels = px(860.);
 
 /// A paragraph of speech. `kit::message("heard", "Meeting audio").body(kit::spoken(words))`
 pub fn spoken(words: impl Into<SharedString>) -> Div {
@@ -71,7 +72,7 @@ pub fn bare_field(input: &Entity<InputState>) -> Input {
 pub fn named_field(input: &Entity<InputState>, name: impl Into<SharedString>, cx: &App) -> Div {
     let empty = input.read(cx).value().is_empty();
     let name = div().absolute().top_0().left_0().size_full().flex().items_center().child(div().cut().type_body().text_color(t::placeholder()).child(name.into()));
-    div().relative().w_full().when(empty, |d| d.child(name)).child(bare_field(input))
+    div().w_full().in_middle().when(empty, |d| d.child(name)).child(bare_field(input))
 }
 
 /// Several lines that grow with what is written, from the rows its state was made with:
@@ -113,6 +114,7 @@ pub fn header_line(sign: IconName, tone: Option<super::Tone>, title: impl Into<S
             div()
                 .flex_1()
                 .min_w_0()
+                .in_middle()
                 .type_label()
                 .text_color(t::text())
                 .when(!title.is_empty(), |d| d.child(div().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(title)))

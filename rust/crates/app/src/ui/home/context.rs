@@ -17,7 +17,7 @@ use crate::ui::workspace::WorkspaceView;
 /// What can be added. The rest is said at the file it is about.
 pub(super) const KINDS: &str = "PDF, Word, PowerPoint, text or code, up to 20 MB each";
 /// A list of files is read from the left; wider rows would part a name from its button.
-const LIST: Pixels = px(920.);
+const LIST: Pixels = px(720.);
 
 pub fn context(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Context<WorkspaceView>) -> Frame {
     let (store, ps) = (&view.store, &view.page_state);
@@ -44,7 +44,9 @@ pub fn context(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     let add = kit::button("add-context", "Add files").primary().icon(icons::ADD).disabled(state.busy).probe("addContext").on_click(act(store, Action::AddContext));
     let count = state.context_files.len();
     let body = div()
+        .w_full()
         .max_w(LIST)
+        .mx_auto()
         .flex()
         .flex_col()
         .child(

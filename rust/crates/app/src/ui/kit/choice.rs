@@ -98,7 +98,7 @@ impl RenderOnce for Switch {
             .text_color(t::text())
             .when(self.disabled, |d| d.opacity(0.5))
             .when_some(by_label, |d, change| d.cursor_pointer().on_click(move |_, window, cx| change(!on, window, cx)))
-            .child(label);
+            .child(div().in_middle().child(label));
         div().flex().items_center().gap(px(8.)).child(el).child(words).into_any_element()
     }
 }
@@ -184,7 +184,7 @@ impl RenderOnce for Checkbox {
                     .when(on, |d| d.child(icon(icons::CHECK, 14.).text_color(t::on_fill())))
                     .when(ringed, |d| d.child(ring(px(5.), false).top(px(-3.)).left(px(-3.)).right(px(-3.)).bottom(px(-3.)))),
             )
-            .child(div().min_w_0().when(self.help.is_some(), |d| d.flex_1()).flex().flex_col().child(self.label).when_some(self.help, |d, text| d.child(super::help(text))));
+            .child(div().min_w_0().when(self.help.is_some(), |d| d.flex_1()).flex().flex_col().child(div().in_middle().child(self.label)).when_some(self.help, |d, text| d.child(super::help(text))));
         if !self.disabled {
             el = el.track_focus(&focus);
             if let Some(change) = self.change {
@@ -271,7 +271,7 @@ impl RenderOnce for RadioRow {
                     .border_color(if self.chosen { t::button_edge() } else { t::off_edge() })
                     .when(self.chosen, |d| d.bg(t::brand()).child(div().size(px(8.)).rounded_full().bg(t::on_fill()))),
             )
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().font_weight(t::WEIGHT_ROW).child(self.label)).when_some(self.help, |d, text| d.child(super::help(text))))
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().in_middle().font_weight(t::WEIGHT_ROW).child(self.label)).when_some(self.help, |d, text| d.child(super::help(text))))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, false)));
         if !self.disabled {
             el = el.track_focus(&focus);

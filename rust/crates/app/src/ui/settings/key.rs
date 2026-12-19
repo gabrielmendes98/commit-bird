@@ -5,7 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::theme::{self as t, TypeStyles as _};
-use crate::ui::kit::{self, Tone, icons};
+use crate::ui::kit::{self, Tone};
 use crate::ui::probe::probe;
 
 /// Always as many, however long the key is.
@@ -29,7 +29,7 @@ impl RenderOnce for KeyField {
         // The dots are drawn over the field and are never its text: an empty field keeps the key.
         let kept = self.saved && input.value().is_empty();
         let typing = input.focus_handle(cx).is_focused(window);
-        let field = kit::text_field(&self.input).label(self.label).probe(self.probe).when(kept, |field| field.trailing(kit::icon_tag(icons::CHECK, "Saved", Tone::Good)));
+        let field = kit::text_field(&self.input).label(self.label).probe(self.probe).when(kept, |field| field.trailing(kit::tag("Stored", Tone::Plain)));
         let dots = (kept && !typing).then(|| div().absolute().bottom_0().left(px(13.)).h(t::INPUT).flex().items_center().type_label().text_color(t::text()).child(DOTS).child(probe(format!("{}Saved", self.probe))));
         div().relative().w_full().child(field).children(dots)
     }

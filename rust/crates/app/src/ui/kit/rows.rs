@@ -24,6 +24,7 @@ pub fn row(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Row {
         danger: false,
         disabled: false,
         compact: false,
+        clear: false,
         look: Look::Rest,
         tip: None,
         probe: None,
@@ -46,6 +47,7 @@ pub struct Row {
     danger: bool,
     disabled: bool,
     compact: bool,
+    clear: bool,
     look: Look,
     tip: Option<Tip>,
     probe: Option<String>,
@@ -54,6 +56,11 @@ pub struct Row {
 }
 
 impl Row {
+    /// The name is brighter than in the sidebar: the list is what the person reads.
+    pub fn clear(mut self) -> Self {
+        self.clear = true;
+        self
+    }
     pub fn icon(mut self, name: IconName) -> Self {
         self.icon = Some(name);
         self
@@ -155,7 +162,7 @@ impl RenderOnce for Row {
             .rounded(t::RADIUS_8)
             .type_label()
             .font_weight(if self.unread { t::WEIGHT_ATTENTION } else { t::WEIGHT_ROW })
-            .text_color(if self.danger { t::red_text() } else if bright { t::strong() } else { t::muted() })
+            .text_color(if self.danger { t::red_text() } else if bright { t::strong() } else if self.clear { t::listed_name() } else { t::muted() })
             .when(self.selected, |d| d.bg(t::selected()))
             .when(self.disabled, |d| d.opacity(0.5));
         let (hover, pressed): (fn(StyleRefinement) -> StyleRefinement, fn(StyleRefinement) -> StyleRefinement) = match (self.danger, self.selected) {
@@ -168,7 +175,7 @@ impl RenderOnce for Row {
             .children(self.leading)
             .child(match self.line {
                 // The letters of a channel name: capitals of 11.
-                None => div().flex_1().min_w_0().cut().text_size(px(16.)).line_height(px(20.)).child(self.label),
+                None => div().flex_1().min_w_0().cut().in_middle().text_size(px(16.)).line_height(px(20.)).child(self.label),
                 Some(line) => div()
                     .flex_1()
                     .min_w_0()

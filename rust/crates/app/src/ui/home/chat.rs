@@ -448,9 +448,10 @@ impl Render for MessageView {
             });
         let first = |words: AnyElement| div().relative().child(head).child(words);
         let content = match line.kind {
-            // The time begins where the pictures begin, on the base line of the words.
+            // The time begins where the pictures begin, on the base line of the words. Without AM or
+            // PM, which the first one has: there is room for the digits only.
             Kind::HeardMore => kit::message_more(("message", key), None)
-                .children(line.at.map(clock).map(|time| div().absolute().left(t::PAGE_PAD).top(px(7.)).child(kit::small(time))))
+                .children(line.at.map(clock).map(|time| SharedString::from(time.split(' ').next().unwrap_or_default().to_string())).map(|time| div().absolute().left(t::PAGE_PAD).top(px(7.)).child(kit::small(time))))
                 .child(kit::spoken(line.text.clone()))
                 .into_any_element(),
             Kind::Heard => message.body(first(kit::spoken(line.text.clone()).into_any_element())).into_any_element(),

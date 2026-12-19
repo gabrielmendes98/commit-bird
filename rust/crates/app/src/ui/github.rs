@@ -196,9 +196,14 @@ fn account_card(account: &AccountView, view: &WorkspaceView, state: &AppState) -
         match &account.ready {
             // Nothing can be added before the sign-in works again.
             Some(Err(error)) => {
-                let says = if sign_in { "Run this in a terminal to sign in again, then choose Refresh.".into() } else { github::error_text(error) };
+                let says = if sign_in { "Run this in a terminal to sign in again.".into() } else { github::error_text(error) };
                 body.flex_col().items_start().gap(px(12.)).child(kit::help(says)).when(sign_in, |d| {
-                    d.child(command(SharedString::from(format!("copy-login-{}", account.login)), LOGIN, format!("copyLogin{}", account.login), &view.store))
+                    let again = kit::button(SharedString::from(format!("check-login-{}", account.login)), "Check again")
+                        .raised()
+                        .disabled(blocked(state))
+                        .probe(format!("checkLogin{}", account.login))
+                        .on_click(act(&view.store, WorkbenchAction::GhConnect));
+                    d.child(div().flex().items_center().gap(px(8.)).child(command(SharedString::from(format!("copy-login-{}", account.login)), LOGIN, format!("copyLogin{}", account.login), &view.store)).child(again))
                 })
             }
             _ => {

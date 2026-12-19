@@ -126,7 +126,7 @@ pub(super) fn panel(ticket: &Ticket, store: &Entity<Store>) -> Option<Div> {
                 .min_w_0()
                 .type_label()
                 .child(div().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child("This ticket was changed here and on GitHub"))
-                .child(div().text_color(t::help()).child("The version you do not choose is replaced.")),
+                .child(div().text_color(t::help()).child("Keep mine replaces the one on GitHub. Take theirs replaces yours on this PC.")),
         );
     Some(
         div()

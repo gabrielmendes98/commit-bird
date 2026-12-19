@@ -283,7 +283,7 @@ fn pending_list(view: &WorkspaceView, state: &AppState, read: &People) -> Div {
             .when(rows.rows.is_empty(), |d| d.child(line("No invitation is pending.", t::muted())))
             .children(rows.rows.iter().map(|i| {
                 let open = kit::button(SharedString::from(format!("cancel-invitation-{}", i.id)), "Cancel invitation").disabled(blocked(state)).raised().probe(format!("cancelInvitation{}", i.id)).on_click(act(store, WorkbenchAction::OpenCancelInvitation(i.id)));
-                kit::listed(kit::name_row(kit::avatar(i.who.text().to_string(), 32.), i.who.text().to_string(), pending_words(i, now_ms())).h(TWO_LINES).child(div().flex_none().child(open)).child(role_tag(&i.role)))
+                kit::listed(kit::name_row(kit::avatar(i.who.text().to_string(), 32.), i.who.text().to_string(), pending_words(i, now_ms())).h(TWO_LINES).child(role_tag(&i.role)).child(div().flex_none().child(open)))
             }))
             .children(people::more_text(rows, "pending invitations").map(|text| line(text, t::yellow()))),
     }

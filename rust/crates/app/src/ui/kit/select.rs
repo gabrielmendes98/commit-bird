@@ -126,7 +126,7 @@ impl RenderOnce for Select {
             .gap(px(8.))
             .when(empty, |d| d.text_color(t::placeholder()));
         let mut el = states(el, !self.disabled, self.look, |s| s.bg(t::hover()), |s| s.bg(t::hover_strong()))
-            .child(div().flex_1().min_w_0().cut().child(chosen.unwrap_or(self.placeholder)))
+            .child(div().flex_1().min_w_0().cut().in_middle().child(chosen.unwrap_or(self.placeholder)))
             .child(icon(icons::DOWN, 16.).flex_none().text_color(t::help()))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, false)))
             .when_some(self.probe, |d, name| d.child(probe(name)));

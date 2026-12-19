@@ -106,7 +106,7 @@ pub(super) fn column(view: &WorkspaceView, state: &AppState, session: &CodeSessi
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(div().relative().flex().flex_col().child(probe("codeGoesIn")).child(in_words(goes_in)).children(stays_out(work).map(kit::small)))
+                .child(div().relative().flex().flex_col().child(probe("codeGoesIn")).child(in_words(goes_in)).children(stays_out(work).map(|text| kit::quiet_state(Some(icons::WARNING), text, Tone::Warn).text_color(Tone::Warn.ink()))))
                 .child(create),
         )
 }
@@ -235,7 +235,7 @@ fn needed(view: &WorkspaceView, session: &CodeSession, n: usize, tree: &TreeRead
 
 /// A file by its name, with its whole path in the tip.
 fn file_row(id: String, path: &str) -> kit::Row {
-    kit::path_row(SharedString::from(id), kit::icon(icons::FILE, 16.), name_of(path)).compact().tip(Tip::new(path.to_string()))
+    kit::path_row(SharedString::from(id), kit::icon(icons::FILE, 16.), name_of(path)).compact().clear().tip(Tip::new(path.to_string()))
 }
 
 /// A changed file: its name, what was added and removed, and a press that shows it.

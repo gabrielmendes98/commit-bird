@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 
 use copilot_core::workbench::pulls::PullState;
-use copilot_core::workbench::{RepoPurpose, Ticket};
+use copilot_core::workbench::{PullRef, RepoPurpose, Ticket};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{PullsView, act, age, checks_said, people_said, send, state_tag, step_banner, waits};
+use super::{PullsView, act, age, checks_said, people_said, send, state_sign, state_tag, step_banner, waits};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
 use crate::theme::{self as t, TypeStyles as _};
@@ -136,7 +136,7 @@ fn post(store: &Entity<Store>, row: &PullRow, wide: bool) -> impl IntoElement + 
         .low()
         .probe(format!("pull-{}-{}", row.name, row.pull.number))
         .on_click(act(store, open))
-        .child(tile(waits(row)))
+        .child(tile(Some(&row.pull), waits(row)))
         .child(
             div()
                 .flex_1()
@@ -153,9 +153,15 @@ fn post(store: &Entity<Store>, row: &PullRow, wide: bool) -> impl IntoElement + 
     if row.branch.is_empty() { around } else { kit::with_tip(around, SharedString::from(format!("{id}-branch")), Tip::new(row.branch.clone())) }
 }
 
-/// The picture of a post: a repository, not a person. The red mark is the one of the count in the
-/// sidebar, on what is in it.
-fn tile(waits: bool) -> Div {
+/// The picture of a post: the sign of its state, or a repository where there is no pull request. The
+/// red mark is the one of the count in the sidebar, on what is in it.
+fn tile(pull: Option<&PullRef>, waits: bool) -> Div {
+    let (sign, ink) = match pull.map(|pull| (pull.state, state_sign(pull))) {
+        Some((PullState::Merged, (sign, _))) => (sign, t::code_keyword()),
+        Some((_, (sign, Tone::Plain))) => (sign, t::help()),
+        Some((_, (sign, tone))) => (sign, tone.ink()),
+        None => (icons::PROJECTS, t::help()),
+    };
     let mark = || div().absolute().right(px(-5.)).bottom(px(-5.)).p(px(3.)).rounded_full().bg(t::panel()).child(div().size(px(12.)).rounded_full().bg(t::red()));
     div()
         .relative()
@@ -166,7 +172,7 @@ fn tile(waits: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(kit::icon(icons::PROJECTS, 20.).text_color(t::help()))
+        .child(kit::icon(sign, 20.).text_color(ink))
         .when(waits, |d| d.child(mark()))
 }
 
@@ -192,7 +198,7 @@ fn work_ahead(store: &Entity<Store>, w: &WorkbenchState, ahead: Vec<Ahead>) -> i
         let create = kit::button(SharedString::from(format!("create-{}", ticket.id)), "Create pull request").primary().probe(format!("pullsCreateFor{number}")).on_click(act(store, PullAction::OpenCreate(ticket.id.clone())));
         kit::post(SharedString::from(format!("ahead-{}", ticket.id)))
             .low()
-            .child(tile(false))
+            .child(tile(None, false))
             .child(
                 div()
                     .flex_1()

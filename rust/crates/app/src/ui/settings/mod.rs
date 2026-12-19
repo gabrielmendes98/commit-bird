@@ -256,7 +256,7 @@ impl WorkspaceView {
         let row = |section: Section| {
             let (id, name, icon, ..) = section.about();
             let view = self.view.clone();
-            kit::row(SharedString::from(format!("settings-{id}")), name).icon(icon).selected(section == place.section).probe(format!("settings:{id}")).on_press(move |_, cx| {
+            kit::row(SharedString::from(format!("settings-{id}")), name).icon(icon).clear().selected(section == place.section).probe(format!("settings:{id}")).on_press(move |_, cx| {
                 let _ = view.update(cx, |v, cx| v.show_section(section, cx));
             })
         };

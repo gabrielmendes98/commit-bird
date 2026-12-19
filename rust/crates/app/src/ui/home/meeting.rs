@@ -247,7 +247,7 @@ fn composer(view: &WorkspaceView, state: &AppState, ask_first: bool, wide: bool,
         .flex_1()
         .min_w_0()
         .relative()
-        .child(div().when(reason.is_some(), |d| d.opacity(0.)).child(kit::bare_area(&view.question)))
+        .child(div().in_middle().when(reason.is_some(), |d| d.opacity(0.)).child(kit::bare_area(&view.question)))
         .when_some(reason, |d, reason| {
             let sign = kit::icon(icons::WARNING, 20.).flex_none().text_color(Tone::Warn.ink());
             d.child(div().absolute().top_0().left_0().size_full().flex().items_center().gap(px(8.)).child(sign).child(kit::help(reason)))
@@ -265,9 +265,9 @@ fn composer(view: &WorkspaceView, state: &AppState, ask_first: bool, wide: bool,
         send.shortcut(state.setting("SCREEN_ASSIST_HOTKEY")).disabled(busy).probe("submitChat").on_click(move |_, window, cx| entity.update(cx, |v, cx| v.submit_question(window, cx)))
     };
     if wide {
-        kit::composer().child(tools).child(field).child(context).child(mode).child(send)
+        kit::composer().child(tools).child(field).when(!waits, |d| d.child(context).child(mode)).child(send)
     } else {
-        kit::composer().flex_col().items_stretch().gap(px(8.)).child(field.px(px(4.))).child(div().flex().items_center().gap(px(12.)).child(tools).child(context).child(div().flex_1()).child(mode).child(send))
+        kit::composer().flex_col().items_stretch().gap(px(8.)).child(field.px(px(4.))).child(div().flex().items_center().gap(px(12.)).child(tools).when(!waits, |d| d.child(context)).child(div().flex_1()).when(!waits, |d| d.child(mode)).child(send))
     }
 }
 

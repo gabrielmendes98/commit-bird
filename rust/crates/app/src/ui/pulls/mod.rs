@@ -261,13 +261,18 @@ fn typed(text: &str) -> String {
 // ---------- words and tags that more than one part shows ----------
 
 /// Its state in the colour that GitHub has for it.
-fn state_tag(pull: &PullRef) -> Div {
-    let (icon, tone) = match (pull.state, pull.draft) {
+/// The sign of a state and its tone.
+fn state_sign(pull: &PullRef) -> (IconName, Tone) {
+    match (pull.state, pull.draft) {
         (PullState::Open, true) => (icons::EDIT, Tone::Plain),
         (PullState::Open, false) => (icons::PULL_REQUEST, Tone::Good),
-        (PullState::Merged, _) => (icons::CHECK, Tone::Plain),
+        (PullState::Merged, _) => (icons::DONE, Tone::Plain),
         (PullState::Closed, _) => (icons::CLOSE, Tone::Plain),
-    };
+    }
+}
+
+fn state_tag(pull: &PullRef) -> Div {
+    let (icon, tone) = state_sign(pull);
     let tag = kit::icon_tag(icon, pull_label(pull), tone);
     // No tone is violet. The theme has that colour for the words of a language.
     if pull.state == PullState::Merged { tag.bg(t::tag(t::code_keyword())).text_color(t::code_keyword()) } else { tag }

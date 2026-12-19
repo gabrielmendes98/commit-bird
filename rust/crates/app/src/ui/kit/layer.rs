@@ -592,7 +592,7 @@ fn menu_row_el(n: usize, row: MenuRow, here: bool) -> AnyElement {
             }
         })
         .when(enabled, |d| d.on_click(move |_, window, cx| pick(n, window, cx)))
-        .child(div().flex_1().min_w_0().cut().child(row.label))
+        .child(div().flex_1().min_w_0().cut().in_middle().child(row.label))
         .when_some(row.hint, |d, hint| d.child(super::small(hint)))
         .when(row.checked, |d| d.child(icon(icons::CHECK, 16.).flex_none()))
         .when_some(row.icon.filter(|_| !row.checked), |d, name| d.child(icon(name, 16.).flex_none()))

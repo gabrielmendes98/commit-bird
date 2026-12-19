@@ -81,6 +81,8 @@ pub fn text() -> Rgba { rgb(0xefeff1) }
 pub fn help() -> Rgba { rgb(0xabacb2) }
 /// Muted text, time, rows that are not selected.
 pub fn muted() -> Rgba { rgb(0x96979e) }
+/// Names in a list that is all there is to read: the pages of the settings, changed files.
+pub fn listed_name() -> Rgba { rgb(0xc4c4cb) }
 pub fn placeholder() -> Rgba { rgb(0x8f9097) }
 pub fn link() -> Rgba { rgb(0x4d96ee) }
 /// A button that looks like a link.
@@ -222,6 +224,9 @@ pub trait TypeStyles: Styled + Sized {
     /// One line that ends in dots when there is no room. `truncate` also clips, which takes the tails
     /// of g and y: the lines of the contract are lower than the letters of Segoe UI.
     fn cut(self) -> Self { self.min_w_0().whitespace_nowrap().text_ellipsis() }
+    /// One line of 14 or 16 in the middle of a control or beside an icon. Segoe UI has its capitals
+    /// one pixel under the middle of their line, so the line goes up by that.
+    fn in_middle(self) -> Self { self.relative().top(px(-1.)) }
     /// Consolas 14/18.
     fn type_code(self) -> Self { self.font_family(MONO).text_size(px(14.)).line_height(px(18.)).font_weight(WEIGHT_TEXT) }
 }

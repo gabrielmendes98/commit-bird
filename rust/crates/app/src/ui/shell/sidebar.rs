@@ -154,7 +154,7 @@ impl RenderOnce for WorkspaceHead {
             .track_focus(&focus)
             .when(open, |d| d.bg(t::selected()))
             .when(!open, |d| d.hover(|s| s.bg(t::hover())).active(|s| s.bg(t::hover_strong())))
-            .child(div().flex_1().min_w_0().cut().type_heading().text_color(t::strong()).child(self.name))
+            .child(div().flex_1().min_w_0().cut().in_middle().type_heading().text_color(t::strong()).child(self.name))
             .child(kit::icon(icons::DOWN, 20.).flex_none().text_color(t::help()))
             .when(ringed, |d| d.child(kit::ring(t::RADIUS_8, true)))
             .child(probe("workspaceMenu"));

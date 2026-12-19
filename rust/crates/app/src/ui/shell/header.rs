@@ -24,9 +24,9 @@ pub(super) fn header(header: Header) -> Div {
         .children(header.back)
         .child(kit::icon(header.icon, 20.).flex_none().text_color(t::help()))
         // The line gives way first, then the title; the tools always have their room.
-        .child(div().flex_initial().min_w_0().max_w(px(420.)).cut().type_heading().text_color(t::strong()).child(header.title))
+        .child(div().flex_initial().min_w_0().max_w(px(420.)).cut().in_middle().type_heading().text_color(t::strong()).child(header.title))
         .when(!line.is_empty(), |d| d.child(div().flex_none().mx(px(4.)).w(px(1.)).h(px(20.)).bg(t::border())))
-        .child(div().flex_1().min_w_0().overflow_hidden().py(px(2.)).child(div().cut().type_label().text_color(t::help()).child(line)))
+        .child(div().flex_1().min_w_0().overflow_hidden().py(px(2.)).child(div().cut().in_middle().type_label().text_color(t::help()).child(line)))
         .when(tools, |d| d.child(div().flex_none().ml(px(8.)).flex().items_center().gap(px(8.)).children(header.tools)))
 }
 

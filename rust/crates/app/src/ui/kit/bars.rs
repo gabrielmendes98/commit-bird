@@ -27,7 +27,7 @@ pub fn unsaved_bar(text: impl Into<SharedString>) -> Div {
         .border_1()
         .border_color(t::border())
         .shadow(floating())
-        .child(div().flex_1().min_w_0().cut().type_label().text_color(t::help()).child(text.into()))
+        .child(div().flex_1().min_w_0().cut().in_middle().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(text.into()))
 }
 
 /// A message of the app: one at a time, at the toast place of the shell. An icon for news and

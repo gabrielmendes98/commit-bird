@@ -96,7 +96,7 @@ impl RenderOnce for Tab {
         let mut el = states(el, true, super::Look::Rest, hover, pressed)
             .track_focus(&focus)
             .when_some(self.icon, |d, name| d.child(div().relative().flex_none().size(px(16.)).child(icon(name, 16.)).children(self.status.map(|status| dot_on_icon(status, selected)))))
-            .child(div().flex_initial().cut().child(self.label))
+            .child(div().flex_initial().cut().in_middle().child(self.label))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, true)));
         if let Some(press) = self.press {
             let by_key = press.clone();
