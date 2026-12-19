@@ -23,8 +23,11 @@ fn install_line(cli: CliKind) -> &'static str {
     }
 }
 
-/// The column of the plan and the choices, at the left edge of the page like in Settings.
-const WIDTH: Pixels = px(720.);
+/// The column of the page, in its middle and as wide as on the Projects page. What stands at the
+/// foot has the same two edges.
+fn column() -> Div {
+    div().w_full().max_w(t::SETTINGS).mx_auto()
+}
 
 pub(super) fn setup(view: &WorkspaceView, state: &AppState, ticket: &Ticket, setup: &Setup, cx: &mut Context<WorkspaceView>) -> Div {
     let c = &state.workbench.code;
@@ -32,8 +35,7 @@ pub(super) fn setup(view: &WorkspaceView, state: &AppState, ticket: &Ticket, set
         Phase::Creating => "The folders of this ticket are being made.",
         _ => "Nothing is made yet. Starting makes these folders and moves the ticket to In progress.",
     };
-    div()
-        .max_w(WIDTH)
+    column()
         .pb(px(8.))
         .flex()
         .flex_col()
@@ -194,7 +196,9 @@ pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
         Phase::Ready | Phase::Failed => None,
     };
     let words = |text: String| div().flex_1().min_w_0().type_label().text_color(t::help()).child(text);
-    let bar = kit::composer().gap(px(8.));
+    let bar = column().flex().items_center().gap(px(8.));
+    // Its edge lies so far from the one of the page: with it the column starts where the page does.
+    let frame = |bar: Div| kit::composer().px(t::PAGE_PAD - t::FLOAT - px(1.)).child(bar);
     let bar = match &runs {
         Some(text) => bar.child(kit::spinner(20.)).child(words(text.clone())).child(
             kit::button("code-cancel", "Cancel").raised().disabled(setup.cancelling).probe("codeCancel").on_click(view.act(code(CodeAction::CancelStart))),
@@ -205,7 +209,7 @@ pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
         })),
     };
     if setup.phase == Phase::Creating {
-        return bar;
+        return frame(bar);
     }
     let why = (!setup.can_start()).then_some(if runs.is_some() { "Wait until the repositories were looked at." } else { "Solve what is in the way first." });
     let installed = c.clis.iter().any(|c| c.path.is_some());
@@ -213,8 +217,9 @@ pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
     let tip = |name: &'static str, line: &'static str| Tip::new(name).line(line);
     let plan = kit::button("code-plan", "Create a plan").raised().tip(tip("Create a plan", plan_why.unwrap_or("Starts the AI tool with the ticket, in its plan mode."))).disabled(plan_why.is_some());
     let work = kit::button("code-work", "Start working").primary().tip(tip("Start working", why.unwrap_or(if setup.cli.is_some() { "Starts the AI tool with the ticket." } else { "Opens a shell in the folder of the ticket." }))).disabled(why.is_some());
-    bar.child(plan.probe("codeStartPlan").on_click(view.act(code(CodeAction::Start { plan_only: true }))))
-        .child(work.probe("codeStartWork").on_click(view.act(code(CodeAction::Start { plan_only: false }))))
+    let plan = plan.probe("codeStartPlan").on_click(view.act(code(CodeAction::Start { plan_only: true })));
+    let work = work.probe("codeStartWork").on_click(view.act(code(CodeAction::Start { plan_only: false })));
+    frame(bar.child(plan).child(work))
 }
 
 /// How a person installs an AI tool, while there is none. One is enough: the other is then only

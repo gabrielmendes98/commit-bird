@@ -164,9 +164,9 @@ pub fn command_chip(text: impl Into<SharedString>, copy: impl IntoElement) -> Di
                 .items_center()
                 .gap(px(8.))
                 .rounded(t::RADIUS_8)
-                .bg(t::code())
+                .bg(t::chrome())
                 .border_1()
-                .border_color(t::code_border())
+                .border_color(t::border())
                 .child(div().min_w_0().type_code().text_color(t::text()).child(text.into()))
                 .child(copy),
         )

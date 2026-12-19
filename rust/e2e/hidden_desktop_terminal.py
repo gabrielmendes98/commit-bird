@@ -200,14 +200,14 @@ def main():
     def shows(text):
         return lambda g: text in [r.rstrip() for r in g["rows"]]
 
-    def opened(spec, name="grids.json"):
+    def opened(spec, name="grids.json", prints=True):
         path, nothing = os.path.join(work, name), os.path.join(work, "nothing.json")
         json.dump([], open(nothing, "w"))
         json.dump(spec, open(path, "w", encoding="utf8"))
         cmd("trial grids " + nothing)
         wait(lambda s: s["trial"] and s["trial"].get("grids") == [])
         cmd("trial grids " + path)
-        return wait(lambda s: len(s["trial"]["grids"]) == len(spec) and all(g["shown"] and any(r.strip() for r in g["rows"]) for g in s["trial"]["grids"]), 15)
+        return wait(lambda s: len(s["trial"]["grids"]) == len(spec) and all(g["shown"] and (not prints or any(r.strip() for r in g["rows"])) for g in s["trial"]["grids"]), 15)
 
     def at(row, column, n=0, part=0.25):
         """A point in a cell, from its left edge."""
@@ -432,6 +432,26 @@ def main():
         time.sleep(11)
         still, _ = count(3)
         check("ten seconds after the last key nothing is drawn any more", still["terminal"] == 0 and still["workspace"] == 0, still)
+
+        # ---- a program that has printed nothing yet
+        check("a terminal that printed something does not say that it starts", not grid()["waits"])
+        open(os.path.join(work, "silent.py"), "w").write("""import os, sys, time
+os.system("")
+sys.stdin.readline()
+sys.stdout.write("\\x1b[2J\\x1b[3J\\x1b[H")
+sys.stdout.flush()
+time.sleep(600)
+""")
+        opened([{"shell": "cmd", "cwd": work, "run": [f'"{sys.executable}" silent.py']}], "silent.json", prints=False)
+        x, y, w, hh = state()["probes"]["trialGrid0"]
+        fits = (int((w - 16) / 8), int((hh - 16) / 18))
+        see("one that printed nothing yet says that it starts, and has the size of the slot", lambda g: g["waits"] and not any(r.strip() for r in g["rows"]) and (g["columns"], len(g["rows"])) == fits)
+        click(w / 2 + x, hh / 2 + y)
+        see("a press on the words gives the terminal the keyboard", lambda g: g["awake"] and g["waits"])
+        type_text("abc")
+        see("the first letters end the words, and no key was lost", lambda g: not g["waits"] and g["rows"][0].rstrip() == "abc")
+        key(0x0D)
+        see("a program that clears its screen later does not bring them back", lambda g: not any(r.strip() for r in g["rows"]) and not g["waits"])
 
     def now():
         t = wt.FILETIME()

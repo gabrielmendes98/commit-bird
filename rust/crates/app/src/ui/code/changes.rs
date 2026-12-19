@@ -11,7 +11,7 @@ use super::page::code;
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
 use crate::theme::{self as t, TypeStyles as _};
-use crate::ui::kit::{self, DiffRows, DiffScroll, Tip, Tone, icons};
+use crate::ui::kit::{self, DiffRows, DiffScroll, LineColumns, Tip, Tone, icons};
 use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::WorkbenchAction;
@@ -169,9 +169,10 @@ fn name_of(path: &str) -> String {
 
 fn repository(view: &WorkspaceView, session: &CodeSession, n: usize, tree: &TreeRead, cx: &mut Context<WorkspaceView>) -> Div {
     let copy = code(CodeAction::CopyBranch { session: session.id.clone(), repository: tree.repository.clone() });
-    let words = div().id(("code-branch", n)).flex_1().min_w_0().child(kit::small(tree.branch.clone()).cut());
-    let copy = kit::icon_button(("code-copy-branch", n), icons::COPY, "Copy branch").size(24., 16.).probe(format!("codeCopyBranch{n}")).on_click(view.act(copy));
-    let branch = div().flex().items_center().gap(px(4.)).child(kit::with_tip(words, ("code-branch", n), tree.branch.clone())).child(to_the_edge(copy));
+    let words = div().id(("code-branch", n)).flex_initial().min_w_0().child(kit::small(tree.branch.clone()).cut());
+    let copy = kit::icon_button(("code-copy-branch", n), icons::COPY, "Copy branch").size(20., 14.).probe(format!("codeCopyBranch{n}")).on_click(view.act(copy));
+    // Right after the branch, as it is the branch that it copies.
+    let branch = div().h(px(20.)).flex().items_center().gap(px(4.)).child(kit::with_tip(words, ("code-branch", n), tree.branch.clone())).child(copy);
     let summary = if tree.ahead == 0 { "No commits yet".to_string() } else { format!("{}, {}", count(tree.ahead, "commit"), count(tree.files.len() + tree.more_files, "file")) };
     let name = div().flex_1().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(tree.name.clone());
     let all = view.code.changes.all_of.as_ref() == Some(&tree.repository);
@@ -181,16 +182,17 @@ fn repository(view: &WorkspaceView, session: &CodeSession, n: usize, tree: &Tree
     let rest = open - tree.open_files.len().min(FILES_SHOWN);
     // The rows reach over the edges with their wash, so that their words do not move in.
     let rows = || div().mx(px(-8.)).flex().flex_col();
+    let columns = LineColumns::of(tree.files.iter().take(shown).map(|file| (file.added.unwrap_or(0), file.removed.unwrap_or(0))));
     div()
         .flex()
         .flex_col()
         .when(n > 0, |d| d.child(kit::divider().mb(px(12.))))
-        .child(div().flex().items_center().gap(px(8.)).child(name).child(kit::small(summary).flex_none()))
+        .child(div().h(px(20.)).flex().items_center().gap(px(8.)).child(name).child(kit::small(summary).flex_none()))
         .child(branch)
         .children(tree.error.clone().map(|error| {
             div().mt(px(4.)).flex().gap(px(8.)).type_small().text_color(t::red_text()).child(kit::icon(icons::ERROR, 16.).flex_none()).child(div().flex_1().min_w_0().child(error))
         }))
-        .when(shown > 0, |d| d.child(rows().mt(px(4.)).children(tree.files.iter().take(shown).enumerate().map(|(at, file)| changed(session, n, at, tree, file, cx)))))
+        .when(shown > 0, |d| d.child(rows().mt(px(4.)).children(tree.files.iter().take(shown).enumerate().map(|(at, file)| changed(session, n, at, tree, file, columns, cx)))))
         .when(hidden > 0, |d| {
             let (entity, repository) = (cx.entity(), tree.repository.clone());
             let all = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -203,7 +205,7 @@ fn repository(view: &WorkspaceView, session: &CodeSession, n: usize, tree: &Tree
         })
         .when(all && tree.more_files > 0, |d| d.child(kit::small(format!("{} more are not listed.", tree.more_files))))
         .when(open > 0, |d| {
-            let file = |(at, path): (usize, &String)| kit::row(SharedString::from(format!("code-open-{n}-{at}")), name_of(path)).compact().icon(icons::FILE).tip(Tip::new(path.clone()));
+            let file = |(at, path): (usize, &String)| file_row(format!("code-open-{n}-{at}"), path);
             d.child(kit::small(format!("Not committed ({open})")).mt(px(8.)))
                 .child(rows().children(tree.open_files.iter().take(FILES_SHOWN).enumerate().map(file)))
                 .when(rest > 0, |d| d.child(kit::small(format!("and {rest} more")).pl(px(24.))))
@@ -231,16 +233,18 @@ fn needed(view: &WorkspaceView, session: &CodeSession, n: usize, tree: &TreeRead
     }
 }
 
+/// A file by its name, with its whole path in the tip.
+fn file_row(id: String, path: &str) -> kit::Row {
+    kit::path_row(SharedString::from(id), kit::icon(icons::FILE, 16.), name_of(path)).compact().tip(Tip::new(path.to_string()))
+}
+
 /// A changed file: its name, what was added and removed, and a press that shows it.
-fn changed(session: &CodeSession, n: usize, at: usize, tree: &TreeRead, file: &WorkFile, cx: &mut Context<WorkspaceView>) -> kit::Row {
-    let lines = if file.added.is_none() && file.removed.is_none() {
-        div().child(kit::small("binary"))
-    } else {
-        let part = |sign: &str, n: Option<u64>, tone: Tone| n.filter(|n| *n > 0).map(|n| div().text_color(tone.ink()).child(format!("{sign}{n}")));
-        div().flex().gap(px(6.)).type_small().children(part("+", file.added, Tone::Good)).children(part("-", file.removed, Tone::Bad))
+fn changed(session: &CodeSession, n: usize, at: usize, tree: &TreeRead, file: &WorkFile, columns: LineColumns, cx: &mut Context<WorkspaceView>) -> kit::Row {
+    let lines = match (file.added, file.removed) {
+        (None, None) => kit::small("binary").flex_none(),
+        (added, removed) => columns.counts(added.unwrap_or(0), removed.unwrap_or(0)),
     };
-    let id = SharedString::from(format!("code-file-{n}-{at}"));
-    let row = kit::row(id, name_of(&file.path)).compact().icon(icons::FILE).trailing(lines.flex_none()).tip(Tip::new(file.path.clone())).probe(format!("codeFile{n}-{at}"));
+    let row = file_row(format!("code-file-{n}-{at}"), &file.path).trailing(lines).probe(format!("codeFile{n}-{at}"));
     // What needs no change has no part in the pull request, and its changes are not read.
     if tree.no_change {
         return row.disabled(true);

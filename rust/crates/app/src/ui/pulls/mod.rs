@@ -8,11 +8,13 @@
 //! tool, so it is only ever shown as plain text.
 use copilot_core::workbench::TicketStatus;
 use copilot_core::workbench::pulls::{Checks, ChecksState, PullRef, PullState};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
+use crate::theme as t;
 use crate::ui::fields;
 use crate::ui::kit::{self, Tone, icons};
 use crate::ui::shell::Frame;
@@ -54,6 +56,8 @@ pub struct PullsView {
     opened: Option<Opened>,
     part: Part,
     files: FilesView,
+    /// The list of files is folded away. It stays so in every pull request, until it is asked for.
+    folded: bool,
     /// A finding that was pressed while another pull request was open: where to go in its files.
     jump: Option<(Opened, String, Option<u32>)>,
     /// Where the list was scrolled to when something was opened.
@@ -140,7 +144,7 @@ impl PullsView {
                 send(&this.store, PullAction::SetPostText(text), cx);
             }
         });
-        Self { store, opened: None, part: Part::default(), files: FilesView::default(), jump: None, list_at: Point::default(), create: None, post, ticking: false, _post: typed }
+        Self { store, opened: None, part: Part::default(), files: FilesView::default(), folded: false, jump: None, list_at: Point::default(), create: None, post, ticking: false, _post: typed }
     }
 
     /// Takes over what changed in the state. `at` is where the page is scrolled to, while it is the
@@ -256,36 +260,58 @@ fn typed(text: &str) -> String {
 
 // ---------- words and tags that more than one part shows ----------
 
-// Only what needs somebody has a colour: failed and running checks, and wanted changes.
-
+/// Its state in the colour that GitHub has for it.
 fn state_tag(pull: &PullRef) -> Div {
-    let icon = match (pull.state, pull.draft) {
-        (PullState::Open, true) => icons::EDIT,
-        (PullState::Open, false) => icons::PULL_REQUEST,
-        (PullState::Merged, _) => icons::CHECK,
-        (PullState::Closed, _) => icons::CLOSE,
+    let (icon, tone) = match (pull.state, pull.draft) {
+        (PullState::Open, true) => (icons::EDIT, Tone::Plain),
+        (PullState::Open, false) => (icons::PULL_REQUEST, Tone::Good),
+        (PullState::Merged, _) => (icons::CHECK, Tone::Plain),
+        (PullState::Closed, _) => (icons::CLOSE, Tone::Plain),
     };
-    kit::icon_tag(icon, pull_label(pull), Tone::Plain)
+    let tag = kit::icon_tag(icon, pull_label(pull), tone);
+    // No tone is violet. The theme has that colour for the words of a language.
+    if pull.state == PullState::Merged { tag.bg(t::tag(t::code_keyword())).text_color(t::code_keyword()) } else { tag }
+}
+
+/// Something that is known about a pull request: a sign, words and a tone. The list shows it
+/// without a surface, one under the other, and the page of the pull request as a tag.
+struct Said {
+    sign: IconName,
+    words: String,
+    tone: Tone,
+}
+
+impl Said {
+    fn new(sign: IconName, words: impl Into<String>, tone: Tone) -> Self {
+        Self { sign, words: words.into(), tone }
+    }
+    fn quiet(self) -> Div {
+        kit::quiet_state(Some(self.sign), self.words, self.tone)
+    }
+    fn tag(self) -> Div {
+        kit::icon_tag(self.sign, self.words, self.tone)
+    }
 }
 
 /// What the checks say: in the list only what counts, on the page of the pull request every number.
-fn checks_tag(checks: &Checks, every: bool) -> Div {
+fn checks_said(checks: &Checks, every: bool) -> Said {
     let text = |short: String| if every { format!("Checks: {}", checks.text()) } else { short };
     match checks.state() {
-        ChecksState::None => kit::quiet_state(None, checks.text(), Tone::Plain),
-        ChecksState::Passed => kit::quiet_state(Some(icons::DONE), text("Checks passed".into()), Tone::Good),
-        ChecksState::Failed => kit::icon_tag(icons::ERROR, text(format!("{} failed", plural(checks.failed as usize, "check", "checks"))), Tone::Bad),
-        ChecksState::Running => kit::icon_tag(icons::CLOCK, text(format!("{} running", plural(checks.running as usize, "check", "checks"))), Tone::Warn),
-        ChecksState::Unknown => kit::quiet_state(Some(icons::WARNING), checks.text(), Tone::Warn),
+        ChecksState::None => Said::new(icons::NOT_CHOSEN, checks.text(), Tone::Plain),
+        ChecksState::Passed => Said::new(icons::DONE, text("Checks passed".into()), Tone::Good),
+        ChecksState::Failed => Said::new(icons::ERROR, text(format!("{} failed", plural(checks.failed as usize, "check", "checks"))), Tone::Bad),
+        ChecksState::Running => Said::new(icons::CLOCK, text(format!("{} running", plural(checks.running as usize, "check", "checks"))), Tone::Warn),
+        ChecksState::Unknown => Said::new(icons::WARNING, checks.text(), Tone::Warn),
     }
 }
 
 /// What people on GitHub said, from `review_line`.
-fn people_tag(said: &'static str) -> Div {
+fn people_said(said: &'static str) -> Said {
     match said {
-        CHANGES_REQUESTED => kit::icon_tag(icons::WARNING, said, Tone::Warn),
-        "Approved" => kit::quiet_state(Some(icons::CHECK), said, Tone::Good),
-        _ => kit::quiet_state(None, said, Tone::Plain),
+        CHANGES_REQUESTED => Said::new(icons::WARNING, said, Tone::Warn),
+        "Approved" => Said::new(icons::CHECK, said, Tone::Good),
+        "Commented" => Said::new(icons::MEETING, said, Tone::Plain),
+        _ => Said::new(icons::NOT_CHOSEN, said, Tone::Plain),
     }
 }
 

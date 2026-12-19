@@ -59,6 +59,9 @@ pub struct TerminalView {
     inside: bool,
     grid: Grid,
     shot: Snapshot,
+    /// What is being started, for the line that is there until something was printed.
+    starts: SharedString,
+    printed: bool,
     /// The size the session was told last.
     size: (u16, u16),
     /// The corner of the first cell and the room for cells, in the window.
@@ -106,7 +109,11 @@ impl TerminalView {
             let _ = weak.update(cx, |view, cx| view.output(cx));
         };
         let output = store.update(cx, |store, _| store.on_terminal_output(tab, draw));
-        view.update(cx, |view, _| view._output = Some(output));
+        let starts = store.read(cx).state.workbench.code.tab(tab).map(|tab| tab.name.clone()).unwrap_or_default();
+        view.update(cx, |view, _| {
+            view._output = Some(output);
+            view.starts(starts);
+        });
         let says = {
             let (store, tab) = (store.clone(), tab.to_string());
             move |inside: bool, cx: &mut App| store.update(cx, |store, _| store.terminal_cursor(&tab, inside))
@@ -142,6 +149,8 @@ impl TerminalView {
             inside: false,
             grid,
             shot: Snapshot::default(),
+            starts: SharedString::default(),
+            printed: false,
             size: (0, 0),
             place: Bounds::default(),
             composing: String::new(),
@@ -156,6 +165,16 @@ impl TerminalView {
             _told: told,
             _output: None,
         }
+    }
+
+    /// The name of what runs in it: "Claude Code", or a shell.
+    pub(super) fn starts(&mut self, name: impl Into<SharedString>) {
+        self.starts = name.into();
+    }
+
+    /// It runs, and there is nothing to see yet.
+    pub(super) fn waits(&self) -> bool {
+        !self.printed && !self.starts.is_empty() && self.session.is_running()
     }
 
     /// Smaller letters, for a trial with more cells than fit on a screen.
@@ -424,6 +443,8 @@ impl TerminalView {
     fn look(&mut self, window: &Window) {
         if self.session.generation() != self.shot.generation {
             self.shot = self.session.snapshot();
+            // For good: a screen that is cleared later is empty because somebody wanted it.
+            self.printed = self.printed || has_text(&self.shot);
             self.grid.set(&self.shot.rows, window);
             self.bar.now.set(BarNow { offset: self.shot.scroll.offset, history: self.shot.scroll.history, ..self.bar.now.get() });
         }
@@ -514,10 +535,22 @@ impl Render for TerminalView {
             .on_mouse_down(MouseButton::Right, cx.listener(|view, event: &MouseDownEvent, window, cx| view.open_menu(event.position, window, cx)))
             .on_scroll(cx.listener(|view, event, _, cx| view.turn_wheel(event, cx)))
             .child(grid.size_full())
+            // Only drawn over the grid: it takes no room, no press and no key.
+            .when(self.waits(), |d| d.child(div().absolute().top_0().left_0().size_full().font_family(t::FONT).child(waiting(&self.starts))))
             .when(self.shot.scroll.history > 0, |d| d.child(kit::scrollbar("terminal".into(), &self.bar)));
         (self.began, self.spent) = (began, began.elapsed());
         el
     }
+}
+
+/// Whether a program has printed something that can be seen.
+fn has_text(shot: &Snapshot) -> bool {
+    shot.scroll.history > 0 || shot.rows.iter().flat_map(|row| &row.runs).any(|run| !run.text.trim().is_empty())
+}
+
+/// The line in the middle of a terminal that has printed nothing yet.
+pub(super) fn waiting(name: &str) -> Div {
+    div().size_full().flex().items_center().justify_center().child(kit::help(format!("Starting {name}")))
 }
 
 /// While the button is down the pointer counts everywhere, also outside the terminal.
@@ -666,5 +699,22 @@ impl ScrollbarHandle for Bar {
     fn content_size(&self) -> Size<Pixels> {
         let now = self.now.get();
         size(now.viewport.size.width, now.viewport.size.height + now.row * now.history as f32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use copilot_term::{Row, Style, TextRun};
+    use core::prelude::v1::test;
+
+    #[test]
+    fn only_what_can_be_seen_ends_the_line_of_an_empty_terminal() {
+        let shot = |texts: &[&str]| {
+            let run = |text: &&str| TextRun { column: 0, columns: text.len() as u16, text: text.to_string(), style: Style::default() };
+            Snapshot { rows: texts.iter().map(|text| Row { runs: vec![run(text)], ..Row::default() }).collect(), ..Snapshot::default() }
+        };
+        assert!(!has_text(&Snapshot::default()) && !has_text(&shot(&["", "  "])));
+        assert!(has_text(&shot(&["", " >"])));
     }
 }

@@ -173,7 +173,8 @@ impl RenderOnce for DiffView {
             .with_width_from_item(Some(widest))
             .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
             .track_scroll(&scroll.0);
-            div().relative().size_full().child(list).child(scrollbar(ElementId::from((id, "down")), &scroll.0))
+            // It starts under the band that says which lines these are.
+            div().relative().size_full().child(list).child(scrollbar(ElementId::from((id, "down")), &scroll.0).top(px(ROW)))
         };
         div().size_full().min_h_0().rounded(t::RADIUS_8).bg(t::chrome()).border_1().border_color(t::border()).child(whole_rows(numbers * 2. + px(SIGN), lines, across))
     }
@@ -226,13 +227,15 @@ fn tint(colour: Rgba, strength: f32) -> Rgba {
 fn diff_row(path: &str, line: &DiffRow, place: Place) -> Div {
     let Place { numbers, rest, aside, corner, marked } = place;
     let fill = |colour: Rgba| div().absolute().left(aside).bottom_0().top(corner.unwrap_or_default()).bg(colour);
-    let whole = |colour: Rgba| fill(colour).right_0().when(corner.is_some(), |d| d.rounded_t(px(7.)));
+    // A coloured line ends where the bar has its room. Only a band goes on to the edge.
+    let whole = |colour: Rgba| fill(colour).right(px(BAR)).when(corner.is_some(), |d| d.rounded_tl(px(7.)));
+    let band = |colour: Rgba| fill(colour).right_0().when(corner.is_some(), |d| d.rounded_t(px(7.)));
     let row = div().relative().w_full().h(px(ROW)).pl(aside).pr(px(BAR) + rest).flex().items_center().whitespace_nowrap();
     let words = |el: Div| el.flex_1().min_w_0().pl(px(8.)).flex().items_center().type_small().text_color(t::help());
     let (tone, sign) = match line.kind {
         RowKind::Place => {
             let context = div().flex_1().cut().text_color(t::muted()).child(line.context.clone());
-            return row.child(whole(t::hover())).child(words(div()).gap(px(12.)).child(div().flex_none().child(line.text.clone())).child(context));
+            return row.child(band(t::hover())).child(words(div()).gap(px(12.)).child(div().flex_none().child(line.text.clone())).child(context));
         }
         RowKind::Note => return row.child(words(div()).gap(px(6.)).child(icon(icons::INFO, 16.).flex_none()).child(div().flex_1().cut().child(line.text.clone()))),
         RowKind::Line(LineKind::Context) => (None, " "),

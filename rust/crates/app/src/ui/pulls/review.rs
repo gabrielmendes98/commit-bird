@@ -163,14 +163,14 @@ fn basis(review: &Review, several: bool) -> String {
 /// What can be done with it. Delete stands apart, at the other end.
 fn actions(store: &Entity<Store>, w: &WorkbenchState, about: &Subject, review: &Review, stale: bool, posted: bool) -> Div {
     let s = &w.pulls;
-    let post = about.pull.as_ref().filter(|_| review.heads.iter().any(|(name, _)| *name == about.name)).map(|pull| {
+    let post = about.pull.as_ref().filter(|_| review.heads.iter().any(|(name, _)| *name == about.name)).map(|_| {
         let why = match (posted, stale) {
             (true, _) => Some("This review is on the pull request already."),
             (_, true) => Some("The code changed after this review. Review it again before you post."),
             _ => s.post.is_some().then_some("The dialog is open."),
         };
         let open = PullAction::OpenPost { review: review.id.clone(), repository: about.name.clone() };
-        kit::button(SharedString::from(format!("post-{}", review.id)), format!("Post to #{}", pull.number)).primary().blocked(why).probe("reviewPost").on_click(act(store, open))
+        kit::button(SharedString::from(format!("post-{}", review.id)), "Post review").primary().blocked(why).probe("reviewPost").on_click(act(store, open))
     });
     let (to, id) = (store.clone(), review.id.clone());
     let delete = kit::confirm("Delete this review? It leaves this PC. A comment that was posted stays on GitHub.", move |cx| send(&to, PullAction::DeleteReview(id.clone()), cx));
@@ -190,15 +190,18 @@ fn actions(store: &Entity<Store>, w: &WorkbenchState, about: &Subject, review: &
         .children(post)
         .children(code)
         .child(kit::small("This is the opinion of an AI tool, not an approval.").flex_1().min_w(px(280.)))
-        .child(kit::button(SharedString::from(format!("delete-{}", review.id)), "Delete").quiet_danger().probe("reviewDelete").on_click(delete))
+        .child(kit::button(SharedString::from(format!("delete-{}", review.id)), "Delete").raised().probe("reviewDelete").on_click(delete))
 }
 
-fn severity_tag(severity: Severity) -> Div {
-    match severity {
-        Severity::High => kit::icon_tag(icons::ERROR, severity.label(), Tone::Bad),
-        Severity::Medium => kit::icon_tag(icons::WARNING, severity.label(), Tone::Warn),
-        Severity::Low => kit::icon_tag(icons::INFO, severity.label(), Tone::Plain),
-    }
+/// How bad a finding is, in a column as wide as the longest word, so that the titles line up. Only
+/// the sign has the colour.
+fn severity(severity: Severity) -> Div {
+    let (sign, tone) = match severity {
+        Severity::High => (icons::ERROR, Tone::Bad),
+        Severity::Medium => (icons::WARNING, Tone::Warn),
+        Severity::Low => (icons::INFO, Tone::Plain),
+    };
+    div().flex_none().w(px(68.)).child(kit::quiet_state(Some(sign), severity.label(), tone))
 }
 
 /// A finding. A press shows its line, also when it is about another repository of the ticket.
@@ -227,6 +230,7 @@ fn found(view: &Entity<PullsView>, store: &Entity<Store>, w: &WorkbenchState, ab
                 send(&store, open, cx);
             }
         })
+        .child(severity(finding.severity))
         .child(
             div()
                 .flex_1()
@@ -236,17 +240,14 @@ fn found(view: &Entity<PullsView>, store: &Entity<Store>, w: &WorkbenchState, ab
                 .gap(px(4.))
                 .child(
                     // The place goes under the title when it does not fit beside it.
-                    div().flex().gap(px(8.)).child(severity_tag(finding.severity).flex_none()).child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_x(px(8.))
-                            .child(div().min_w_0().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&finding.title)))
-                            .child(kit::place(place).max_w_full()),
-                    ),
+                    div()
+                        .min_h(px(20.))
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x(px(8.))
+                        .child(div().min_w_0().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&finding.title)))
+                        .child(kit::place(place).max_w_full()),
                 )
                 .when(!finding.detail.trim().is_empty(), |d| d.child(plain(&finding.detail).type_label().text_color(t::help()))),
         )
