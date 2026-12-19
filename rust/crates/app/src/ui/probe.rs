@@ -78,5 +78,15 @@ pub fn rendered(part: Part) {
 /// How often each part was built since the app started.
 pub fn renders() -> serde_json::Value {
     let count = |part: Part| RENDERS[part as usize].load(Ordering::Relaxed);
-    serde_json::json!({ "workspace": count(Part::Workspace), "shell": count(Part::Shell), "terminal": count(Part::Terminal) })
+    let [messages, answers] = [&MESSAGES, &ANSWERS].map(|count| count.load(Ordering::Relaxed));
+    serde_json::json!({ "workspace": count(Part::Workspace), "shell": count(Part::Shell), "terminal": count(Part::Terminal), "message": messages, "answer": answers })
+}
+
+/// The messages of a conversation, and the one that still grows.
+static MESSAGES: AtomicUsize = AtomicUsize::new(0);
+static ANSWERS: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts one more build of a message.
+pub fn message_built(growing: bool) {
+    if growing { &ANSWERS } else { &MESSAGES }.fetch_add(1, Ordering::Relaxed);
 }

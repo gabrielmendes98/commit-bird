@@ -207,10 +207,19 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
     match kind {
         shots::ShotWindow::Kit => run_kit_shot(out, cx),
         shots::ShotWindow::Workspace => {
-            let modes_shot = args.id == "S10";
+            let modes_shot = match args.id.as_str() {
+                "S10" => Some("general"),
+                "P07" => Some("release-review"),
+                _ => None,
+            };
             let (_, view, hwnd) = windows::create_workspace(store, 60., 40., cx).expect("workspace");
-            if modes_shot {
-                let _ = view_window_update(&view, cx);
+            if let Some(mode) = modes_shot {
+                let _ = view_window_update(&view, mode, cx);
+            }
+            if args.id == "P07" {
+                let view = view.clone();
+                // Opening the editor ends with "nothing changed".
+                cx.defer(move |cx| cx.defer(move |cx| view.update(cx, |v, _| v.page_state.mode_edited = true)));
             }
             if let Some(ticket) = shots::open_ticket_for(&args.id) {
                 let opened = cx.windows().into_iter().next();
@@ -328,12 +337,12 @@ fn run_kit_shot(out: String, cx: &mut App) {
 }
 
 /// Reference still S10: the Modes page with the General editor open.
-fn view_window_update(view: &Entity<ui::workspace::WorkspaceView>, cx: &mut App) -> Option<()> {
+fn view_window_update(view: &Entity<ui::workspace::WorkspaceView>, mode: &str, cx: &mut App) -> Option<()> {
     let handle = cx.windows().into_iter().next()?;
     let _ = handle.update(cx, |_, window, cx| {
         view.update(cx, |v, cx| {
-            let general = v.store.read(cx).state.modes.iter().find(|m| m.id == "general").cloned();
-            ui::pages::open_mode_editor(v, general.as_ref(), window, cx);
+            let mode = v.store.read(cx).state.modes.iter().find(|m| m.id == mode).cloned();
+            ui::pages::open_mode_editor(v, mode.as_ref(), window, cx);
         })
     });
     Some(())

@@ -1,0 +1,148 @@
+//! The Home pages: Meeting, Transcript, Saved meetings, Context library and Modes
+//! (`src/application/workflows.js`), and what they keep between two frames.
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::component::input::{InputState, TextareaState};
+use gpui_kit::*;
+
+use crate::controller::{Action, Store};
+use crate::model::AppState;
+use crate::theme as t;
+use crate::ui::workspace::WorkspaceView;
+use crate::ui::{fields, kit};
+
+mod chat;
+mod context;
+mod meeting;
+mod meetings;
+mod modes;
+mod transcript;
+
+use chat::{Chat, Of};
+pub use context::context;
+pub use meeting::{answered, ask, meeting, new_question};
+pub use meetings::{ask_history, history, history_failed, history_opened, meeting_shown};
+pub use modes::{apply_mode_import, modes, open_mode_editor, open_selected_mode, save_mode};
+pub use transcript::transcript;
+
+pub struct PageState {
+    pub history_search: Entity<InputState>,
+    pub history_question: Entity<InputState>,
+    pub meeting_title: Entity<InputState>,
+    pub meeting_notes: Entity<TextareaState>,
+    pub selected_meeting: Option<String>,
+    pub meeting_transcript: String,
+    /// Title and notes as they are saved.
+    pub meeting_saved: (String, String),
+    /// The notes are in their field, not shown as text.
+    pub notes_open: bool,
+    pub history_answer: Option<String>,
+    /// The question of that answer, and the one meeting it was about.
+    pub history_asked: Option<(Option<String>, String)>,
+    pub context_text: Entity<TextareaState>,
+    pub mode_name: Entity<InputState>,
+    pub mode_instructions: Entity<TextareaState>,
+    pub previewing_mode: Option<String>,
+    pub editing_mode: Option<Option<String>>,
+    /// "Use all documents in the context library".
+    pub mode_all_refs: bool,
+    pub mode_refs: Vec<String>,
+    /// `markModeEdited`: the template was changed, so "Use this mode" is hidden.
+    pub mode_edited: bool,
+    pub mode_import_status: String,
+    /// Library document ids before "Add reference files" in the mode editor.
+    pub mode_import_from: Option<Vec<String>>,
+    pub search_generation: u64,
+    /// The messages of the Meeting page.
+    pub conversation: Entity<Chat>,
+    /// What was heard, for the Transcript page.
+    pub heard: Entity<Chat>,
+    /// How high the foot of the page was when it was last drawn.
+    foot: Rc<Cell<Pixels>>,
+}
+
+impl PageState {
+    pub fn new(store: &Entity<Store>, state: &AppState, window: &mut Window, cx: &mut App) -> Self {
+        let conversation = cx.new(|_| Chat::new(Of::Conversation, store));
+        let heard = cx.new(|_| Chat::new(Of::Transcript, store));
+        for chat in [&conversation, &heard] {
+            chat::follow(chat, crate::shots::active(), cx);
+        }
+        Self {
+            history_search: fields::new_input("", "Ask or search anything", false, window, cx),
+            history_question: fields::new_input("", "Which decisions are still open?", false, window, cx),
+            meeting_title: fields::new_input("", "", false, window, cx),
+            meeting_notes: fields::new_textarea("", "", window, cx),
+            selected_meeting: None,
+            meeting_transcript: String::new(),
+            meeting_saved: Default::default(),
+            notes_open: false,
+            history_answer: None,
+            history_asked: None,
+            context_text: fields::new_textarea(&state.context_text, "What should your copilot know?", window, cx),
+            mode_name: fields::new_input("", "", false, window, cx),
+            mode_instructions: fields::new_textarea("", "", window, cx),
+            previewing_mode: None,
+            editing_mode: None,
+            mode_all_refs: true,
+            mode_refs: Vec::new(),
+            mode_edited: false,
+            mode_import_status: String::new(),
+            mode_import_from: None,
+            search_generation: 0,
+            conversation,
+            heard,
+            foot: Rc::new(Cell::new(t::COMPOSER + t::FLOAT)),
+        }
+    }
+}
+
+fn act(store: &Entity<Store>, action: Action) -> kit::Click {
+    let store = store.clone();
+    Box::new(move |_, _, cx| Store::dispatch(&store, action.clone(), cx))
+}
+
+/// `new Date(ms).toLocaleString()` in en-US, shorter: `Nov 27, 2026, 10:00 AM`.
+fn format_date(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&chrono::Local).format("%b %-d, %Y, %-I:%M %p").to_string()).unwrap_or_default()
+}
+
+/// The store changed: the messages that differ are built again, and no other.
+pub fn follow(v: &WorkspaceView, cx: &mut App) {
+    chat::follow(&v.page_state.conversation, true, cx);
+    chat::follow(&v.page_state.heard, true, cx);
+}
+
+/// The whole room between the header and the foot, from edge to edge, for a page with a list that
+/// scrolls itself. The frame of the shell scrolls every page as one and pads it; this takes the
+/// padding back and is exactly as high as what is seen, so that the page itself never scrolls.
+fn fill(view: &WorkspaceView, state: &AppState, window: &Window) -> Div {
+    let size = window.viewport_size();
+    // The line of Meeting focus, which is under the header while it is on by hand.
+    let focus = if state.focus_active() && !state.session_open() { px(48.) } else { px(0.) };
+    let height = size.height - t::TITLE_BAR - px(1.) - t::HEADER - focus - view.page_state.foot.get();
+    let width = size.width - t::RAIL - t::SIDEBAR - px(1.);
+    let side = (width - crate::ui::shell::body_width(window)) / 2.;
+    div().mt(px(-16.)).mb(px(-24.)).ml(-side).w(width).h(height.max(px(0.))).flex().flex_col()
+}
+
+/// Puts something at the foot of a page that uses [`fill`], and notes how high it is.
+fn foot(view: &WorkspaceView, content: impl IntoElement, cx: &mut Context<WorkspaceView>) -> Div {
+    let (known, entity) = (view.page_state.foot.clone(), cx.entity().downgrade());
+    let measure = canvas(
+        move |bounds, window, _| {
+            let height = bounds.size.height + t::FLOAT;
+            if known.replace(height) != height {
+                window.on_next_frame(move |_, cx| drop(entity.update(cx, |_, cx| cx.notify())));
+            }
+        },
+        |_, _, _, _| {},
+    );
+    div().relative().child(content).child(measure.absolute().top_0().left_0().size_full())
+}
+
+/// Something small in the middle of the room that is left: the page of an empty list.
+fn middle(content: impl IntoElement) -> Div {
+    div().size_full().flex().items_center().justify_center().child(content)
+}

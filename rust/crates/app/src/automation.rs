@@ -674,6 +674,8 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
             all.insert("boardLayout".into(), view.read(cx).board.layout(cx, &s.workbench));
             all.insert("renders".into(), crate::ui::probe::renders());
             all.insert("times".into(), crate::timing::state());
+            all.insert("chat".into(), view.read(cx).page_state.conversation.read(cx).json());
+            all.insert("question".into(), crate::ui::fields::textarea_value(&view.read(cx).question, cx).into());
             all.insert("trial".into(), crate::ui::code::trial::state(cx));
             all.insert("probes".into(), serde_json::json!(crate::ui::probe::all()));
             all.insert("overlayProbes".into(), serde_json::json!(crate::ui::probe::all_overlay()));

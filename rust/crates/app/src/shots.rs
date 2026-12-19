@@ -70,7 +70,7 @@ pub fn open_ticket_for(id: &str) -> Option<&'static str> {
 
 /// The meeting that is open in a still: id, title, notes and transcript.
 pub fn open_meeting_for(id: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
-    (id == "S25").then_some(("a1", "Weekly product sync", NOTES, TRANSCRIPT))
+    matches!(id, "S25" | "P05").then_some(("a1", "Weekly product sync", NOTES, TRANSCRIPT))
 }
 
 pub fn more_open_for(id: &str) -> bool {
@@ -208,6 +208,15 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.conversation = vec![Turn { question: "What should I say about the release?".into(), answer: REPLY.into() }];
             ShotWindow::Workspace
         }
+        // P and a number: a page of the shot list that has no other state here.
+        "P02" => {
+            s = shot("S02").0;
+            s.conversation.push(Turn { question: "Solve the problem in my screenshot".into(), answer: CODE.into() });
+            s.selected_mode = "coding-interview".into();
+            s.latest_reply = CODE.into();
+            s.overlay.text = CODE.into();
+            ShotWindow::Workspace
+        }
         "S03" => {
             s.page = Page::Settings;
             ShotWindow::Workspace
@@ -219,10 +228,41 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.transcript = TRANSCRIPT.into();
             ShotWindow::Workspace
         }
+        // A longer talk, as it is after some minutes.
+        "P03" => {
+            s = shot("S07").0;
+            s.transcript = format!("{TRANSCRIPT}\n\nMarco, what do we tell support? I would send a short timeline today, and the long one after the review. The customers who were charged twice have their money back since Wednesday, all but two, and I call those two this afternoon. I also want one page that says what support can answer and what it has to hand over, because last time three people gave three answers. It does not have to be pretty, it has to be there before the weekend.\n\nFine. Then the release stays paused until the retries pass in staging, and we look at it again on Thursday at ten.");
+            ShotWindow::Workspace
+        }
+        // Meeting focus with a conversation and a setup that does not work: the least room there is.
+        "P24" => {
+            s = shot("S02").0;
+            s.session_started_at = None;
+            s.clock_override = None;
+            s.listening = false;
+            s.workbench = workbench();
+            s.workbench.focus = true;
+            s.configuration_error = "Add an API key for the agent in Settings before you ask a question.".into();
+            ShotWindow::Workspace
+        }
         "S08" => {
             s.page = Page::History;
             s.meetings = meetings();
             s.recent_meetings = meetings();
+            ShotWindow::Workspace
+        }
+        // Enough meetings for a page, some with tickets and one with a long name.
+        "P04" => {
+            s.page = Page::History;
+            s.workbench = workbench();
+            let names = ["Checkout redesign kickoff with the payments, support and data platform teams", "Interview: backend engineer", "1:1 with Priya", "Quarterly planning", "Support handover", "Design review"];
+            s.meetings = meetings();
+            let first = s.meetings[2].clone();
+            s.meetings.extend(names.iter().enumerate().map(|(n, name)| {
+                let started_at = first.started_at - (n as i64 + 1) * 86_400_000;
+                MeetingItem { id: format!("m{n}"), title: name.to_string(), started_at, ended_at: started_at + (n as i64 + 2) * 600_000, has_notes: n % 2 == 0 }
+            }));
+            s.recent_meetings = s.meetings.iter().take(8).cloned().collect();
             ShotWindow::Workspace
         }
         "KIT" => ShotWindow::Kit,
@@ -386,7 +426,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             }
             ShotWindow::Workspace
         }
-        "S25" => {
+        "S25" | "P05" => {
             s.page = Page::History;
             s.meetings = meetings();
             s.recent_meetings = meetings();
@@ -400,6 +440,29 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
                 ContextFile { id: "f2".into(), name: "retry-service.ts".into(), size: 6100, added_at: "2026-11-26T09:00:00.000Z".into(), available: true, error: None },
             ];
             s.context_text = "Project Falcon ships the new checkout on Friday. Priya owns payments; Marco owns support comms.".into();
+            ShotWindow::Workspace
+        }
+        // Files of every state, and none.
+        "P06" => {
+            s = shot("S09").0;
+            let file = |id: &str, name: &str, size, error: Option<&str>| ContextFile { id: id.into(), name: name.into(), size, added_at: "2026-11-27T09:00:00.000Z".into(), available: error.is_none(), error: error.map(Into::into) };
+            s.context_files.push(file("f3", "Support macros and escalation paths for the new checkout, second half of 2026.docx", 88000, None));
+            s.context_files.push(file("f4", "scanned-contract.pdf", 1900000, Some("No readable text was found. Scanned PDFs require OCR.")));
+            s.context_files.push(file("f5", "metrics.csv", 830, None));
+            ShotWindow::Workspace
+        }
+        "P06E" => {
+            s.page = Page::Context;
+            ShotWindow::Workspace
+        }
+        // A mode of one's own with changes: `main.rs` opens it.
+        "P07" => {
+            s = shot("S09").0;
+            s.page = Page::Modes;
+            s.modes = full_modes();
+            let own = ModeInfo { id: "release-review".into(), title: "Release review".into(), group: None, description: None, built_in: false, reference_ids: Some(vec!["f1".into()]), instructions: "We decide if the release goes out.\nAsk for the state of each open risk, and say what is missing for a decision.".into(), ..s.modes[0].clone() };
+            s.modes.push(own);
+            s.selected_mode = "release-review".into();
             ShotWindow::Workspace
         }
         "S10" => {
