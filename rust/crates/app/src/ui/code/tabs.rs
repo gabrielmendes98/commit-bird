@@ -1,0 +1,246 @@
+//! The session of a ticket: its terminals as tabs, the one that is open, and what can be done
+//! with the session.
+use std::collections::HashMap;
+
+use copilot_core::workbench::sessions::CodeSession;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::keys::TabKey;
+use super::page::code;
+use super::setup;
+use super::terminal::{TerminalEvent, TerminalView};
+use crate::controller::Store;
+use crate::model::AppState;
+use crate::theme as t;
+use crate::ui::kit::{self, MenuEntry, Status, Tip, Tone, icons, menu_row, menu_separator};
+use crate::ui::probe::probe;
+use crate::ui::workspace::WorkspaceView;
+use crate::workbench::code::{CliKind, CodeAction, CodeState, Tab, TabKind, TicketMove};
+
+/// The views of the live terminals, one for each tab that was open once.
+#[derive(Default)]
+pub struct Views {
+    views: HashMap<String, (Entity<TerminalView>, Subscription)>,
+    /// The tab that was on the page in the last frame.
+    shown: Option<String>,
+    strip: ScrollHandle,
+}
+
+impl Views {
+    /// The view of the active tab, made when there is none yet. A tab that was started again has
+    /// another terminal and gets a new view. A tab that comes to the page gets the keyboard.
+    fn follow(&mut self, store: &Entity<Store>, code: &CodeState, window: &mut Window, cx: &mut App) -> Option<Entity<TerminalView>> {
+        self.views.retain(|id, _| code.tab(id).is_some());
+        let id = code.active.clone()?;
+        let session = store.read(cx).terminal(&id)?;
+        let known = self.views.get(&id).is_some_and(|(view, _)| std::sync::Arc::ptr_eq(view.read(cx).session(), &session));
+        if !known {
+            let view = TerminalView::open(store, &id, window, cx)?;
+            let keys = {
+                let (store, id) = (store.clone(), id.clone());
+                cx.subscribe(&view, move |_, event, cx| {
+                    if let TerminalEvent::Tab(key) = event {
+                        key_of_tabs(*key, &id, &store, cx);
+                    }
+                })
+            };
+            self.views.insert(id.clone(), (view, keys));
+        }
+        let view = self.views.get(&id)?.0.clone();
+        if !known || self.shown.as_ref() != Some(&id) {
+            if !kit::dialog_is_open(cx) {
+                let focus = view.read(cx).focus_handle();
+                window.focus(&focus, cx);
+            }
+            if let Some(at) = code.tab(&id).and_then(|tab| code.tabs_of(&tab.session).iter().position(|t| t.id == id)) {
+                self.strip.scroll_to_item(at);
+            }
+            self.shown = Some(id);
+        }
+        Some(view)
+    }
+
+    /// No terminal is on the page.
+    pub(super) fn leave(&mut self) {
+        self.shown = None;
+    }
+}
+
+fn send(store: &Entity<Store>, action: CodeAction, cx: &mut App) {
+    Store::dispatch(store, code(action), cx);
+}
+
+fn key_of_tabs(key: TabKey, tab: &str, store: &Entity<Store>, cx: &mut App) {
+    let session = store.read(cx).state.workbench.code.tab(tab).map(|t| t.session.clone());
+    let action = match (key, session) {
+        (TabKey::New, Some(session)) => CodeAction::OpenShell(session),
+        (TabKey::New, None) => return,
+        (TabKey::Close, _) => CodeAction::CloseTab { id: tab.to_string(), confirmed: false },
+        (TabKey::Previous, _) => CodeAction::PreviousTab,
+        (TabKey::Next, _) => CodeAction::NextTab,
+    };
+    send(store, action, cx);
+}
+
+/// What fills the page: what happened to the ticket, the tabs, the terminal, how it ended.
+pub(super) fn session(view: &mut WorkspaceView, state: &AppState, session: &CodeSession, window: &mut Window, cx: &mut Context<WorkspaceView>) -> Div {
+    let c = &state.workbench.code;
+    let store = view.store.clone();
+    let terminal = view.code.views.follow(&store, c, window, cx);
+    let tabs = c.tabs_of(&session.id);
+    let active = c.active.as_deref().and_then(|id| c.tab(id)).filter(|t| t.session == session.id);
+    let body = match (active, terminal) {
+        _ if tabs.is_empty() => nothing_open(view, c, session).into_any_element(),
+        (Some(_), Some(terminal)) => surface().relative().p(px(8.)).child(super::slot(terminal.into(), cx)).child(probe("codeTerminal")).into_any_element(),
+        _ => surface().flex().items_center().justify_center().child(kit::help("The terminal is being opened…")).into_any_element(),
+    };
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .children(moved(view, c, &session.ticket_id))
+        .when(!tabs.is_empty(), |d| d.child(strip(view, c, session, &tabs)))
+        .child(body)
+        .children(active.filter(|t| !t.running && !t.starting).map(|t| ended(view, t)))
+}
+
+/// What a terminal lies on.
+fn surface() -> Div {
+    div().flex_1().min_h_0().overflow_hidden().rounded(t::RADIUS_8).bg(t::chrome()).border_1().border_color(t::border())
+}
+
+/// The move of the ticket to IN PROGRESS, while it is not there yet.
+fn moved(view: &WorkspaceView, c: &CodeState, ticket: &str) -> Option<kit::Banner> {
+    Some(match c.moves.get(ticket)? {
+        TicketMove::Waiting => kit::banner(Tone::Info, "The ticket moves to IN PROGRESS after the current action on GitHub."),
+        TicketMove::Running => kit::banner(Tone::Info, "The ticket is moving to IN PROGRESS…"),
+        TicketMove::Failed(why) => kit::banner(Tone::Warn, why.clone())
+            .title("The ticket did not move to IN PROGRESS")
+            .action(kit::button("code-retry-move", "Try again").raised().probe("codeRetryMove").on_click(view.act(code(CodeAction::RetryMove(ticket.to_string()))))),
+    })
+}
+
+fn strip(view: &WorkspaceView, c: &CodeState, session: &CodeSession, tabs: &[&Tab]) -> Div {
+    let store = &view.store;
+    let tab = |(n, tab): (usize, &&Tab)| {
+        let (status, says) = match tab {
+            Tab { starting: true, .. } => (Some(Status::Working), "It is being opened."),
+            Tab { running: false, .. } => (Some(Status::Offline), "It has ended."),
+            Tab { program: true, bell: true, .. } => (Some(Status::Ready), "It rang."),
+            Tab { program: true, .. } => (Some(Status::Ready), "A program is running."),
+            Tab { bell: true, .. } => (None, "It rang."),
+            _ => (None, "No program is running."),
+        };
+        let (open, close) = ((store.clone(), tab.id.clone()), (store.clone(), tab.id.clone()));
+        kit::tab(SharedString::from(format!("terminal-{}", tab.id)), tab.title.clone())
+            .icon(if matches!(tab.kind, TabKind::Cli(_)) { icons::AGENT } else { icons::CODE })
+            .status(status)
+            .selected(c.active.as_ref() == Some(&tab.id))
+            .unread(tab.bell)
+            .tip(Tip::new(tab.title.clone()).line(says))
+            .probe(format!("codeTab{}", n + 1))
+            .on_press(move |_, cx| send(&open.0, CodeAction::SelectTab(open.1.clone()), cx))
+            .on_close("Close terminal", move |_, cx| send(&close.0, CodeAction::CloseTab { id: close.1.clone(), confirmed: false }, cx))
+    };
+    let more = kit::icon_button("code-add", icons::ADD, "New terminal").probe("codeAdd").menu(add_menu(view, c, session));
+    div()
+        .flex_none()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .child(
+            div()
+                .id("code-tabs")
+                .flex_initial()
+                .min_w_0()
+                .overflow_x_scroll()
+                .track_scroll(&view.code.views.strip)
+                .flex()
+                .gap(px(4.))
+                .children(tabs.iter().enumerate().map(tab)),
+        )
+        .child(more)
+}
+
+/// What can be opened in a session, and with which shell.
+fn add_menu(view: &WorkspaceView, c: &CodeState, session: &CodeSession) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static + use<> {
+    let (store, id, shell) = (view.store.clone(), session.id.clone(), session.shell.clone());
+    let (clis, shells) = (c.clis.clone(), c.shells.clone());
+    move |_, _| {
+        let act = |action: CodeAction| {
+            let store = store.clone();
+            move |_: &mut Window, cx: &mut App| send(&store, action.clone(), cx)
+        };
+        let tool = |kind: CliKind, plan_only: bool| {
+            let (store, id) = (store.clone(), id.clone());
+            move |_: &mut Window, cx: &mut App| {
+                send(&store, CodeAction::SetCli(kind), cx);
+                send(&store, CodeAction::OpenCli { session: id.clone(), plan_only }, cx);
+            }
+        };
+        let there = |kind: CliKind| clis.iter().any(|c| c.kind == kind && c.path.is_some());
+        let mut rows: Vec<MenuEntry> = vec![menu_row("New terminal").icon(icons::CODE).hint("Ctrl+Shift+T").probe("menuNewTerminal").on_pick(act(CodeAction::OpenShell(id.clone()))).into()];
+        for kind in CliKind::ALL {
+            let why = (!there(kind)).then_some("It is not installed on this PC.");
+            rows.push(menu_row(format!("Start {}", kind.label())).icon(icons::AGENT).blocked(why).probe(format!("menuOpen-{}", kind.id())).on_pick(tool(kind, false)).into());
+        }
+        if let Some(kind) = CliKind::ALL.into_iter().find(|kind| there(*kind)) {
+            rows.push(menu_row(format!("Plan with {}", kind.label())).icon(icons::EDIT).probe("menuOpenPlan").on_pick(tool(kind, true)).into());
+        }
+        if shells.len() > 1 {
+            rows.push(menu_separator());
+            rows.push(MenuEntry::Heading("Shell for new terminals".into()));
+            rows.extend(shells.iter().enumerate().map(|(n, s)| {
+                let chosen = shell.as_ref().map_or(n == 0, |id| *id == s.id);
+                MenuEntry::from(menu_row(s.name.clone()).checked(chosen).probe(format!("menuShell-{}", s.id)).on_pick(act(CodeAction::SetShell(s.id.clone()))))
+            }));
+        }
+        rows
+    }
+}
+
+/// The menu of the session, in the header.
+pub(super) fn session_menu(view: &WorkspaceView, session: &CodeSession) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static + use<> {
+    let (store, id) = (view.store.clone(), session.id.clone());
+    move |_, _| {
+        let act = |action: CodeAction| {
+            let store = store.clone();
+            move |_: &mut Window, cx: &mut App| send(&store, action.clone(), cx)
+        };
+        vec![
+            menu_row("Copy folder").icon(icons::COPY).probe("menuCopyFolder").on_pick(act(CodeAction::CopySessionPath(id.clone()))).into(),
+            menu_separator(),
+            menu_row("Close session").icon(icons::DELETE).danger().probe("menuCloseSession").on_pick(act(CodeAction::AskClose(id.clone()))).into(),
+        ]
+    }
+}
+
+fn nothing_open(view: &WorkspaceView, c: &CodeState, session: &CodeSession) -> Div {
+    let there = |kind: &CliKind| c.clis.iter().any(|c| c.kind == *kind && c.path.is_some());
+    let tool = c.cli.filter(there).or_else(|| CliKind::ALL.into_iter().find(there)).map(|kind| {
+        let open = code(CodeAction::OpenCli { session: session.id.clone(), plan_only: false });
+        kit::button("code-open-cli", format!("Start {}", kind.label())).probe("codeOpenCli").on_click(view.act(open))
+    });
+    let shell = kit::button("code-open-shell", "New terminal").primary().probe("codeOpenShell").on_click(view.act(code(CodeAction::OpenShell(session.id.clone()))));
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(kit::empty_state(icons::CODE, "No terminal is open", "The session is still open, with its folders and branches.").child(div().flex().gap(px(8.)).child(shell).children(tool)))
+        .children(setup::missing(c))
+}
+
+/// Under a terminal whose shell is gone.
+fn ended(view: &WorkspaceView, tab: &Tab) -> kit::Banner {
+    let text = match tab.exit {
+        Some(exit) if !exit.killed && exit.code != 0 => format!("This terminal ended with the code {}.", exit.code),
+        _ => "This terminal has ended.".to_string(),
+    };
+    let close = kit::button("code-ended-close", "Close").raised().probe("codeEndedClose").on_click(view.act(code(CodeAction::CloseTab { id: tab.id.clone(), confirmed: true })));
+    let again = kit::button("code-restart", "Start again").raised().probe("codeRestart").on_click(view.act(code(CodeAction::RestartTab(tab.id.clone()))));
+    kit::banner(Tone::Plain, text).action(close).action(again)
+}

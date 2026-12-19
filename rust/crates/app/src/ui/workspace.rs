@@ -28,6 +28,7 @@ pub struct WorkspaceView {
     pub projects: ProjectsView,
     pub github: GithubView,
     pub people: PeopleView,
+    pub code: code::CodeView,
     pub shell: ShellState,
     pub main_scroll: ScrollHandle,
     /// A place on a page to scroll to as soon as it is drawn, by its probe.
@@ -182,7 +183,7 @@ impl WorkspaceView {
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
+        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), last_transcript: String::new(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
     /// Test automation only.
@@ -293,6 +294,7 @@ impl Render for WorkspaceView {
         self.shell.follow(state.page);
         self.follow_reveal(state.page, window, cx);
         shell::add_workspace_dialog(self, &state, window, cx);
+        code::questions(self, &state, window, cx);
         let frame = self.frame(&state, window, cx);
         shell::window(self, &state, frame, window, cx)
             .track_focus(&self.focus)

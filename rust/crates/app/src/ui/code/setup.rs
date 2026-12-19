@@ -10,7 +10,7 @@ use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::board;
-use crate::ui::kit::{self, MenuEntry, Tone, icons, menu_row};
+use crate::ui::kit::{self, MenuEntry, Tip, Tone, icons, menu_row};
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::WorkbenchAction;
 use crate::workbench::code::{CliKind, CodeAction, CodeState, Fix, Phase, Setup, SetupProblem};
@@ -26,8 +26,8 @@ fn install_line(cli: CliKind) -> &'static str {
 pub(super) fn setup(view: &WorkspaceView, state: &AppState, ticket: &Ticket, setup: &Setup, cx: &mut Context<WorkspaceView>) -> Div {
     let c = &state.workbench.code;
     let sentence = match setup.phase {
-        Phase::Creating => "The folders are being made. Your own checkouts are not touched.",
-        _ => "Nothing is made yet. The work happens in new folders, and your own checkouts are not touched.",
+        Phase::Creating => "The folders of this ticket are being made.",
+        _ => "Nothing is made yet. Starting makes the folders below and moves the ticket to IN PROGRESS.",
     };
     div()
         .flex()
@@ -36,10 +36,8 @@ pub(super) fn setup(view: &WorkspaceView, state: &AppState, ticket: &Ticket, set
         .child(div().flex().flex_col().gap(px(4.)).child(kit::title(format!("#{} {}", ticket.number, ticket.title))).child(kit::help(sentence)))
         .children(failed(view, setup))
         .children(setup.problems.iter().enumerate().map(|(n, p)| problem(view, &ticket.id, n, p, cx)))
-        .children(progress(view, setup))
         .children(setup.plan.as_deref().map(|plan| plan_card(plan, setup)))
         .child(choices(view, c, setup, ticket))
-        .child(start(view, c, setup))
         .children(missing(c))
 }
 
@@ -73,20 +71,6 @@ fn problem(view: &WorkspaceView, ticket: &str, n: usize, problem: &SetupProblem,
         Some(button) => banner.action(button),
         None => banner,
     }
-}
-
-/// What runs now, and how to stop it.
-fn progress(view: &WorkspaceView, setup: &Setup) -> Option<Div> {
-    let folders = setup.plan.as_ref().map_or(0, |plan| plan.trees.len());
-    let text = match setup.phase {
-        _ if setup.cancelling => "Stopping. What was made is taken away again.".to_string(),
-        Phase::Checking => "Looking at the repositories…".to_string(),
-        Phase::Creating => format!("Making folder {} of {folders}…", (setup.made + 1).min(folders.max(1))),
-        Phase::Ready | Phase::Failed => return None,
-    };
-    let cancel = kit::button("code-cancel", "Cancel").raised().disabled(setup.cancelling).probe("codeCancel").on_click(view.act(code(CodeAction::CancelStart)));
-    let words = div().flex_1().min_w_0().type_label().text_color(t::text()).child(text);
-    Some(kit::card().py(px(12.)).flex().items_center().gap(px(12.)).child(kit::spinner(20.)).child(words).child(cancel))
 }
 
 fn plan_card(plan: &SessionPlan, setup: &Setup) -> Div {
@@ -132,7 +116,7 @@ fn detail(text: String) -> Div {
 fn choices(view: &WorkspaceView, c: &CodeState, setup: &Setup, ticket: &Ticket) -> Div {
     let busy = setup.phase == Phase::Creating;
     let cli = setup.cli.map_or("Only a shell", CliKind::label);
-    let shell = setup.shell.as_ref().and_then(|id| c.shells.iter().find(|s| s.id == *id)).map_or("Looking…".to_string(), |s| s.name.clone());
+    let shell = shell_name(c, setup);
     let excerpt = !ticket.excerpt.trim().is_empty();
     let switch = kit::switch("code-excerpt", setup.include_excerpt && excerpt).disabled(busy || !excerpt).probe("codeExcerpt");
     let switch = switch.on_change({
@@ -141,13 +125,17 @@ fn choices(view: &WorkspaceView, c: &CodeState, setup: &Setup, ticket: &Ticket) 
     });
     kit::card()
         .py(px(0.))
-        .child(kit::settings_row("AI tool", "Works on the ticket in the terminal. It asks you before it changes something.").control(cli_button(view, c, "code-cli", cli.to_string(), setup.cli).disabled(busy).probe("codeCli")))
+        .child(kit::settings_row("AI tool", "Opens in the terminal with the ticket.").control(cli_button(view, c, "code-cli", cli.to_string(), setup.cli).disabled(busy).probe("codeCli")))
         .child(kit::settings_row("Shell", "The terminal that opens.").control(shell_button(view, c, "code-shell", shell, setup.shell.as_deref()).disabled(busy).probe("codeShell")))
         .child(
-            kit::settings_row("Add the meeting text", if excerpt { "Puts what was said about this ticket into TICKET.md, where the AI tool reads it." } else { "This ticket has no text from a meeting." })
+            kit::settings_row("Add the meeting text", if excerpt { "Puts what was said about this ticket into TICKET.md." } else { "This ticket has no text from a meeting." })
                 .control(switch)
                 .last(),
         )
+}
+
+fn shell_name(c: &CodeState, setup: &Setup) -> String {
+    setup.shell.as_ref().and_then(|id| c.shells.iter().find(|s| s.id == *id)).map_or("a terminal".to_string(), |s| s.name.clone())
 }
 
 /// The AI tools; one that is not installed says so.
@@ -183,37 +171,41 @@ pub(super) fn shell_button(view: &WorkspaceView, c: &CodeState, id: &'static str
     })
 }
 
-/// The two ways to start, side by side.
-fn start(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
-    let why = (!setup.can_start()).then_some(match setup.phase {
-        Phase::Checking => "Wait until the repositories were looked at.",
-        Phase::Creating => "The folders are being made.",
-        _ => "Solve what is in the way first.",
-    });
-    let tool = setup.cli.map_or("the shell", CliKind::label);
-    let installed = c.clis.iter().any(|c| c.path.is_some());
-    let choice = |icon, title: &'static str, text: String, button: kit::Button| {
-        kit::card()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(div().flex().items_center().gap(px(8.)).child(kit::icon(icon, 20.).text_color(t::help())).child(kit::section_title(title)))
-            .child(kit::help(text).flex_1())
-            .child(div().pt(px(8.)).flex().child(button))
+/// Stays at the bottom of the page: the two ways to start, or what runs now and how to stop it.
+pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
+    let folders = setup.plan.as_ref().map_or(0, |plan| plan.trees.len());
+    let runs = match setup.phase {
+        _ if setup.cancelling => Some("Stopping. The folders made so far are taken away again.".to_string()),
+        Phase::Checking => Some("Looking at the repositories…".to_string()),
+        Phase::Creating => Some(format!("Making folder {} of {folders}…", (setup.made + 1).min(folders.max(1)))),
+        Phase::Ready | Phase::Failed => None,
     };
-    let plan = kit::button("code-plan", "Create a plan").raised().large().blocked(why.or((!installed).then_some("A plan needs Claude Code or Codex."))).probe("codeStartPlan");
-    let work = kit::button("code-work", "Start working").primary().large().blocked(why).probe("codeStartWork");
-    div()
-        .flex()
-        .gap(px(16.))
-        .child(choice(icons::EDIT, "Plan first", format!("Opens {tool}, which reads the ticket and writes a plan. It changes no file."), plan.on_click(view.act(code(CodeAction::Start { plan_only: true })))))
-        .child(choice(icons::CODE, "Work now", format!("Opens {tool} with the ticket, ready to change files. The ticket moves to IN PROGRESS."), work.on_click(view.act(code(CodeAction::Start { plan_only: false })))))
+    let words = |text: String| div().flex_1().min_w_0().type_label().text_color(t::help()).child(text);
+    let bar = kit::composer().gap(px(8.));
+    let bar = match &runs {
+        Some(text) => bar.child(kit::spinner(20.)).child(words(text.clone())).child(
+            kit::button("code-cancel", "Cancel").raised().disabled(setup.cancelling).probe("codeCancel").on_click(view.act(code(CodeAction::CancelStart))),
+        ),
+        None => bar.child(words(match setup.cli {
+            Some(cli) => format!("Opens {} in {}.", cli.label(), shell_name(c, setup)),
+            None => format!("Opens {} without an AI tool.", shell_name(c, setup)),
+        })),
+    };
+    if setup.phase == Phase::Creating {
+        return bar;
+    }
+    let why = (!setup.can_start()).then_some(if runs.is_some() { "Wait until the repositories were looked at." } else { "Solve what is in the way first." });
+    let installed = c.clis.iter().any(|c| c.path.is_some());
+    let plan_why = why.or((!installed).then_some("A plan needs Claude Code or Codex."));
+    let tip = |name: &'static str, line: &'static str| Tip::new(name).line(line);
+    let plan = kit::button("code-plan", "Create a plan").raised().large().tip(tip("Create a plan", plan_why.unwrap_or("Starts the AI tool with the ticket, in its plan mode."))).disabled(plan_why.is_some());
+    let work = kit::button("code-work", "Start working").primary().large().tip(tip("Start working", why.unwrap_or(if setup.cli.is_some() { "Starts the AI tool with the ticket." } else { "Opens a shell in the folder of the ticket." }))).disabled(why.is_some());
+    bar.child(plan.probe("codeStartPlan").on_click(view.act(code(CodeAction::Start { plan_only: true }))))
+        .child(work.probe("codeStartWork").on_click(view.act(code(CodeAction::Start { plan_only: false }))))
 }
 
 /// The AI tools that are not there, and how a person installs them.
-fn missing(c: &CodeState) -> Option<Div> {
+pub(super) fn missing(c: &CodeState) -> Option<Div> {
     let missing: Vec<CliKind> = c.clis.iter().filter(|c| c.path.is_none()).map(|c| c.kind).collect();
     (!missing.is_empty()).then(|| {
         let lines = missing.into_iter().map(|kind| {
