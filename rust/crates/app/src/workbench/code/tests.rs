@@ -835,6 +835,31 @@ fn a_program_is_seen_by_its_processes_and_its_end_reads_the_work() {
 }
 
 #[test]
+fn a_cli_is_an_author_once_it_has_worked_for_a_moment() {
+    let (mut terminals, mut code, _send, _events) = three();
+    let kind = match code.tabs[0].kind {
+        TabKind::Cli(kind) => kind,
+        TabKind::Shell => panic!("the first tab has a CLI"),
+    };
+    let look = |terminals: &mut Terminals<Fake>, code: &mut CodeState, open: usize| {
+        terminals.get("a").unwrap().count.store(open, Ordering::SeqCst);
+        terminals.get("b").unwrap().count.store(3, Ordering::SeqCst);
+        let counts = count(terminals.running());
+        terminals.counted(code, &counts, false);
+    };
+    let none = std::time::Duration::ZERO;
+    assert_eq!(terminals.authors(&code, none), [], "not seen yet");
+    look(&mut terminals, &mut code, 3);
+    assert_eq!(terminals.authors(&code, std::time::Duration::from_secs(60)), [], "only just open");
+    look(&mut terminals, &mut code, 1);
+    assert_eq!(terminals.authors(&code, none), [], "it ended at once, and the program in the shell tab is no CLI of ours");
+    look(&mut terminals, &mut code, 3);
+    assert_eq!(terminals.authors(&code, none), [("s1".to_string(), kind)]);
+    look(&mut terminals, &mut code, 3);
+    assert_eq!(terminals.authors(&code, none), [], "once for a start");
+}
+
+#[test]
 fn meeting_focus_holds_everything_as_one_message() {
     let (mut terminals, mut code, send, events) = three();
     send[0](Signal::Exited(Ended { code: 0, killed: false }));

@@ -104,6 +104,23 @@ pub(crate) fn terminal_args(kind: Cli, task: Task) -> Vec<&'static str> {
     args
 }
 
+/// [`terminal_args`] for a program of this PC.
+pub(crate) fn run_args(run: &Run) -> Vec<&'static str> {
+    let mut args = terminal_args(run.kind, run.task);
+    if run.kind == Cli::Codex && is_of_the_desktop_app(&run.cli) {
+        // "Run without the shared background server". The copy in the desktop app has none and
+        // refuses to start in a terminal without this. Others may not know the flag.
+        args.insert(0, "--no-daemon");
+    }
+    args
+}
+
+/// Whether a program is in a folder of [`desktop_app_folders`].
+fn is_of_the_desktop_app(program: &Path) -> bool {
+    let folders: Vec<_> = program.ancestors().skip(2).take(3).filter_map(|f| f.file_name()).collect();
+    cfg!(windows) && folders.len() == 3 && folders.iter().zip(["bin", "Codex", "OpenAI"]).all(|(folder, name)| folder.eq_ignore_ascii_case(name))
+}
+
 /// The arguments of a review without a terminal. `answer` is the file Codex writes its last
 /// message to, `sandbox` what [`windows_sandbox`] says.
 pub(crate) fn review_args(kind: Cli, answer: &Path, sandbox: Option<&str>) -> Vec<OsString> {
@@ -350,6 +367,21 @@ mod tests {
         std::fs::write(folder.join("config.toml"), "[windows]\nsandbox = \"elevated\"\n").unwrap();
         let automated = sandbox_of(&|name| matches!(name, "COPILOT_DATA_DIR" | "USERPROFILE").then(|| home.path().as_os_str().to_os_string()));
         assert_eq!(automated, "unelevated");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_the_codex_of_the_desktop_app_runs_without_the_background_server() {
+        let args = |cli: &str, kind, task| run_args(&Run { cli: cli.into(), kind, task });
+        let desktop = r"C:\Users\A b\AppData\Local\OpenAI\Codex\bin\6345be\codex.exe";
+        for task in TASKS {
+            let usual = terminal_args(Cli::Codex, task);
+            assert_eq!(args(desktop, Cli::Codex, task), [&["--no-daemon"][..], &usual].concat());
+            for other in [r"C:\Users\A\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe", r"C:\npm\codex.cmd", "codex.exe"] {
+                assert_eq!(args(other, Cli::Codex, task), usual, "{other}");
+            }
+            assert_eq!(args(desktop, Cli::ClaudeCode, task), terminal_args(Cli::ClaudeCode, task));
+        }
     }
 
     #[test]

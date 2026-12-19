@@ -12,7 +12,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use crate::cli::{Run, terminal_args};
+use crate::cli::{Run, run_args};
 use crate::session::StartError;
 use crate::shells::Shell;
 
@@ -48,7 +48,7 @@ pub(crate) fn launch(shell: &Shell, folder: &Path, clean: bool, run: Option<&Run
         None => None,
     };
     let batch = run.is_some_and(|run| is_batch(&run.cli));
-    let words = run.map(|run| terminal_args(run.kind, run.task)).unwrap_or_default();
+    let words = run.map(run_args).unwrap_or_default();
     let quoted = |mark: char| words.iter().map(|word| format!(" {mark}{word}{mark}")).collect::<String>();
     let mut args: Vec<String> = Vec::new();
     let mut env: Vec<(OsString, OsString)> = Vec::new();

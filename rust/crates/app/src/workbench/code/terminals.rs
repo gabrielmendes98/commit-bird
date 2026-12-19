@@ -29,6 +29,8 @@ pub type OutputListener = Rc<dyn Fn(&mut App)>;
 
 /// How often it is looked whether a program is open in a terminal.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// A CLI that ends earlier did not start well and wrote nothing.
+const WORKED_AFTER: Duration = Duration::from_secs(3);
 /// A CLI counts as running for this long before it was seen: a shell needs a moment to start it.
 const CLI_STARTS: Duration = Duration::from_secs(15);
 /// Titles are written to the state this often at most.
@@ -108,6 +110,10 @@ struct Entry<T> {
     started: Instant,
     /// A program was seen in it.
     seen: bool,
+    /// Since when one is open without a break.
+    open_since: Option<Instant>,
+    /// The CLI of the tab is noted as an author of the session.
+    noted: bool,
 }
 
 struct Current {
@@ -202,7 +208,7 @@ impl<T: Terminal> Terminals<T> {
             terminal.kill();
             return Err(terminal);
         }
-        if let Some(older) = self.live.insert(tab.into(), Entry { terminal, run, own, started: Instant::now(), seen: false }) {
+        if let Some(older) = self.live.insert(tab.into(), Entry { terminal, run, own, started: Instant::now(), seen: false, open_since: None, noted: false }) {
             older.terminal.kill();
         }
         Ok(())
@@ -336,6 +342,7 @@ impl<T: Terminal> Terminals<T> {
             let Some(tab) = code.tab_mut(id).filter(|t| t.running) else { continue };
             let open = *count > entry.own;
             entry.seen |= open;
+            entry.open_since = if open { entry.open_since.or_else(|| Some(Instant::now())) } else { None };
             let starts = matches!(tab.kind, TabKind::Cli(_)) && !entry.seen && entry.started.elapsed() < CLI_STARTS;
             let program = open || starts;
             if std::mem::replace(&mut tab.program, program) == program {
@@ -353,6 +360,19 @@ impl<T: Terminal> Terminals<T> {
             }
         }
         (changed && !focus, read)
+    }
+
+    /// The CLIs that have been open for `after`, with their sessions, each once for a start. One
+    /// that ended at once, as without a sign-in, is no author of the changes.
+    pub(super) fn authors(&mut self, code: &CodeState, after: Duration) -> Vec<(String, CliKind)> {
+        let worked = |(id, entry): (&String, &mut Entry<T>)| {
+            let tab = code.tab(id)?;
+            let TabKind::Cli(kind) = tab.kind else { return None };
+            let new = !entry.noted && entry.open_since.is_some_and(|since| since.elapsed() >= after);
+            entry.noted |= new;
+            new.then(|| (tab.session.clone(), kind))
+        };
+        self.live.iter_mut().filter_map(worked).collect()
     }
 
     /// Meeting focus ended: one message for everything that ended or rang.
@@ -593,17 +613,17 @@ impl Store {
     fn launch(&mut self, tab: String, launch: Launch, fresh: bool, cx: &mut Context<Self>) {
         self.read_events(cx);
         let Some(w) = self.workbench.as_ref() else { return };
-        let kind = launch.cli.as_ref().map(|(kind, _)| *kind);
+        let cli = launch.cli.is_some();
         let (run, send) = self.terminals.begin(&tab);
         let running = w.runtime().spawn_blocking(move || launch.run(send));
         cx.spawn(async move |this, cx| {
             let result = running.await.unwrap_or_else(|_| Err("It stopped while it was starting.".into()));
-            let _ = this.update(cx, |store, cx| store.launched(&tab, run, kind, fresh, result, cx));
+            let _ = this.update(cx, |store, cx| store.launched(&tab, run, cli, fresh, result, cx));
         })
         .detach();
     }
 
-    fn launched(&mut self, id: &str, run: u64, kind: Option<CliKind>, fresh: bool, result: Result<Launched, String>, cx: &mut Context<Self>) {
+    fn launched(&mut self, id: &str, run: u64, cli: bool, fresh: bool, result: Result<Launched, String>, cx: &mut Context<Self>) {
         let code = &mut self.state.workbench.code;
         match result {
             Ok(Launched { terminal, shell, own }) => {
@@ -614,18 +634,13 @@ impl Store {
                 }
                 let Some(tab) = code.tab_mut(id) else { return drop(self.terminals.remove(id)) };
                 (tab.starting, tab.running) = (false, running);
-                if kind.is_none() && tab.name != shell {
+                if !cli && tab.name != shell {
                     if tab.title == tab.name {
                         tab.title.clone_from(&shell);
                     }
                     tab.name = shell;
                 }
                 let session = tab.session.clone();
-                if let (Some(kind), Some(w)) = (kind, self.workbench.as_mut())
-                    && let Err(error) = w.remember_author(&mut self.state.workbench, &session, kind)
-                {
-                    self.workbench_message(Message::error(format!("Which CLI worked here was not saved, so choose the reviewer yourself. {error}")), cx);
-                }
                 self.look_at_programs(cx);
                 let _ = self.read_work(&session, cx);
             }
@@ -714,11 +729,20 @@ impl Store {
     fn programs_counted(&mut self, counts: &[(String, u64, usize)], cx: &mut Context<Self>) {
         let focus = self.state.focus_active();
         let (changed, read) = self.terminals.counted(&mut self.state.workbench.code, counts, focus);
+        let authors = self.terminals.authors(&self.state.workbench.code, WORKED_AFTER);
+        let noted = !authors.is_empty();
+        for (session, kind) in authors {
+            if let Some(w) = self.workbench.as_mut()
+                && let Err(error) = w.remember_author(&mut self.state.workbench, &session, kind)
+            {
+                self.workbench_message(Message::error(format!("Which CLI worked here was not saved, so choose the reviewer yourself. {error}")), cx);
+            }
+        }
         for session in read {
             let _ = self.read_work(&session, cx);
         }
         self.correct_quit(cx);
-        if changed {
+        if changed || noted {
             self.code_changed(cx);
         }
     }

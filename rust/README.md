@@ -48,7 +48,7 @@ The meeting assistant works without any of this, and nothing here runs or shows 
 
 A workspace is Personal, a GitHub organization, or an owner whose repositories you can use. Members and invitations are in its Settings.
 
-What it needs, each only for its own part: Git; the GitHub CLI `gh` with your login (the app uses it, and never changes which account is active there); Claude Code or Codex, signed in with your own subscription.
+What it needs, each only for its own part: Git; the GitHub CLI `gh` with your login (the app uses it, and never changes which account is active there); Claude Code or Codex, signed in with your own subscription. The Codex that comes with its desktop app is found too.
 
 **Meeting focus** (Alt+Shift+M, and by itself while the app listens) hides Board, Code and Pull requests and holds their messages until the meeting is over.
 

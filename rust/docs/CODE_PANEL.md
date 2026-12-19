@@ -102,14 +102,14 @@ That `gh auth git-credential get` answers from `GH_TOKEN`:
 
 ## Terminal
 
-Status: library, crate `copilot-term` in `rust/crates/term`. No UI yet. Tested with the real shells of one Windows 10 PC (build 19045) and with a fake CLI. Claude Code and Codex were never started: their flags come from their public documentation.
+Status: library, crate `copilot-term` in `rust/crates/term`. The automated tests use the real shells of one Windows 10 PC (build 19045) and a fake CLI. The real ones were tried by hand on 2026-12-19 in Windows PowerShell: Claude Code 2.1.353 (plan, work, review) and Codex 0.179.0-alpha.5.1 of the desktop app (start in a terminal, review).
 
 Built on `portable-pty` (the pseudo console) and `alacritty_terminal` (the screen). The crate docs have a short example with the snapshot and the events.
 
 ### What it gives the app
 
 - `shells() -> Vec<Shell { id, name, program }>`: Windows PowerShell, PowerShell 7, Command Prompt, Git Bash, only those that are there. Git Bash is found beside git, never by its name: the `bash.exe` in System32 starts WSL. Looks at files, starts nothing.
-- `find_cli(Cli::ClaudeCode | Cli::Codex) -> Option<PathBuf>`: PATH, then the folders of the installers. With `COPILOT_DATA_DIR` set only `COPILOT_CLAUDE` and `COPILOT_CODEX` count, so an automated run cannot reach a real CLI.
+- `find_cli(Cli::ClaudeCode | Cli::Codex) -> Option<PathBuf>`: PATH, then the folders of the installers, then the newest `codex.exe` in `%LOCALAPPDATA%\OpenAI\Codex\bin\<build>`, where the desktop app of Codex keeps it. With `COPILOT_DATA_DIR` set only `COPILOT_CLAUDE` and `COPILOT_CODEX` count, so an automated run cannot reach a real CLI.
 - `Session::start(Start, events) -> Result<Session, StartError>`: a shell in a folder, with a CLI in it when `Start::run` is set. Call it from a worker. Every other call returns at once and may come from the UI thread.
 - `Session`: `write`, `key`, `paste`, `focus`, `wheel`, `resize`, `scroll`, `scroll_to_bottom`, `select_start`, `select_word`, `select_line`, `select_extend`, `select_all`, `select_clear`, `selected_text`, `snapshot`, `generation`, `title`, `exit`, `is_running`, `processes`, `kill`, `set_palette`. Dropping a session ends it.
 - `Event { Changed, Title, Bell, Exited { code, killed } }` through one callback: at most one `Changed` per frame (60 a second), the last change is always told, `Exited` is the last event.
@@ -122,6 +122,7 @@ Built on `portable-pty` (the pseudo console) and `alacritty_terminal` (the scree
 - The path of the CLI and the folder are not written into the line of the shell either. They go through environment variables that the line names and removes, so a folder called `a & b`, `100%` or `it's` needs no escaping.
 - The CLI starts in the folder of the session or not at all. The line goes there once more after the start-up files of the person, which can have left it. Windows PowerShell does not even start in a folder with `[` in its name.
 - The questions of the CLI stay on. Plan: `--permission-mode plan` (Claude Code), `--sandbox read-only --ask-for-approval on-request` (Codex). Work and Open: `--permission-mode default`, `--sandbox workspace-write --ask-for-approval on-request`. These are named because Claude Code starts in its auto mode without the flag since version 2.1.283, where a classifier answers instead of the person. A test lists every argument vector and looks for the words that switch questions off.
+- The Codex of the desktop app gets `--no-daemon` in a terminal: it has no background server and refuses to start without the flag. Others do not get it, because older versions do not know it.
 - The variables of the app (`COPILOT_*`, `AGENT_*`, `STT_*`, `MEETING_COPILOT_*`) reach neither the shell nor the CLI nor the review, so its API keys stay in the app. `OPENAI_*`, `GROQ_*`, `ANTHROPIC_*`, `GH_TOKEN` and `GITHUB_TOKEN` are the person's and go on.
 - Processes start in two modules only: `session.rs` and `headless.rs`. A test looks for others.
 - Each session is in a job object: ending it ends everything started in it, also after a crash of the app, and all of it runs below normal priority. The console host of Windows, which does most of the work of heavy output, is in it too.
@@ -133,6 +134,8 @@ Built on `portable-pty` (the pseudo console) and `alacritty_terminal` (the scree
 Claude Code runs with `-p`, JSON output, the tools Read, Grep and Glob, no MCP servers, and without the settings of the project, because hooks in a repository would run even in a folder nobody trusted. Codex runs `exec` with the read-only sandbox, without the person's own configuration, its rules and web search, and writes its last message to a file. No window, a timeout, an output limit, a cancel, and nothing is left running afterwards.
 
 `cwd` should hold only `REVIEW.md` and `diffs`. The sandbox of Codex limits writing, not reading.
+
+Two more things are named for Codex. On Windows `windows.sandbox`: Codex takes it from the person's configuration, which a review leaves out, and without it every command waits for an approval that nobody can give. It is the value of the person when there is one, else `unelevated`, which needs no administrator. And `features.apps`, `features.plugins` and `features.hooks` are off: the connectors of the ChatGPT account (267 tools on the PC of the tests) are outside of the sandbox, and a diff is written by others. A Codex that does not know one of these names refuses to start.
 
 ### What to know
 
@@ -170,7 +173,7 @@ What follows for the UI:
 
 - Windows PowerShell and Command Prompt with the start-up files of a person. The tests start them without, and Git Bash with a profile in a temporary folder.
 - PowerShell 7, because the PC of the tests has none. It gets the same line as Windows PowerShell.
-- The real Claude Code and Codex.
+- The answers of a person to the real Codex in a terminal (trust, approvals), a Codex installed by npm or by its own installer, and a real Codex in Command Prompt or Git Bash.
 
 ### Measured
 
@@ -282,7 +285,9 @@ The everyday Ctrl shortcuts of the app are registered system-wide while the over
 | A start is cancelled | The repository it is at is finished, then everything is taken away again. Nothing was started and the ticket did not move. The same plan can be started again |
 | The second repository fails | What was made is taken away when it is clean. `error` and the message name every folder that is still there, and `left` lists them. The ticket did not move. While a folder is left, the next start says that it exists already |
 | The session was made and the terminal does not open | The session stays and the ticket moves. The message says why, and "New terminal" tries again |
-| The CLI is not installed | The session opens with a shell, and a message says so |
+| No CLI is installed | The session opens with a shell, and a message says so |
+| The chosen CLI is not installed, another one is | The setup page names it, with its install line. No other one takes its place. "Check again" looks without a new start of the app |
+| The CLI ends within three seconds | It is not noted as an author of the changes, so it can still review them |
 | The move fails | The session and its terminal stay. The message says that GitHub has the old state, or, when no answer came, that the move may have reached it. `RetryMove` tries again |
 | Meeting focus starts while a move waits | It does not follow by itself later. It is offered again with `RetryMove` |
 | Meeting focus starts while folders are made | They are finished and the session is written down. No terminal opens, and a shared ticket is offered to move after it |
