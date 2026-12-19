@@ -72,9 +72,9 @@ impl Open {
     /// Waits until the shell takes input: for its prompt, and then for the answer to a sum, so
     /// the echo of the line itself cannot be taken for the answer. A shell drops what was
     /// typed before it reads, for example in the moment a pager ends. Then it is typed again,
-    /// as a person would. Git Bash can also take the Enter before the text when both come in
-    /// the moment of a new size: then the line stands there, and gets its Enter. Both are
-    /// printed.
+    /// as a person would. Once, in Git Bash right after a new size, the line stood at the
+    /// prompt and did not run. The cause was not found, and 200 more tries did not show it.
+    /// Such a line gets its Enter. Both are printed.
     pub fn ready(&self, shell: &Shell, number: u32) {
         let line = match shell.id {
             "cmd" => format!("set /a {number}+1&echo."),
@@ -92,7 +92,7 @@ impl Open {
                 text.ends_with('>') || text.ends_with('$') || text.ends_with(&line)
             });
             if prompt.rows[usize::from(prompt.cursor.row)].text().ends_with(&line) {
-                println!("note: {} took the Enter before {line:?}", shell.id);
+                println!("note: {} did not run {line:?}, Enter pressed again", shell.id);
                 self.session.key(Key::Enter, Modifiers::NONE);
             } else {
                 self.type_line(&line);
