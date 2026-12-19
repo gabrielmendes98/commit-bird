@@ -265,6 +265,25 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.page = Page::Settings;
             ShotWindow::Workspace
         }
+        "TRANSCRIPT-IDLE" | "TRANSCRIPT-LIVE" | "TRANSCRIPT-CLIP" | "TRANSCRIPT-PAUSED" | "TRANSCRIPT-SETUP" => {
+            s.page = Page::Transcript;
+            s.listening = matches!(id, "TRANSCRIPT-LIVE" | "TRANSCRIPT-CLIP");
+            s.live = id != "TRANSCRIPT-CLIP";
+            s.has_stt_key = id != "TRANSCRIPT-SETUP";
+            if s.listening || id == "TRANSCRIPT-PAUSED" {
+                s.session_started_at = Some(Instant::now() - Duration::from_secs(45));
+            }
+            ShotWindow::Workspace
+        }
+        "HISTORY-EMPTY" | "PROJECTS-EMPTY" | "CODE-EMPTY" | "PULLS-EMPTY" => {
+            s.page = match id {
+                "HISTORY-EMPTY" => Page::History,
+                "PROJECTS-EMPTY" => Page::Projects,
+                "CODE-EMPTY" => Page::Code,
+                _ => Page::Pulls,
+            };
+            ShotWindow::Workspace
+        }
         "S07" => {
             s.page = Page::Transcript;
             s.listening = true;

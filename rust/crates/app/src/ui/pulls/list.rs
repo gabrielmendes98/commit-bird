@@ -91,7 +91,8 @@ pub(super) fn page(view: &Entity<PullsView>, state: &AppState, window: &Window, 
     let shown = in_order(s.shown());
     let wide = window.viewport_size().width >= px(1100.);
     if s.list.is_empty() && ahead.is_empty() {
-        return Frame::new(header, body.child(nothing(&store, reading && s.read_at.is_none(), state)));
+        let height = crate::ui::shell::body_height(window, state);
+        return Frame::new(header, body.min_h(height).child(nothing(&store, reading && s.read_at.is_none(), state)));
     }
     let chips = div().flex().flex_wrap().items_center().gap(px(8.)).children(PullFilter::ALL.map(|filter| {
         let id = filter.label().to_lowercase();
@@ -105,11 +106,26 @@ pub(super) fn page(view: &Entity<PullsView>, state: &AppState, window: &Window, 
         .child(chips)
         .child(match shown.is_empty() {
             true => none_of(&store, s.filter).into_any_element(),
-            false => div().flex().flex_col().gap(px(8.)).children(shown.into_iter().map(|row| post(&store, row, wide))).into_any_element(),
+            false => groups(&store, &shown, wide).into_any_element(),
         })
         .when(s.more, |d| d.child(kit::help("Only the newest repositories were read. Close sessions you do not need any more to see the older ones.")))
         .when(s.filter == PullFilter::All && !ahead.is_empty(), |d| d.child(work_ahead(&store, w, ahead)));
     Frame::new(header, body)
+}
+
+/// The priority rows are already first in `in_order`. Only show the
+/// section labels when a visible pull request needs attention.
+fn groups(store: &Entity<Store>, shown: &[&PullRow], wide: bool) -> Div {
+    let (attention, rest) = shown.split_at(shown.partition_point(|row| waits(row)));
+    let rows = |items: &[&PullRow]| div().flex().flex_col().gap(px(8.)).children(items.iter().map(|row| post(store, row, wide)));
+    if attention.is_empty() {
+        return rows(rest);
+    }
+    let heading = |title: &'static str, count| div().flex().items_center().gap(px(8.)).child(kit::section_title(title)).child(kit::count(count));
+    div().flex().flex_col().gap(px(10.))
+        .child(heading("Needs attention", attention.len()))
+        .child(rows(attention))
+        .when(!rest.is_empty(), |d| d.child(heading("Other pull requests", rest.len()).mt(px(10.))).child(rows(rest)))
 }
 
 /// One pull request, as a post of a forum: what it is at the left, how it stands at the right.
@@ -168,7 +184,7 @@ fn tile(pull: Option<&PullRef>, waits: bool) -> Div {
         .flex_none()
         .size(px(40.))
         .rounded(t::RADIUS_8)
-        .bg(t::secondary_raised())
+        .bg(t::wash(ink))
         .flex()
         .items_center()
         .justify_center()
@@ -217,19 +233,21 @@ fn work_ahead(store: &Entity<Store>, w: &WorkbenchState, ahead: Vec<Ahead>) -> i
 /// What the page is for while there is nothing to list.
 fn nothing(store: &Entity<Store>, first_read: bool, state: &AppState) -> Div {
     if first_read {
-        return kit::empty_state(icons::PULL_REQUEST, "Reading the pull requests", "They come from GitHub, with their checks and reviews.").child(kit::spinner(20.));
+        return kit::empty_state(icons::PULL_REQUEST, "Loading pull requests", "Checking GitHub for reviews and checks.").flex_1().justify_center().child(kit::spinner(20.));
     }
     let started = state.workbench.code.sessions.iter().any(|s| s.workspace == state.workbench.active().id);
     let (page, label) = if started { (Page::Code, "Open Code") } else { (Page::Board, "Open Board") };
     let store = store.clone();
-    kit::empty_state(icons::PULL_REQUEST, "No pull requests yet", "Start the work on an approved ticket and commit it. Its pull requests are created and followed here.")
-        .child(kit::button("pulls-first", label).primary().probe("pullsFirst").on_click(move |_, _, cx| Store::dispatch(&store, Action::OpenPage(page), cx)))
+    let icon = if started { icons::CODE } else { icons::BOARD };
+    let open = kit::button("pulls-first", label).icon(icon).primary().probe("pullsFirst")
+        .on_click(move |_, _, cx| Store::dispatch(&store, Action::OpenPage(page), cx));
+    kit::empty_page(icons::PULL_REQUEST, "No pull requests yet", "Commit changes for a ticket, then open a pull request to track its checks and reviews here.", vec![open])
 }
 
 /// The chosen chip leaves nothing.
 fn none_of(store: &Entity<Store>, filter: PullFilter) -> Div {
     let title = if filter == PullFilter::All { "No pull requests yet".to_string() } else { format!("No {} pull requests", filter.label().to_lowercase()) };
-    let empty = kit::empty_state(icons::PULL_REQUEST, title, if filter == PullFilter::All { "The work below still needs one." } else { "Choose another chip to see the rest." });
+    let empty = kit::empty_state(icons::PULL_REQUEST, title, if filter == PullFilter::All { "The work below still needs one." } else { "Change the filter to see other pull requests." });
     empty.when(filter != PullFilter::All, |d| d.child(kit::button("pulls-all", "Show all").probe("pullsShowAll").on_click(act(store, PullAction::SetFilter(PullFilter::All)))))
 }
 

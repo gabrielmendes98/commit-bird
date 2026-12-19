@@ -2,7 +2,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::*;
 
-use super::{Button, icon};
+use super::{Button, section_icon};
 use crate::theme::{self as t, TypeStyles as _};
 
 /// What a whole page is for while it is empty, in the middle of it, with what to do next: at most
@@ -17,10 +17,10 @@ pub fn empty_page(name: IconName, title: impl Into<SharedString>, sentence: impl
         .flex_col()
         .items_center()
         .justify_center()
-        .child(div().mb(px(16.)).size(px(64.)).rounded_full().bg(t::hover()).flex().items_center().justify_center().child(icon(name, 32.).text_color(t::help())))
+        .child(section_icon(name, 64.).mb(px(20.)))
         .child(div().type_display().text_color(t::strong()).text_center().child(title.into()))
         .child(div().mt(px(8.)).max_w(px(440.)).type_body().text_color(t::help()).text_center().child(sentence.into()))
-        .child(div().mt(px(20.)).flex().gap(px(16.)).children(buttons.into_iter().map(|button| button.large())))
+        .child(div().mt(px(24.)).flex().flex_wrap().justify_center().gap(px(12.)).children(buttons.into_iter().map(|button| button.large())))
 }
 
 /// What scrolls above the bar at the foot of a page fades out before it gets there, so that the

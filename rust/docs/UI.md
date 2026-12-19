@@ -4,6 +4,8 @@ Choose **White**, **Original** or **Dark** under **Settings → Desktop → Them
 
 The [Kite identity guide](../../brand/kite/index.html) contains the source artwork and exports. Use the small drawing for the 18 px title mark and the tray, including their high-density renditions. The rail uses the square tile and applies its own corner mask. Interface icons come from Lucide (ISC licence, shipped with gpui-kit) or are drawn in code.
 
+The [Kite workspace guide](../../docs/kite-workspace.md) shows the nine pages around Meeting, their empty states and compact layouts, with native screenshots and reproduction commands.
+
 ## Rules
 
 - The meeting comes first. Whatever page is open, a running session is visible at the bottom of the sidebar, and it can be paused and ended there.
@@ -39,7 +41,7 @@ Weights: 400 and 600 only. Segoe UI has no 500; it is drawn as Semibold and look
 | Token | Weight | For |
 |---|---|---|
 | `WEIGHT_TEXT` | 400 | messages, help, the line in the header, times, category names |
-| `WEIGHT_ROW` | 400 | rows of the sidebar, of lists and of menus, selected or not: only the colour changes |
+| `WEIGHT_ROW` | 400 | navigation and list rows keep their weight when selected. An accent bar and tinted background mark the selection |
 | `WEIGHT_ATTENTION` | 600 | a row that is unread or waits for the person, a warning inside a text |
 | `WEIGHT_NAME` | 600 | names of pages, sections, cards, fields and people |
 | `WEIGHT_BUTTON` | 600 | the word on a button |
@@ -109,15 +111,15 @@ A shortcut is recorded, not typed (`kit::shortcut_field`, `recorder.rs`): a clic
 | Page | Follows | What it has |
 |---|---|---|
 | Meeting | a text channel | The header switches between Conversation (default), Live split and Speaker focus. The app remembers the choice. Live split uses two panes when at least 850 px are available, otherwise it offers tabs. Speaker focus enlarges the latest answer and collapses earlier turns. The active header waveform shares the listening meter. Suggested follow-ups fill an empty composer. The empty page shows the Kite, a waveform, Start listening with its shortcut, and an audio source selector for the current meeting. While listening with motion enabled, the waveform follows mixed audio volume. The bars rise by up to 18% and settle back to their resting heights in silence. Suggested questions in the header fill the composer. The sidebar has the timer, pause, resume and end controls. Setup errors offer a route to Settings. The composer supports screenshots, screen context and mode selection. Ask AI becomes primary when a question is ready. Messages show You and Copilot, mode changes, streaming replies, copy controls and Improve. The latest completed answer offers Shorten, Restore and Save. Cancel a rewrite with Stop shortening. Save and Copy use the version on screen. New chat is in the header. |
-| Transcript | a channel that is read only | What was heard as messages in paragraphs, the newest above the foot, under a block that says when it began. The time stands in the margin when the minute changes, without AM or PM, which the first message has. It follows new speech unless scrolled up. Copy in the header, the state of the session in the bar at the foot |
-| Saved meetings | a forum channel | Saved answers in the header opens local bookmarks with Read, Copy and Remove controls. Bookmarks stay out of meeting searches and archive prompts. Search and cards (title, two lines of the notes or the transcript, date, length). The field at the foot names the meetings it asks. A meeting opens as a post: notes, one row for its tickets (new ones ask for the project in a dialog), transcript, the question as the composer. Export and Copy in the header, the rest in a menu |
+| Transcript | a channel that is read only | What was heard as messages in paragraphs, the newest above the foot, under a block that says when it began. The time stands in the margin when the minute changes, without AM or PM, which the first message has. It follows new speech unless scrolled up. The header offers Copy. Before speech arrives, Kite shows the session state and next step. During capture, the volume meter moves to the footer when words appear |
+| Saved meetings | a forum channel | Saved answers in the header opens local bookmarks with Read, Copy and Remove controls. Bookmarks stay out of meeting searches and archive prompts. Cards show the meeting date, title, preview, duration and available notes or transcript. The field at the foot names the meetings it asks. A meeting opens as a post: notes, one row for its tickets (new ones ask for the project in a dialog), transcript, the question as the composer. Export and Copy in the header, the rest in a menu |
 | Context library | attachments | The notes in a field that grows, files as rows with a sign for their kind, size and state. Files are read in the background, one after another: a row shows each, and it can be left out meanwhile. The whole page takes files that are dropped on it |
 | Modes | the roles editor | List at the left, editor at the right, the unsaved bar at the bottom. Own modes are deleted from the menu in the head, after a question |
 | Board | a forum in columns | Four columns on the sidebar colour, cards on the raised colour with tags, owner picture, number; move and approve on hover and by keyboard; the selection bar for Publish; people column |
 | Ticket | a forum post with its details at the right | Text and acceptance at the left; status, approval, project, repositories, owner, meeting at the right; the action bar at the bottom with the one next step |
 | Projects | the integrations page | A card per project, rows of repositories with state and role, board repository, Add from GitHub as a dialog |
 | Code | a channel with threads as tabs | A tab per terminal, shell and CLI choice, Create a plan or Start working, the terminal, branch state and changed files in the right column |
-| Pull requests | a forum list, and a post with its files | Filter, one row per pull request with the sign of its state, checks and review state; details: text, files, diff, checks, Auto-review |
+| Pull requests | a forum list, and a post with its files | The filtered list groups failed checks and requested changes under Needs attention. Each row shows review and check results. The detail view includes files, diff, checks and Auto-review |
 | Members | the members page of a server | People in role groups, pending invitations, Invite |
 
 ## Automation

@@ -101,6 +101,13 @@ pub fn body_width(window: &Window) -> Pixels {
     (window.viewport_size().width - t::RAIL - t::SIDEBAR - px(1.)).min(BODY_MAX) - t::PAGE_PAD * 2.
 }
 
+/// Available height on a standard page without a footer, after page padding,
+/// the title bar divider, and the optional focus banner.
+pub fn body_height(window: &Window, state: &AppState) -> Pixels {
+    let banner = if state.focus_active() && !state.session_open() { px(48.) } else { px(0.) };
+    (window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(41.) - banner).max(px(0.)).floor()
+}
+
 /// No page is wider than this; the rest of a wide window stays empty at both sides.
 const BODY_MAX: Pixels = px(1132.);
 

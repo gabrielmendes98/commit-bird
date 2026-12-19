@@ -84,7 +84,11 @@ fn minutes(meeting: &MeetingItem) -> i64 {
 /// What a meeting has, in chips: its words, how long it was, its tickets.
 fn chips(state: &AppState, meeting: &MeetingItem) -> Vec<Div> {
     let tickets = state.workbench.meeting_count(&meeting.id);
-    let mut chips = vec![kit::chip(if meeting.has_notes { "Notes" } else { "Transcript" }), kit::chip(format!("{} min", minutes(meeting)))];
+    let (source, label) = if meeting.has_notes { (icons::FILE_NOTES, "Notes") } else { (icons::TRANSCRIPT, "Transcript") };
+    let mut chips = vec![
+        kit::icon_tag(source, label, kit::Tone::Plain),
+        kit::icon_tag(icons::CLOCK, format!("{} min", minutes(meeting)), kit::Tone::Plain),
+    ];
     if tickets > 0 {
         chips.push(kit::chip(if tickets == 1 { "1 ticket".to_string() } else { format!("{tickets} tickets") }));
     }
@@ -201,12 +205,18 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
             .on_click(act(store, Action::OpenMeeting(meeting.id.clone())))
     });
     let posts = if state.meetings.is_empty() {
-        let (title, sentence) = if searching { ("No meetings match that search", "The search reads titles, notes and transcripts.") } else { ("No meetings yet", "Meetings with speech appear here when they end.") };
-        kit::empty_state(icons::SAVED, title, sentence)
+        if searching {
+            kit::empty_state(icons::SEARCH, "No matching meetings", "Try a different title or a phrase from the notes or transcript.")
+        } else {
+            let open = kit::button("history-meeting", "Open Meeting").icon(icons::MEETING).primary()
+                .probe("historyOpenMeeting").on_click(view.act(Action::OpenPage(Page::Meeting)));
+            kit::empty_page(icons::SAVED, "Your meeting history", "Meetings with recorded speech appear here when they end.", vec![open])
+        }
     } else {
         div().grid().grid_cols(columns as u16).gap(GAP).children(posts)
     };
     let body = div()
+        .when(!searching && state.meetings.is_empty(), |d| d.flex().flex_col().min_h(crate::ui::shell::body_height(window, state)))
         .child(kit::search_field(&ps.history_search).probe("historySearch"))
         .children(crate::github::ask_scope_text(&state.workbench).map(|text| div().id("ask-scope").mt(px(12.)).child(kit::help(text))))
         .children(answer(ps, store, None))
@@ -217,7 +227,7 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(kit::section_title(if searching { "Matches" } else { "Meetings" }))
+                .child(kit::section_title(if searching { "Matches" } else { "All meetings" }))
                 .child(kit::count(state.meetings.len()))
                 .child(div().flex_1())
                 .child(div().flex().items_center().gap(px(6.)).text_color(t::muted()).child(kit::icon(icons::LOCK, 12.)).child(kit::small("Saved on this PC"))),

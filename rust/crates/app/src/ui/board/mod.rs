@@ -236,7 +236,7 @@ fn column_name(status: TicketStatus) -> &'static str {
 fn column_icon(status: TicketStatus) -> (IconName, Rgba) {
     match status {
         TicketStatus::Todo => (icons::NOT_CHOSEN, t::muted()),
-        TicketStatus::InProgress => (icons::CHOSEN, t::yellow()),
+        TicketStatus::InProgress => (icons::CHOSEN, t::brand()),
         TicketStatus::Review => (icons::PULL_REQUEST, t::link_button()),
         TicketStatus::Done => (icons::DONE, t::green_text()),
     }
@@ -320,7 +320,7 @@ pub fn board(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx
     let selection = selection(view, state);
     // From the header to the bar at the foot, without the padding of the page.
     let foot = if selection.is_some() { t::UNSAVED + t::FLOAT } else { px(0.) };
-    let height = (window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(41.) - foot).floor();
+    let height = crate::ui::shell::body_height(window, state) - foot;
     let body = div().min_h(height).flex().flex_col().children(messages(view, state));
     if w.tickets.is_empty() {
         return Frame::new(header, body.child(empty_board(view, state))).people(column_of_people);
@@ -468,7 +468,8 @@ fn column(status: TicketStatus, cards: Vec<AnyElement>, scroll: &ScrollHandle) -
                 .gap(px(8.))
                 .child(kit::icon(icon, 16.).flex_none().text_color(ink))
                 .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(column_name(status)))
-                .child(kit::small(count.to_string())),
+                .child(div().flex_1())
+                .child(kit::count(count).h(px(20.)).min_w(px(22.)).bg(t::wash(ink)).text_color(ink)),
         )
         .child(if count == 0 { kit::small(column_hint(status)).px(px(14.)).pt(px(8.)) } else { cards })
 }
@@ -482,17 +483,17 @@ fn empty_board(view: &WorkspaceView, state: &AppState) -> Div {
     };
     let (text, second) = if on_github(w) {
         (
-            "Draft tickets from a saved meeting with Create tickets, or refresh to read what your team shared on GitHub.",
-            kit::button("board-empty-refresh", "Refresh").working(w.github.work == Some(Work::Board)).disabled(held(state)).on_click(act(&view.store, WorkbenchAction::RefreshBoard)),
+            "Choose Create tickets in a saved meeting, or refresh to see tickets shared on GitHub.",
+            kit::button("board-empty-refresh", "Refresh").icon(icons::REFRESH).working(w.github.work == Some(Work::Board)).disabled(held(state)).on_click(act(&view.store, WorkbenchAction::RefreshBoard)),
         )
     } else {
         (
             "Open a saved meeting and choose Create tickets. The drafts wait here until you approve them.",
-            kit::button("board-open-projects", "Open Projects").on_click(go(Page::Projects)),
+            kit::button("board-open-projects", "Open Projects").icon(icons::PROJECTS).on_click(go(Page::Projects)),
         )
     };
-    let open = kit::button("board-open-history", "Open Saved meetings").primary().on_click(go(Page::History));
-    kit::empty_page(icons::BOARD, "No tickets yet", text, vec![open, second])
+    let open = kit::button("board-open-history", "Saved meetings").icon(icons::SAVED).primary().on_click(go(Page::History));
+    kit::empty_page(icons::BOARD, "Turn a meeting into tickets", text, vec![open, second])
 }
 
 /// The bar at the foot while drafts are selected: what Publish would take.

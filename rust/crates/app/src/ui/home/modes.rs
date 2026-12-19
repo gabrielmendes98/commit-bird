@@ -83,9 +83,10 @@ fn editor(view: &WorkspaceView, state: &AppState, entity: &Entity<WorkspaceView>
     let custom_id = ps.editing_mode.clone()?;
     let mode = ps.previewing_mode.as_ref().and_then(|id| state.modes.iter().find(|m| &m.id == id));
     let title = mode.map(|m| m.title.clone()).unwrap_or_else(|| "New mode".into());
-    let description = mode.and_then(|m| m.description.clone()).unwrap_or_else(|| "Your instructions and reference files, tailored to the conversation.".into());
+    let description = mode.and_then(|m| m.description.clone()).unwrap_or_else(|| "Choose the instructions and files Copilot should use in this mode.".into());
     // A mode that comes with the app stays as it is.
-    let hint = (mode.is_some() && custom_id.is_none()).then(|| kit::help("Your changes are saved as a mode of your own."));
+    let hint = (mode.is_some() && custom_id.is_none()).then(|| kit::help("Editing a built-in mode creates a personal copy."));
+    let in_use = mode.is_some_and(|m| m.id == state.selected_mode);
     let more = custom_id.map(|id| {
         let e = entity.clone();
         let delete = std::rc::Rc::new(kit::confirm("Delete this custom mode?", move |cx| {
@@ -106,12 +107,11 @@ fn editor(view: &WorkspaceView, state: &AppState, entity: &Entity<WorkspaceView>
             .flex_col()
             .gap(px(20.))
             .child(
-                div()
-                    .flex()
-                    .gap(px(12.))
-                    .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(kit::title(title)).child(kit::help(description)).children(hint))
+                kit::section_intro(mode.map(sign).unwrap_or(icons::MODE_OWN), title, description)
+                    .when(in_use, |d| d.child(kit::icon_tag(icons::CHECK, "In use", kit::Tone::Good)))
                     .children(more),
             )
+            .children(hint)
             .child(kit::text_field(&ps.mode_name).label("Mode name").probe("modeName"))
             .child(kit::labelled("Meeting context", kit::grow_area(&ps.mode_instructions, "modeInstructions", window, cx)))
             .child(kit::divider())
