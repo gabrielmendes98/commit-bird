@@ -28,8 +28,12 @@ pub fn empty_page(name: IconName, title: impl Into<SharedString>, sentence: impl
 ///
 /// `div().relative().child(kit::fade_above()).child(kit::composer())`
 pub fn fade_above() -> Div {
-    const HEIGHT: Pixels = px(40.);
+    fade_of(px(40.))
+}
+
+/// The same with another height: what ends right above the bar must not lie in it at rest.
+pub fn fade_of(height: Pixels) -> Div {
     let page = t::page();
     // As wide as the page but for its scrollbar.
-    div().absolute().top(-HEIGHT).h(HEIGHT).left(-t::FLOAT).right(px(12.) - t::FLOAT).bg(linear_gradient(180., linear_color_stop(Rgba { a: 0., ..page }, 0.), linear_color_stop(page, 0.5)))
+    div().absolute().top(-height).h(height).left(-t::FLOAT).right(px(12.) - t::FLOAT).bg(linear_gradient(180., linear_color_stop(Rgba { a: 0., ..page }, 0.), linear_color_stop(page, 0.5)))
 }

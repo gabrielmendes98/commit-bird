@@ -249,6 +249,11 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             ShotWindow::Workspace
         }
         // Meeting focus with a conversation and a setup that does not work: the least room there is.
+        // The first page, with some meetings behind one.
+        "S01" => {
+            s.recent_meetings = meetings();
+            ShotWindow::Workspace
+        }
         "P24" => {
             s = shot("S02").0;
             s.session_started_at = None;

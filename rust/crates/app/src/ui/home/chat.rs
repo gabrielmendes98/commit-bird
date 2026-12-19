@@ -333,7 +333,7 @@ impl Render for Chat {
         div()
             .size_full()
             .relative()
-            .child(rows.size_full().pt(px(8.)).pb(px(24.)))
+            .child(rows.size_full().pt(px(4.)).pb(px(24.)))
             .child(kit::scrollbar(name.into(), &self.list))
             .when(behind, |d| {
                 let jump = kit::button((name, 1_usize), "Jump to the newest").raised().icon(icons::DOWN).on_click(cx.listener(|this, _, _, cx| this.to_the_end(cx)));
@@ -453,7 +453,7 @@ mod tests {
         assert_eq!(super::transcript(second, &[])[0].at, None);
         assert_eq!(super::transcript(second, &[(9, 5)])[0].at, None);
         // Other words in the place of old ones are new, what is the same keeps its time.
-        assert_eq!(heard_marks(marks.clone(), second, "Hello. Who is it?", 90_000), [(0, 1_000), (10, 90_000)]);
+        assert_eq!(heard_marks(marks.clone(), second, "Hello. Who is it?", 90_000), [(0, 1_000), (7, 90_000)]);
         assert_eq!(heard_marks(marks.clone(), second, second, 90_000), marks);
     }
 

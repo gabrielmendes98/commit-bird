@@ -570,34 +570,39 @@ pub fn render_at(source: &str, base: f32, ink: Hsla, key: &str, copy: &dyn Fn(St
                     .child(line_el(&spans, base * scale, t::strong().into()))
             }
             Block::Code { lang, code } => div()
+                .relative()
                 .rounded(t::RADIUS_8)
                 .bg(t::code())
                 .border_1()
                 .border_color(t::code_border())
                 .child(
-                    div()
-                        .pt(px(4.))
-                        .pr(px(4.))
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .gap(px(4.))
-                        .child(div().type_small().text_color(t::muted()).child(lang.clone()))
-                        .child(kit::icon_button(SharedString::from(format!("{key}-code-{index}")), icons::COPY, "Copy code").size(28., 16.).on_click(copy(code.clone()))),
-                )
-                .child(
                     // `pre { overflow-x: auto }`
                     div()
                         .id(("code", index))
-                        .px(px(12.))
-                        .pb(px(12.))
+                        .p(px(12.))
                         .overflow_x_scroll()
                         .font_family(t::MONO)
                         .text_size(px(base * 0.875))
                         .line_height(px(base * 1.125))
                         .flex()
                         .flex_col()
-                        .children(code.lines().map(|line| code_line(&lang, line))),
+                        // What lies under the language and the button can be scrolled out from there.
+                        .children(code.lines().enumerate().map(|(n, line)| code_line(&lang, line).when(n == 0, |d| d.pr(px(112.))))),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(4.))
+                        .right(px(4.))
+                        .rounded(t::RADIUS_4)
+                        .bg(t::page())
+                        .child(div().absolute().top_0().left_0().size_full().rounded(t::RADIUS_4).bg(t::code()))
+                        .pl(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(div().type_small().text_color(t::muted()).child(lang.clone()))
+                        .child(kit::icon_button(SharedString::from(format!("{key}-code-{index}")), icons::COPY, "Copy code").size(28., 16.).on_click(copy(code.clone()))),
                 ),
             Block::Rule => div().h(px(1.)).bg(t::divider()),
             Block::Quote(parts) => div()
