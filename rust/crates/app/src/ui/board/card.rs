@@ -84,6 +84,7 @@ fn from_line(ticket: &Ticket, w: &WorkbenchState) -> Option<Stateful<Div>> {
         (None, from) => kit::Tip::new(from?),
     };
     let id = SharedString::from(format!("card-from-{}", ticket.id));
+    let named = repositories.is_some();
     let sign = |name: IconName| kit::icon(name, 14.).flex_none();
     let line = div()
         .id(id.clone())
@@ -93,12 +94,16 @@ fn from_line(ticket: &Ticket, w: &WorkbenchState) -> Option<Stateful<Div>> {
         .gap(px(6.))
         .type_small()
         .text_color(t::muted())
-        // The repository keeps its name; the meeting takes what is left.
         .when_some(repositories, |d, (first, more, _)| {
-            let name = div().flex_none().max_w(relative(0.7)).cut().child(first);
+            let name = div().min_w_0().cut().child(first);
             d.child(sign(icons::PROJECTS)).child(name).when(more > 0, |d| d.child(div().flex_none().child(format!("+{more}"))))
         })
-        .when_some(meeting, |d, title| d.child(sign(icons::MEETING)).child(div().flex_1().min_w_0().cut().child(title)));
+        // Beside a repository there is no room for a whole title, and a piece of it says nothing.
+        .map(|d| match meeting {
+            Some(_) if named => d.child(div().flex_1()).child(sign(icons::MEETING)),
+            Some(title) => d.child(sign(icons::MEETING)).child(div().flex_1().min_w_0().cut().child(title)),
+            None => d,
+        });
     Some(kit::with_tip(line, id, tip))
 }
 

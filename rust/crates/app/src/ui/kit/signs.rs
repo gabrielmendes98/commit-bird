@@ -31,3 +31,8 @@ pub fn marked(text: impl Into<SharedString>, marks: Vec<std::ops::Range<usize>>)
     let style = HighlightStyle { background_color: Some(t::tag(t::yellow()).into()), color: Some(t::strong().into()), ..Default::default() };
     StyledText::new(text).with_highlights(marks.into_iter().map(move |place| (place, style)))
 }
+
+/// A tag that only informs, beside words that matter more: `kit::quiet_tag("Private")`
+pub fn quiet_tag(text: impl Into<SharedString>) -> Div {
+    tag_box(Tone::Plain).bg(t::hover()).text_color(t::help()).child(text.into())
+}
