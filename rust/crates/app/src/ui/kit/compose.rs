@@ -82,8 +82,8 @@ pub fn grow_area(input: &Entity<TextareaState>, name: impl Into<String>, window:
     let focused = input.read(cx).focus_handle(cx).is_focused(window);
     // The component pads its own text by 10 and 8.
     field_box(focused, false, false)
+        .min_h(px(96.))
         .px(px(2.))
-        .line_height(px(20.))
         .child(Textarea::new(input).appearance(false).bordered(false).p(px(0.)).text_size(px(14.)).text_color(t::text()))
         .child(crate::ui::probe::probe(name))
 }
@@ -284,11 +284,13 @@ impl RenderOnce for PostCard {
             .child(
                 // Two lines: a title of two, or one and what it is about, which is then not cut off.
                 div()
-                    .h(px(40.))
+                    // With 2 more for the tails of g and y, which reach below their line.
+                    .h(px(42.))
+                    .mb(px(-2.))
                     .overflow_hidden()
                     .flex()
                     .flex_col()
-                    .child(div().flex_none().max_h(px(40.)).line_clamp(2).text_ellipsis().type_heading().text_color(t::strong()).child(self.title))
+                    .child(div().flex_none().max_h(px(42.)).pb(px(2.)).mb(px(-2.)).line_clamp(2).text_ellipsis().type_heading().text_color(t::strong()).child(self.title))
                     .when_some(self.about, |d, about| d.child(div().flex_none().cut().type_label().line_height(px(20.)).text_color(t::help()).child(about))),
             )
             .when_some(self.line, |d, line| d.child(div().mt(px(4.)).cut().type_small().text_color(t::muted()).child(line)))

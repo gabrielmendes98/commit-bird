@@ -71,6 +71,7 @@ pub fn modes(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut C
         .flex()
         // The line between the two goes from the header to the foot.
         .mt(px(-16.))
+        .mb(px(-24.))
         .child(div().w(px(232.)).flex_none().pt(px(16.)).pr(px(16.)).pb(px(24.)).flex().flex_col().gap(t::ROW_GAP).children(nav))
         .child(div().flex_1().min_w_0().min_h(super::room(view, state, window)).pt(px(16.)).pl(px(24.)).border_l_1().border_color(t::divider()).children(editor(view, state, &entity, window, cx)));
     Frame::new(page_header(Page::Modes).tool(create), body).foot(mode_actions(view, state, cx).map(super::over))

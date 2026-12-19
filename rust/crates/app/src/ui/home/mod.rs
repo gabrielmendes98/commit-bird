@@ -184,7 +184,8 @@ fn foot(view: &WorkspaceView, content: impl IntoElement, cx: &mut Context<Worksp
 
 /// What stays at the foot of a page: the page ends softly above it.
 fn over(content: impl IntoElement) -> Div {
-    div().relative().child(kit::fade_above()).child(content)
+    // As high as the room that is left under the last line of a page.
+    div().relative().child(kit::fade_of(px(24.))).child(content)
 }
 
 /// Something small in the middle of the room that is left: the page of an empty list.
