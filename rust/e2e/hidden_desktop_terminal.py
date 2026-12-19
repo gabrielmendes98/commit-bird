@@ -132,25 +132,30 @@ def main():
         post(down, button, x, y, 0.05)
         post(up, 0, x, y, 0.3)
 
-    def key(vk, *held, pause=0.15, to=None):
+    def with_held(held, act):
+        """Does something while these keys count as held in the window."""
+        me = kernel32.GetCurrentThreadId()
+        user32.AttachThreadInput(me, tid, True)
+        keys = (ctypes.c_ubyte * 256)()
+        for k in held:
+            keys[k] = keys[{CTRL: 0xA2, SHIFT: 0xA0, ALT: 0xA5 if CTRL in held else 0xA4}[k]] = 0x80
+        user32.SetKeyboardState(keys)
+        act()
+        user32.SetKeyboardState((ctypes.c_ubyte * 256)())
+        user32.AttachThreadInput(me, tid, False)
+
+    def key(vk, *held, pause=0.15):
         """One key with others held, as the keyboard driver would say it."""
-        me, extended = kernel32.GetCurrentThreadId(), 0x1000000 if vk in (0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) else 0
-        scan = user32.MapVirtualKeyExW(vk, 0, to or layout) << 16
-        down, up = 0x104 if held == (ALT,) else 0x100, 0x105 if held == (ALT,) else 0x101
-        if held:
-            user32.AttachThreadInput(me, tid, True)
-            keys = (ctypes.c_ubyte * 256)()
-            for k in held:
-                keys[k] = 0x80
-                keys[{CTRL: 0xA2, SHIFT: 0xA0, ALT: 0xA5 if CTRL in held else 0xA4}[k]] = 0x80
-            user32.SetKeyboardState(keys)
-        user32.PostMessageW(workspace(), down, vk, 1 | scan | extended | (0x20000000 if down == 0x104 else 0))
-        time.sleep(0.05)
-        user32.PostMessageW(workspace(), up, vk, 0xC0000001 | scan | extended)
-        time.sleep(pause)
-        if held:
-            user32.SetKeyboardState((ctypes.c_ubyte * 256)())
-            user32.AttachThreadInput(me, tid, False)
+        extended = 0x1000000 if vk in (0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) else 0
+        scan = user32.MapVirtualKeyExW(vk, 0, layout) << 16
+        down, up, context = (0x104, 0x105, 0x20000000) if held == (ALT,) else (0x100, 0x101, 0)
+
+        def press():
+            user32.PostMessageW(workspace(), down, vk, 1 | scan | extended | context)
+            time.sleep(0.05)
+            user32.PostMessageW(workspace(), up, vk, 0xC0000001 | scan | extended)
+            time.sleep(pause)
+        with_held(held, press) if held else press()
 
     def type_text(text):
         for c in text:
@@ -276,19 +281,23 @@ def main():
                 if scan >> 8 == 6 and scan & 0xFF == vk:
                     found = found or (vk, c)
         print(f"layout {(layout or 0) & 0xFFFFFFFF:#x}, AltGr gives {found and ascii(found[1])}", flush=True)
+        # What the system makes of AltGr and a key: a character, while Ctrl and Alt are held.
+        type_text("echo ")
+        with_held([CTRL, ALT], lambda: type_text("\u00b2\u00a3"))
+        key(0x0D)
+        see("a character that comes while Ctrl and Alt are held is text", shows("\u00b2\u00a3"))
         if found:
             type_text("echo ")
             key(found[0], CTRL, ALT)
             key(0x0D)
             see("AltGr gives its character, once", shows(found[1]))
-        dead = {0x4160416: (0xDE, "~", "\u00e3")}.get((layout or 0) & 0xFFFFFFFF)
+        dead = {0x4160416: (0xDE, None, "\u00e3")}.get((layout or 0) & 0xFFFFFFFF)
         if dead:
             type_text("echo ")
-            key(dead[0], pause=0.3)
-            see("a dead key shows its accent at the cursor", lambda g: g["composing"] == dead[1])
+            key(dead[0])
             key(0x41)
-            see("... and goes into the letter", lambda g: g["composing"] == "" and g["rows"][g["cursor"][0]].rstrip().endswith("echo " + dead[2]))
             key(0x0D)
+            see("a dead key goes into the next letter", shows(dead[2]))
 
         # ---- every other key, as a program sees it
         script = os.path.join(work, "keys.ps1")

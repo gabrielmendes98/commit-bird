@@ -235,7 +235,7 @@ GPUI draws a view again together with every view it lies in, so a terminal insid
 - `window.focus(&view.read(cx).focus_handle(), cx)` gives it the keyboard, for example after another tab was chosen.
 - `copy`, `paste` and `paste_now` are there for buttons.
 
-With the keyboard in a terminal every key goes to the program, except those four, Ctrl+Shift+C and Ctrl+Shift+V, Ctrl+C while something is selected, and Shift+Page Up and Shift+Page Down. Text comes from Windows as characters, so accents, AltGr and input methods work. A paste of several lines always asks first: the console of Windows 10 removes the marks with which a shell could tell a paste from typing.
+With the keyboard in a terminal every key goes to the program, except those four, Ctrl+Shift+C and Ctrl+Shift+V, Ctrl+C while something is selected, and Shift+Page Up and Shift+Page Down. Text comes from Windows as characters, so accents, AltGr and input methods work. Ctrl+Enter reaches a program of Windows as a plain Enter. A paste of several lines always asks first: the console of Windows 10 removes the marks with which a shell could tell a paste from typing.
 
 A row is laid out once (`grid.rs`) and found again when it moved. Frames and blocks are drawn by `boxes.rs` to the edges of their cells. A colour of the palette (`theme::terminal_palette`) is made lighter or darker when it could not be read on its background; a colour that a program mixed itself stays.
 

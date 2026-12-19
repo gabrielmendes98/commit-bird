@@ -3,8 +3,8 @@
 //!
 //! The file is a JSON list, one object for each terminal, all fields optional: `shell` (an id),
 //! `cwd`, `env`, `run` (lines that are typed), `letters` and `row` (the type size), `width` and
-//! `height` in pixels, `select` ([row, column, row, column]), `awake` (drawn as with the
-//! keyboard).
+//! `height` in pixels, `select` ([row, column, row, column]), `compose` (text of an input
+//! method that is not finished), `awake` (drawn as with the keyboard).
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -113,6 +113,7 @@ pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut Ap
         let lines: Vec<String> = serde_json::from_value(spec["run"].clone()).unwrap_or_default();
         let select: Option<[u16; 4]> = serde_json::from_value(spec["select"].clone()).ok();
         let awake = spec["awake"] == true;
+        let compose = text("compose");
         let store = store.clone();
         window
             .spawn(cx, async move |cx| {
@@ -125,6 +126,9 @@ pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut Ap
                         }
                         if awake {
                             view.pretend_awake();
+                        }
+                        if let Some(text) = compose {
+                            view.replace_and_mark_text_in_range(None, &text, None, window, cx);
                         }
                     });
                     answer_paste(&view, window, cx);
