@@ -7,7 +7,7 @@ use gpui_kit::*;
 use super::open_selected_mode;
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
-use crate::theme::{self as t, TypeStyles as _};
+use crate::theme as t;
 use crate::ui::fields;
 use crate::ui::kit::{self, Tone, icons};
 use crate::ui::probe::probe;
@@ -110,14 +110,14 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     let chat = &view.page_state.conversation;
     let messages = !chat.read(cx).is_empty();
     let ask_first = asking(state, !fields::textarea_value(&view.question, cx).trim().is_empty(), messages);
-    let top = top(state).map(|top| div().flex_none().px(t::FLOAT).pt(t::FLOAT).child(top_bar(view, state, top, !ask_first, wide)));
-    let room = super::room(view, state, window) - if top.is_some() { px(72.) } else { px(0.) };
+    let top = top(state).map(|top| top_bar(view, state, top, !ask_first, wide));
+    let room = super::room(view, state, window) - if top.is_some() { px(56.) } else { px(0.) };
     let content = if messages { chat.clone().into_any_element() } else { super::middle(start(state, room, cx)).into_any_element() };
     let body = super::fill(view, state, window).children(top).child(div().flex_1().min_h_0().relative().child(content).child(probe("conversation")));
     Frame::new(header, body).foot(Some(super::foot(view, composer(view, state, ask_first, wide, cx), cx)))
 }
 
-fn top_bar(view: &WorkspaceView, state: &AppState, top: Top, main: bool, wide: bool) -> AnyElement {
+fn top_bar(view: &WorkspaceView, state: &AppState, top: Top, main: bool, wide: bool) -> Div {
     let key = state.setting("HOTKEY");
     let capture = |label| {
         let button = kit::button("capture", label).icon(if state.session_open() { icons::PLAY } else { icons::LISTEN }).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture));
@@ -125,34 +125,10 @@ fn top_bar(view: &WorkspaceView, state: &AppState, top: Top, main: bool, wide: b
         if wide { button.shortcut(key.clone()) } else { button.tip(kit::Tip::new("Start or end session").shortcut(key.clone())) }
     };
     match top {
-        Top::Ready => kit::composer()
-            .h(px(64.))
-            .child(div().size(px(40.)).flex_none().flex().items_center().justify_center().rounded_full().bg(t::secondary_raised()).child(kit::icon(icons::AUDIO, 20.).text_color(t::help())))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(div().cut().type_heading().text_color(t::strong()).child("Ready for your next meeting"))
-                    .child(div().cut().type_label().text_color(t::help()).child("Capture the conversation from your meeting app.")),
-            )
-            .child(capture("Listen"))
-            .into_any_element(),
-        Top::Problem { title, text, settings, listen } => {
-            let mut bar = kit::banner(Tone::Warn, text);
-            if let Some(title) = title {
-                bar = bar.title(title);
-            }
-            if settings {
-                bar = bar.action(kit::button("banner-settings", "Open settings").raised().probe("bannerSettings").on_click(view.act(Action::OpenPage(Page::Settings))));
-            }
-            if let Some(label) = listen {
-                bar = bar.action(capture(label));
-            }
-            bar.into_any_element()
-        }
+        Top::Ready => kit::header_line(icons::AUDIO, None, "Ready for your next meeting", "Capture the conversation from your meeting app.").child(capture("Listen")),
+        Top::Problem { title, text, settings, listen } => kit::header_line(icons::WARNING, Some(Tone::Warn), title.unwrap_or_default(), text)
+            .when(settings, |d| d.child(kit::button("banner-settings", "Open settings").raised().probe("bannerSettings").on_click(view.act(Action::OpenPage(Page::Settings)))))
+            .when_some(listen, |d, label| d.child(capture(label))),
     }
 }
 

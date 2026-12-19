@@ -410,7 +410,7 @@ impl Render for MessageView {
             Kind::Failed => message.tools(copy).error(true).body(div().font_weight(t::WEIGHT_ATTENTION).child("Something needs attention")).body(line.text.clone()).into_any_element(),
             Kind::Answered | Kind::Answering => message
                 .tools(copy)
-                .body(markdown::render_at(&line.text, 16., t::text().into()))
+                .body(markdown::render_at(&line.text, 16., t::text().into(), &format!("message-{key}"), &|code| self.act(Action::CopyText(code))))
                 .when(line.current, |m| {
                     // Always in view under the newest answer: one press, and Tab reaches them.
                     m.body(

@@ -196,18 +196,8 @@ fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool) -> Div
 /// pages stay as they are: nothing moves when listening starts.
 fn focus_line(view: &WorkspaceView, state: &AppState) -> Option<Div> {
     (state.focus_active() && !state.session_open()).then(|| {
-        div()
-            .flex_none()
+        kit::header_line(icons::FOCUS, None, "", "Meeting focus is on. Your workspaces are hidden, and their messages wait until it ends.")
             .h(px(48.))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .px(t::PAGE_PAD)
-            .border_b_1()
-            .border_color(t::divider())
-            .bg(t::panel())
-            .child(kit::icon(icons::FOCUS, 20.).flex_none().text_color(t::link_button()))
-            .child(div().flex_1().min_w_0().cut().text_color(t::text()).child("Meeting focus is on. Your workspaces are hidden, and their messages wait until it ends."))
             .child(kit::button("leave-focus", "Leave focus").probe("leaveFocus").on_click(act(view, Action::Workbench(WorkbenchAction::LeaveFocus))))
     })
 }

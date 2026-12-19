@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::theme::{self as t, TypeStyles as _};
+use crate::ui::kit::{self, icons};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Span {
@@ -534,8 +535,15 @@ fn heading_scale(level: usize) -> f32 {
     }
 }
 
-/// A text with Markdown, at a size and in a colour: `markdown::render_at(&answer, 16., t::text().into())`.
-pub fn render_at(source: &str, base: f32, ink: Hsla) -> Div {
+/// A line of code. Each is drawn alone: this is the place for the colours of its language.
+fn code_line(_lang: &str, line: &str) -> Div {
+    div().whitespace_nowrap().child(if line.is_empty() { " ".to_string() } else { line.to_string() })
+}
+
+/// A text with Markdown, at a size and in a colour. `key` is a name of its own in the window, and
+/// `copy` is what the button of a code block does with its code:
+/// `markdown::render_at(&answer, 16., t::text().into(), "answer-3", &|code| view.act(Action::CopyText(code)))`.
+pub fn render_at(source: &str, base: f32, ink: Hsla, key: &str, copy: &dyn Fn(String) -> kit::Click) -> Div {
     let blocks = parse(source);
     let mut col = div().flex().flex_col().text_size(px(base)).line_height(relative(LINE)).text_color(ink).font_weight(t::WEIGHT_TEXT);
     let mut prev_bottom: Option<f32> = None;
@@ -565,22 +573,30 @@ pub fn render_at(source: &str, base: f32, ink: Hsla) -> Div {
                 .bg(t::code())
                 .border_1()
                 .border_color(t::code_border())
-                .px(px(12.))
-                .py(px(8.))
-                .when(!lang.is_empty(), |d| {
-                    d.child(div().mb(px(4.)).type_small().text_color(t::muted()).child(lang))
-                })
+                .child(
+                    div()
+                        .pt(px(4.))
+                        .pr(px(4.))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(4.))
+                        .child(div().type_small().text_color(t::muted()).child(lang.clone()))
+                        .child(kit::icon_button(SharedString::from(format!("{key}-code-{index}")), icons::COPY, "Copy code").size(28., 16.).on_click(copy(code.clone()))),
+                )
                 .child(
                     // `pre { overflow-x: auto }`
                     div()
                         .id(("code", index))
+                        .px(px(12.))
+                        .pb(px(12.))
                         .overflow_x_scroll()
                         .font_family(t::MONO)
                         .text_size(px(base * 0.875))
                         .line_height(px(base * 1.125))
                         .flex()
                         .flex_col()
-                        .children(code.lines().map(|l| div().whitespace_nowrap().child(if l.is_empty() { " ".to_string() } else { l.to_string() }))),
+                        .children(code.lines().map(|line| code_line(&lang, line))),
                 ),
             Block::Rule => div().h(px(1.)).bg(t::divider()),
             Block::Quote(parts) => div()

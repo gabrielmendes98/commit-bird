@@ -88,6 +88,38 @@ pub fn grow_area(input: &Entity<TextareaState>, name: impl Into<String>, window:
         .child(crate::ui::probe::probe(name))
 }
 
+/// A line of the app between the header and the page. Its words start where the title of the page
+/// starts and its buttons end where the tools of the header end.
+///
+/// `kit::header_line(icons::FOCUS, None, "Meeting focus is on.").child(button)`
+pub fn header_line(sign: IconName, tone: Option<super::Tone>, title: impl Into<SharedString>, text: impl Into<SharedString>) -> Div {
+    let (title, text) = (title.into(), text.into());
+    let ink = tone.map_or(t::help(), |tone| tone.ink());
+    div()
+        .flex_none()
+        .w_full()
+        .min_h(px(48.))
+        .pl(t::PAGE_PAD)
+        .pr(t::FLOAT)
+        .py(px(7.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(t::divider())
+        .bg(tone.map_or(t::panel(), |tone| t::wash(tone.accent())))
+        .child(super::icon(sign, 20.).flex_none().text_color(ink))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .type_label()
+                .text_color(t::text())
+                .when(!title.is_empty(), |d| d.child(div().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(title)))
+                .child(text),
+        )
+}
+
 /// What scrolls above the bar at the foot of a page gets lighter before it ends, so that the bar
 /// cuts no line in half. The first child of the foot, which must be `relative()`.
 pub fn foot_fade() -> Div {

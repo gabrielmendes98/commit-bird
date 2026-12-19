@@ -172,7 +172,7 @@ fn answer(ps: &PageState, store: &Entity<Store>, open: Option<&str>) -> Option<D
         reply.body(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(THINKING))
     } else {
         let copy = kit::button("copy-history-answer", "Copy response").icon(icons::COPY).on_click(act(store, Action::CopyText(text.clone())));
-        reply.body(markdown::render_at(&text, 16., t::text().into())).body(div().pb(px(4.)).flex().child(copy))
+        reply.body(markdown::render_at(&text, 16., t::text().into(), "history-answer", &|code| act(store, Action::CopyText(code)))).body(div().pb(px(4.)).flex().child(copy))
     };
     let question = asked.map(|(_, question)| kit::message("history-asked", "You").picture(kit::avatar("You", 40.).icon(icons::PERSON)).body(question.clone()));
     Some(div().relative().mt(px(16.)).mx(-t::PAGE_PAD).flex().flex_col().gap(px(8.)).children(question).child(reply).child(probe("historyAnswer")))
@@ -271,7 +271,7 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
         kit::grow_area(&ps.meeting_notes, "meetingNotes", window, cx).into_any_element()
     } else {
         // A press on the words is a press into the field, as it was when they always lay in one.
-        div().id("meeting-notes").relative().cursor_text().child(markdown::render_at(&notes, 16., t::text().into())).child(probe("meetingNotes")).on_click(write()).into_any_element()
+        div().id("meeting-notes").relative().cursor_text().child(markdown::render_at(&notes, 16., t::text().into(), "notes", &|code| act(store, Action::CopyText(code)))).child(probe("meetingNotes")).on_click(write()).into_any_element()
     };
     let generate: kit::Click = if notes.is_empty() {
         act(store, Action::GenerateNotes(id.to_string()))
