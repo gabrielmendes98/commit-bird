@@ -203,7 +203,7 @@ fn list_body(view: &WorkspaceView, state: &AppState, panel: &github::RepoPanel, 
                 return added_row(one_line(&row.full_name), note, tags);
             }
             let e = entity.clone();
-            let tick = kit::checkbox(SharedString::from(format!("gh-repo-{}", row.full_name)), this.picked.contains(&key), one_line(&row.full_name)).on_change(move |_, _, cx| {
+            let tick = kit::checkbox(SharedString::from(format!("gh-repo-{}", row.full_name)), this.picked.contains(&key), one_line(&row.full_name)).probe(format!("tick{}", row.full_name)).on_change(move |_, _, cx| {
                 e.update(cx, |v, cx| {
                     if !v.github.repositories.picked.remove(&key) {
                         v.github.repositories.picked.insert(key.clone());

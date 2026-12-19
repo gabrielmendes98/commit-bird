@@ -21,7 +21,7 @@ pub fn name_tag(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Stat
 
 /// The dot before one of several sentences, in line with 16 px text.
 pub fn bullet() -> Div {
-    div().flex_none().size(px(16.)).flex().items_center().justify_center().child(div().size(px(5.)).rounded_full().bg(t::help()))
+    div().flex_none().size(px(16.)).flex().items_center().justify_center().child(div().mt(px(3.)).size(px(5.)).rounded_full().bg(t::help()))
 }
 
 /// Words with some of them marked, by their places in the text. The mark is the one of a warning.
