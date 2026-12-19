@@ -74,10 +74,10 @@ What follows for the UI:
 
 ### Measured
 
-On the PC of the tests (16 threads, Windows 10), with `cargo test -p copilot-term --test heavy -- --nocapture`. The terminals are 160 by 30.
+On the PC of the tests (16 threads, Windows 10), with `cargo test -p copilot-term -- --nocapture`, three runs in a row while other builds ran now and then. The terminals are 160 by 30.
 
-- Two terminals that write without a pause, both drawn at every change: a thread that sleeps 10 ms wakes 0.9 ms late (median), 1.3 ms (99th percentile), 1.5 ms (worst of 745). Without them: 0.8, 1.1 and 1.1 ms.
-- `snapshot()` took at most 1.7 ms during the heaviest output.
-- 200,000 lines, written one by one, take about 29 s in every shell. The terminal keeps the last 10,000, with no line missing among them.
-- A resize with a full scrollback shows after 18 to 22 ms.
-- `kill()` returns in less than 0.3 ms, and the end follows in less than 20 ms while a program writes without a pause. Ctrl+C leads back to the prompt in 21 to 33 ms.
+- Two terminals that write without a pause, both drawn at every change: a thread that sleeps 10 ms wakes 0.5 to 1.0 ms late (median), 1.1 to 1.2 ms (99th percentile), 1.7 to 5.1 ms (worst of about 750). Without them: 0.9 to 1.0, 1.1 and 1.1 to 1.2 ms. In an earlier run beside heavier work of other programs the 99th percentile was 11 ms with the terminals and 18 ms without.
+- `snapshot()` took at most 2.2 ms during the heaviest output, 9 ms once in that earlier run.
+- 200,000 lines, written one by one, take 30 to 38 s in every shell. The terminal keeps the last 10,000, with no line missing among them.
+- A resize with a full scrollback shows after 17 to 26 ms.
+- `kill()` returns in less than 0.3 ms, and the end follows in 5 to 34 ms while a program writes without a pause. Ctrl+C leads back to the prompt in 21 to 54 ms.
