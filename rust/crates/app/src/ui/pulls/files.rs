@@ -10,6 +10,10 @@ use super::PullsView;
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, DiffRows, DiffScroll, Tone, icons};
 
+/// The keys of the two buttons above the lines.
+pub(super) const BEFORE: &str = "P";
+pub(super) const NEXT: &str = "N";
+
 /// A line of the tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum TreeRow {
@@ -22,6 +26,8 @@ enum TreeRow {
 pub(super) struct FilesView {
     diff: Option<Arc<Diff>>,
     tree: Arc<Vec<TreeRow>>,
+    /// Every file in the order of the tree, those in closed folders too.
+    order: Vec<usize>,
     /// The folders that are closed, by path.
     closed: Arc<BTreeSet<String>>,
     /// The file that is shown, its rows and where they are scrolled to.
@@ -54,6 +60,7 @@ impl FilesView {
         }
         let Some(diff) = diff else { return *self = Self::default() };
         let before = self.shown().cloned();
+        self.order = tree(&diff.files, &BTreeSet::new()).into_iter().filter_map(|row| if let TreeRow::File { index, .. } = row { Some(index) } else { None }).collect();
         self.diff = Some(diff.clone());
         self.grow();
         match before.as_ref().and_then(|file| diff.files.iter().position(|f| f.path == file.path)) {
@@ -65,8 +72,7 @@ impl FilesView {
             }
             None => {
                 (self.file, self.rows, self.line) = (None, None, None);
-                let first = self.tree.iter().find_map(|row| if let TreeRow::File { index, .. } = row { Some(*index) } else { None });
-                if let Some(index) = first {
+                if let Some(index) = self.order.first().copied() {
                     self.open(index);
                 }
             }
@@ -94,7 +100,26 @@ impl FilesView {
         if let (Some(line), Some(rows)) = (line, &self.rows) {
             self.scroll.show_line(rows, line);
         }
-        // Its folders open.
+        self.reveal(index);
+    }
+
+    /// The file before or after the one that is shown.
+    fn beside(&self, forward: bool) -> Option<usize> {
+        let at = self.order.iter().position(|index| Some(*index) == self.file)?;
+        let to = if forward { at + 1 } else { at.checked_sub(1)? };
+        self.order.get(to).copied()
+    }
+
+    /// Goes there. Says whether there was one.
+    pub fn step(&mut self, forward: bool) -> bool {
+        let Some(index) = self.beside(forward) else { return false };
+        self.open(index);
+        self.reveal(index);
+        true
+    }
+
+    /// Opens the folders of the file that is shown, and brings its row into view.
+    fn reveal(&mut self, index: usize) {
         let path = self.shown().map(|file| file.path.clone()).unwrap_or_default();
         let around = |folder: &String| path.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('/'));
         if self.closed.iter().any(around) {
@@ -190,7 +215,7 @@ pub(super) fn body(view: &Entity<PullsView>, height: Pixels, reading: bool, wind
         .child(files(view, f, diff.clone()))
         .when(diff.cut, |d| d.child(kit::small("There are more changes than are shown here. The rest is on GitHub.")));
     let lines = f.rows.as_ref().map(|rows| div().flex_1().min_h_0().child(kit::diff_view("pull-diff", rows, &f.scroll).line(f.line)));
-    div().h(height).flex().gap(px(12.)).child(side).child(div().flex_1().min_w_0().h_full().flex().flex_col().children(f.shown().map(head)).children(lines)).into_any_element()
+    div().h(height).flex().gap(px(12.)).child(side).child(div().flex_1().min_w_0().h_full().flex().flex_col().children(f.shown().map(|file| head(view, f, file))).children(lines)).into_any_element()
 }
 
 /// The tree. Only the rows that are seen are laid out.
@@ -202,8 +227,10 @@ fn files(view: &Entity<PullsView>, f: &FilesView, diff: Arc<Diff>) -> Div {
                 let view = view.clone();
                 let (depth, row) = match rows[n].clone() {
                     TreeRow::Folder { path, name, depth } => {
-                        let icon = if closed.contains(&path) { icons::RIGHT } else { icons::DOWN };
-                        let row = kit::row(("tree", n), name).icon(icon).probe(format!("folder-{path}")).on_press(move |_, cx| {
+                        // The arrows have more air around them than the sign of a file: moved, so that
+                        // both start at the same place.
+                        let (icon, air) = if closed.contains(&path) { (icons::RIGHT, 4.) } else { (icons::DOWN, 2.) };
+                        let row = kit::row(("tree", n), name).leading(div().flex_none().w(px(20.)).child(kit::icon(icon, 20.).ml(px(-air)))).probe(format!("folder-{path}")).on_press(move |_, cx| {
                             view.update(cx, |p, cx| {
                                 p.files.fold(&path);
                                 cx.notify();
@@ -227,7 +254,7 @@ fn files(view: &Entity<PullsView>, f: &FilesView, diff: Arc<Diff>) -> Div {
                         (depth, row)
                     }
                 };
-                div().w_full().h(t::ROW + px(2.)).pl(px(12. * depth.min(6) as f32)).child(row)
+                div().w_full().h(t::ROW + t::ROW_GAP).pl(px(12. * depth.min(6) as f32)).child(row)
             })
             .collect::<Vec<_>>()
     })
@@ -236,8 +263,18 @@ fn files(view: &Entity<PullsView>, f: &FilesView, diff: Arc<Diff>) -> Div {
     div().relative().flex_1().min_h_0().child(list).child(kit::scrollbar("pull-files-bar".into(), &f.list))
 }
 
-/// Above the lines: which file it is, and what happened to it.
-fn head(file: &FileDiff) -> Div {
+/// Above the lines: which file it is, what happened to it, and the way to the next one.
+fn head(view: &Entity<PullsView>, f: &FilesView, file: &FileDiff) -> Div {
+    let go = |forward: bool| {
+        let (id, icon, label, key) = if forward { ("fileNext", icons::DOWN, "Next file", NEXT) } else { ("fileBefore", icons::UP, "Previous file", BEFORE) };
+        let view = view.clone();
+        kit::icon_button(id, icon, label).size(24., 16.).shortcut(key).disabled(f.beside(forward).is_none()).probe(id).on_click(move |_, _, cx| {
+            view.update(cx, |p, cx| {
+                p.files.step(forward);
+                cx.notify();
+            })
+        })
+    };
     let (folder, name) = file.path.rsplit_once('/').map_or((String::new(), file.path.clone()), |(folder, name)| (format!("{folder}/"), name.to_string()));
     let change = match file.change {
         FileChange::Added => Some(kit::tag("New", Tone::Good)),
@@ -251,7 +288,6 @@ fn head(file: &FileDiff) -> Div {
         .flex_none()
         .h(t::ROW)
         .mb(px(8.))
-        .px(px(4.))
         .flex()
         .items_center()
         .gap(px(8.))
@@ -267,6 +303,7 @@ fn head(file: &FileDiff) -> Div {
         .children(change)
         .child(div().flex_1().cut().type_small().text_color(t::muted()).children(from))
         .child(counts(file.additions, file.deletions))
+        .when(f.order.len() > 1, |d| d.child(div().flex_none().flex().child(go(false)).child(go(true))))
 }
 
 #[cfg(test)]
@@ -314,6 +351,13 @@ mod tests {
         assert!(Arc::ptr_eq(&rows, f.rows.as_ref().unwrap()) && path(&f) == "src/payments/retry/log.ts");
         f.set_diff(Some(diff(&PATHS[1..], "c")));
         assert!(!Arc::ptr_eq(&rows, f.rows.as_ref().unwrap()) && f.line == Some(1));
+        // One file after the other, as the tree has them. A closed folder opens on the way.
+        assert_eq!(f.order.iter().map(|n| f.diff.as_ref().unwrap().files[*n].path.as_str()).collect::<Vec<_>>(), ["Docs/a.md", "src/payments/retry/key.ts", "src/payments/retry/log.ts", "src/index.ts"]);
+        f.fold("src/payments/retry");
+        assert!(f.step(false) && path(&f) == "src/payments/retry/key.ts" && f.closed.is_empty());
+        assert!(f.step(false) && !f.step(false) && path(&f) == "Docs/a.md");
+        assert!(f.step(true) && f.step(true) && f.step(true) && !f.step(true) && path(&f) == "src/index.ts");
+        f.show("src/payments/retry/log.ts", None);
         // A path that is not there changes nothing; a file that is gone gives way to the first.
         f.show("gone.ts", None);
         assert_eq!(path(&f), "src/payments/retry/log.ts");

@@ -111,6 +111,26 @@ pub fn page(v: &WorkspaceView, state: &AppState, window: &mut Window, cx: &mut C
     }
 }
 
+/// The keys of the files: N for the next one, P for the one before. Nothing is typed on this page
+/// but in a dialog, which keeps its keys.
+pub fn key_down(v: &WorkspaceView, event: &KeyDownEvent, cx: &mut Context<WorkspaceView>) {
+    let state = &v.store.read(cx).state;
+    if state.page != Page::Pulls || state.focus_active() || event.keystroke.modifiers.modified() || kit::dialog_is_open(cx) {
+        return;
+    }
+    let forward = match event.keystroke.key.as_str() {
+        key if key.eq_ignore_ascii_case(files::NEXT) => true,
+        key if key.eq_ignore_ascii_case(files::BEFORE) => false,
+        _ => return,
+    };
+    let Some(view) = cx.try_global::<Shown>().filter(|shown| shown.owner == cx.entity_id()).map(|shown| shown.view.clone()) else { return };
+    view.update(cx, |p, cx| {
+        if p.opened.is_some() && p.part == Part::Files && p.files.step(forward) {
+            cx.notify();
+        }
+    });
+}
+
 impl PullsView {
     fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let post = fields::new_textarea("", "", window, cx);
