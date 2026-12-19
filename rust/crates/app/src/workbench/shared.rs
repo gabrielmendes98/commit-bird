@@ -665,7 +665,7 @@ impl Store {
                 let link = self.state.workbench.all_tickets.iter().find(|t| t.id == id).and_then(|t| t.remote.as_ref()).map(|r| issue_url(&r.repository, r.number));
                 match link {
                     Some(link) => {
-                        cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                        crate::clipboard::copy(link.clone(), cx);
                         self.state.workbench.shared.copied = Some(link);
                         self.workbench_message(Message::info("Link copied. Paste it in your browser."), cx);
                     }

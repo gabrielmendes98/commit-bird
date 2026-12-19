@@ -1951,10 +1951,7 @@ impl Store {
             }
             PullAction::CopyLink { repository, number } => match self.pulls().row(&repository, number).map(|row| row.pull.url()) {
                 Some(link) => {
-                    // In an automated run the clipboard belongs to the person at this PC.
-                    if std::env::var_os("COPILOT_AUTOMATION").is_none() {
-                        cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
-                    }
+                    crate::clipboard::copy(link.clone(), cx);
                     self.pulls().copied = Some(link);
                     self.workbench_message(Message::info("Link copied. Paste it in your browser."), cx);
                 }

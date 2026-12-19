@@ -383,15 +383,15 @@ impl Store {
                 }
             }
             Action::CopyText(text) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                crate::clipboard::copy(text, cx);
                 self.notify_user("Copied.", false, cx);
             }
             Action::CopyReply => {
-                cx.write_to_clipboard(ClipboardItem::new_string(self.state.latest_reply.clone()));
+                crate::clipboard::copy(self.state.latest_reply.clone(), cx);
                 self.notify_user("Response copied.", false, cx);
             }
             Action::CopyTranscript => {
-                cx.write_to_clipboard(ClipboardItem::new_string(self.state.transcript.clone()));
+                crate::clipboard::copy(self.state.transcript.clone(), cx);
                 self.notify_user("Transcript copied.", false, cx);
             }
             Action::Workbench(action) => self.workbench_action(action, cx),
@@ -1190,7 +1190,7 @@ impl Store {
                         s.state.conversation.drain(..keep);
                         s.state.conversation.push(Turn { question: "Solve the problem in my screenshot".into(), answer: text.clone() });
                         s.send_state(Status::Answer, text.clone(), None, cx);
-                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        crate::clipboard::copy(text, cx);
                     }
                     Err(e) => s.send_state(Status::Error, e, None, cx),
                 }
@@ -1486,7 +1486,7 @@ impl Store {
             (Err(e), _) | (_, Err(e)) => return self.notify_user(e, true, cx),
         };
         if copy {
-            cx.write_to_clipboard(ClipboardItem::new_string(markdown));
+            crate::clipboard::copy(markdown, cx);
             return self.notify_user("Meeting copied as Markdown.", false, cx);
         }
         let name: String = meeting.title.chars().map(|c| if c.is_alphanumeric() || " ._-".contains(c) { c } else { ' ' }).collect::<String>().trim().to_string();

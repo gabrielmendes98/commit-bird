@@ -3,6 +3,7 @@
 
 mod assets;
 mod automation;
+mod clipboard;
 mod controller;
 mod github;
 mod model;

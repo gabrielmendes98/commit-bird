@@ -294,7 +294,7 @@ pub fn code_line(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Div
         .border_1()
         .border_color(t::code_border())
         .child(div().flex_1().min_w_0().type_code().text_color(t::text()).child(text))
-        .child(super::icon_button(id, icons::COPY, "Copy").size(32., 16.).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))))
+        .child(super::icon_button(id, icons::COPY, "Copy").size(32., 16.).on_click(move |_, _, cx| crate::clipboard::copy(copied.clone(), cx)))
 }
 
 #[cfg(test)]

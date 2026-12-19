@@ -413,7 +413,9 @@ def main():
         ok_if("Take over is a separate action: owner is alice now", lambda s: tickets(s)[9]["owner"] == "alice" and issue_of(BOARD, number)["assignees"] == ["alice"], s)
 
         # ---- stop sharing and Open on GitHub
+        clipboard = user32.GetClipboardSequenceNumber()
         s = do("copy-link 9")
+        check("an automated run leaves the clipboard of the person alone", user32.GetClipboardSequenceNumber() == clipboard)
         ok_if("Open on GitHub copies the link, no browser", lambda s: s["shared"]["copied"] == f"https://github.com/{BOARD}/issues/{number}", s)
         do("stop-sharing 9", lambda s: 9 not in tickets(s))
         s = do("refresh-board")

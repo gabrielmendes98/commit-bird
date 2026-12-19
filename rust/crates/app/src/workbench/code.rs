@@ -1627,7 +1627,7 @@ impl Store {
 
     fn copy_text(&mut self, text: Option<String>, said: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let text = text.ok_or(SESSION_GONE)?;
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        crate::clipboard::copy(text, cx);
         self.workbench_message(Message::info(said), cx);
         Ok(())
     }
