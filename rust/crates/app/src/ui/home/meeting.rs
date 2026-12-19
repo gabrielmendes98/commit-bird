@@ -95,6 +95,10 @@ fn asking(state: &AppState, written: bool, messages: bool) -> bool {
     written || state.session_started_at.is_some() || (state.use_screen_context && messages)
 }
 
+pub(super) fn ask_first(view: &WorkspaceView, state: &AppState, cx: &App) -> bool {
+    asking(state, !fields::textarea_value(&view.question, cx).trim().is_empty(), !view.page_state.conversation.read(cx).is_empty())
+}
+
 pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Context<WorkspaceView>) -> Frame {
     let wide = window.viewport_size().width >= t::PEOPLE_FROM;
     let for_edit = cx.entity();
@@ -109,7 +113,7 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
 
     let chat = &view.page_state.conversation;
     let messages = !chat.read(cx).is_empty();
-    let ask_first = asking(state, !fields::textarea_value(&view.question, cx).trim().is_empty(), messages);
+    let ask_first = ask_first(view, state, cx);
     let top = top(state).map(|top| top_bar(view, state, top, !ask_first, wide));
     let room = super::room(view, state, window) - if top.is_some() { px(56.) } else { px(0.) };
     let content = if messages { chat.clone().into_any_element() } else { super::middle(start(state, room, cx)).into_any_element() };

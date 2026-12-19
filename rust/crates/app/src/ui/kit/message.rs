@@ -9,7 +9,7 @@ use crate::theme::{self as t, TypeStyles as _};
 ///
 /// `kit::message("answer-3", "Copilot").tag("App").time("12:37").body(text).tools([copy, retry])`
 pub fn message(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Message {
-    Message { id: id.into(), name: name.into(), picture: None, tag: None, note: None, time: None, body: vec![], tools: vec![], error: false, look: Look::Rest, probe: None }
+    Message { id: id.into(), name: name.into(), picture: None, tag: None, note: None, time: None, body: vec![], tools: vec![], by_key: false, error: false, look: Look::Rest, probe: None }
 }
 
 #[derive(IntoElement)]
@@ -22,6 +22,7 @@ pub struct Message {
     time: Option<SharedString>,
     body: Vec<AnyElement>,
     tools: Vec<AnyElement>,
+    by_key: bool,
     error: bool,
     look: Look,
     probe: Option<String>,
@@ -57,6 +58,13 @@ impl Message {
         self.tools.extend(tools.into_iter().map(IntoElement::into_any_element));
         self
     }
+    /// A button of a toolbar that Tab reaches, too: it shows while the keyboard is on it. Who uses
+    /// this says with `Look::Hover` that the pointer is on the message.
+    pub fn tool(mut self, button: impl IntoElement) -> Self {
+        self.by_key = true;
+        self.tools.push(button.into_any_element());
+        self
+    }
     /// It did not work out: the words are red.
     pub fn error(mut self, error: bool) -> Self {
         self.error = error;
@@ -74,9 +82,10 @@ impl Message {
 }
 
 impl RenderOnce for Message {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let group: SharedString = format!("message-{}", self.id).into();
-        let shown = self.look == Look::Hover;
+        let keys = self.by_key.then(|| super::group_focus(&self.id, window, cx));
+        let shown = self.look == Look::Hover || keys.as_ref().is_some_and(|keys| keys.contains_focused(window, cx));
         let picture = self.picture.unwrap_or_else(|| super::avatar(self.name.clone(), 40.).into_any_element());
         let el = div()
             .id(self.id)
@@ -117,7 +126,12 @@ impl RenderOnce for Message {
                         .bg(t::card())
                         .border_1()
                         .border_color(t::border())
-                        .when(!shown, |d| d.invisible().group_hover(group, |s| s.visible()))
+                        .map(|d| match &keys {
+                            // What is not painted has no place for Tab, so this one is folded to
+                            // nothing instead, where no pointer finds it.
+                            Some(keys) => d.track_focus(keys).when(!shown, |d| d.size(px(0.)).p(px(0.)).border_0().overflow_hidden()),
+                            None => d.when(!shown, |d| d.invisible().group_hover(group, |s| s.visible())),
+                        })
                         .children(self.tools),
                 )
             });

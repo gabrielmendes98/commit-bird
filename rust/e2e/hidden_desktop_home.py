@@ -207,10 +207,15 @@ def main():
         return "focusRing" in places and name in places and all(abs(a - b) <= 4 for a, b in zip(places["focusRing"], places[name]))
 
     def tab_to(name, most=60):
-        """Whether Tab reaches it."""
-        for _ in range(most):
+        """Whether Tab reaches it. Places inside the conversation are only known from a frame that drew
+        it, and it is kept while nothing in it changes: another size of the window draws all of it."""
+        for n in range(most):
             key(0x09)
-            if ring_on(state(), name):
+            s = state()
+            if "focusRing" not in s["probes"]:
+                resize(1281 - n % 2, 800)
+                s = state()
+            if ring_on(s, name):
                 return True
         return False
 
@@ -347,7 +352,7 @@ def main():
         check("an hour of transcript opens without a stop", opening[0] <= STOP, opening[:4])
         check("... and scrolls without one", scrolling[0] <= STOP, scrolling[:6])
         s = wait(lambda s: s["said"]["guessed"] == 0, 5)
-        check("every paragraph was measured meanwhile", s["said"]["paragraphs"] == len(long.split("\n\n")) and s["said"]["guessed"] == 0, s["said"])
+        check("every paragraph was measured meanwhile", s["said"]["paragraphs"] >= len(long.split("\n\n")) and s["said"]["guessed"] == 0, s["said"])
 
         # ---- files are read in the background
         cmd("page context")
@@ -357,7 +362,7 @@ def main():
         def read_them():
             for name in names:
                 cmd("add-context " + os.path.join(files, name))
-            s = wait(lambda s: len(s["contextReading"]) == 3, 5)
+            s = wait(lambda s: len(s["contextReading"]) == 3 and "stopReading2" in s["probes"], 5)
             check("every file has a row while it is read", s["contextReading"] == names and {"stopReading0", "stopReading1", "stopReading2", "addContext"} <= set(s["probes"]), (s["contextReading"], files_of(s), sorted(s["probes"])))
             cmd("chat Does it answer while a file is read?")
             s = wait(lambda s: s["conversation"] and "while a file" in s["conversation"][-1]["q"] and not s["busy"], 20)

@@ -535,9 +535,10 @@ fn heading_scale(level: usize) -> f32 {
     }
 }
 
-/// A line of code. Each is drawn alone: this is the place for the colours of its language.
-fn code_line(_lang: &str, line: &str) -> Div {
-    div().whitespace_nowrap().child(if line.is_empty() { " ".to_string() } else { line.to_string() })
+/// A line of code in the colours of its language, `lang` is the word after the fence.
+fn code_line(lang: &str, line: &str) -> Div {
+    let colours = kit::code_runs(lang, line).into_iter().map(|(at, colour)| (at, HighlightStyle::color(colour.into())));
+    div().whitespace_nowrap().child(StyledText::new(if line.is_empty() { " ".to_string() } else { line.to_string() }).with_highlights(colours))
 }
 
 /// A text with Markdown, at a size and in a colour. `key` is a name of its own in the window, and

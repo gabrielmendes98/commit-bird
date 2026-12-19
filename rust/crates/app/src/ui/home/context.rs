@@ -136,20 +136,20 @@ fn row(n: usize, file: &ContextFile, remove: kit::Click) -> impl IntoElement {
     let part = if kind == "pptx" { Some("only the words of the slides") } else { None };
     let line = [Some(size(file.size)), part.map(Into::into), Some(added)].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
     let bin = SharedString::from(format!("remove-{}", file.id));
-    let button = kit::icon_button(bin.clone(), icons::DELETE, "Remove").line("The original file stays.").probe(format!("removeFile{n}")).on_click(remove);
+    let button = kit::icon_button(bin, icons::DELETE, "Remove").line("The original file stays.").probe(format!("removeFile{n}")).on_click(remove);
     let error = file.error.clone().or((!file.available).then(|| "Could not read this file.".to_string())).map(|error| format!("Not included. {error}"));
     kit::file_row(SharedString::from(format!("file-{}", file.id)), sign(&file.name), file.name.clone())
         .line(line)
         .error(error)
         .tip(kit::Tip::new(file.name.clone()).line("Its text was kept when it was added. Remove it and add it again to update it."))
-        .tool(bin, button)
+        .tool(button)
 }
 
 /// A file that is being read, or waits for it.
 fn reading(n: usize, file: &ReadingFile, stop: kit::Click) -> impl IntoElement {
     let bin = SharedString::from(format!("stop-reading-{}", file.id));
-    let button = kit::icon_button(bin.clone(), icons::CLOSE, "Do not add").probe(format!("stopReading{n}")).on_click(stop);
-    kit::file_row(SharedString::from(format!("reading-{}", file.id)), sign(&file.name), file.name.clone()).line(if n == 0 { "Reading…" } else { "Waiting" }).working(n == 0).tool(bin, button)
+    let button = kit::icon_button(bin, icons::CLOSE, "Do not add").probe(format!("stopReading{n}")).on_click(stop);
+    kit::file_row(SharedString::from(format!("reading-{}", file.id)), sign(&file.name), file.name.clone()).line(if n == 0 { "Reading…" } else { "Waiting" }).working(n == 0).tool(button)
 }
 
 #[cfg(test)]

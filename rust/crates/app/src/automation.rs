@@ -59,6 +59,11 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
         "protect" => Action::ToggleScreenShareProtection,
         "toggle-overlay" => Action::ToggleOverlay,
         "ask-shortcut" => Action::AskShortcut,
+        // hear <text>: what a speech provider would send for the part since the last pause, `\n` for a new line
+        "hear" => {
+            store.update(cx, |s, cx| s.heard(&arg.replace("\\n", "\n"), cx));
+            return;
+        }
         "screenshot-file" => {
             if let Ok(png) = std::fs::read(&arg) {
                 store.update(cx, |s, cx| s.ask_about_png(png, cx));
@@ -675,8 +680,9 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
             all.insert("boardLayout".into(), view.read(cx).board.layout(cx, &s.workbench));
             all.insert("renders".into(), crate::ui::probe::renders());
             all.insert("times".into(), crate::timing::state());
-            all.insert("chat".into(), view.read(cx).page_state.conversation.read(cx).json());
-            all.insert("said".into(), view.read(cx).page_state.said.json());
+            if let serde_json::Value::Object(home) = crate::ui::home::json(view.read(cx), s, cx) {
+                all.extend(home);
+            }
             all.insert("question".into(), crate::ui::fields::textarea_value(&view.read(cx).question, cx).into());
             all.insert("trial".into(), crate::ui::code::trial::state(cx));
             all.insert("probes".into(), serde_json::json!(crate::ui::probe::all()));

@@ -396,20 +396,21 @@ impl Render for MessageView {
             Kind::Asked => ("You", kit::avatar("You", 40.).icon(icons::PERSON).into_any_element()),
             _ => ("Copilot", kit::picture_of(img(crate::assets::app_icon()).size(px(30.))).into_any_element()),
         };
-        let copy = (self.pointed && !line.current && line.kind != Kind::Working)
-            .then(|| kit::icon_button(("copy-message", key), icons::COPY, "Copy").on_click(self.act(Action::CopyText(line.text.to_string()))));
         let message = kit::message(("message", key), name)
             .picture(picture)
+            .when(!line.current && line.kind != Kind::Working && line.kind != Kind::HeardMore, |m| {
+                let copy = kit::icon_button(("copy-message", key), icons::COPY, "Copy").probe("copyMessage").on_click(self.act(Action::CopyText(line.text.to_string())));
+                m.tool(copy).look(if self.pointed { kit::Look::Hover } else { kit::Look::Rest })
+            })
             .when_some(self.mode.clone().filter(|_| self.mode_is_new), |m, mode| m.note(mode))
             .when_some(line.at.map(clock).or(self.time.clone()), |m, time| m.time(time));
         let content = match line.kind {
             Kind::HeardMore => kit::message_more(("message", key), line.at.map(clock)).child(kit::spoken(line.text.clone())).into_any_element(),
-            Kind::Heard => message.tools(copy).body(kit::spoken(line.text.clone())).into_any_element(),
-            Kind::Asked => message.tools(copy).body(line.text.clone()).into_any_element(),
+            Kind::Heard => message.body(kit::spoken(line.text.clone())).into_any_element(),
+            Kind::Asked => message.body(line.text.clone()).into_any_element(),
             Kind::Working => message.body(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(line.text.clone())).into_any_element(),
-            Kind::Failed => message.tools(copy).error(true).body(div().font_weight(t::WEIGHT_ATTENTION).child("Something needs attention")).body(line.text.clone()).into_any_element(),
+            Kind::Failed => message.error(true).body(div().font_weight(t::WEIGHT_ATTENTION).child("Something needs attention")).body(line.text.clone()).into_any_element(),
             Kind::Answered | Kind::Answering => message
-                .tools(copy)
                 .body(markdown::render_at(&line.text, 16., t::text().into(), &format!("message-{key}"), &|code| self.act(Action::CopyText(code))))
                 .when(line.current, |m| {
                     // Always in view under the newest answer: one press, and Tab reaches them.
@@ -418,7 +419,7 @@ impl Render for MessageView {
                             .pb(px(4.))
                             .flex()
                             .gap(px(8.))
-                            .child(kit::button(("copy-reply", key), "Copy response").icon(icons::COPY).on_click(self.act(Action::CopyReply)))
+                            .child(kit::button(("copy-reply", key), "Copy response").icon(icons::COPY).probe("copyReply").on_click(self.act(Action::CopyReply)))
                             .when_some(line.improve, |d, can| {
                                 d.child(kit::button(("improve-solution", key), "Improve solution").icon(icons::IMPROVE).disabled(!can).on_click(self.act(Action::ImproveSolution)))
                             }),

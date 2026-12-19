@@ -147,6 +147,19 @@ fn fill(view: &WorkspaceView, state: &AppState, window: &Window) -> Div {
     div().mt(px(-16.)).mb(px(-24.)).ml(-side).w(width).h(height).flex().flex_col()
 }
 
+/// What these pages show, for the off-screen checks.
+pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Value {
+    let ps = &view.page_state;
+    serde_json::json!({
+        "chat": ps.conversation.read(cx).json(),
+        "askFirst": meeting::ask_first(view, state, cx),
+        "askName": meetings::ask_name(view, state, cx),
+        "heardAt": state.heard_at,
+        "said": ps.said.json(),
+        "ticketsProject": fields::select_value(&ps.tickets_project, cx),
+    })
+}
+
 /// How high [`fill`] is.
 fn room(view: &WorkspaceView, state: &AppState, window: &Window) -> Pixels {
     // The line of Meeting focus, which is under the header while it is on by hand.
@@ -171,7 +184,7 @@ fn foot(view: &WorkspaceView, content: impl IntoElement, cx: &mut Context<Worksp
 
 /// What stays at the foot of a page: the page ends softly above it.
 fn over(content: impl IntoElement) -> Div {
-    div().relative().child(kit::foot_fade()).child(content)
+    div().relative().child(kit::fade_above()).child(content)
 }
 
 /// Something small in the middle of the room that is left: the page of an empty list.

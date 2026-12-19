@@ -616,6 +616,12 @@ impl Store {
         self.state.heard_at = crate::model::heard_marks(marks, &before, &self.state.transcript, copilot_core::history::now_ms());
     }
 
+    /// For the off-screen checks, where nobody speaks.
+    pub fn heard(&mut self, segment: &str, cx: &mut Context<Self>) {
+        self.update_transcript(segment);
+        cx.notify();
+    }
+
     /// Listening did not start, or stopped by itself: the main window says so until it works again.
     fn listening_failed(&mut self, message: String, cx: &mut Context<Self>) {
         self.state.listen_problem = message.clone();

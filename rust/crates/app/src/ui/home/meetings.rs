@@ -102,10 +102,11 @@ pub fn history(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
 
 /// What a question is asked about, in the field it is written in. Nothing when there is nothing
 /// to ask: the same meetings are sent as in `Store::ask_history`.
-fn ask_name(state: &AppState, open: bool, searching: bool) -> Option<String> {
-    if open {
+pub(super) fn ask_name(view: &WorkspaceView, state: &AppState, cx: &App) -> Option<String> {
+    if view.page_state.selected_meeting.is_some() {
         return Some("Ask about this meeting".into());
     }
+    let searching = !fields::input_value(&view.page_state.history_search, cx).trim().is_empty();
     let w = &state.workbench;
     let active = w.active().id;
     let here = |meeting: &str| w.meeting_workspace(meeting) == active;
@@ -125,7 +126,7 @@ fn foot(view: &WorkspaceView, state: &AppState, open: Option<String>, cx: &mut C
     let (entity, ps) = (cx.entity(), &view.page_state);
     let search = fields::input_value(&ps.history_search, cx);
     let searching = open.is_none() && !search.trim().is_empty();
-    let name = ask_name(state, open.is_some(), searching)?;
+    let name = ask_name(view, state, cx)?;
     let unsaved = open.clone().filter(|_| meeting_edited(ps, cx)).map(|id| {
         let (e, s) = (entity.clone(), view.store.clone());
         let (title, notes) = meeting_words(ps, cx);

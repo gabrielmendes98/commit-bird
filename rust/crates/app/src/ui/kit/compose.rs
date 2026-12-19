@@ -120,15 +120,6 @@ pub fn header_line(sign: IconName, tone: Option<super::Tone>, title: impl Into<S
         )
 }
 
-/// What scrolls above the bar at the foot of a page gets lighter before it ends, so that the bar
-/// cuts no line in half. The first child of the foot, which must be `relative()`.
-pub fn foot_fade() -> Div {
-    const HEIGHT: Pixels = px(24.);
-    let page = t::page();
-    // Beside the scrollbar, and over the gap between the page and the bar.
-    div().absolute().top(-HEIGHT).h(HEIGHT).left(-t::FLOAT).right(px(12.) - t::FLOAT).bg(linear_gradient(180., linear_color_stop(Rgba { a: 0., ..page }, 0.), linear_color_stop(page, 0.6)))
-}
-
 /// What a page says while something is dragged over it that it takes.
 pub fn drop_note(sign: IconName, title: impl Into<SharedString>, line: impl Into<SharedString>) -> Div {
     div()
@@ -151,7 +142,7 @@ pub fn drop_note(sign: IconName, title: impl Into<SharedString>, line: impl Into
 /// A file in a list, 52 high: what kind it is, its name, a line about it, and what can be done.
 /// The tools are quiet until the pointer is on the row or the keyboard is on one of them.
 ///
-/// `kit::file_row("file-3", icons::FILE, "plan.pdf").line("PDF, 243 KB").tool("remove-3", remove)`
+/// `kit::file_row("file-3", icons::FILE, "plan.pdf").line("PDF, 243 KB").tool(remove)`
 pub fn file_row(id: impl Into<ElementId>, sign: IconName, name: impl Into<SharedString>) -> FileRow {
     FileRow { id: id.into(), sign, name: name.into(), line: None, error: None, working: false, tool: None, tip: None }
 }
@@ -164,7 +155,7 @@ pub struct FileRow {
     line: Option<SharedString>,
     error: Option<SharedString>,
     working: bool,
-    tool: Option<(ElementId, AnyElement)>,
+    tool: Option<AnyElement>,
     tip: Option<super::Tip>,
 }
 
@@ -183,9 +174,9 @@ impl FileRow {
         self.working = working;
         self
     }
-    /// An icon button at the right end, with its id.
-    pub fn tool(mut self, id: impl Into<ElementId>, button: impl IntoElement) -> Self {
-        self.tool = Some((id.into(), button.into_any_element()));
+    /// An icon button at the right end.
+    pub fn tool(mut self, button: impl IntoElement) -> Self {
+        self.tool = Some(button.into_any_element());
         self
     }
     pub fn tip(mut self, tip: impl Into<super::Tip>) -> Self {
@@ -203,9 +194,10 @@ impl RenderOnce for FileRow {
             (Some(error), _) => div().type_small().text_color(t::red_text()).child(error),
             (None, line) => div().cut().type_small().text_color(t::muted()).children(line),
         };
-        let tool = self.tool.map(|(id, button)| {
-            let focused = focus_of(&id, window, cx).is_focused(window);
-            div().flex_none().when(!focused, |d| d.opacity(0.35).group_hover(group.clone(), |s| s.opacity(1.))).child(button)
+        let keys = super::group_focus(&self.id, window, cx);
+        let tool = self.tool.map(|button| {
+            let focused = keys.contains_focused(window, cx);
+            div().flex_none().track_focus(&keys).when(!focused, |d| d.opacity(0.35).group_hover(group.clone(), |s| s.opacity(1.))).child(button)
         });
         let words = div().id("words").flex_1().min_w_0().flex().flex_col().child(div().cut().type_body().text_color(t::text()).child(self.name)).child(line);
         let words = match self.tip {
