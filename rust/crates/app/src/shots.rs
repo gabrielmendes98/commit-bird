@@ -49,10 +49,11 @@ pub fn scroll_for(id: &str) -> f32 {
 /// The section of Settings in a still. `SET:code` and so on: any of them, with sample data.
 pub fn section_for(id: &str) -> Option<crate::ui::settings::Section> {
     let name = match id {
-        "S03" | "S11" | "P08" => "agent",
+        // P08B: the same while a session is open. P33: 200 people with long names.
+        "S03" | "S11" | "P08" | "P08B" => "agent",
         "P09" => "shortcuts",
         "S28" => "github",
-        "S33" | "S34" | "S35" => "members",
+        "S33" | "S34" | "S35" | "P33" => "members",
         other => other.strip_prefix("SET:")?,
     };
     crate::ui::settings::Section::named(name)
@@ -364,6 +365,29 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         }
         "S11" | "P08" | "P09" => {
             s.page = Page::Settings;
+            ShotWindow::Workspace
+        }
+        "P08B" => {
+            s.page = Page::Settings;
+            s.listening = true;
+            s.live = true;
+            s.session_started_at = Some(Instant::now() - Duration::from_secs(754));
+            ShotWindow::Workspace
+        }
+        "P33" => {
+            use crate::people::{Person, Who};
+            s.page = Page::Settings;
+            s.workbench = people(true);
+            if let Some(read) = s.workbench.people.people.as_mut() {
+                let long = "a-contributor-with-the-longest-login-github-allows";
+                if let Ok(people) = read.people.as_mut() {
+                    people.rows.extend((0..196).map(|n| Person { login: format!("{long}-{n}"), role: "Member".into(), manages: false }));
+                }
+                if let Some(Ok(pending)) = read.pending.as_mut() {
+                    pending.rows[1].who = Who::Email(format!("{long}.and.more@a-department.of-a-company-with-a-long-name.example"));
+                    pending.rows[1].inviter = long.into();
+                }
+            }
             ShotWindow::Workspace
         }
         id if id.starts_with("SET:") => {

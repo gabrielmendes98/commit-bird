@@ -166,12 +166,7 @@ pub fn add_body(view: &WorkspaceView, state: &AppState) -> Div {
 /// A command to run in a terminal, with a button that copies it and says so.
 pub(super) fn command(id: &'static str, text: &'static str, probe: &'static str, store: &Entity<Store>) -> Div {
     let store = store.clone();
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(div().flex_1().min_w_0().px(px(12.)).py(px(10.)).rounded(t::RADIUS_8).bg(t::code()).border_1().border_color(t::code_border()).type_code().text_color(t::text()).child(text))
-        .child(kit::button(id, "Copy").large().raised().probe(probe).on_click(move |_, _, cx| Store::dispatch(&store, Action::CopyText(text.into()), cx)))
+    kit::command_line(text, kit::button(id, "Copy").large().raised().probe(probe).on_click(move |_, _, cx| Store::dispatch(&store, Action::CopyText(text.into()), cx)))
 }
 
 /// An account of `gh`: whether it works, and the workspaces that use it.

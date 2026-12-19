@@ -100,6 +100,12 @@ pub fn listed(entry: Div) -> Div {
     entry.border_b_1().border_color(t::divider())
 }
 
+/// A command to run in a terminal, beside a button of the page that copies it and says so.
+pub fn command_line(text: impl Into<SharedString>, copy: impl IntoElement) -> Div {
+    let text = div().flex_1().min_w_0().px(px(12.)).py(px(10.)).rounded(t::RADIUS_8).bg(t::code()).border_1().border_color(t::code_border()).type_code().text_color(t::text()).child(text.into());
+    div().flex().items_center().gap(px(8.)).child(text).child(copy)
+}
+
 /// A card for one thing with a lighter head, like a connected app: `kit::head_card(head, rows)`.
 pub fn head_card(head: impl IntoElement, body: impl IntoElement) -> Div {
     div()

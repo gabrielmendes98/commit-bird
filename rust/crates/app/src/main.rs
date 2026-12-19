@@ -220,7 +220,7 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
                 events.update(cx, |_, cx| cx.emit(event));
             }
             if let Some(section) = shots::section_for(&args.id) {
-                let unsaved = args.id == "P08";
+                let unsaved = args.id.starts_with("P08");
                 let opened = cx.windows().into_iter().next();
                 let _ = opened.map(|window| window.update(cx, |_, window, cx| view.update(cx, |v, cx| ui::settings::open_for_still(v, section, unsaved, window, cx))));
             }
