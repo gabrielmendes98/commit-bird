@@ -231,7 +231,7 @@ fn people_list(read: &People) -> Div {
         Err(error) => group(all, None).child(line(github::error_text(error), t::red_text())),
         Ok(rows) => group(all, Some(rows.rows.len()))
             .when(rows.rows.is_empty(), |d| d.child(line("Nobody is listed.", t::muted())))
-            .children(owners_first(&rows.rows).into_iter().map(|p| kit::listed(kit::name_row(kit::avatar(p.login.clone(), 32.), p.login.clone(), "").child(role_tag(&p.role)))))
+            .children(owners_first(&rows.rows).into_iter().map(|p| kit::listed(kit::name_row(kit::avatar(p.login.clone(), 32.).github(), p.login.clone(), "").child(role_tag(&p.role)))))
             .children(people::more_text(rows, &all.to_lowercase()).map(|text| line(text, t::yellow()))),
     }
 }
@@ -283,7 +283,9 @@ fn pending_list(view: &WorkspaceView, state: &AppState, read: &People) -> Div {
             .when(rows.rows.is_empty(), |d| d.child(line("No invitation is pending.", t::muted())))
             .children(rows.rows.iter().map(|i| {
                 let open = kit::button(SharedString::from(format!("cancel-invitation-{}", i.id)), "Cancel invitation").disabled(blocked(state)).raised().probe(format!("cancelInvitation{}", i.id)).on_click(act(store, WorkbenchAction::OpenCancelInvitation(i.id)));
-                kit::listed(kit::name_row(kit::avatar(i.who.text().to_string(), 32.), i.who.text().to_string(), pending_words(i, now_ms())).h(TWO_LINES).child(role_tag(&i.role)).child(div().flex_none().child(open)))
+                let picture = kit::avatar(i.who.text().to_string(), 32.);
+                let picture = if matches!(&i.who, people::Who::Login(_)) { picture.github() } else { picture };
+                kit::listed(kit::name_row(picture, i.who.text().to_string(), pending_words(i, now_ms())).h(TWO_LINES).child(role_tag(&i.role)).child(div().flex_none().child(open)))
             }))
             .children(people::more_text(rows, "pending invitations").map(|text| line(text, t::yellow()))),
     }
@@ -310,13 +312,16 @@ pub fn settings_section(view: &WorkspaceView, state: &AppState, entity: &Entity<
         (_, false) => "Not read in this run".to_string(),
     };
     let load = kit::button("people-load", label).icon(icons::REFRESH).working(reading).disabled(blocked(state) || here.is_none()).probe("loadPeople").on_click(act(store, WorkbenchAction::LoadPeople));
-    let name = active.login.clone().unwrap_or_else(|| active.name.clone());
+    let picture = match &active.login {
+        Some(login) => kit::avatar(login.clone(), 40.).github(),
+        None => kit::avatar(active.name.clone(), 40.),
+    };
     let only = read.and_then(people::only_text);
     div()
         .child(
             kit::card()
                 .child(
-                    kit::person_row(kit::avatar(name, 40.), github::workspace_line(&active), when)
+                    kit::person_row(picture, github::workspace_line(&active), when)
                         .min_h(px(40.))
                         .py(px(0.))
                         .child(div().flex_none().child(if read.is_some() || reading { load.raised() } else { load.primary() })),

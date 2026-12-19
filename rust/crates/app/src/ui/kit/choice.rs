@@ -77,7 +77,7 @@ impl RenderOnce for Switch {
             .child(
                 // The knob: 16 round, 4 from the edge with the line of the track. Its side says on
                 // or off as well, not only the colour.
-                div().absolute().top(px(3.)).left(if on { px(27.) } else { px(3.) }).size(px(16.)).rounded_full().bg(t::on_fill()),
+                div().absolute().top(px(3.)).left(if on { px(27.) } else { px(3.) }).size(px(16.)).rounded_full().bg(if on { t::on_brand() } else { t::on_fill() }),
             )
             .when(ringed, |d| d.child(ring(px(13.), false)));
         let by_label = self.change.clone().filter(|_| !self.disabled);
@@ -181,7 +181,7 @@ impl RenderOnce for Checkbox {
                     .border_1()
                     .border_color(if on { t::button_edge() } else { t::off_edge() })
                     .bg(if on { t::brand() } else { t::input() })
-                    .when(on, |d| d.child(icon(icons::CHECK, 14.).text_color(t::on_fill())))
+                    .when(on, |d| d.child(icon(icons::CHECK, 14.).text_color(t::on_brand())))
                     .when(ringed, |d| d.child(ring(px(5.), false).top(px(-3.)).left(px(-3.)).right(px(-3.)).bottom(px(-3.)))),
             )
             .child(div().min_w_0().when(self.help.is_some(), |d| d.flex_1()).flex().flex_col().child(div().in_middle().child(self.label)).when_some(self.help, |d, text| d.child(super::help(text))));
@@ -269,7 +269,7 @@ impl RenderOnce for RadioRow {
                     .justify_center()
                     .border_1()
                     .border_color(if self.chosen { t::button_edge() } else { t::off_edge() })
-                    .when(self.chosen, |d| d.bg(t::brand()).child(div().size(px(8.)).rounded_full().bg(t::on_fill()))),
+                    .when(self.chosen, |d| d.bg(t::brand()).child(div().size(px(8.)).rounded_full().bg(t::on_brand()))),
             )
             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().in_middle().font_weight(t::WEIGHT_ROW).child(self.label)).when_some(self.help, |d, text| d.child(super::help(text))))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, false)));

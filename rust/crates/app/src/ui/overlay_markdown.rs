@@ -44,9 +44,9 @@ fn line_el(spans: &[Span], size: f32, color: Hsla, opacity: f32) -> Div {
                         .px(px(size * 0.84 * 0.38 - 1.))
                         .my(px(1.))
                         .rounded(px(5.))
-                        .bg(t::with_alpha(rgba(0xffffff12), opacity))
+                        .bg(t::with_alpha(t::o_chip(), opacity))
                         .border_1()
-                        .border_color(t::with_alpha(rgba(0xffffff0a), opacity))
+                        .border_color(t::with_alpha(t::o_line(), opacity))
                         .mr(px(2.))
                         .child(code.clone()),
                 )
@@ -57,10 +57,10 @@ fn line_el(spans: &[Span], size: f32, color: Hsla, opacity: f32) -> Div {
                     let long = token.chars().count() > 48;
                     let mut el = div().max_w_full().when(!long, |d| d.whitespace_nowrap()).child(token);
                     if *bold {
-                        el = el.font_weight(FontWeight(680.)).text_color(white());
+                        el = el.font_weight(FontWeight(680.)).text_color(t::strong());
                     }
                     if *em {
-                        el = el.italic().text_color(rgb(0xe7ebf8));
+                        el = el.italic().text_color(t::strong());
                     }
                     if *link {
                         el = el.text_color(t::o_accent()).underline();
@@ -127,13 +127,13 @@ fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {
                     .text_size(px(base * scale))
                     .font_weight(FontWeight(650.))
                     .line_height(relative(1.25))
-                    .child(line_el(&spans, base * scale, white().into(), opacity))
+                    .child(line_el(&spans, base * scale, t::strong().into(), opacity))
             }
             Block::Code { lang, code } => div()
                 .rounded(px(8.))
-                .bg(t::with_alpha(rgba(0x00000061), opacity))
+                .bg(t::with_alpha(t::o_code(), opacity))
                 .border_1()
-                .border_color(t::with_alpha(rgba(0xffffff14), opacity))
+                .border_color(t::with_alpha(t::border(), opacity))
                 .px(px(14.))
                 .py(px(12.))
                 .when(!lang.is_empty(), |d| {
@@ -151,7 +151,7 @@ fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {
                         .flex_col()
                         .children(code.lines().map(|l| div().whitespace_nowrap().child(if l.is_empty() { " ".to_string() } else { l.to_string() }))),
                 ),
-            Block::Rule => div().h(px(1.)).bg(linear_gradient(90., linear_color_stop(transparent_black(), 0.), linear_color_stop(rgba(0xffffff33), 0.5))),
+            Block::Rule => div().h(px(1.)).bg(linear_gradient(90., linear_color_stop(transparent_black(), 0.), linear_color_stop(t::border(), 0.5))),
             Block::Quote(parts) => div()
                 .pl(px(12.))
                 .py(px(2.))
@@ -159,7 +159,7 @@ fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {
                 .border_color(t::o_accent())
                 .flex()
                 .flex_col()
-                .children(parts.iter().enumerate().map(|(n, p)| line_el(p, base, rgb(0xd7deef).into(), opacity).when(n > 0, |d| d.mt(px(base * 0.3))))),
+                .children(parts.iter().enumerate().map(|(n, p)| line_el(p, base, t::text().into(), opacity).when(n > 0, |d| d.mt(px(base * 0.3))))),
             Block::List { ordered, items } => {
                 let mut list = div().flex().flex_col();
                 for (n, item) in items.iter().enumerate() {
@@ -188,14 +188,14 @@ fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {
                         .px(px(9.))
                         .py(px(7.))
                         .border_1()
-                        .border_color(rgba(0xffffff1a))
-                        .when(header, |d| d.bg(rgba(0x8eabff24)).font_weight(FontWeight(650.)))
-                        .child(line_el(spans, base * 0.92, if header { white().into() } else { ink }, opacity))
+                        .border_color(t::border())
+                        .when(header, |d| d.bg(t::mention()).font_weight(FontWeight(650.)))
+                        .child(line_el(spans, base * 0.92, if header { t::strong().into() } else { ink }, opacity))
                 };
                 let mut table = div().flex().flex_col().text_size(px(base * 0.92));
                 table = table.child(div().flex().children(head.iter().map(|c| cell(c, true))));
                 for (r, row) in rows.iter().enumerate() {
-                    table = table.child(div().flex().when(r % 2 == 1, |d| d.bg(rgba(0xffffff08))).children(row.iter().map(|c| cell(c, false))));
+                    table = table.child(div().flex().when(r % 2 == 1, |d| d.bg(t::o_chip())).children(row.iter().map(|c| cell(c, false))));
                 }
                 table
             }

@@ -25,6 +25,16 @@ Configuration comes from a `.env` file in the working directory or next to the e
 | `AUTO_ANSWER` | `on` answers interview questions about 1.2 s after the speaker stops (System audio, in an interview template or a custom mode) |
 | `COPILOT_OPENAI_BASE_URL`, `COPILOT_GROQ_BASE_URL` | point the app at another endpoint, such as the mock below |
 
+### Appearance
+
+Open **Settings → Desktop → Theme**, choose **White**, **Original** or **Dark**, then select **Save settings**. Dark is the default. The workspace, overlay, terminal and Kite icons update together. See the [Kite brand guide](../brand/kite/index.html) for the logo and downloadable artwork.
+
+### Listening
+
+On **Meeting**, choose **System audio**, **Microphone**, or **System audio + mic** below **Start listening**. This choice applies to one meeting and stays in effect when you pause and resume from the sidebar. End the meeting to return to the saved default in **Settings → Transcription**.
+
+While listening, the waveform responds to the volume of the selected audio sources. It settles in silence and stays still when reduced motion is enabled. Open **Suggested questions** in the Meeting header to fill the composer with a sample question.
+
 ## Run against the local mock (no API keys)
 
 ```powershell
@@ -47,6 +57,8 @@ The meeting assistant works without any of this, and nothing here runs or shows 
 4. **Pull requests** shows the changes and the checks, creates drafts, and can let your CLI review them. A review is posted only when you press the button.
 
 A workspace is Personal, a GitHub organization, or an owner whose repositories you can use. Members and invitations are in its Settings.
+
+GitHub user pictures and organization logos load from `avatars.githubusercontent.com` using the displayed GitHub login. The request uses no GitHub token. Pictures are cached in `github-avatars` under the app data folder. The app checks for updates after 24 hours and keeps the last good picture offline. Until a picture is available, the app shows initials. Local projects and invitation email addresses stay out of picture requests.
 
 What it needs, each only for its own part: Git; the GitHub CLI `gh` with your login (the app uses it, and never changes which account is active there); Claude Code or Codex, signed in with your own subscription.
 

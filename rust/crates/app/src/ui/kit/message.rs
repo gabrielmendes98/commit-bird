@@ -107,7 +107,7 @@ impl RenderOnce for Message {
                     .h(px(22.))
                     .child(div().type_body().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(self.name))
                     .when_some(self.tag, |d, tag| {
-                        d.child(div().h(px(16.)).px(px(4.)).rounded(t::RADIUS_4).bg(t::brand()).text_color(t::on_fill()).type_small().font_weight(t::WEIGHT_TAG).child(tag))
+                        d.child(div().h(px(16.)).px(px(4.)).rounded(t::RADIUS_4).bg(t::brand()).text_color(t::on_brand()).type_small().font_weight(t::WEIGHT_TAG).child(tag))
                     })
                     // On the base line of the name, which is 2 lower than the middle for small letters.
                     .children(self.note.into_iter().chain(self.time).map(|text| super::small(text).relative().top(px(2.)))),

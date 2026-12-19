@@ -65,6 +65,7 @@ pub struct PageState {
     pub search_generation: u64,
     /// The messages of the Meeting page.
     pub conversation: Entity<Chat>,
+    waveform: Entity<meeting::Waveform>,
     /// What was heard, for the Transcript page.
     pub heard: Entity<Chat>,
     /// The field of the Meeting page has words in it.
@@ -105,6 +106,7 @@ impl PageState {
             mode_import_from: None,
             search_generation: 0,
             conversation,
+            waveform: cx.new(|_| meeting::Waveform::new(store.clone())),
             heard,
             written: false,
             foot: Rc::new(Cell::new(t::COMPOSER + t::FLOAT)),
@@ -154,6 +156,7 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
     serde_json::json!({
         "chat": ps.conversation.read(cx).json(),
         "askFirst": meeting::ask_first(view, state, cx),
+        "meetingAudio": state.audio_source().as_str(),
         "askName": meetings::ask_name(view, state, cx),
         "heardAt": state.heard_at,
         "said": ps.said.json(),

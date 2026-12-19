@@ -1,7 +1,7 @@
-//! The overlay's own copies of small things the main window has too. The overlay looks and behaves
-//! exactly as it did before the main window was redrawn, so nothing here follows `ui/kit`.
+//! Compact controls for the floating overlay use the saved desktop palette.
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use crate::theme as t;
 
 /// Windows labels for an Electron accelerator, space-joined like the original `shortcut()`
 /// helper in `src/application/app.js:75`.
@@ -38,12 +38,12 @@ pub fn checkbox_square(checked: bool, size: f32) -> Div {
         .size(px(size))
         .rounded(px(3.))
         .border_1()
-        .border_color(rgb(0x8f8f8f))
-        .bg(if checked { rgb(0x319cdd) } else { rgb(0x3b3b3b) })
+        .border_color(t::off_edge())
+        .bg(if checked { t::brand() } else { t::secondary() })
         .flex()
         .items_center()
         .justify_center()
-        .when(checked, |el| el.child(div().text_size(px(size - 3.)).text_color(white()).child("✓")))
+        .when(checked, |el| el.child(div().text_size(px(size - 3.)).text_color(t::on_brand()).child("✓")))
 }
 
 #[cfg(test)]

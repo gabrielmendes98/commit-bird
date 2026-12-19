@@ -273,7 +273,7 @@ pub(super) fn dialog(view: &Entity<PullsView>, state: &AppState, window: &mut Wi
             .gap(px(8.))
             .type_label()
             .text_color(t::help())
-            .child(kit::avatar(d.account.clone(), 24.))
+            .child(kit::avatar(d.account.clone(), 24.).github())
             .child(div().flex_none().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(d.account.clone()))
             .child(div().flex_1().cut().child(place));
         let text = kit::text_area(&p.post, 280.).label("Comment").help("Exactly this text is posted. Change it as you like.").error(error).disabled(d.sending).in_dialog().probe("postText");

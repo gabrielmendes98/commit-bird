@@ -331,7 +331,6 @@ fn pictures() -> Div {
 impl Render for Gallery {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         begin_frame(cx);
-        t::lend_fields(cx);
         let column = || div().w(px(592.)).flex_none().flex().flex_col().gap(px(32.));
         div()
             .id("gallery")

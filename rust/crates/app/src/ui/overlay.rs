@@ -152,10 +152,10 @@ fn more_button(cx: &mut Context<OverlayView>) -> Stateful<Div> {
         .px(px(8.))
         .py(px(6.))
         .rounded(px(7.))
-        .bg(rgba(0xffffff09))
-        .text_color(rgb(0xc6c1bd))
+        .bg(t::o_chip())
+        .text_color(t::o_muted())
         .cursor_pointer()
-        .hover(|s| s.bg(rgba(0xffffff10)))
+        .hover(|s| s.bg(t::hover_strong()))
         .on_click(cx.listener(|this, _, _, cx| {
             this.more_open = !this.more_open;
             cx.notify()
@@ -169,28 +169,27 @@ fn tool_button_owned(id: SharedString, label: String, pressed: bool) -> Stateful
         .px(px(7.))
         .py(px(6.))
         .rounded(px(7.))
-        .text_color(if pressed { rgb(0xa6d4f3) } else { rgb(0xdbd7d3) })
-        .when(pressed, |d| d.bg(rgba(0x67b6e818)))
+        .text_color(if pressed { t::o_accent() } else { t::o_ink() })
+        .when(pressed, |d| d.bg(t::mention()))
         .cursor_pointer()
-        .hover(|s| s.bg(rgba(0xffffff10)))
+        .hover(|s| s.bg(t::hover_strong()))
         .child(label)
 }
 
 fn pill_colors(status: Status) -> (Rgba, Option<Rgba>) {
     match status {
-        Status::Recording => (rgb(0xffd4d4), Some(rgba(0xdc323247))),
-        Status::Transcribing | Status::Thinking => (rgb(0xd7e6ff), Some(rgba(0x5c85ff47))),
-        Status::Answer => (rgb(0xe7eeff), Some(rgba(0x8eabff2e))),
-        Status::Error => (rgb(0xffe0c2), Some(rgba(0xc86e144d))),
-        _ => (rgb(0xe6e8f2), None),
+        Status::Recording => (t::red_text(), Some(t::wash(t::red()))),
+        Status::Transcribing | Status::Thinking | Status::Answer => (t::o_accent(), Some(t::wash(t::brand()))),
+        Status::Error => (t::yellow_text(), Some(t::wash(t::yellow()))),
+        _ => (t::o_ink(), None),
     }
 }
 
 fn border_color(status: Status) -> Rgba {
     match status {
-        Status::Recording => rgba(0xff606073),
-        Status::Transcribing | Status::Thinking | Status::Answer => rgba(0x8eabff6b),
-        Status::Error => rgba(0xffb05c80),
+        Status::Recording => t::wash_border(t::red()),
+        Status::Transcribing | Status::Thinking | Status::Answer => t::wash_border(t::brand()),
+        Status::Error => t::wash_border(t::yellow()),
         _ => t::o_card_border(),
     }
 }
@@ -248,7 +247,7 @@ impl Render for OverlayView {
             .px(px(12.))
             .py(px(7.))
             .border_b_1()
-            .border_color(rgba(0xffffff08))
+            .border_color(t::o_line())
             .opacity(text_opacity)
             .relative()
             .child(overlay_probe("header"))
@@ -302,9 +301,9 @@ impl Render for OverlayView {
                                     .text_size(px(9.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(t::with_alpha(t::o_ink(), 0.85))
-                                    .bg(rgba(0xffffff10))
+                                    .bg(t::hover_strong())
                                     .border_1()
-                                    .border_color(rgba(0xffffff08))
+                                    .border_color(t::o_line())
                                     .px(px(3.))
                                     .py(px(1.))
                                     .rounded(px(4.))
@@ -336,8 +335,8 @@ impl Render for OverlayView {
                 .flex()
                 .justify_center()
                 .py(px(1.))
-                .bg(rgb(0x6b6b6b))
-                .text_color(white())
+                .bg(t::brand())
+                .text_color(t::on_brand())
                 .text_size(px(13.))
                 .line_height(px(17.))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -355,7 +354,7 @@ impl Render for OverlayView {
                 .gap(px(10.))
                 .px(px(16.))
                 .py(px(14.))
-                .bg(t::with_alpha(rgba(0xffffff0c), opacity))
+                .bg(t::with_alpha(t::o_chip(), opacity))
                 .opacity(text_opacity)
                 .child(
                     div()
@@ -376,9 +375,9 @@ impl Render for OverlayView {
                             .flex()
                             .items_center()
                             .rounded(px(10.))
-                            .bg(rgba(0xffffff16))
+                            .bg(t::o_chip())
                             .text_size(px(11.))
-                            .text_color(rgb(0xeeeeee))
+                            .text_color(t::strong())
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| this.act(Action::CancelChat, cx)))
                             .child("Stop"),
@@ -392,10 +391,10 @@ impl Render for OverlayView {
                         .items_center()
                         .justify_center()
                         .rounded(px(10.))
-                        .bg(rgba(0xffffff16))
+                        .bg(t::o_chip())
                         .text_size(px(23.))
                         .font_family("Segoe UI Symbol")
-                        .text_color(rgb(0xeeeeee))
+                        .text_color(t::strong())
                         .cursor_pointer()
                         .when(state.busy, |d| d.opacity(0.4))
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -412,10 +411,10 @@ impl Render for OverlayView {
                 .px(px(7.))
                 .py(px(6.))
                 .rounded(px(7.))
-                .text_color(if pressed { rgb(0xa6d4f3) } else { rgb(0xdbd7d3) })
-                .when(pressed, |d| d.bg(rgba(0x67b6e818)))
+                .text_color(if pressed { t::o_accent() } else { t::o_ink() })
+                .when(pressed, |d| d.bg(t::mention()))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgba(0xffffff10)))
+                .hover(|s| s.bg(t::hover_strong()))
                 .child(label)
         };
         let mode_title = state.active_mode().map(|m| m.title.clone()).unwrap_or_else(|| "General".into());
@@ -464,7 +463,7 @@ impl Render for OverlayView {
                                 .relative()
                                 .child(overlay_probe("screen"))
                                 .child(overlay_kit::checkbox_square(state.use_screen_context, 12.))
-                                .child(div().text_color(rgb(0xdbd7d3)).child("▧ Screen")),
+                                .child(div().text_color(t::o_ink()).child("▧ Screen")),
                         )
                         .child(
                             tool_button("overlay-protect", "◉ Protect".into(), state.screen_share_protection)
@@ -480,8 +479,8 @@ impl Render for OverlayView {
                                 .px(px(7.))
                                 .py(px(6.))
                                 .rounded(px(7.))
-                                .bg(rgba(0xffffff0a))
-                                .text_color(rgb(0xdbd7d3))
+                                .bg(t::o_chip())
+                                .text_color(t::o_ink())
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.mode_menu_open = !this.mode_menu_open;
@@ -490,7 +489,7 @@ impl Render for OverlayView {
                                 .relative()
                                 .child(overlay_probe("mode"))
                                 .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(mode_title))
-                                .child(gpui_kit::component::Icon::new(gpui_kit::component::IconName::ChevronDown).size(px(12.)).text_color(rgb(0xdbd7d3))),
+                                .child(gpui_kit::component::Icon::new(gpui_kit::component::IconName::ChevronDown).size(px(12.)).text_color(t::o_ink())),
                         )
                         .child(
                             tool_button("overlay-audio", audio_label.into(), false)
@@ -523,9 +522,9 @@ impl Render for OverlayView {
                         .gap(px(4.))
                         .p(px(7.))
                         .rounded(px(8.))
-                        .bg(rgb(0x262525))
+                        .bg(t::menu())
                         .border_t_1()
-                        .border_color(rgba(0xffffff10))
+                        .border_color(t::hover_strong())
                         .child(tool_button("overlay-dashboard", "Open workspace".into(), false).on_click(cx.listener(|this, _, _, cx| this.act(Action::OpenWorkspace, cx))))
                         .child(tool_button("overlay-modes", "Modes & files".into(), false).on_click(cx.listener(|this, _, _, cx| this.act(Action::OpenPage(crate::model::Page::Modes), cx))))
                         .child(tool_button("overlay-new-chat", "New chat".into(), false).on_click(cx.listener(|this, _, _, cx| this.act(Action::NewChat, cx))))
@@ -550,7 +549,7 @@ impl Render for OverlayView {
                 .mb(px(10.))
                 .p(px(7.))
                 .rounded(px(8.))
-                .bg(rgb(0x262525))
+                .bg(t::menu())
                 .text_size(px(11.))
                 .opacity(text_opacity)
                 .children(state.modes.iter().map(|m| {

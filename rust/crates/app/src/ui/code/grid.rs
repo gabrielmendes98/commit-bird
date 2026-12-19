@@ -230,6 +230,16 @@ impl Grid {
         Self { measures, inks: Inks::new(), shapes: HashMap::new(), clusters: HashMap::new(), frames: HashMap::new(), rows: Vec::new() }
     }
 
+    /// Cached rows contain resolved colours. Keep glyph shapes when the palette changes.
+    pub fn refresh_inks(&mut self) -> bool {
+        if self.inks.behind == t::chrome() {
+            return false;
+        }
+        self.inks = Inks::new();
+        self.rows.clear();
+        true
+    }
+
     pub fn set(&mut self, rows: &[Row], window: &Window) {
         let old = std::mem::take(&mut self.rows);
         self.rows = keep(old, rows, |cells| self.draw(cells, window));
@@ -462,6 +472,22 @@ mod tests {
     }
     fn measures() -> Measures {
         Measures { cell: size(px(8.), px(18.)), letters: px(14.), baseline: px(13.), scale: 1. }
+    }
+
+    #[test]
+    fn changing_theme_invalidates_the_drawn_rows_once() {
+        let mut grid = Grid::new(measures());
+        for appearance in [t::Appearance::White, t::Appearance::Original, t::Appearance::Dark] {
+            grid.rows = keep(Vec::new(), &[row("still running")], |_| Drawn::default());
+            t::set_appearance(appearance);
+            assert!(grid.refresh_inks());
+            assert!(grid.rows.is_empty());
+            assert_eq!(grid.inks.behind, t::chrome());
+            assert_eq!(grid.inks.text, t::text());
+            assert_eq!(grid.inks.palette, t::terminal_palette());
+            assert!(!grid.refresh_inks());
+            every_text_colour_can_be_read();
+        }
     }
 
     #[test]

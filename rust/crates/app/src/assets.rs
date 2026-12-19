@@ -1,38 +1,71 @@
-//! Embedded images.
+//! Kite exports come from brand/kite/export.cjs. The rail supplies its own corner mask.
 use std::sync::{Arc, OnceLock};
-
 use gpui_kit::{Image, ImageFormat};
+use crate::theme::{Appearance, appearance};
 
-static ICON: OnceLock<Arc<Image>> = OnceLock::new();
+macro_rules! kite_bytes {
+    ($mode:expr, $file:literal) => {{
+        let png: &'static [u8] = match $mode {
+            Appearance::Original => include_bytes!(concat!("../../../../brand/kite/icons/", $file)),
+            Appearance::White => include_bytes!(concat!("../../../../brand/kite/icons/white/", $file)),
+            Appearance::Dark => include_bytes!(concat!("../../../../brand/kite/icons/dark/", $file)),
+        };
+        png
+    }};
+}
 
-/// The app icon (`build/icon.png`, shown as `../assets/app.png` in the original).
+// Cache by both file and appearance. Switching back reuses the same GPUI image.
+macro_rules! kite {
+    ($mode:expr, $file:literal) => {{
+        static IMAGES: [OnceLock<Arc<Image>>; 3] = [const { OnceLock::new() }; 3];
+        let choice = $mode;
+        IMAGES[choice as usize].get_or_init(|| {
+            Arc::new(Image::from_bytes(ImageFormat::Png, kite_bytes!(choice, $file).to_vec()))
+        }).clone()
+    }};
+}
+
+/// The untiled mark for the Meeting page, using the same colors as the app tiles.
+pub fn kite_bird() -> Arc<Image> {
+    static BIRDS: [OnceLock<Arc<Image>>; 3] = [const { OnceLock::new() }; 3];
+    let choice = appearance();
+    BIRDS[choice as usize].get_or_init(|| {
+        let master = include_str!("../../../../brand/kite/bird.svg");
+        let svg = match choice {
+            Appearance::Original => master.to_owned(),
+            Appearance::Dark => master.replace("#FFAD00", "#FFC35A"),
+            Appearance::White => master.replace("#FFAD00", "#D46B00").replace("#FFF2DC", "#3F0248"),
+        };
+        Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
+    }).clone()
+}
+
 pub fn app_icon() -> Arc<Image> {
-    ICON.get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../../../../build/icon.png").to_vec()))).clone()
+    kite!(appearance(), "kite-60.png")
 }
 
-/// The icon as a whole tile of 44 with square corners, for the rail, which rounds them. One
-/// picture for a screen at 100%, one of twice the size for the others.
+pub fn preview(mode: Appearance) -> Arc<Image> {
+    kite!(mode, "kite-64.png")
+}
+
 pub fn app_tile(scale: f32) -> Arc<Image> {
-    static TILES: [OnceLock<Arc<Image>>; 2] = [const { OnceLock::new() }; 2];
-    let sharp = usize::from(scale > 1.);
-    let bytes: &[u8] = if sharp == 0 { include_bytes!("../assets/tile-44.png") } else { include_bytes!("../assets/tile-88.png") };
-    TILES[sharp].get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))).clone()
+    if scale > 1. { kite!(appearance(), "tile-88.png") } else { kite!(appearance(), "tile-44.png") }
 }
 
-/// The icon at 18 for the title bar and at 30 for a message, from pictures of just that size: scaled
-/// down from the large one by the window, its edges are jagged.
 pub fn app_mark(in_message: bool, scale: f32) -> Arc<Image> {
-    static MARKS: [OnceLock<Arc<Image>>; 4] = [const { OnceLock::new() }; 4];
-    let (at, bytes): (usize, &[u8]) = match (in_message, scale > 1.) {
-        (false, false) => (0, include_bytes!("../assets/mark-18.png")),
-        (false, true) => (1, include_bytes!("../assets/mark-36.png")),
-        (true, false) => (2, include_bytes!("../assets/mark-30.png")),
-        (true, true) => (3, include_bytes!("../assets/mark-60.png")),
-    };
-    MARKS[at].get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))).clone()
+    match (in_message, scale > 1.) {
+        (false, false) => kite!(appearance(), "kite-18.png"),
+        (false, true) => kite!(appearance(), "kite-18@2x.png"),
+        (true, false) => kite!(appearance(), "kite-30.png"),
+        (true, true) => kite!(appearance(), "kite-60.png"),
+    }
 }
 
-/// The tray icon: the app icon (Windows shows colour tray icons).
+#[cfg(windows)]
+pub fn window_icon_png() -> &'static [u8] {
+    kite_bytes!(appearance(), "kite-128.png")
+}
+
 pub fn tray_icon_png() -> &'static [u8] {
-    include_bytes!("../../../../build/icon.png")
+    kite_bytes!(appearance(), "kite-16@2x.png")
 }

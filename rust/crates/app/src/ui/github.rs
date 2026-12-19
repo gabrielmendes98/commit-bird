@@ -141,7 +141,7 @@ pub fn add_body(view: &WorkspaceView, state: &AppState) -> Div {
     let row = |kind: WorkspaceKind, login: &str, role: &'static str, account: &str| {
         let added = exists(kind, login, account);
         let add = kit::button(SharedString::from(format!("add-ws-{login}")), "Add").raised().disabled(blocked(state)).probe(format!("addWs{login}")).on_click(act(store, WorkbenchAction::AddWorkspace { kind, account: account.to_string(), login: login.to_string() }));
-        kit::name_row(kit::avatar(login.to_string(), 32.), login.to_string(), "")
+        kit::name_row(kit::avatar(login.to_string(), 32.).github(), login.to_string(), "")
             .child(kit::row_end(role))
             .child(kit::row_action(if added { kit::icon_tag(icons::CHECK, "Added", Tone::Good).into_any_element() } else { add.into_any_element() }))
     };
@@ -189,7 +189,7 @@ fn account_card(account: &AccountView, view: &WorkspaceView, state: &AppState) -
         None => kit::icon_tag(icons::CLOCK, "Not checked yet", Tone::Plain),
     };
     let part = |title: &'static str, text: String| div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(title)).child(kit::help(text));
-    let head = kit::person_row(kit::avatar(account.login.clone(), 40.), account.login.clone(), if account.active { "Default account of the GitHub CLI" } else { "" }).py(px(16.)).child(tag);
+    let head = kit::person_row(kit::avatar(account.login.clone(), 40.).github(), account.login.clone(), if account.active { "Default account of the GitHub CLI" } else { "" }).py(px(16.)).child(tag);
     let body = div().py(px(16.)).flex().items_center().gap(px(16.));
     kit::head_card(
         head,

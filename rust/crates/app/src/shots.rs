@@ -162,6 +162,7 @@ pub fn base_state() -> AppState {
         listen_problem: String::new(),
         busy: false,
         listening: false,
+        meeting_audio: None,
         live: true,
         session_started_at: None,
         conversation: vec![],
@@ -257,6 +258,13 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             ShotWindow::Workspace
         }
         // Meeting focus with a conversation and a setup that does not work: the least room there is.
+        "LISTEN" | "PAUSED" => {
+            s.listening = id == "LISTEN";
+            s.session_started_at = Some(Instant::now());
+            s.clock_override = Some("00:04".into());
+            s.meeting_audio = Some(copilot_core::AudioSource::Both);
+            ShotWindow::Workspace
+        }
         // The first page, with some meetings behind one.
         "S01" => {
             s.recent_meetings = meetings();

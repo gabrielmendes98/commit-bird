@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kite · Meeting Copilot brand guide</title>
+  <link rel="icon" href="kite-small.svg">
+  <style>
+    * { box-sizing: border-box }
+    :root { --plum: #3f0248; --cream: #fff2dc; --amber: #ffad00; --rule: #e4dce4 }
+    body { margin: 0; background: #faf8f6; color: #2c1c30; font: 16px/1.5 "Segoe UI", sans-serif }
+    a { color: inherit; text-underline-offset: 4px; text-decoration-color: currentColor }
+    a:hover { text-decoration-thickness: 2px }
+    a:focus-visible { outline: 3px solid #c15101; outline-offset: 4px }
+    img { display: block; max-width: 100%; height: auto }
+    h1, h2, h3, p { margin: 0 }
+    h2 { color: var(--plum); font-size: 25px; font-weight: 600; letter-spacing: -.035em; line-height: 1.25 }
+    h3 { font-size: 20px; font-weight: 600; letter-spacing: -.02em }
+    main { max-width: 1240px; margin: auto; background: white }
+    header { display: grid; justify-items: center; padding: 30px 5% 0; color: var(--cream); background: var(--plum) }
+    nav { width: 100%; display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 600; letter-spacing: .02em }
+    nav span { color: var(--amber) }
+    h1 { width: min(78%, 714px); margin: 58px 0 98px }
+    .trio { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) }
+    .palette div { display: flex; align-items: baseline; justify-content: space-between; padding: 21px 12%; font-weight: 600 }
+    code, .sizes { font: 14px/1.5 Consolas, monospace }
+    .plum { color: var(--cream); background: var(--plum); box-shadow: inset 0 1px #ffffff26 }
+    .amber { color: var(--plum); background: var(--amber) }
+    .cream { color: var(--plum); background: var(--cream) }
+    article { display: grid; justify-items: center; gap: 24px; padding: 32px 12px 28px }
+    .white { background: #f3f1f5; color: #24182a }
+    .original { background: #201b22; color: #fff2dc }
+    .dark { background: #202125; color: #fafafa }
+    .tile { box-shadow: 0 6px 24px #0c031412; border-radius: 19.5% }
+    .sizes, .downloads { display: flex; gap: 22px; align-items: end }
+    .sizes a { display: grid; gap: 9px; justify-items: center; font-size: 13px; text-decoration: none }
+    .sizes a:hover { text-decoration: underline }
+    .downloads { justify-content: center; width: min(88%,300px); border-top: 1px solid #968d993d; padding-top: 16px; font-size: 14px; flex-wrap: wrap; gap: 8px 20px }
+    section { padding: 40px 5% 46px; border-bottom: 1px solid var(--rule) }
+    p { margin: 10px 0 26px; max-width: 75ch; color: #615969 }
+    .marks { display: grid; grid-template-columns: 3fr 1fr 1fr; gap: 4px }
+    .marks a { display: grid; place-items: center; padding: 36px 13% }
+    .marks a:nth-child(-n+3) { background: #faf8f6 }
+    .marks a:nth-child(n+4) { background: var(--plum) }
+    .screens { gap: 18px }
+    .screens a { font-weight: 600; text-decoration: none }
+    .screens img { border-radius: 6px; margin-bottom: 10px; outline: 1px solid var(--rule) }
+    .screens a:hover img { outline: 2px solid var(--plum) }
+    @media(max-width: 860px) {
+      .downloads { font-size: 13px; gap: 10px; width: 100% }
+      .sizes { gap: 14px }
+      .palette div { padding: 16px 8% }
+      .tile { width: 110px }
+    }
+    @media(max-width: 690px) {
+      h1 { width: 96%; margin: 58px 0 72px }
+      nav { font-size: 13px }
+      .palette div { display: grid; justify-items: start; padding: 12px 15%; font-size: 15px }
+      .palette code { font-size: 12px }
+      .icons, .screens { grid-template-columns: 1fr }
+      article { padding: 22px 18px; gap: 16px }
+      .downloads, .sizes { gap: 22px }
+      section { padding-block: 28px }
+      .marks { grid-template-columns: repeat(2,1fr) }
+      .marks a:nth-child(3n+1) { grid-column: span 2 }
+      .marks a { padding-block: 24px }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <div id="identity">
+    <header>
+      <nav aria-label="Brand assets"><span>Kite</span><a href="lockup-light.svg" download>Download logo ↓</a></nav>
+      <h1><img src="lockup-light.svg" width="1220" height="192" alt="Meeting Copilot"></h1>
+    </header>
+    <div class="trio palette" aria-label="Brand colors">
+      <div class="plum">Plum <code>#3F0248</code></div>
+      <div class="amber">Amber <code>#FFAD00</code></div>
+      <div class="cream">Cream <code>#FFF2DC</code></div>
+    </div>
+    <div class="trio icons">
+      <article class="white">
+        <h3>White</h3>
+        <a href="kite-white.svg" download><img class="tile" src="kite-white.svg" alt="Download the White Kite as SVG" width="136" height="136"></a>
+        <div class="sizes">
+          <a href="icons/white/kite-16.png" download><img src="icons/white/kite-16.png" width="16" height="16" alt="">16px</a>
+          <a href="icons/white/kite-18.png" download><img src="icons/white/kite-18.png" width="18" height="18" alt="">18px</a>
+          <a href="icons/white/kite-24.png" download><img src="icons/white/kite-24.png" width="24" height="24" alt="">24px</a>
+          <a href="icons/white/kite-44.png" download><img src="icons/white/kite-44.png" width="44" height="44" alt="">44px</a>
+        </div>
+        <div class="downloads"><a href="kite-white.svg" download>SVG</a><a href="kite-white-small.svg" download>Small SVG</a><a href="icons/white/kite-1024.png" download>PNG</a><a href="icons/white/kite.ico" download>ICO</a></div>
+      </article>
+      <article class="original">
+        <h3>Original</h3>
+        <a href="kite.svg" download><img class="tile" src="kite.svg" alt="Download the Original Kite as SVG" width="136" height="136"></a>
+        <div class="sizes">
+          <a href="icons/kite-16.png" download><img src="icons/kite-16.png" width="16" height="16" alt="">16px</a>
+          <a href="icons/kite-18.png" download><img src="icons/kite-18.png" width="18" height="18" alt="">18px</a>
+          <a href="icons/kite-24.png" download><img src="icons/kite-24.png" width="24" height="24" alt="">24px</a>
+          <a href="icons/kite-44.png" download><img src="icons/kite-44.png" width="44" height="44" alt="">44px</a>
+        </div>
+        <div class="downloads"><a href="kite.svg" download>SVG</a><a href="kite-small.svg" download>Small SVG</a><a href="icons/kite-1024.png" download>PNG</a><a href="icons/kite.ico" download>ICO</a></div>
+      </article>
+      <article class="dark">
+        <h3>Dark</h3>
+        <a href="kite-dark.svg" download><img class="tile" src="kite-dark.svg" alt="Download the Dark Kite as SVG" width="136" height="136"></a>
+        <div class="sizes">
+          <a href="icons/dark/kite-16.png" download><img src="icons/dark/kite-16.png" width="16" height="16" alt="">16px</a>
+          <a href="icons/dark/kite-18.png" download><img src="icons/dark/kite-18.png" width="18" height="18" alt="">18px</a>
+          <a href="icons/dark/kite-24.png" download><img src="icons/dark/kite-24.png" width="24" height="24" alt="">24px</a>
+          <a href="icons/dark/kite-44.png" download><img src="icons/dark/kite-44.png" width="44" height="44" alt="">44px</a>
+        </div>
+        <div class="downloads"><a href="kite-dark.svg" download>SVG</a><a href="kite-dark-small.svg" download>Small SVG</a><a href="icons/dark/kite-1024.png" download>PNG</a><a href="icons/dark/kite.ico" download>ICO</a></div>
+      </article>
+    </div>
+  </div>
+  <section>
+    <h2>Desktop themes</h2>
+    <p>Open <strong>Settings → Desktop → Theme</strong> and save your choice. Dark is the default. Select a screenshot below to see the workspace at full size.</p>
+    <div class="trio screens">
+      <a href="screens/white.png"><img src="screens/white.png" width="1280" height="800" alt="Meeting workspace in White">White</a>
+      <a href="screens/original.png"><img src="screens/original.png" width="1280" height="800" alt="Meeting workspace in Original">Original</a>
+      <a href="screens/dark.png"><img src="screens/dark.png" width="1280" height="800" alt="Meeting workspace in Dark">Dark</a>
+    </div>
+  </section>
+  <section>
+    <h2>Wordmark and symbol</h2>
+    <p>Use the complete logo at 160 px wide or larger. Leave at least the height of the lowercase “e” clear on every side. For smaller spaces, use the bird alone. Select any drawing to download the SVG.</p>
+    <div class="marks">
+      <a href="lockup.svg" download><img src="lockup.svg" width="1220" height="192" alt="Complete logo in plum"></a>
+      <a href="bird-mono.svg" download><img src="bird-mono.svg" width="64" height="62" alt="Plum silhouette"></a>
+      <a href="wordmark.svg" download><img src="wordmark.svg" width="992" height="132" alt="Wordmark in plum"></a>
+      <a href="lockup-light.svg" download><img src="lockup-light.svg" width="1220" height="192" alt="Full-color logo"></a>
+      <a href="bird-mono-light.svg" download><img src="bird-mono-light.svg" width="64" height="62" alt="Cream silhouette"></a>
+      <a href="bird.svg" download><img src="bird.svg" width="64" height="63" alt="Full-color symbol"></a>
+    </div>
+    <p>Use the <a href="wordmark-light.svg" download>cream wordmark</a> when the bird already appears nearby. For a tray icon or favicon at 16–24 px, choose the small SVG above. Its wider wing gaps keep the silhouette clear.</p>
+  </section>
+</main>
+</body>
+</html>

@@ -79,7 +79,7 @@ impl Section {
                 "keyboard keys hotkey show hide center move scroll opacity",
             ),
             Self::Stealth => ("stealth", "Stealth mode", icons::STEALTH, "Hides the app from the taskbar, Alt+Tab and the tray. Clicks go through the overlay.", "screen-share protection hide"),
-            Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "How the app sits on this PC.", "overlay display screen monitor open at login start"),
+            Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Choose a theme and how the app opens on this PC.", "overlay display screen monitor open at login start theme appearance color colour white original dark kite icon"),
             Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your GitHub sign-in on this PC and stores no password. It changes nothing there by itself.", "connect add workspace gh cli sign in"),
             Self::People => ("members", "Members", icons::MEMBERS, "See who is in this workspace and invite more people.", "people invite invitation team role collaborators"),
             Self::Code => ("code", "Code and reviews", icons::CODE, "Where the work on a ticket happens, and who writes and reviews the code.", "sessions folder shell terminal cli claude codex review"),
@@ -371,6 +371,7 @@ mod tests {
         assert_eq!(found("Opacity"), ["Meeting and overlay", "Overlay shortcuts"]);
         assert_eq!(found("api key"), ["AI agent", "Transcription"]);
         assert_eq!(found("codex"), ["Code and reviews"]);
+        assert_eq!(found("theme"), ["Desktop"]);
         assert!(found("nothing like it").is_empty());
         assert_eq!(Section::named("members"), Some(Section::People));
     }

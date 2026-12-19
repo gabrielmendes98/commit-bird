@@ -36,6 +36,7 @@ pub struct SettingsForm {
     pub opacity: Entity<InputState>,
     pub display: SelectBox,
     pub auto_launch: bool,
+    pub appearance: crate::theme::Appearance,
     pub workbench: WorkbenchForm,
     pub code: CodeForm,
     /// The provider whose models the Model list shows.
@@ -146,6 +147,7 @@ impl WorkspaceView {
             opacity: fields::new_input(&v("OVERLAY_OPACITY"), "", false, window, cx),
             display: fields::new_select(displays, &saved_display, window, cx),
             auto_launch: v("AUTO_LAUNCH") == "on",
+            appearance: state.workbench.settings.appearance.unwrap_or_default(),
             workbench: WorkbenchForm::new(state),
             code: CodeForm::new(state, window, cx),
             model_provider: provider,
@@ -182,7 +184,8 @@ impl WorkspaceView {
         let workbench = f.workbench_input(state, cx);
         let stored = &state.workbench;
         let code = [workbench.shell.is_some(), workbench.code_cli.is_some(), workbench.review_cli.is_some(), workbench.sessions_folder.is_some()].contains(&true);
-        code || workbench.focus_hotkey != stored.focus_hotkey || workbench.repo_folders != stored.repo_folders || f.input(cx) != f.filled
+        f.appearance != stored.settings.appearance.unwrap_or_default()
+            || code || workbench.focus_hotkey != stored.focus_hotkey || workbench.repo_folders != stored.repo_folders || f.input(cx) != f.filled
     }
 
     /// Opens a section at its top.
@@ -198,6 +201,7 @@ impl SettingsForm {
     /// The part that is kept with the Board.
     fn workbench_input(&self, state: &AppState, cx: &App) -> WorkbenchSettings {
         let mut input = self.workbench.input();
+        input.appearance = Some(self.appearance);
         input.focus_hotkey = self.shortcuts.iter().find(|s| s.key == FOCUS_HOTKEY).map(Shortcut::stored).unwrap_or_default();
         self.code.fill(&mut input, &state.workbench.settings, cx);
         input

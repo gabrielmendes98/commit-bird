@@ -127,7 +127,7 @@ fn user(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
         (Status::Ready, "Ready when you are")
     };
     let picture = match &account {
-        Some(login) => kit::avatar(login.clone(), 32.),
+        Some(login) => kit::avatar(login.clone(), 32.).github(),
         None => kit::avatar("This PC", 32.).icon(icons::DESKTOP),
     };
     let focus = kit::icon_button("user-focus", icons::FOCUS, if state.focus_active() { "Leave Meeting focus" } else { "Meeting focus" })

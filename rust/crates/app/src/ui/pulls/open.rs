@@ -192,7 +192,7 @@ fn overview(store: &Entity<Store>, w: &WorkbenchState, about: &Subject, reading:
         return div().py(px(40.)).flex().justify_center().items_center().gap(px(8.)).type_label().text_color(t::help()).child(kit::spinner(20.)).child("Reading the pull request");
     };
     let text = if view.body.trim().is_empty() { div().text_color(t::muted()).child("No description.") } else { plain(&view.body) };
-    let mut first = kit::message("pull-text", somebody(&view.details.author)).body(text);
+    let mut first = author_message("pull-text", &view.details.author).body(text);
     if let Some(at) = view.opened_at {
         first = first.time(age(at));
     }
@@ -209,6 +209,11 @@ fn overview(store: &Entity<Store>, w: &WorkbenchState, about: &Subject, reading:
         .when(!view.reviews.is_empty(), |d| d.child(kit::divider()).child(div().mx(px(-16.)).flex().flex_col().gap(px(16.)).children(view.reviews.iter().enumerate().map(|(n, said)| person(n, said)))))
 }
 
+fn author_message(id: impl Into<ElementId>, login: &str) -> kit::Message {
+    let message = kit::message(id, somebody(login));
+    if login.is_empty() { message } else { message.picture(kit::avatar(login.to_string(), 40.).github()) }
+}
+
 fn somebody(login: &str) -> String {
     if login.is_empty() { "Somebody".into() } else { login.into() }
 }
@@ -222,7 +227,7 @@ fn person(n: usize, said: &PullReview) -> impl IntoElement + use<> {
         ReviewState::Commented | ReviewState::Other => (None, "Left comments on the files."),
     };
     let text = if said.body.trim().is_empty() { div().text_color(t::help()).child(words) } else { plain(&said.body) };
-    kit::message(("pull-review", n), somebody(&said.author)).body(div().flex().flex_col().gap(px(6.)).children(tag.map(|tag| div().flex().child(tag))).child(text))
+    author_message(("pull-review", n), &said.author).body(div().flex().flex_col().gap(px(6.)).children(tag.map(|tag| div().flex().child(tag))).child(text))
 }
 
 /// Text of somebody else with its own lines, and nothing in it has a meaning.

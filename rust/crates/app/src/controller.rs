@@ -21,6 +21,7 @@ use crate::{shortcuts, win};
 pub enum Action {
     // Session (`toggleCapture`, `stopListening`, `endPausedSession`).
     Capture,
+    SetMeetingAudio(AudioSource),
     Pause,
     EndSession,
     /// HOTKEY: `endOrStartSession`.
@@ -323,6 +324,11 @@ impl Store {
         let has_services = self.services.is_some();
         match action {
             Action::SetScreenContext(on) => self.state.use_screen_context = on,
+            Action::SetMeetingAudio(source) => {
+                if !self.state.session_open() && !self.state.busy {
+                    self.state.meeting_audio = Some(source);
+                }
+            }
             Action::ToggleScreenShareProtection => {
                 self.state.screen_share_protection = !self.state.screen_share_protection;
                 self.apply_protection(cx);
@@ -640,6 +646,8 @@ impl Store {
         if self.state.session_started_at.is_some() {
             return;
         }
+        // Pin even the default source so a preferences change cannot switch inputs on resume.
+        self.state.meeting_audio = Some(self.state.audio_source());
         self.state.session_started_at = Some(Instant::now());
         self.state.latest_reply.clear();
         self.state.conversation.clear();
@@ -657,12 +665,12 @@ impl Store {
         if self.listening() {
             return self.stop_listening(false, cx);
         }
+        let source = self.state.audio_source();
         let s = self.svc();
         let check = (|| -> Result<_, String> {
             if !copilot_core::config::missing_transcription_keys(&s.env)?.is_empty() {
                 return Err("Add your transcription API key in Settings.".into());
             }
-            let source = AudioSource::parse(s.env.get("AUDIO_SOURCE").map(String::as_str).unwrap_or("system")).unwrap_or(AudioSource::System);
             if source != AudioSource::System {
                 let status = copilot_platform::permissions::microphone_status();
                 if matches!(status, copilot_platform::permissions::PermissionStatus::Denied | copilot_platform::permissions::PermissionStatus::Restricted) {
@@ -831,6 +839,7 @@ impl Store {
         let transcript = self.state.transcript.trim().to_string();
         let started = self.svc().session_started_ms.take().unwrap_or_else(copilot_core::history::now_ms);
         self.state.session_started_at = None;
+        self.state.meeting_audio = None;
         self.state.listen_problem.clear();
         self.svc().paused_transcript.clear();
         if transcript.is_empty() {
@@ -874,6 +883,7 @@ impl Store {
         let started = s.session_started_ms.take().unwrap_or_else(copilot_core::history::now_ms);
         let _ = s.history.add(started, &transcript);
         self.state.session_started_at = None;
+        self.state.meeting_audio = None;
     }
 
     // ---------- chat ----------
@@ -891,10 +901,8 @@ impl Store {
     // ---------- auto-answer ----------
 
     /// `AUTO_ANSWER` works on system audio only.
-    fn auto_answer_enabled(&mut self) -> bool {
-        let env = &self.svc().env;
-        let setting = |key: &str, default: &str| env.get(key).filter(|v| !v.is_empty()).cloned().unwrap_or_else(|| default.into());
-        setting("AUTO_ANSWER", "off") == "on" && setting("AUDIO_SOURCE", "system") == "system"
+    fn auto_answer_enabled(&self) -> bool {
+        self.state.audio_source() == AudioSource::System && self.state.setting("AUTO_ANSWER") == "on"
     }
 
     /// `autoAnswerMode`: interview templates and custom modes.
@@ -1332,13 +1340,23 @@ impl Store {
                 }
             }
         }
+        let previous_audio = self.state.setting("AUDIO_SOURCE");
         self.refresh_from_services();
+        if !self.state.session_open() && self.state.setting("AUDIO_SOURCE") != previous_audio {
+            self.state.meeting_audio = None;
+        }
         self.state.overlay_opacity = self.default_opacity();
         if self.state.setting("OVERLAY_DISPLAY") != previous.get("OVERLAY_DISPLAY").cloned().unwrap_or_else(|| "primary".into()) {
             cx.emit(StoreEvent::ResetOverlay);
         }
         match self.apply_workbench_settings(workbench) {
-            Ok(()) => self.notify_user("Settings saved. Your copilot is ready to use them.", false, cx),
+            Ok(()) => {
+                let choice = self.state.workbench.settings.appearance.unwrap_or_default();
+                if choice != crate::theme::appearance() {
+                    crate::apply_theme(choice, cx);
+                }
+                self.notify_user("Settings saved. Your copilot is ready to use them.", false, cx);
+            }
             Err(e) => self.notify_user(e, true, cx),
         }
         // What kept it from listening may be put right now.
@@ -1725,6 +1743,26 @@ pub type SharedEnv = Arc<Env>;
 #[cfg(test)]
 mod tests {
     use super::{ask_target, contextual_wanted, slice_from, utf16_prefix, utf16_suffix, AskTarget, Page, Store};
+
+    #[test]
+    fn meeting_audio_overrides_the_default_and_gates_auto_answer() {
+        use copilot_core::AudioSource;
+        let mut store = Store::new(crate::shots::base_state());
+        store.state.settings.insert("AUTO_ANSWER".into(), "on".into());
+        store.state.settings.insert("AUDIO_SOURCE".into(), AudioSource::System.as_str().into());
+        assert!(store.auto_answer_enabled());
+        for source in [AudioSource::Microphone, AudioSource::Both] {
+            store.state.meeting_audio = Some(source);
+            store.state.session_started_at = Some(std::time::Instant::now());
+            for listening in [true, false, true] {
+                store.state.listening = listening;
+                assert_eq!(store.state.audio_source(), source);
+                assert!(!store.auto_answer_enabled());
+            }
+        }
+        store.state.meeting_audio = None;
+        assert_eq!(store.state.audio_source(), AudioSource::System);
+    }
 
     /// A store whose Code page shows one terminal with the cursor in it, in the window in front.
     fn typing() -> Store {

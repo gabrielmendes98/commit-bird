@@ -247,9 +247,19 @@ def main():
 
         # ---- the Meeting page before a session
         cmd("page meeting")
-        s = wait(lambda s: {"capture", "example0", "recentMeeting0"} <= set(s["probes"]), 6)
-        check("an empty page has Listen and three questions, and the last meetings are beside it",
-              {"capture", "submitChat", "example0", "example1", "example2", "recentMeeting0", "recentMeeting1", "recentMeeting2"} <= set(s["probes"]), sorted(s["probes"]))
+        s = wait(lambda s: {"capture", "meetingAudio", "suggestions", "recentMeeting0"} <= set(s["probes"]), 6)
+        check("Meeting has Start listening, an audio selector and recent meetings",
+              {"capture", "submitChat", "meetingAudio", "suggestions", "recentMeeting0", "recentMeeting1", "recentMeeting2"} <= set(s["probes"]), sorted(s["probes"]))
+        check("the source starts at the saved default", s["meetingAudio"] == "system", s["meetingAudio"])
+        for source in ("microphone", "both", "system"):
+            press("meetingAudio")
+            press("audio:" + source)
+            s = wait(lambda s: s["meetingAudio"] == source)
+            check("selecting " + source + " leaves capture off and the saved default alone",
+                  s["meetingAudio"] == source and not s["listening"] and s["settings"]["AUDIO_SOURCE"] == "system", s["meetingAudio"])
+        press("suggestions")
+        s = wait(lambda s: {"example0", "example1", "example2"} <= set(s["probes"]))
+        check("the three suggested questions are available together", {"example0", "example1", "example2"} <= set(s["probes"]), sorted(s["probes"]))
         widths = {round(s["probes"][f"example{n}"][2]) for n in range(3)}
         check("... the questions have one width", len(widths) == 1, widths)
         check("nothing is written, so Ask AI is not the main button", s["askFirst"] is False, s["askFirst"])
@@ -301,7 +311,7 @@ def main():
         check("the same button resumes it", s["listening"], s["overlayText"])
         press("sessionEnd")
         s = wait(lambda s: not s["session"] and not s["busy"], 15)
-        check("End ends it, and the bar with Listen is back on the Meeting page", not s["session"] and not s["listening"], (s["session"], s["overlayText"]))
+        check("Ending the session brings back Start listening", not s["session"] and not s["listening"], (s["session"], s["overlayText"]))
         cmd("page meeting")
         s = wait(lambda s: "capture" in s["probes"], 5)
         check("... as before", "capture" in s["probes"] and "sessionEnd" not in s["probes"], sorted(s["probes"]))

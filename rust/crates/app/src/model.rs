@@ -184,6 +184,8 @@ pub struct AppState {
     pub listen_problem: String,
     pub busy: bool,
     pub listening: bool,
+    /// Chosen on Meeting for the next session, including any resumes.
+    pub meeting_audio: Option<copilot_core::AudioSource>,
     pub live: bool,
     pub session_started_at: Option<Instant>,
     pub conversation: Vec<Turn>,
@@ -221,6 +223,12 @@ pub struct AppState {
 impl AppState {
     pub fn setting(&self, key: &str) -> String {
         self.settings.get(key).cloned().unwrap_or_default()
+    }
+
+    pub fn audio_source(&self) -> copilot_core::AudioSource {
+        self.meeting_audio
+            .or_else(|| self.settings.get("AUDIO_SOURCE").and_then(|s| copilot_core::AudioSource::parse(s)))
+            .unwrap_or(copilot_core::AudioSource::System)
     }
 
     pub fn clock(&self) -> Option<String> {

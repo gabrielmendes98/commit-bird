@@ -880,6 +880,7 @@ impl WorkbenchServices {
 /// ones; an empty value clears one.
 fn with_stored(mut form: WorkbenchSettings, stored: &WorkbenchSettings) -> WorkbenchSettings {
     form.active_workspace = stored.active_workspace.clone();
+    form.appearance = form.appearance.or(stored.appearance);
     form.sessions_folder = form.sessions_folder.or_else(|| stored.sessions_folder.clone());
     form.shell = form.shell.or_else(|| stored.shell.clone());
     form.code_cli = form.code_cli.or_else(|| stored.code_cli.clone());

@@ -20,9 +20,23 @@ pub const FOCUS_HOTKEY_DEFAULT: &str = "Alt+Shift+M";
 pub const REPO_FOLDERS_MAX: usize = 20;
 pub const FOLDER_PATH_MAX: usize = 1_000;
 
+/// Application-wide appearance, stored with the desktop's other Rust-only preferences.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    White,
+    Original,
+    #[default]
+    #[serde(other)]
+    Dark,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct WorkbenchSettings {
+    /// Missing in older files and in partial edits from the shortcut recorder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<Appearance>,
     /// System-wide shortcut for Meeting focus; empty switches it off.
     pub focus_hotkey: String,
     /// Folders searched for repositories.
@@ -50,6 +64,7 @@ pub struct WorkbenchSettings {
 impl Default for WorkbenchSettings {
     fn default() -> Self {
         Self {
+            appearance: None,
             focus_hotkey: FOCUS_HOTKEY_DEFAULT.into(),
             repo_folders: Vec::new(),
             active_workspace: None,
@@ -250,6 +265,7 @@ impl WorkbenchSettings {
             None => None,
         };
         Ok(WorkbenchSettings {
+            appearance: self.appearance,
             focus_hotkey,
             repo_folders,
             active_workspace,
@@ -285,6 +301,21 @@ impl WorkbenchSettings {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn themes_round_trip_and_older_settings_still_load() {
+        let old: WorkbenchSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.appearance.unwrap_or_default(), Appearance::Dark);
+        let unknown: WorkbenchSettings = serde_json::from_str(r#"{"appearance":"future","shell":"cmd"}"#).unwrap();
+        assert_eq!(unknown.appearance, Some(Appearance::Dark));
+        assert_eq!(unknown.shell.as_deref(), Some("cmd"));
+        let dir = tempfile::tempdir().unwrap();
+        for choice in [Appearance::White, Appearance::Original, Appearance::Dark] {
+            let s = WorkbenchSettings { appearance: Some(choice), ..Default::default() };
+            s.save(dir.path(), &Env::new()).unwrap();
+            assert_eq!(WorkbenchSettings::load(dir.path()).unwrap().appearance, Some(choice));
+        }
+    }
 
     fn settings(hotkey: &str) -> WorkbenchSettings {
         WorkbenchSettings {

@@ -39,7 +39,7 @@ pub(super) fn rail(view: &WorkspaceView, state: &AppState, place: Place, window:
         let count = places::waiting(w, &workspace.id);
         let (store, id) = (view.store.clone(), workspace.id.clone());
         let name = name_of(&workspace);
-        let face = div().type_heading().text_color(t::on_fill()).child(kit::initials(&name));
+        let face = WorkspaceFace { name: name.clone(), login: workspace.login.clone() };
         rail_button(SharedString::from(format!("rail-{}", workspace.id)), face, tip_of(&workspace, count), move |_, cx| places::go_to(&store, &id, cx))
             // Its own colour also while it is open: the mark at the left says which one that is.
             .color(t::picture(&name))
@@ -76,6 +76,21 @@ pub(super) fn name_of(workspace: &Workspace) -> String {
     match workspace.kind {
         WorkspaceKind::Personal => "Personal".into(),
         _ => workspace.login.clone().unwrap_or_else(|| crate::github::workspace_label(workspace)),
+    }
+}
+
+#[derive(IntoElement)]
+struct WorkspaceFace {
+    name: String,
+    login: Option<String>,
+}
+
+impl RenderOnce for WorkspaceFace {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        match self.login.as_deref().and_then(|login| crate::avatars::picture(login, cx)) {
+            Some(logo) => img(logo).size(t::RAIL_BUTTON).rounded(t::RADIUS_12).into_any_element(),
+            None => div().type_heading().text_color(t::on_fill()).child(kit::initials(&self.name)).into_any_element(),
+        }
     }
 }
 

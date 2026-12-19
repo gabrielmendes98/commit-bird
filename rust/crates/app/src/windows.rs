@@ -252,6 +252,7 @@ pub fn open_workspace(cx: &mut App) {
     }
     let store = windows.store.clone();
     if let Ok(created) = create_workspace(store, 200., 120., cx) {
+        win::set_workspace_icons(created.2, cx);
         let handle = created.0;
         cx.global_mut::<AppWindows>().workspace = Some(created);
         cx.on_window_closed(move |cx, id| {

@@ -20,6 +20,35 @@ mod imp {
         HWND(hwnd as *mut core::ffi::c_void)
     }
 
+    struct Icon(HICON);
+
+    impl Drop for Icon {
+        fn drop(&mut self) {
+            unsafe { let _ = DestroyIcon(self.0); }
+        }
+    }
+
+    // Windows borrows these handles. Replace both before releasing the previous pair.
+    struct WorkspaceIcons { small: Icon, large: Icon }
+    impl gpui_kit::Global for WorkspaceIcons {}
+
+    pub fn set_workspace_icons(hwnd: isize, cx: &mut gpui_kit::App) {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        if hwnd == 0 { return; }
+        let decode = |png: &[u8]| unsafe {
+            CreateIconFromResourceEx(png, true, 0x00030000, 0, 0, LR_DEFAULTCOLOR).map(Icon)
+        };
+        let Ok(small) = decode(crate::assets::tray_icon_png()) else { return };
+        let Ok(large) = decode(crate::assets::window_icon_png()) else { return };
+        let icons = WorkspaceIcons { small, large };
+        for (role, icon) in [(ICON_SMALL, icons.small.0), (ICON_BIG, icons.large.0)] {
+            unsafe {
+                SendMessageW(h(hwnd), WM_SETICON, Some(WPARAM(role as usize)), Some(LPARAM(icon.0 as isize)));
+            }
+        }
+        cx.set_global(icons);
+    }
+
     pub fn hide(hwnd: isize) {
         unsafe {
             let _ = ShowWindow(h(hwnd), SW_HIDE);
@@ -202,6 +231,7 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    pub fn set_workspace_icons(_: isize, _: &mut gpui_kit::App) {}
     pub fn hide(_: isize) {}
     pub fn show_no_activate(_: isize, _: bool) {}
     pub fn show_and_focus(_: isize) {}

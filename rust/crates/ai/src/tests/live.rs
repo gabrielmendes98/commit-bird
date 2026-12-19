@@ -116,6 +116,29 @@ fn drain(events: &mut UnboundedReceiver<LiveEvent>) -> Vec<LiveEvent> {
 }
 
 #[tokio::test]
+async fn mixed_volume_tracks_sound_and_expires_without_frames() {
+    let (session, _events, frames) = start(&FakeStt::new(vec![]), options());
+    assert_eq!(session.audio_level(), 0.);
+    send(&frames, 0, 100, 0.02);
+    let quiet = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let level = session.audio_level();
+            if level > 0. { break level; }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    }).await.unwrap();
+    send(&frames, 100, 200, 0.6);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while session.audio_level() <= quiet + 0.2 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    }).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(session.audio_level(), 0.);
+    session.stop().await;
+}
+
+#[tokio::test]
 async fn transcribes_chunks_one_at_a_time_in_recording_order() {
     // The first chunk is slow, so a concurrent implementation would finish out of order.
     let stt = FakeStt::new(vec![Step::Text("chunk 1", 200), Step::Text("chunk 2", 0), Step::Text(" chunk 3 ", 50)]);

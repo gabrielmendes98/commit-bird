@@ -139,7 +139,7 @@ pub fn initials(name: &str) -> String {
 ///
 /// `kit::avatar("alice", 40.).status(Status::Ready, t::panel())`
 pub fn avatar(name: impl Into<SharedString>, size: f32) -> Avatar {
-    Avatar { name: name.into(), size, status: None, waits: None, icon: None }
+    Avatar { name: name.into(), size, status: None, waits: None, icon: None, github: false }
 }
 
 #[derive(IntoElement)]
@@ -149,9 +149,15 @@ pub struct Avatar {
     status: Option<(Status, Rgba)>,
     waits: Option<Rgba>,
     icon: Option<IconName>,
+    github: bool,
 }
 
 impl Avatar {
+    /// Only for a GitHub login, never a local display name or an email.
+    pub fn github(mut self) -> Self {
+        self.github = true;
+        self
+    }
     /// The status at the lower right, cut out of the picture with the colour it lies on.
     pub fn status(mut self, status: Status, surface: Rgba) -> Self {
         self.status = Some((status, surface));
@@ -170,8 +176,9 @@ impl Avatar {
 }
 
 impl RenderOnce for Avatar {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let size = self.size;
+        let picture = if self.github && self.icon.is_none() { crate::avatars::picture(&self.name, cx) } else { None };
         div()
             .relative()
             .flex_none()
@@ -180,9 +187,10 @@ impl RenderOnce for Avatar {
             .flex()
             .items_center()
             .justify_center()
-            .map(|d| match self.icon {
-                Some(name) => d.bg(t::secondary_raised()).text_color(t::text()).child(icon(name, (size * 0.5625).round())),
-                None => d
+            .map(|d| match (self.icon, picture) {
+                (Some(name), _) => d.bg(t::secondary_raised()).text_color(t::text()).child(icon(name, (size * 0.5625).round())),
+                (_, Some(photo)) => d.child(img(photo).size(px(size)).rounded_full()),
+                _ => d
                     .bg(t::picture(&self.name))
                     .text_color(t::on_fill())
                     .text_size(px((size * 0.4).round()))

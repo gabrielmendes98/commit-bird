@@ -1,5 +1,6 @@
-//! The Meeting page: the conversation, the composer at the foot, and before a session "Listen" at
-//! the top. Without a key for the agent the composer says that it waits for one.
+//! The Meeting page starts with Kite and the audio source. Once a question or
+//! answer arrives the conversation takes its place, keeping the composer below.
+use copilot_core::AudioSource;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -124,17 +125,24 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
             Store::dispatch(&v.store, Action::OpenPage(Page::Modes), cx);
         })
     });
+    let chat = &view.page_state.conversation;
+    let messages = !chat.read(cx).is_empty();
     let mut header = page_header(Page::Meeting);
-    if listen_in_header(state) {
+    if !messages {
+        header.line = if state.session_open() { "Session in progress" } else { "New session" }.into();
+        header = header.tool(suggestions(cx));
+    } else if state.session_open() {
+        header.line = audio_label(state.audio_source()).into();
+    }
+    if messages && listen_in_header(state) {
         header = header.tool(kit::icon_button("capture", icons::LISTEN, "Listen").shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture)));
     }
     let header = header.tool(edit_mode).tool(new_chat_button(state, cx));
 
-    let chat = &view.page_state.conversation;
-    let messages = !chat.read(cx).is_empty();
     let ask_first = ask_first(view, state, cx);
-    let top = top(state).map(|top| top_bar(view, state, top, !ask_first, wide));
-    let content = if messages { chat.clone().into_any_element() } else { super::middle(start(cx)).into_any_element() };
+    let top = top(state).filter(|bar| messages || *bar != Top::Ready)
+        .map(|top| top_bar(view, state, top, !ask_first && (messages || !state.has_stt_key), wide));
+    let content = if messages { chat.clone().into_any_element() } else { super::middle(start(view, state, !ask_first)).into_any_element() };
     let body = super::fill(view, state, window).children(top).child(div().flex_1().min_h_0().relative().child(content).child(probe("conversation")));
     Frame::new(header, body).foot(Some(super::foot(view, composer(view, state, ask_first, wide, cx), cx)))
 }
@@ -147,7 +155,7 @@ fn top_bar(view: &WorkspaceView, state: &AppState, top: Top, main: bool, wide: b
         if wide { button.shortcut(key.clone()) } else { button.tip(kit::Tip::new("Start or end session").shortcut(key.clone())) }
     };
     match top {
-        Top::Ready => ready_line().child(capture("Listen")),
+        Top::Ready => ready_line().child(audio_control(view, state)).child(capture("Listen")),
         Top::Stopped { title, text, listen } => kit::header_line(icons::WARNING, Some(Tone::Warn), title, text)
             // Trying again can fail for what is missing in Settings; the composer says the rest.
             .when(!state.configuration_error.is_empty() && !waits(state), |d| d.child(open_settings(view, false)))
@@ -183,37 +191,165 @@ fn ready_line() -> Div {
                 .flex_1()
                 .min_w_0()
                 .child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child("Ready for your next meeting"))
-                .child(kit::help("Capture the conversation from your meeting app.")),
+                .child(kit::help("Choose audio, then start listening.")),
         )
 }
 
 const EXAMPLES: [&str; 3] = ["What should I say next?", "Summarize what was said", "Explain what is on my screen"];
 
-/// As wide as the sentence of `kit::empty_state` can be, for everything on an empty page.
-const START: Pixels = px(440.);
-
-/// A page without messages: questions to begin with. The last meetings are in the sidebar.
-fn start(cx: &mut Context<WorkspaceView>) -> Div {
-    let entity = cx.entity();
-    let examples = EXAMPLES.into_iter().enumerate().map(|(n, question)| {
-        let entity = entity.clone();
-        kit::button(("example", n), question).raised().full().probe(format!("example{n}")).on_click(move |_, window, cx| {
-            entity.update(cx, |v, cx| {
-                v.question.update(cx, |field, cx| {
-                    field.set_value(question, window, cx);
-                    field.focus(window, cx);
+fn suggestions(cx: &mut Context<WorkspaceView>) -> kit::IconButton {
+    let view = cx.entity().downgrade();
+    kit::icon_button("suggestions", icons::MODE_GENERAL, "Suggested questions").probe("suggestions").menu(move |_, _| {
+        EXAMPLES.into_iter().enumerate().map(|(n, question)| {
+            let view = view.clone();
+            kit::menu_row(question).probe(format!("example{n}")).on_pick(move |window, cx| {
+                let _ = view.update(cx, |v, cx| {
+                    v.question.update(cx, |field, cx| {
+                        field.set_value(question, window, cx);
+                        field.focus(window, cx);
+                    });
+                    cx.notify();
                 });
-                cx.notify();
-            })
+            }).into()
+        }).collect()
+    })
+}
+
+fn audio_label(source: AudioSource) -> &'static str {
+    match source {
+        AudioSource::System => "System audio",
+        AudioSource::Microphone => "Microphone",
+        AudioSource::Both => "System audio + mic",
+    }
+}
+
+fn audio_control(view: &WorkspaceView, state: &AppState) -> AnyElement {
+    let source = state.audio_source();
+    let label = audio_label(source);
+    if state.session_open() {
+        return div().h(t::BUTTON).flex().items_center().gap(px(6.)).type_label().text_color(t::muted())
+            .child(kit::icon(icons::LISTEN, 16.)).child(label).into_any_element();
+    }
+    let store = view.store.clone();
+    kit::button("meeting-audio", label).quiet().icon(icons::LISTEN).disabled(state.busy)
+        .tip(kit::Tip::new("Audio source for this meeting").line("Change the default in Settings → Transcription."))
+        .probe("meetingAudio").menu(move |_, _| {
+            [AudioSource::System, AudioSource::Microphone, AudioSource::Both].into_iter().map(|choice| {
+                let store = store.clone();
+                kit::menu_row(audio_label(choice)).checked(source == choice)
+                    .probe(format!("audio:{}", choice.as_str()))
+                    .on_pick(move |_, cx| Store::dispatch(&store, Action::SetMeetingAudio(choice), cx)).into()
+            }).collect()
+        }).into_any_element()
+}
+
+// The static silhouette stays visible at rest. Only this small view requests frames.
+const BARS: [f32; 18] = [3., 6., 11., 5., 16., 28., 12., 7., 21., 38., 64., 32., 17., 26., 12., 6., 15., 8.];
+
+type Levels = [f32; BARS.len()];
+const REST: Levels = [0.; BARS.len()];
+
+pub(super) struct Waveform {
+    store: Entity<Store>,
+    last: std::time::Instant,
+    levels: Levels,
+}
+
+impl Waveform {
+    pub(super) fn new(store: Entity<Store>) -> Self {
+        Self { store, last: std::time::Instant::now(), levels: REST }
+    }
+}
+
+impl Render for Waveform {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = std::time::Instant::now();
+        let dt = now.duration_since(self.last).as_secs_f32();
+        self.last = now;
+        if cx.reduce_motion() {
+            self.levels = REST;
+        } else {
+            let level = self.store.read(cx).services.as_ref()
+                .and_then(|s| s.live.as_ref()).map_or(0., |session| session.audio_level());
+            advance(&mut self.levels, level, dt);
+            window.request_animation_frame();
+        }
+        waves(self.levels)
+    }
+}
+
+// The bars nearest Kite respond first. Smooth the attack and let speech trail
+// off more slowly, with the same time constants at different refresh rates.
+fn advance(levels: &mut Levels, target: f32, dt: f32) {
+    if dt > 0.25 {
+        *levels = REST;
+    }
+    let dt = dt.min(0.05);
+    let mut input = target;
+    for (n, level) in levels.iter_mut().rev().enumerate() {
+        let tau = if n > 0 { 0.014 } else if input > *level { 0.055 } else { 0.18 };
+        *level += (input - *level) * (1. - (-dt / tau).exp());
+        if *level < 0.001 { *level = 0.; }
+        input = *level;
+    }
+}
+
+fn bar_height(i: usize, level: f32) -> f32 {
+    BARS[i] * (1. + 0.18 * level)
+}
+
+/// Both wings share a single, fixed-size paint area. No layout changes per bar.
+fn waves(levels: Levels) -> impl IntoElement {
+    canvas(|_, _, _| (), move |bounds, _, window, _| {
+        for i in 0..BARS.len() {
+            let h = bar_height(i, levels[i]);
+            let offset = i as f32 * 8.;
+            let opacity = 0.15 + 0.70 * (i as f32 * std::f32::consts::PI / BARS.len() as f32).sin();
+            let ink = t::with_alpha(t::brand(), opacity);
+            for x in [offset, f32::from(bounds.size.width) - 3. - offset] {
+                let origin = bounds.origin + point(px(x), (bounds.size.height - px(h)) / 2.);
+                window.paint_quad(fill(Bounds::new(origin, size(px(3.), px(h))), ink).corner_radii(px(1.5)));
+            }
+        }
+    }).size_full()
+}
+
+fn start(view: &WorkspaceView, state: &AppState, primary: bool) -> Div {
+    let open = state.session_open();
+    let ready = !open && state.listen_problem.is_empty() && state.has_stt_key;
+    let (title, detail) = if state.listening && state.live {
+        ("Listening", "Open Transcript to follow along, or ask about the conversation below.")
+    } else if state.listening {
+        ("Recording", "Pause or end the session to transcribe this clip.")
+    } else if open {
+        ("Listening paused", "Resume or end this meeting from the sidebar.")
+    } else if !state.has_stt_key {
+        ("Set up listening", "Add a transcription key in Settings to capture meeting audio.")
+    } else if !state.listen_problem.is_empty() {
+        ("Check your audio", "Choose an audio source and try listening again.")
+    } else if !state.live {
+        ("Ready when you are", "Record a clip and pause to transcribe it.")
+    } else {
+        ("Ready when you are", "Start listening to get a live transcript and ask questions about the conversation.")
+    };
+    let art = div().relative().w(px(398.)).h(px(80.)).flex().items_center().justify_center()
+        .child(div().absolute().inset_0().child(if state.listening {
+            view.page_state.waveform.clone().into_any_element()
+        } else {
+            waves(REST).into_any_element()
+        }))
+        .child(img(crate::assets::kite_bird()).w(px(78.)).h(px(77.)));
+    // Keep the Kite anchored when the start button disappears.
+    div().w_full().min_h(px(298.)).flex().flex_col().items_center()
+        .child(art)
+        .child(div().mt(px(20.)).type_welcome().text_color(t::strong()).child(title))
+        .child(div().mt(px(10.)).max_w(px(410.)).text_center().type_body().text_color(t::help()).child(detail))
+        .when(ready, |d| {
+            let button = kit::button("capture", "Start listening").large().icon(icons::AUDIO)
+                .shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture));
+            d.child(div().mt(px(24.)).child(if primary { button.primary() } else { button.raised() }))
         })
-    });
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(kit::empty_state(icons::MEETING, "What’s on your mind?", "Ask about the conversation, your screen or your files. Answers also show in the overlay.").py(px(0.)))
-        .child(div().mt(px(8.)).w_full().max_w(START).flex().flex_col().gap(px(8.)).children(examples))
+        .when(state.has_stt_key || open, |d| d.child(div().mt(px(8.)).child(audio_control(view, state))))
 }
 
 /// What the question goes with at the left, the field, the mode and "Ask AI" at the right. Where
@@ -277,6 +413,23 @@ mod tests {
     use crate::model::AppState;
     use crate::shots::base_state;
     use core::prelude::v1::test;
+
+    #[test]
+    fn waveform_follows_volume_then_settles_in_silence() {
+        for fps in [30, 60, 144] {
+            let mut levels = super::REST;
+            let dt = 1. / fps as f32;
+            super::advance(&mut levels, 1., dt);
+            assert!(levels[17] > levels[10] && levels[17] < 1.);
+            for _ in 0..fps { super::advance(&mut levels, 1., dt); }
+            for (i, base) in super::BARS.into_iter().enumerate() {
+                let h = super::bar_height(i, levels[i]);
+                assert!(h > base && h <= base * 1.18 && h <= 80.);
+            }
+            for _ in 0..fps * 2 { super::advance(&mut levels, 0., dt); }
+            assert_eq!(levels, super::REST);
+        }
+    }
 
     /// The places that have "Listen" or "Resume audio": there is never more than one.
     fn listens(state: &AppState) -> Vec<&'static str> {

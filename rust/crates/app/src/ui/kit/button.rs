@@ -206,8 +206,8 @@ impl RenderOnce for Button {
             .when(filled, |d| d.border_1().border_color(t::button_edge()).text_color(t::on_fill()))
             .map(|d| match self.kind {
                 // The contract's own disabled colour; every other button fades as a whole.
-                Kind::Primary if self.disabled => d.bg(t::brand_disabled()).text_color(t::with_alpha(t::on_fill(), 0.5)),
-                Kind::Primary => d.bg(t::brand()),
+                Kind::Primary if self.disabled => d.bg(t::brand_disabled()).text_color(t::with_alpha(t::on_brand(), 0.5)),
+                Kind::Primary => d.bg(t::brand()).text_color(t::on_brand()),
                 Kind::Save => d.bg(t::save()),
                 Kind::Danger => d.bg(t::red()),
                 Kind::Secondary if self.raised => d.bg(t::secondary_raised()).text_color(t::text()),

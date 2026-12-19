@@ -1,135 +1,120 @@
 //! Every colour, size, radius and text style of the main window, by role, as written in
 //! `rust/docs/UI.md`. Pages take what they need from here and never write a colour.
 //!
-//! The floating overlay is not part of this: its colours are the `o_*` functions at the end
-//! and its controls live in `ui/overlay_kit.rs`. Nothing above them reaches the overlay.
+//! All windows use the same saved appearance. Overlay opacity is independent.
 #![allow(dead_code)]
-use gpui_kit::{App, BorrowAppContext as _, FontWeight, Global, Hsla, Pixels, Rgba, Styled, px, rgb, rgba};
+use gpui_kit::{FontWeight, Hsla, Pixels, Rgba, Styled, px, rgb};
 
 pub const FONT: &str = "Segoe UI";
 pub const MONO: &str = "Consolas";
 
-/// A colour at a strength between 0 and 1, as the contract writes it ("#97979f at 12%").
+/// A colour at a strength between 0 and 1.
 fn at(hex: u32, strength: f32) -> Rgba {
     Rgba { a: strength, ..rgb(hex) }
 }
 
-// ---------- surfaces ----------
+// The UI, including popovers and the overlay, renders on GPUI's main thread.
+// Keep the role helpers free of window references, including in render callbacks.
+pub use copilot_core::workbench::settings::Appearance;
+thread_local! {
+    static APPEARANCE: std::cell::Cell<Appearance> = std::cell::Cell::new(Appearance::default());
+}
 
-/// Title bar, rail, sidebar, settings navigation, and the columns of the Board.
-pub fn chrome() -> Rgba { rgb(0x121214) }
-/// Page, header, people column.
-pub fn page() -> Rgba { rgb(0x1a1a1e) }
-/// User panel, composer, settings content.
-pub fn panel() -> Rgba { rgb(0x202024) }
-/// Card, dialog, embed.
-pub fn card() -> Rgba { rgb(0x242429) }
-/// Menu and tooltip.
-pub fn menu() -> Rgba { rgb(0x28282d) }
-/// Unsaved bar, message, toast.
-pub fn toast() -> Rgba { rgb(0x2c2d32) }
-/// An input: darker than whatever it lies on.
-pub fn input() -> Rgba { at(0x000000, 0.12) }
-/// A button of the rail that is not selected.
-pub fn rail_button() -> Rgba { rgb(0x1d1d1f) }
-/// Secondary button on the page and in settings.
-pub fn secondary() -> Rgba { rgb(0x2a2a2e) }
-/// Secondary button on a dialog, a card, a bar or a banner: light over the surface, within one
-/// level of #323237 on a dialog, so that it stands out on each of them.
-pub fn secondary_raised() -> Rgba { at(0xffffff, 0.0665) }
-pub fn secondary_fill_hover() -> Rgba { rgb(0x36363b) }
-pub fn secondary_fill_pressed() -> Rgba { rgb(0x3e3e44) }
-pub fn secondary_raised_hover() -> Rgba { at(0xffffff, 0.116) }
-pub fn secondary_raised_pressed() -> Rgba { at(0xffffff, 0.158) }
-/// What lies over the window behind a dialog.
-pub fn scrim() -> Rgba { at(0x000000, 0.72) }
+pub fn appearance() -> Appearance { APPEARANCE.get() }
+pub fn set_appearance(value: Appearance) { APPEARANCE.set(value); }
 
-// ---------- states and lines ----------
+fn choose(mode: Appearance, white: u32, original: u32, dark: u32) -> Rgba {
+    rgb(match mode {
+        Appearance::White => white,
+        Appearance::Original => original,
+        Appearance::Dark => dark,
+    })
+}
 
-/// A row under the pointer.
-pub fn hover() -> Rgba { at(0x97979f, 0.12) }
-/// A row of a menu under the pointer, and a pressed row.
-pub fn hover_strong() -> Rgba { at(0x97979f, 0.16) }
-/// The selected row.
-pub fn selected() -> Rgba { at(0x97979f, 0.20) }
-/// A line between columns, rows and sections.
-pub fn divider() -> Rgba { at(0x97979f, 0.12) }
-/// A message under the pointer: less than a row, because it is large.
-pub fn message_hover() -> Rgba { at(0x97979f, 0.06) }
-/// The edge of a control, dialog or embed.
-pub fn border() -> Rgba { at(0x97979f, 0.20) }
-/// The edge of a floating panel (user panel, composer).
-pub fn border_panel() -> Rgba { at(0x97979f, 0.04) }
-/// The ring around what the keyboard is on.
-pub fn focus_ring() -> Rgba { rgb(0x6aa8f4) }
-/// The edge of the input that has the cursor.
+fn tone(white: u32, original: u32, dark: u32) -> Rgba {
+    choose(appearance(), white, original, dark)
+}
+
+fn soft(white: f32, dark: f32) -> Rgba {
+    if appearance() == Appearance::White { at(0x35233d, white) } else { at(0xffffff, dark) }
+}
+
+// Surfaces also supply the previews, without changing the active theme.
+pub fn chrome_for(mode: Appearance) -> Rgba { choose(mode, 0xf3f1f5, 0x161117, 0x202125) }
+pub fn page_for(mode: Appearance) -> Rgba { choose(mode, 0xffffff, 0x201b22, 0x2b2c30) }
+pub fn brand_for(mode: Appearance) -> Rgba { choose(mode, 0x560e61, 0xffad00, 0xffc35a) }
+pub fn chrome() -> Rgba { chrome_for(appearance()) }
+pub fn page() -> Rgba { page_for(appearance()) }
+pub fn panel() -> Rgba { tone(0xfaf9fb, 0x28222b, 0x323338) }
+pub fn card() -> Rgba { tone(0xffffff, 0x302831, 0x393a40) }
+pub fn menu() -> Rgba { tone(0xffffff, 0x352d37, 0x3d3e44) }
+pub fn toast() -> Rgba { tone(0xf6f3f8, 0x382f39, 0x404147) }
+pub fn input() -> Rgba { if appearance() == Appearance::White { rgb(0xffffff) } else { at(0, 0.16) } }
+pub fn rail_button() -> Rgba { tone(0xe6e2eb, 0x251e29, 0x34353b) }
+pub fn secondary() -> Rgba { tone(0xedeaf0, 0x39303c, 0x404147) }
+pub fn secondary_raised() -> Rgba { soft(0.08, 0.07) }
+pub fn secondary_fill_hover() -> Rgba { tone(0xe1dce6, 0x463a48, 0x4a4b52) }
+pub fn secondary_fill_pressed() -> Rgba { tone(0xd8d1de, 0x504455, 0x53545c) }
+pub fn secondary_raised_hover() -> Rgba { soft(0.13, 0.12) }
+pub fn secondary_raised_pressed() -> Rgba { soft(0.18, 0.16) }
+pub fn scrim() -> Rgba { at(0x09050c, if appearance() == Appearance::White { 0.36 } else { 0.72 }) }
+
+// States and lines
+pub fn hover() -> Rgba { soft(0.065, 0.075) }
+pub fn hover_strong() -> Rgba { soft(0.095, 0.105) }
+pub fn selected() -> Rgba { soft(0.12, 0.13) }
+pub fn divider() -> Rgba { soft(0.12, 0.085) }
+pub fn message_hover() -> Rgba { soft(0.04, 0.04) }
+pub fn border() -> Rgba { soft(0.21, 0.15) }
+pub fn border_panel() -> Rgba { soft(0.12, 0.06) }
+pub fn focus_ring() -> Rgba { tone(0x791b83, 0xffce73, 0xffd994) }
 pub fn input_focus() -> Rgba { brand() }
-pub fn scroll_thumb() -> Rgba { rgb(0x666770) }
-/// The edge of a filled button, so it reads on any surface.
-pub fn button_edge() -> Rgba { at(0xffffff, 0.08) }
-pub fn transparent() -> Rgba { at(0x000000, 0.) }
-/// The shadow under menus, dialogs and messages.
-pub fn shadow() -> Rgba { at(0x000000, 0.24) }
+pub fn scroll_thumb() -> Rgba { tone(0x8e8494, 0x867989, 0x96979f) }
+pub fn button_edge() -> Rgba { soft(0.09, 0.08) }
+pub fn transparent() -> Rgba { at(0, 0.) }
+pub fn shadow() -> Rgba { at(0, if appearance() == Appearance::White { 0.14 } else { 0.24 }) }
 
-// ---------- text ----------
-
-/// Titles, selected and unread rows.
-pub fn strong() -> Rgba { rgb(0xfbfbfb) }
-/// Normal text.
-pub fn text() -> Rgba { rgb(0xefeff1) }
-/// Help text and navigation.
-pub fn help() -> Rgba { rgb(0xabacb2) }
-/// Muted text, time, rows that are not selected.
-pub fn muted() -> Rgba { rgb(0x96979e) }
-/// Names in a list that is all there is to read: the pages of the settings, changed files.
-pub fn listed_name() -> Rgba { rgb(0xc4c4cb) }
-pub fn placeholder() -> Rgba { rgb(0x8f9097) }
-pub fn link() -> Rgba { rgb(0x4d96ee) }
-/// A button that looks like a link.
-pub fn link_button() -> Rgba { rgb(0x8ca0fd) }
-pub fn link_button_hover() -> Rgba { rgb(0xa9b7ff) }
-/// Text on a filled button, count or picture.
+// Text
+pub fn strong() -> Rgba { tone(0x24182a, 0xfff9f0, 0xfafafa) }
+pub fn text() -> Rgba { tone(0x2c2331, 0xf3edf4, 0xededf0) }
+pub fn help() -> Rgba { tone(0x514857, 0xc7bbc9, 0xbbbbc4) }
+pub fn muted() -> Rgba { tone(0x615969, 0xb8abbc, 0xb0b1ba) }
+pub fn listed_name() -> Rgba { tone(0x44394b, 0xd2c7d5, 0xceced4) }
+pub fn placeholder() -> Rgba { tone(0x6f6575, 0xb3a6b7, 0xb0b1ba) }
+pub fn link() -> Rgba { tone(0x692274, 0xffc353, 0xffc35a) }
+pub fn link_button() -> Rgba { link() }
+pub fn link_button_hover() -> Rgba { tone(0x3f0248, 0xffdd95, 0xffdda1) }
 pub fn on_fill() -> Rgba { rgb(0xffffff) }
+pub fn on_brand() -> Rgba { tone(0xffffff, 0x321339, 0x171417) }
 
-// ---------- accents ----------
-
-/// Main button, switch on, checked.
-pub fn brand() -> Rgba { rgb(0x5865f2) }
-pub fn brand_hover() -> Rgba { rgb(0x4452bb) }
-pub fn brand_pressed() -> Rgba { rgb(0x3a48a3) }
-pub fn brand_disabled() -> Rgba { rgb(0x3e458d) }
-/// Running, saved, ready.
-pub fn green_text() -> Rgba { rgb(0x5eb479) }
-pub fn green() -> Rgba { rgb(0x3d9e60) }
-pub fn save() -> Rgba { rgb(0x008545) }
+// Accents
+pub fn brand() -> Rgba { brand_for(appearance()) }
+pub fn brand_hover() -> Rgba { tone(0x681d74, 0xffc24d, 0xffd386) }
+pub fn brand_pressed() -> Rgba { tone(0x3f0248, 0xe39b0b, 0xe6a542) }
+pub fn brand_disabled() -> Rgba { tone(0x986ca0, 0x987340, 0x917247) }
+pub fn green_text() -> Rgba { tone(0x10613c, 0x77d49c, 0x73d49c) }
+pub fn green() -> Rgba { tone(0x187649, 0x51bb81, 0x51bb81) }
+pub fn save() -> Rgba { rgb(0x087843) }
 pub fn save_hover() -> Rgba { rgb(0x006c37) }
 pub fn save_pressed() -> Rgba { rgb(0x00592d) }
-/// Needs a look.
-pub fn yellow() -> Rgba { rgb(0xfdb833) }
-pub fn yellow_text() -> Rgba { rgb(0xea9800) }
-/// Danger and counts.
-pub fn red() -> Rgba { rgb(0xd22d39) }
+pub fn yellow() -> Rgba { tone(0x945700, 0xffbb39, 0xfdb833) }
+pub fn yellow_text() -> Rgba { tone(0x794500, 0xffbf60, 0xffbc53) }
+pub fn red() -> Rgba { rgb(0xc92a38) }
 pub fn red_hover() -> Rgba { rgb(0xb3262f) }
 pub fn red_pressed() -> Rgba { rgb(0x971f28) }
-pub fn red_text() -> Rgba { rgb(0xf87e7a) }
-pub fn offline() -> Rgba { rgb(0x9d9ea5) }
-/// The track of a switch that is off: a grey lighter than what it lies on.
-pub fn switch_off() -> Rgba { at(0x97979f, 0.24) }
-pub fn switch_off_hover() -> Rgba { at(0x97979f, 0.30) }
-pub fn switch_off_pressed() -> Rgba { at(0x97979f, 0.36) }
-/// The edge of a switch, checkbox or radio that is off.
-/// 3:1 on the page, the panel, a card, a bar, and a row of choices on a card.
-pub fn off_edge() -> Rgba { rgb(0x7f808a) }
-/// A mention, and a chip that is ours.
-pub fn mention() -> Rgba { at(0x5865f2, 0.24) }
-pub fn code() -> Rgba { at(0x5865f2, 0.08) }
-pub fn code_border() -> Rgba { rgb(0x373845) }
-/// The parts of a line of code. None is red or green: those say what a diff removed and added.
-pub fn code_comment() -> Rgba { rgb(0x9b9ca4) }
-pub fn code_string() -> Rgba { rgb(0x9ecbff) }
-pub fn code_number() -> Rgba { rgb(0xf0b673) }
-pub fn code_keyword() -> Rgba { rgb(0xc3a6ff) }
-/// The close button of the window under the pointer (Windows' own red).
+pub fn red_text() -> Rgba { tone(0xa01222, 0xff908f, 0xff908c) }
+pub fn offline() -> Rgba { muted() }
+pub fn switch_off() -> Rgba { soft(0.25, 0.19) }
+pub fn switch_off_hover() -> Rgba { soft(0.32, 0.25) }
+pub fn switch_off_pressed() -> Rgba { soft(0.38, 0.31) }
+pub fn off_edge() -> Rgba { tone(0x776c7f, 0x978b9c, 0xa1a2ab) }
+pub fn mention() -> Rgba { Rgba { a: 0.14, ..brand() } }
+pub fn code() -> Rgba { soft(0.045, 0.04) }
+pub fn code_border() -> Rgba { tone(0xd9d4de, 0x504253, 0x515258) }
+pub fn code_comment() -> Rgba { muted() }
+pub fn code_string() -> Rgba { tone(0x005d84, 0x9ecbff, 0x9ecbff) }
+pub fn code_number() -> Rgba { tone(0x844207, 0xf0b673, 0xf0b673) }
+pub fn code_keyword() -> Rgba { tone(0x702b9f, 0xd6b3ff, 0xc3a6ff) }
 pub fn close_hover() -> Rgba { rgb(0xc42b1c) }
 
 /// A wash of an accent behind a banner or a mark.
@@ -209,7 +194,8 @@ pub const WEIGHT_TERMINAL_BOLD: FontWeight = FontWeight::BOLD;
 /// The text styles of the contract, for anything that can be styled:
 /// `div().type_body().child("Hello")`. They set size, line height and weight, never a colour.
 pub trait TypeStyles: Styled + Sized {
-    /// 24/30 semibold: the title of an empty page or a large dialog.
+    /// Centered heading on the empty meeting page.
+    fn type_welcome(self) -> Self { self.text_size(px(32.)).line_height(px(40.)).font_weight(WEIGHT_NAME) }
     fn type_display(self) -> Self { self.text_size(px(24.)).line_height(px(30.)).font_weight(WEIGHT_NAME) }
     /// 20/24 semibold: the title of a dialog or a section of settings.
     fn type_title(self) -> Self { self.text_size(px(20.)).line_height(px(24.)).font_weight(WEIGHT_NAME) }
@@ -238,57 +224,26 @@ impl<T: Styled + Sized> TypeStyles for T {}
 /// The 16 colours a program in a terminal names: black, red, green, yellow, blue, magenta, cyan,
 /// white, and the same ones bright. All but black can be read as text on [`chrome`].
 pub fn terminal_palette() -> [Rgba; 16] {
+    if appearance() == Appearance::White {
+        return [0x161417, 0x9c1723, 0x145d36, 0x784309, 0x13478e, 0x67208d, 0x085962, 0x524957,
+            0x685e6b, 0xb62634, 0x097145, 0x855300, 0x1856af, 0x862c97, 0x006775, 0x352e37].map(rgb);
+    }
     [0x1d1d1f, 0xf87e7a, 0x5eb479, 0xea9800, 0x4d96ee, 0xc58af0, 0x3fb8c4, 0xc7c8ce, 0x96979e, 0xff9f9b, 0x84d49b, 0xfdb833, 0x8cbcff, 0xdcb0ff, 0x73dbe6, 0xfbfbfb].map(rgb)
 }
 /// What is selected with the mouse, behind the text.
-pub fn terminal_selection() -> Rgba { at(0x5865f2, 0.45) }
+pub fn terminal_selection() -> Rgba { Rgba { a: 0.21, ..brand() } }
 
-// ---------- the component library ----------
-
-/// The colours gpui-component's text fields take from its one global theme. The overlay reads
-/// the same theme, so the main window puts its own in only while it draws itself.
-struct Lent(Hsla, Hsla, Hsla);
-impl Global for Lent {}
-
-/// At the start of a frame of the main window: its placeholder, cursor and selection colours.
-pub fn lend_fields(cx: &mut App) {
-    use gpui_kit::component::Theme;
-    if cx.has_global::<Lent>() {
-        return;
-    }
-    let theme = Theme::global_mut(cx);
-    let kept = Lent(theme.muted_foreground, theme.caret, theme.selection);
-    theme.muted_foreground = placeholder().into();
-    theme.caret = text().into();
-    theme.selection = at(0x5865f2, 0.45).into();
-    cx.set_global(kept);
-}
-
-/// At the end of that frame: everything as the overlay knows it.
-pub fn return_fields(cx: &mut App) {
-    use gpui_kit::component::Theme;
-    if !cx.has_global::<Lent>() {
-        return;
-    }
-    let Lent(muted, caret, selection) = cx.remove_global::<Lent>();
-    cx.update_global::<Theme, _>(|theme, _| {
-        theme.muted_foreground = muted;
-        theme.caret = caret;
-        theme.selection = selection;
-    });
-}
-
-// ---------- the overlay, frozen ----------
-
-// The override layer at the end of overlay.css. Only `ui/overlay*.rs` use these.
-pub fn o_ink() -> Rgba { rgb(0xf0eeec) }
-pub fn o_muted() -> Rgba { rgb(0xb4afab) }
-pub fn o_accent() -> Rgba { rgb(0x61b9ed) }
-pub fn o_line() -> Rgba { rgba(0xffffff17) }
-pub fn o_card_top() -> Rgba { rgb(0x434141) }
-pub fn o_card_bottom() -> Rgba { rgb(0x343333) }
-pub fn o_card_border() -> Rgba { rgba(0xffffff24) }
-pub fn o_backdrop() -> Rgba { rgb(0x20262e) }
+// Overlay surfaces stay distinct to respect the user's opacity preference.
+pub fn o_ink() -> Rgba { text() }
+pub fn o_muted() -> Rgba { help() }
+pub fn o_accent() -> Rgba { link() }
+pub fn o_line() -> Rgba { divider() }
+pub fn o_card_top() -> Rgba { tone(0xffffff, 0x352d37, 0x3d3e44) }
+pub fn o_card_bottom() -> Rgba { panel() }
+pub fn o_card_border() -> Rgba { border() }
+pub fn o_backdrop() -> Rgba { chrome() }
+pub fn o_chip() -> Rgba { soft(0.07, 0.065) }
+pub fn o_code() -> Rgba { if appearance() == Appearance::White { soft(0.06, 0.) } else { at(0, 0.38) } }
 
 pub fn with_alpha(color: Rgba, alpha: f32) -> Hsla {
     let mut c: Hsla = color.into();
@@ -312,6 +267,23 @@ mod tests {
         let light = |c: Rgba| 0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b) + 0.05;
         let (a, b) = (light(a), light(b));
         a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn all_themes_keep_text_and_controls_visible() {
+        for mode in [Appearance::White, Appearance::Original, Appearance::Dark] {
+            set_appearance(mode);
+            for surface in [chrome(), page(), panel(), card(), toast(), o_card_top(), o_card_bottom()] {
+                for ink in [text(), strong(), muted(), help(), link_button(), green_text(), red_text(), yellow_text()] {
+                    assert!(contrast(ink, surface) >= 4.5, "{mode:?}: {ink:?} on {surface:?}");
+                }
+            }
+            for fill in [brand(), brand_hover(), brand_pressed()] {
+                assert!(contrast(on_brand(), fill) >= 4.5);
+            }
+            what_is_off_can_be_seen_on_every_surface();
+        }
+        set_appearance(Appearance::default());
     }
 
     #[test]

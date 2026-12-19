@@ -5,7 +5,6 @@ use gpui_kit::*;
 
 use crate::controller::{Action, AskTarget, Store, StoreEvent};
 use crate::model::{AppState, Page};
-use crate::theme as t;
 use crate::ui::board::{self, BoardView};
 use crate::ui::fields::{self, Opt, SelectBox};
 use crate::ui::github::{self as github_ui, GithubView};
@@ -294,7 +293,6 @@ impl Render for WorkspaceView {
         probe::rendered(probe::Part::Workspace);
         kit::begin_frame(cx);
         code::begin_frame(cx);
-        t::lend_fields(cx);
         self.shell.follow(state.page);
         if self.settings.place.follow(state.page, state.focus_active()) {
             // Looks for them once, in the background.
@@ -315,7 +313,6 @@ impl Render for WorkspaceView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|view, event, _, cx| crate::ui::pulls::key_down(view, event, cx)))
             .child(kit::layers())
-            // After everything, dialogs with their fields too: the overlay gets its colours back.
-            .child(deferred(canvas(|_, _, _| {}, |_, _, _, cx| t::return_fields(cx)).absolute().size_0()).with_priority(3))
+
     }
 }

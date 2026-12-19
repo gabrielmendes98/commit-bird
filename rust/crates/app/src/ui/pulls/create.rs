@@ -217,7 +217,7 @@ fn body(store: &Entity<Store>, d: &CreateDialog, f: &Fields, shared: bool, error
     };
     let account = match d.accounts.len() {
         0 | 1 => {
-            let who = div().h(t::INPUT).flex().items_center().gap(px(8.)).child(kit::avatar(d.account.clone(), 24.)).child(div().flex_1().cut().text_color(t::text()).child(d.account.clone()));
+            let who = div().h(t::INPUT).flex().items_center().gap(px(8.)).child(kit::avatar(d.account.clone(), 24.).github()).child(div().flex_1().cut().text_color(t::text()).child(d.account.clone()));
             kit::labelled("Account", who).into_any_element()
         }
         _ => kit::select(&f.account).label("Account").disabled(locked).probe("createAccount").into_any_element(),

@@ -119,7 +119,18 @@ struct State {
     failure: Option<String>,
 }
 
+/// Normalize mixed RMS from a quiet noise floor (-54 dBFS) to loud speech (-12 dBFS).
+fn volume(samples: &[i16]) -> f32 {
+    if samples.is_empty() {
+        return 0.;
+    }
+    let energy = samples.iter().map(|&s| f32::from(s).powi(2)).sum::<f32>();
+    let power = energy / samples.len() as f32 / 32768_f32.powi(2);
+    ((10. * power.log10() + 54.) / 42.).clamp(0., 1.)
+}
+
 struct Shared {
+    meter: Mutex<Option<(Instant, f32)>>,
     state: Mutex<State>,
     cancel: CancellationToken,
     events: mpsc::UnboundedSender<LiveEvent>,
@@ -224,7 +235,7 @@ impl LiveSession {
         options: LiveOptions,
     ) -> (Self, mpsc::UnboundedReceiver<LiveEvent>) {
         let (events, event_receiver) = mpsc::unbounded_channel();
-        let shared = Arc::new(Shared { state: Mutex::new(State::default()), cancel: CancellationToken::new(), events });
+        let shared = Arc::new(Shared { meter: Mutex::new(None), state: Mutex::new(State::default()), cancel: CancellationToken::new(), events });
         let (commands, command_receiver) = std::sync::mpsc::channel();
         let (jobs, job_receiver) = mpsc::unbounded_channel();
         let worker = tokio::spawn(run_worker(job_receiver, shared.clone(), transcriber));
@@ -252,6 +263,13 @@ impl LiveSession {
             audio: Mutex::new(Some(audio)),
         };
         (session, event_receiver)
+    }
+
+    /// Latest mixed level in 0..=1. Loopback devices can stop sending frames in silence.
+    pub fn audio_level(&self) -> f32 {
+        let sample = *self.shared.meter.lock().unwrap_or_else(|e| e.into_inner());
+        sample.filter(|(at, _)| at.elapsed() < Duration::from_millis(100))
+            .map_or(0., |(_, level)| level)
     }
 
     /// Listening and not stopped.
@@ -381,6 +399,13 @@ impl AudioPump {
         self.report_activity(frame);
         self.mixer.push(frame);
         let ready = self.mixer.take_ready();
+        // Never wait for a display reader on the audio thread.
+        if !ready.is_empty() {
+            let level = volume(&ready);
+            if let Ok(mut meter) = self.shared.meter.try_lock() {
+                *meter = Some((Instant::now(), level));
+            }
+        }
         for chunk in self.chunker.push(&ready) {
             self.enqueue(chunk, None);
         }

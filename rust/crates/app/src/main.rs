@@ -3,6 +3,7 @@
 
 mod assets;
 mod automation;
+mod avatars;
 mod clipboard;
 mod controller;
 mod github;
@@ -31,19 +32,29 @@ use controller::{Action, Store, StoreEvent};
 use model::Page;
 use windows::AppWindows;
 
-fn apply_theme(cx: &mut App) {
-    Theme::change(ThemeMode::Dark, None, cx);
+fn apply_theme(choice: theme::Appearance, cx: &mut App) {
+    theme::set_appearance(choice);
+    Theme::change(if choice == theme::Appearance::White { ThemeMode::Light } else { ThemeMode::Dark }, None, cx);
     let theme = Theme::global_mut(cx);
     theme.font_family = theme::FONT.into();
     theme.font_size = px(14.);
     theme.mono_font_family = theme::MONO.into();
     theme.window_border = transparent_black();
-    // Placeholder text (`input::placeholder` #958a81 in app.css).
-    theme.muted_foreground = rgb(0x958a81).into();
-    theme.input = rgb(0x504841).into();
-    theme.popover = rgb(0x37322e).into();
-    theme.popover_foreground = rgb(0xeee7e1).into();
-    theme.border = rgb(0x504841).into();
+    theme.muted_foreground = theme::placeholder().into();
+    theme.input = theme::border().into();
+    theme.popover = theme::menu().into();
+    theme.popover_foreground = theme::text().into();
+    theme.border = theme::border().into();
+    theme.background = theme::page().into();
+    theme.foreground = theme::text().into();
+    theme.primary = theme::brand().into();
+    theme.primary_foreground = theme::on_brand().into();
+    theme.selection = theme::terminal_selection().into();
+    theme.caret = theme::text().into();
+    if let Some(hwnd) = cx.try_global::<AppWindows>().and_then(|w| w.workspace.as_ref()).map(|w| w.2) {
+        win::set_workspace_icons(hwnd, cx);
+    }
+    cx.refresh_windows();
 }
 
 fn main() {
@@ -62,7 +73,6 @@ fn main() {
     };
     gpui_kit::application().with_assets(ui::kit::icons::AppAssets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         gpui_kit::init(cx);
-        apply_theme(cx);
         match shot {
             Some(args) => run_shot(args, cx),
             None => run_app(instance, cx),
@@ -104,7 +114,11 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
     };
     let _ = std::fs::create_dir_all(&data_dir);
     let services = services::Services::new(secrets, data_dir);
+    let network = std::env::var_os("COPILOT_DATA_DIR").is_none().then(|| services.runtime.handle().clone());
+    avatars::init(&services.data_dir, network, cx);
     let mut store_value = Store::with_services(initial_state(), services);
+    store_value.start_workbench();
+    apply_theme(store_value.state.workbench.settings.appearance.unwrap_or_default(), cx);
     store_value.state.overlay_opacity = {
         let p: i32 = store_value.state.setting("OVERLAY_OPACITY").parse().unwrap_or(100);
         if (30..=100).contains(&p) { p as f32 / 100. } else { 1. }
@@ -128,7 +142,6 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
 
     // Hotkeys live on the main thread, which pumps their Win32 messages.
     store.update(cx, |s, cx| {
-        s.start_workbench();
         match copilot_platform::hotkeys::Hotkeys::new() {
             Ok(h) => s.services.as_mut().unwrap().hotkeys = Some(h),
             Err(e) => s.notify_user(e, true, cx),
@@ -204,7 +217,19 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
 }
 
 fn run_shot(args: shots::ShotArgs, cx: &mut App) {
-    let (state, kind) = shots::shot(&args.id);
+    let (mut state, kind) = shots::shot(&args.id);
+    // Stills may use offline avatar fixtures in an isolated data folder.
+    if let Some(dir) = std::env::var_os("COPILOT_DATA_DIR") {
+        avatars::init(std::path::Path::new(&dir), None, cx);
+    }
+    // Stills never read or write a user's settings.
+    let choice = match std::env::var("COPILOT_SHOT_THEME").as_deref() {
+        Ok("white") => theme::Appearance::White,
+        Ok("original") => theme::Appearance::Original,
+        _ => theme::Appearance::default(),
+    };
+    state.workbench.settings.appearance = Some(choice);
+    apply_theme(choice, cx);
     let store = cx.new(|_| Store::new(state));
     let events = store.clone();
     let out = args.out.clone();

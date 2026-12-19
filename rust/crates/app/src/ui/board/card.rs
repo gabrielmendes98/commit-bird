@@ -20,7 +20,7 @@ use crate::workbench::{WorkbenchAction, WorkbenchState, neighbours, one_line};
 pub(super) fn owner_of(ticket: &Ticket, size: f32) -> Option<(kit::Avatar, String)> {
     let remote = ticket.remote.as_ref()?;
     Some(match remote.owner.as_deref() {
-        Some(owner) => (kit::avatar(one_line(owner), size), one_line(owner)),
+        Some(owner) => (kit::avatar(one_line(owner), size).github(), one_line(owner)),
         None => no_owner(size),
     })
 }

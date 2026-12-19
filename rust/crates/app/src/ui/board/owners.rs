@@ -64,7 +64,7 @@ pub(super) fn column(view: &WorkspaceView, w: &WorkbenchState, entity: &Entity<W
     let nothing_shared = groups.is_empty();
     let free: Vec<kit::Row> = without_a_ticket(w)
         .into_iter()
-        .map(|login| kit::row(SharedString::from(format!("free-{login}")), named(login.clone())).leading(kit::avatar(login, 32.)).line("No open ticket"))
+        .map(|login| kit::row(SharedString::from(format!("free-{login}")), named(login.clone())).leading(kit::avatar(login, 32.).github()).line("No open ticket"))
         .collect();
     if !free.is_empty() {
         groups.push(group("Without a ticket", free));

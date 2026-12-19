@@ -7,6 +7,7 @@ use crate::windows::AppWindows;
 pub struct TrayState {
     pub tray: Option<Tray>,
     last: Vec<TrayItem>,
+    appearance: crate::theme::Appearance,
 }
 
 impl Global for TrayState {}
@@ -30,7 +31,7 @@ fn items(cx: &App) -> Vec<TrayItem> {
 pub fn create(cx: &mut App) {
     let items = items(cx);
     let tray = Tray::new(crate::assets::tray_icon_png(), &items).ok();
-    cx.set_global(TrayState { tray, last: items });
+    cx.set_global(TrayState { tray, last: items, appearance: crate::theme::appearance() });
     refresh(cx);
 }
 
@@ -46,6 +47,10 @@ pub fn refresh(cx: &mut App) {
     };
     let state = cx.global_mut::<TrayState>();
     let Some(tray) = state.tray.as_mut() else { return };
+    let appearance = crate::theme::appearance();
+    if state.appearance != appearance && tray.set_icon(crate::assets::tray_icon_png()).is_ok() {
+        state.appearance = appearance;
+    }
     if state.last != next {
         let _ = tray.set_items(&next);
         state.last = next;

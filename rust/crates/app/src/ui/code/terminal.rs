@@ -441,7 +441,11 @@ impl TerminalView {
 
     /// Takes a new picture when there is one, and lays out the rows that are new in it.
     fn look(&mut self, window: &Window) {
-        if self.session.generation() != self.shot.generation {
+        let recolor = self.grid.refresh_inks();
+        if recolor {
+            self.session.set_palette(self.grid.inks.told());
+        }
+        if recolor || self.session.generation() != self.shot.generation {
             self.shot = self.session.snapshot();
             // For good: a screen that is cleared later is empty because somebody wanted it.
             self.printed = self.printed || has_text(&self.shot);
