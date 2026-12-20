@@ -1,6 +1,6 @@
 //! Draft tickets by themselves when a meeting ends, for the project that was chosen on the Meeting
 //! page. They are drafts on this PC: publishing, approving and starting the work stay presses of a
-//! person. One meeting at a time, never during Meeting focus, never twice, and not at start-up.
+//! person. Resume only recorded pending requests, never all past meetings.
 use super::*;
 
 /// What is shorter holds no work that is worth a request.
@@ -9,14 +9,18 @@ const TRANSCRIPT_MIN: usize = 400;
 /// A saved meeting that waits for its tickets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AutoTickets {
-    meeting: String,
-    pub(super) project: String,
+    pub(super) meeting: String,
+    pub(crate) project: String,
 }
 
 impl WorkbenchState {
     /// The names that may stand before the words of this meeting.
     pub fn speakers(&self, meeting: &str) -> &[Speaker] {
         self.meeting_extras.get(meeting).map_or(&[], |extras| extras.speakers.as_slice())
+    }
+
+    pub fn listening_destination(&self) -> Workspace {
+        self.listening_workspace.as_deref().map_or_else(|| self.active(), |id| self.workspace(id))
     }
 
     /// The project of the active workspace that gets the tickets of the next meetings.
@@ -67,20 +71,18 @@ impl WorkbenchServices {
         Ok(())
     }
 
-    /// What the end of this meeting asks for. The meeting goes to the workspace of the project,
-    /// because its tickets can only go to a project of its own workspace.
-    /// `workspace`: where the meeting was held, when that is not simply the one that is shown.
-    pub(super) fn plan_auto(&mut self, state: &mut WorkbenchState, meeting: &Meeting, workspace: Option<&str>) -> Result<Option<AutoTickets>, String> {
-        let chosen = workspace.map_or_else(|| state.auto_project(), |w| state.auto_project_in(w));
+    /// File every meeting before considering whether it needs draft tickets.
+    pub(crate) fn plan_auto(&mut self, state: &mut WorkbenchState, meeting: &Meeting, workspace: Option<&str>) -> Result<Option<AutoTickets>, String> {
+        let destination = workspace.map(str::to_owned).unwrap_or_else(|| state.active().id);
+        self.belongs_to(state, &meeting.id, Some(&destination))?;
+        let chosen = state.auto_project_in(&destination);
         let Some(project) = chosen.filter(|_| meeting.transcript.trim().chars().count() >= TRANSCRIPT_MIN) else { return Ok(None) };
-        let (project, workspace) = (project.id.clone(), project.workspace.clone());
-        self.belongs_to(state, &meeting.id, Some(&workspace))?;
-        Ok(Some(AutoTickets { meeting: meeting.id.clone(), project }))
+        Ok(Some(AutoTickets { meeting: meeting.id.clone(), project: project.id.clone() }))
     }
 
     /// The next meeting whose turn it is, or why its tickets cannot be made. `None`: nothing
     /// waits, or it has to wait longer.
-    pub(super) fn next_auto(&mut self, state: &mut WorkbenchState, focus: bool, env: &Env, meeting: impl Fn(&str) -> Option<Meeting>) -> Option<Result<TicketJob, Message>> {
+    pub(super) fn next_auto(&mut self, state: &mut WorkbenchState, focus: bool, env: &Env, meeting: impl Fn(&str) -> Option<Meeting>) -> Option<Result<TicketJob, (String, Message)>> {
         while !focus && state.working.is_none() {
             let next = self.auto.pop_front()?;
             // Deleted since, or a person made its tickets meanwhile.
@@ -100,7 +102,7 @@ impl WorkbenchServices {
                     return Some(Ok(job));
                 }
                 Ok(None) => return None,
-                Err(e) => return Some(Err(Message::error(format!("Could not create tickets from {}. {e}", quoted(&meeting.title))))),
+                Err(e) => return Some(Err((next.meeting, Message::error(format!("Could not create tickets from {}. {e}", quoted(&meeting.title)))))),
             }
         }
         None
@@ -125,17 +127,33 @@ impl Store {
         match self.workbench.as_mut()?.plan_auto(&mut self.state.workbench, meeting, workspace) {
             Ok(plan) => plan,
             Err(e) => {
-                self.workbench_message(Message::error(format!("Could not create tickets from {}. {e}", quoted(&meeting.title))), cx);
+                self.workbench_message(Message::error(format!("{} stayed in Personal. Could not save its workspace. {e}", quoted(&meeting.title))), cx);
                 None
             }
         }
     }
 
-    pub(crate) fn queue_auto_tickets(&mut self, plan: Option<AutoTickets>, cx: &mut Context<Self>) {
-        if let (Some(w), Some(plan)) = (self.workbench.as_mut(), plan) {
-            w.auto.push_back(plan);
+    pub(crate) fn resume_drafts(&mut self, id: &str, cx: &mut Context<Self>) {
+        use crate::meetings::Phase::Pending;
+        let Some(work) = self.recovery.get(id).filter(|w| w.tickets == Pending && w.notes != Pending) else { return };
+        if self.state.workbench.meeting_count(id) > 0 {
+            return self.drafts_finished(id, false, cx);
         }
+        let (Some(w), Some(project)) = (self.workbench.as_mut(), &work.project) else { return };
+        if w.auto.iter().any(|a| a.meeting == id) || self.state.workbench.working.as_ref().is_some_and(|a| a.auto && a.meeting_id == id) {
+            return;
+        }
+        w.auto.push_back(AutoTickets { meeting: id.to_owned(), project: project.clone() });
         self.next_auto_tickets(cx);
+    }
+
+    pub(crate) fn remove_queued_drafts(&mut self, id: &str) {
+        if let Some(w) = self.workbench.as_mut() {
+            w.auto.retain(|a| a.meeting != id);
+            if self.state.workbench.working.as_ref().is_some_and(|a| a.auto && a.meeting_id == id) {
+                w.cancel_tickets();
+            }
+        }
     }
 
     /// Starts what waits, when it may. Called after every change of the store.
@@ -145,7 +163,10 @@ impl Store {
             match w.next_auto(&mut self.state.workbench, focus, &s.env, |id| s.history.get(id).ok()) {
                 None => return,
                 Some(Ok(job)) => return self.run_tickets(job, cx),
-                Some(Err(message)) => self.workbench_message(message, cx),
+                Some(Err((id, message))) => {
+                    self.drafts_finished(&id, true, cx);
+                    self.workbench_message(message, cx);
+                }
             }
         }
     }

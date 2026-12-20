@@ -2,6 +2,8 @@
 
 When you end a local meeting with a transcript, **Briefing** opens from Meeting or Transcript. If you’re working elsewhere, using stealth mode, or have unsaved meeting edits, open the recording from **Saved meetings** when you’re ready. Every saved meeting opens in Briefing.
 
+If you choose **End and quit**, reopen the app to finish the recap and any requested draft tickets. **Saved meetings** shows their progress. **Retry tickets** repeats only the failed drafting step. The meeting keeps the workspace shown under **Save to** when listening began, even if you switched boards during the call.
+
 ## Briefing
 
 The transcript is saved first. You can read it, ask a question, or write notes while the summary is being prepared. If the provider fails, **Retry** uses the saved transcript. Notes you edited take precedence over a late summary.

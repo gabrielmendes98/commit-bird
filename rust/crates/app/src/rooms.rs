@@ -879,7 +879,7 @@ impl Store {
         }
         if let Ok(meeting) = s.history.add(started, &transcript) {
             let _ = w.keep_extras(&mut self.state.workbench, &meeting.id, Some(MeetingExtras { source: Source::Room, speakers }));
-            let _ = w.belongs_to(&mut self.state.workbench, &meeting.id, workspace.as_deref());
+            self.defer_work(&meeting, workspace.as_deref());
         }
     }
 }

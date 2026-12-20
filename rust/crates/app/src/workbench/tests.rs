@@ -1247,7 +1247,7 @@ fn automatic_tickets_are_never_made_twice_and_say_once_why_they_failed() {
     };
     // Without a key.
     wait(&mut w, &mut s);
-    let failed = w.next_auto(&mut s, false, &Env::new(), find).unwrap().err().unwrap();
+    let (_, failed) = w.next_auto(&mut s, false, &Env::new(), find).unwrap().err().unwrap();
     assert!(failed.error && failed.text == "Could not create tickets from “Weekly sync”. Add your AI provider key in Settings.", "{}", failed.text);
     assert!(w.next_auto(&mut s, false, &env(), find).is_none(), "it is not tried again by itself");
     // The service failed.
@@ -1264,7 +1264,7 @@ fn automatic_tickets_are_never_made_twice_and_say_once_why_they_failed() {
     let plan = w.plan_auto(&mut s, &other, None).unwrap().unwrap();
     w.auto.push_back(plan);
     w.perform(&mut s, &env(), &WorkbenchAction::RemoveProject(project)).unwrap();
-    let failed = w.next_auto(&mut s, false, &env(), |_| Some(other.clone())).unwrap().err().unwrap();
+    let (_, failed) = w.next_auto(&mut s, false, &env(), |_| Some(other.clone())).unwrap().err().unwrap();
     assert_eq!(failed.text, "Could not create tickets from “Other”. Its project was removed.");
 }
 
@@ -1277,6 +1277,7 @@ fn a_meeting_with_automatic_tickets_goes_to_the_workspace_of_the_project() {
     select(&mut w, &mut s, &id);
     let m = long_meeting("Weekly sync");
     assert_eq!(w.plan_auto(&mut s, &m, None), Ok(None), "each workspace has its own choice");
+    assert_eq!(s.meeting_workspace(&m.id), id, "no ticket project still saves to the selected workspace");
     assert!(w.set_auto_project(&mut s, &env(), None, Some(&personal)).is_err());
     w.perform(&mut s, &env(), &WorkbenchAction::CreateProject("Shop".into())).unwrap();
     let project = s.projects[0].id.clone();
@@ -1290,7 +1291,7 @@ fn a_meeting_with_automatic_tickets_goes_to_the_workspace_of_the_project() {
     w.finish_tickets(&mut s, &job.meeting, job.project.as_deref(), false, Ok(vec![draft("A", &[])]));
     let made = s.all_tickets.iter().find(|t| t.meeting_id.as_deref() == Some(m.id.as_str())).unwrap();
     assert_eq!((made.workspace.as_str(), made.project_id.as_deref()), (id.as_str(), Some(project.as_str())));
-    // A meeting without automatic tickets stays in Personal, as before.
+    // No mapping (for example an existing Personal meeting) still means Personal.
     assert_eq!(s.meeting_workspace(&new_id()), "personal");
     // A room has a workspace of its own, whichever one is open: its project, and no other, counts.
     let (room, personal_room) = (long_meeting("In a room"), long_meeting("In a personal room"));
@@ -1302,8 +1303,33 @@ fn a_meeting_with_automatic_tickets_goes_to_the_workspace_of_the_project() {
     assert_eq!(w.plan_auto(&mut s, &personal_room, Some("personal")).unwrap().unwrap().project, personal, "the other workspace keeps its choice");
     // Without tickets the meeting still goes to the workspace of the room.
     let quiet = long_meeting("Quiet");
-    w.belongs_to(&mut s, &quiet.id, Some(&id)).unwrap();
+    assert_eq!(w.plan_auto(&mut s, &quiet, Some(&id)), Ok(None));
     assert_eq!(s.meeting_workspace(&quiet.id), id);
+}
+
+#[test]
+fn a_short_meeting_keeps_its_starting_workspace_even_when_the_board_changes() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let mut w = services(&dir, &mut s);
+    let org = add_org(&mut w, &mut s, "acme", "alice");
+    select(&mut w, &mut s, &org);
+    w.perform(&mut s, &env(), &WorkbenchAction::CreateProject("Shop".into())).unwrap();
+    let project = s.projects[0].id.clone();
+    w.set_auto_project(&mut s, &env(), None, Some(&project)).unwrap();
+    s.listening_workspace = Some(s.active().id);
+    select(&mut w, &mut s, "personal");
+    assert_eq!(s.listening_destination().id, org);
+    assert!(w.perform(&mut s, &env(), &WorkbenchAction::RemoveWorkspace(org.clone())).is_err());
+    let mut m = long_meeting("Short");
+    m.transcript = "One decision.".into();
+    let pinned = s.listening_destination().id;
+    assert_eq!(w.plan_auto(&mut s, &m, Some(&pinned)), Ok(None));
+    assert_eq!(s.meeting_workspace(&m.id), org);
+    let mut reopened = WorkbenchState::default();
+    let _reloaded = services(&dir, &mut reopened);
+    assert_eq!(reopened.meeting_workspace(&m.id), org);
+    assert_eq!(reopened.listening_destination().id, "personal");
 }
 
 #[test]

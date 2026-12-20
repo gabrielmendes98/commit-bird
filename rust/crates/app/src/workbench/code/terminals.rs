@@ -805,6 +805,10 @@ impl Store {
 
     // ---------- quitting ----------
 
+    pub(crate) fn quits_immediately(&self) -> bool {
+        quit_step(self.state.workbench.code.quit.is_some(), self.terminals.asking, !self.terminals.running().is_empty()) == QuitStep::Quit
+    }
+
     /// Quit, from wherever it comes. Asks once when programs run in terminals.
     pub fn ask_quit(&mut self, cx: &mut Context<Self>) {
         let asked = self.state.workbench.code.quit.is_some();

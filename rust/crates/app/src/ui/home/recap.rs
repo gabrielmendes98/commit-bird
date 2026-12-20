@@ -510,6 +510,18 @@ pub(super) fn body(view: &WorkspaceView, state: &AppState, id: &str, notes: &str
             },
         ));
     }
+    if let Some(work) = store.recovery.get(id).filter(|w| !pending && w.tickets != crate::meetings::Phase::Done) {
+        let problem = work.tickets == crate::meetings::Phase::Failed;
+        let working = state.workbench.working.as_ref().is_some_and(|job| job.meeting_id == id);
+        let text = if problem { "Draft tickets couldn’t be created. Your meeting is saved." }
+            else if working { "Creating draft tickets…" }
+            else { "Draft tickets are queued." };
+        body = body.child(row().flex_wrap().child(kit::help(text)).when(problem, |d| d.child(
+            kit::button("retry-drafts", "Retry tickets").raised().icon(icons::REFRESH)
+                .probe("retryDrafts").disabled(working)
+                .on_click(act(&view.store, Action::RetryMeetingTickets(id.to_owned())))
+        )));
+    }
     if notes.is_empty() && !pending && !failed && brief {
         body = body.child(
             row().flex_wrap().child(kit::help("Your transcript is ready.")).child(

@@ -656,6 +656,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "askScope": crate::github::ask_scope_text(w),
         "allProjects": w.all_projects.iter().map(|p| serde_json::json!({"name": p.name, "workspace": p.workspace})).collect::<Vec<_>>(),
         "meetingWorkspaces": &*w.meeting_workspaces,
+        "listeningWorkspace": w.listening_destination().id,
         "github": github_json(w),
         "shared": shared_json(w),
         "people": people_json(w),

@@ -114,7 +114,7 @@ pub fn request_close(window: &mut Window, cx: &mut App) {
     kit::open_dialog("close-app", window, cx, move |_, cx| {
         let store = store.clone();
         let mut details = Vec::new();
-        if session { details.push("Quitting ends this meeting and saves the transcript on this PC."); }
+        if session { details.push("Your transcript will be saved on this PC. Unfinished notes and draft tickets resume when you reopen the app."); }
         if room { details.push("You’ll leave the voice room."); }
         if agent { details.push("Quitting won’t recall a meeting agent. You can recover its transcript when you reopen the app."); }
         if dirty { details.push("Unsaved changes will be discarded."); }
