@@ -127,7 +127,11 @@ fn user(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
     } else if state.focus_active() {
         (Status::Quiet, "Meeting focus is on")
     } else {
-        (Status::Ready, "Ready when you are")
+        if view.onboarding.showing(state) || !state.agent_ready || !state.has_stt_key {
+            (Status::Quiet, "Setup in progress")
+        } else {
+            (Status::Ready, "Ready when you are")
+        }
     };
     let picture = match &account {
         Some(login) => kit::avatar(login.clone(), 32.).github(),

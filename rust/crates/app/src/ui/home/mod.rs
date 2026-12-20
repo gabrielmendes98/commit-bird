@@ -28,7 +28,7 @@ mod transcript;
 
 use chat::{Chat, Of};
 pub use context::{context, takes_files};
-pub(super) use meeting::Waveform;
+pub(super) use meeting::{Waveform, kite_wave};
 pub use meeting::{answered, ask, meeting, new_question, question_changed};
 pub use meetings::{ask_history, history, history_failed, history_opened, meeting_shown};
 pub use modes::{apply_mode_import, modes, open_mode_editor, open_selected_mode, save_mode};

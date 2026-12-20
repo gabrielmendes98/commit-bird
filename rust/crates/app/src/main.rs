@@ -246,6 +246,9 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
                 _ => None,
             };
             let (_, view, hwnd) = windows::create_workspace(store, 60., 40., cx).expect("workspace");
+            if args.id.starts_with("ONBOARD-") {
+                view.update(cx, |v, _| ui::onboarding::open_for_still(v, &args.id));
+            }
             if let Some(mode) = modes_shot {
                 let _ = view_window_update(&view, mode, cx);
             }

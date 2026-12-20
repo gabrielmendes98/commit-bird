@@ -131,6 +131,9 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     let mut header = page_header(Page::Meeting);
     if !messages {
         header.line = if state.session_open() { "Session in progress" } else { "New session" }.into();
+        if view.onboarding.paused() && !state.session_open() {
+            header = header.tool(crate::ui::onboarding::resume(cx));
+        }
         header = header.tool(suggestions(cx));
     } else if state.session_open() {
         header.line = audio_label(state.audio_source()).into();
@@ -285,13 +288,18 @@ const REST: Levels = [0.; BARS.len()];
 
 pub(in crate::ui) struct Waveform {
     store: Entity<Store>,
+    test: Option<std::sync::Arc<copilot_ai::live::AudioMeter>>,
     last: std::time::Instant,
     levels: Levels,
 }
 
 impl Waveform {
     pub(in crate::ui) fn new(store: Entity<Store>) -> Self {
-        Self { store, last: std::time::Instant::now(), levels: REST }
+        Self { store, test: None, last: std::time::Instant::now(), levels: REST }
+    }
+
+    pub(in crate::ui) fn for_test(store: Entity<Store>, meter: std::sync::Arc<copilot_ai::live::AudioMeter>) -> Self {
+        Self { test: Some(meter), ..Self::new(store) }
     }
 }
 
@@ -303,12 +311,15 @@ impl Render for Waveform {
         if cx.reduce_motion() {
             self.levels = REST;
         } else {
-            let level = self.store.read(cx).services.as_ref()
-                .and_then(|s| s.live.as_ref()).map_or(0., |session| session.audio_level());
+            let level = match &self.test {
+                Some(meter) => meter.level(),
+                None => self.store.read(cx).services.as_ref()
+                    .and_then(|s| s.live.as_ref()).map_or(0., |session| session.audio_level()),
+            };
             advance(&mut self.levels, level, dt);
             window.request_animation_frame();
         }
-        waves(self.levels)
+        waves(self.levels, !cx.reduce_motion())
     }
 }
 
@@ -328,24 +339,27 @@ fn advance(levels: &mut Levels, target: f32, dt: f32) {
     }
 }
 
-fn bar_height(i: usize, level: f32) -> f32 {
-    BARS[i] * (1. + 0.18 * level)
+const COMPACT_BARS: [f32; 10] = [5., 11., 7., 14., 18., 8., 12., 6., 9., 4.];
+
+fn bar_height(base: f32, level: f32) -> f32 {
+    3. + (base * 1.18 - 3.) * level.clamp(0., 1.).sqrt()
 }
 
 /// Both wings share a single, fixed-size paint area. No layout changes per bar.
-fn waves(levels: Levels) -> impl IntoElement {
+fn waves(levels: Levels, active: bool) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, _, window, _| {
         if bounds.size.width <= px(48.) {
-            for (i, base) in [5., 11., 7., 14., 18., 8., 12., 6., 9., 4.].into_iter().enumerate() {
-                let height = px(base * (1. + 0.18 * levels[i + 8]));
+            for (i, base) in COMPACT_BARS.into_iter().enumerate() {
+                let height = px(if active { bar_height(base, levels[i + 8]) } else { base });
                 let origin = bounds.origin + point(px(i as f32 * 5.), (bounds.size.height - height) / 2.);
                 window.paint_quad(fill(Bounds::new(origin, size(px(3.), height)), t::brand()).corner_radii(px(1.5)));
             }
             return;
         }
         for i in 0..BARS.len() {
-            let h = bar_height(i, levels[i]);
-            let offset = i as f32 * 8.;
+            let h = if active { bar_height(BARS[i], levels[i]) } else { BARS[i] };
+            let spacing = ((f32::from(bounds.size.width) - 108.) / 2. / (BARS.len() - 1) as f32).clamp(2., 8.);
+            let offset = i as f32 * spacing;
             let opacity = 0.15 + 0.70 * (i as f32 * std::f32::consts::PI / BARS.len() as f32).sin();
             let ink = t::with_alpha(t::brand(), opacity);
             for x in [offset, f32::from(bounds.size.width) - 3. - offset] {
@@ -357,12 +371,16 @@ fn waves(levels: Levels) -> impl IntoElement {
 }
 
 /// Only the visible page mounts the volume meter.
-pub(super) fn listening_art(view: &WorkspaceView, listening: bool) -> Div {
+pub(in crate::ui) fn listening_art(view: &WorkspaceView, listening: bool) -> Div {
+    kite_wave(listening.then(|| view.page_state.waveform.clone()))
+}
+
+pub(in crate::ui) fn kite_wave(meter: Option<Entity<Waveform>>) -> Div {
     div().relative().w(px(398.)).h(px(80.)).flex().items_center().justify_center()
-        .child(div().absolute().inset_0().child(if listening {
-            view.page_state.waveform.clone().into_any_element()
+        .child(div().absolute().inset_0().child(if let Some(meter) = meter {
+            meter.into_any_element()
         } else {
-            waves(REST).into_any_element()
+            waves(REST, false).into_any_element()
         }))
         .child(img(crate::assets::kite_bird()).w(px(78.)).h(px(77.)))
 }
@@ -461,6 +479,28 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
+    fn small_and_large_waves_follow_voice_amplitude_instead_of_time() {
+        let meter = copilot_ai::live::AudioMeter::default();
+        let mut levels = super::REST;
+        for pcm in [0, 270, 2300, 9000, 0] {
+            meter.feed(&[pcm, -pcm, pcm, -pcm]);
+            let target = meter.level();
+            for _ in 0..120 { super::advance(&mut levels, target, 1. / 60.); }
+            for bars in [&super::BARS[..], &super::COMPACT_BARS[..]] {
+                let peak = bars.iter().copied().reduce(f32::max).unwrap();
+                let h = super::bar_height(peak, levels[10]);
+                let fraction = (h - 3.) / (peak * 1.18 - 3.);
+                match pcm {
+                    0 => assert_eq!(h, 3.),
+                    270 => assert!((0.45..0.6).contains(&fraction)),
+                    2300 => assert!((0.8..0.93).contains(&fraction)),
+                    _ => assert!(fraction > 0.99),
+                }
+            }
+        }
+    }
+
+    #[test]
     fn waveform_follows_volume_then_settles_in_silence() {
         for fps in [30, 60, 144] {
             let mut levels = super::REST;
@@ -469,7 +509,7 @@ mod tests {
             assert!(levels[17] > levels[10] && levels[17] < 1.);
             for _ in 0..fps { super::advance(&mut levels, 1., dt); }
             for (i, base) in super::BARS.into_iter().enumerate() {
-                let h = super::bar_height(i, levels[i]);
+                let h = super::bar_height(base, levels[i]);
                 assert!(h > base && h <= base * 1.18 && h <= 80.);
             }
             for _ in 0..fps * 2 { super::advance(&mut levels, 0., dt); }

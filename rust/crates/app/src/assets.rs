@@ -40,6 +40,19 @@ pub fn kite_bird() -> Arc<Image> {
     }).clone()
 }
 
+pub fn kite_wordmark() -> Arc<Image> {
+    static MARKS: [OnceLock<Arc<Image>>; 3] = [const { OnceLock::new() }; 3];
+    let choice = appearance();
+    MARKS[choice as usize].get_or_init(|| {
+        let svg = if choice == Appearance::White {
+            include_bytes!("../../../../brand/kite/wordmark.svg").as_slice()
+        } else {
+            include_bytes!("../../../../brand/kite/wordmark-light.svg").as_slice()
+        };
+        Arc::new(Image::from_bytes(ImageFormat::Svg, svg.to_vec()))
+    }).clone()
+}
+
 pub fn preview(mode: Appearance) -> Arc<Image> {
     kite!(mode, "kite-64.png")
 }

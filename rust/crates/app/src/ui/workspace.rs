@@ -23,6 +23,7 @@ pub struct WorkspaceView {
     pub mode_select: SelectBox,
     pub settings: SettingsForm,
     pub page_state: pages::PageState,
+    pub(super) onboarding: super::onboarding::Onboarding,
     pub board: BoardView,
     pub projects: ProjectsView,
     pub github: GithubView,
@@ -44,12 +45,16 @@ impl WorkspaceView {
         let mode_select = fields::new_select(mode_options(&state), &state.selected_mode, window, cx);
         let settings = Self::build_settings(&state, window, cx);
         let page_state = pages::PageState::new(&store, &state, window, cx);
+        let onboarding = super::onboarding::Onboarding::new(&store, &state, window, cx);
         let board = BoardView::new(&state, window, cx);
         let projects = ProjectsView::new(&state, window, cx);
         let github = GithubView::new(&state, window, cx);
         let people = PeopleView::new(&state, window, cx);
         let mut subs = vec![
-            cx.observe(&store, |this, _, cx| {
+            cx.observe_in(&store, window, |this, _, window, cx| {
+                if !this.onboarding.showing(&this.store.read(cx).state) {
+                    this.onboarding.leave(window, cx);
+                }
                 pages::follow(this, cx);
                 cx.notify()
             }),
@@ -194,7 +199,7 @@ impl WorkspaceView {
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { store, focus, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), _settings_subscriptions: settings_subs, _subscriptions: subs }
+        Self { store, focus, onboarding, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
     /// Test automation only.
@@ -308,7 +313,9 @@ impl Render for WorkspaceView {
         crate::ui::home::room::dialog(&state, window, cx);
         code::questions(self, &state, window, cx);
         crate::ui::pulls::begin_frame(self, &state, window, cx);
-        let shown = if state.page == Page::Settings {
+        let shown = if self.onboarding.showing(&state) {
+            super::onboarding::render(self, &state, window, cx)
+        } else if state.page == Page::Settings {
             self.settings_window(&state, window, cx)
         } else {
             let frame = self.frame(&state, window, cx);
