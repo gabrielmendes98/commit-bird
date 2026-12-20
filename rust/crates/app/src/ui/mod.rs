@@ -1,3 +1,4 @@
+pub mod audio;
 pub mod board;
 pub mod code;
 pub mod fields;

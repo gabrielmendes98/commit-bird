@@ -103,6 +103,7 @@ pub fn prompt_tail(transcript: &str) -> Option<String> {
 }
 
 enum Command {
+    Source(AudioSource, bool),
     Flush { flushed: oneshot::Sender<()>, done: oneshot::Sender<Result<(), String>> },
 }
 
@@ -287,6 +288,11 @@ impl LiveSession {
         (session, event_receiver)
     }
 
+    /// Preserve transcript, pending chunks and timestamps across a source change.
+    pub fn set_source(&self, source: AudioSource, monitor_activity: bool) {
+        let _ = self.commands.send(Command::Source(source, monitor_activity));
+    }
+
     /// Latest mixed level in 0..=1. Loopback devices can stop sending frames in silence.
     pub fn audio_level(&self) -> f32 {
         self.shared.meter.level()
@@ -383,6 +389,12 @@ impl AudioPump {
                 return;
             }
             match self.commands.try_recv() {
+                Ok(Command::Source(source, monitor_activity)) => {
+                    self.source = source;
+                    self.mixer.set_source(source);
+                    self.options.monitor_activity = monitor_activity;
+                    self.last_activity = None;
+                }
                 Ok(Command::Flush { flushed, done }) => {
                     #[cfg(test)]
                     if self.options.stall_flush {
@@ -428,6 +440,7 @@ impl AudioPump {
     fn report_activity(&mut self, frame: &AudioFrame) {
         if !self.options.monitor_activity
             || self.source != AudioSource::System
+            || frame.device != copilot_core::CaptureDevice::System
             || self.last_activity.is_some_and(|at| at.elapsed() < ACTIVITY_INTERVAL)
             || !audible(&frame.samples)
         {

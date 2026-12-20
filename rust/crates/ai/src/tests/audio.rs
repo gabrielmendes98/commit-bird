@@ -88,6 +88,27 @@ fn assert_wav_has_audio_reports_empty_short_and_silent_captures() {
 }
 
 #[test]
+fn changing_sources_keeps_the_clock_and_mixed_tail_and_drops_retired_audio() {
+    let mut mixer = Mixer::new(AudioSource::Both);
+    let mut out = Vec::new();
+    for (second, source, expected) in [
+        (0, AudioSource::Both, 0.3), (1, AudioSource::System, 0.4),
+        (2, AudioSource::Both, 0.3), (3, AudioSource::Microphone, 0.2),
+    ] {
+        mixer.set_source(source);
+        for i in 0..100 {
+            let ms = second * 1000 + i * 10;
+            mixer.push(&frame(CaptureDevice::Microphone, 16_000, 1, ms, vec![0.2; 160]));
+            mixer.push(&frame(CaptureDevice::System, 16_000, 1, ms, vec![0.4; 160]));
+            out.extend(mixer.take_ready());
+        }
+        assert!(out[second as usize * RATE + RATE / 2].abs_diff(level(expected)) <= 2);
+    }
+    out.extend(mixer.take_all());
+    assert_eq!(out.len(), RATE * 4);
+}
+
+#[test]
 fn mixer_aligns_two_devices_across_a_silent_gap_on_one() {
     // The microphone flows for 3 s; the loopback delivers 0-1 s and 2-3 s and nothing in
     // between, as WASAPI loopback does during silence. Frames arrive interleaved.

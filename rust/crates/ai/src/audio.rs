@@ -156,7 +156,7 @@ struct DeviceTrack {
 /// does not jump when the loopback goes quiet.
 #[derive(Debug)]
 pub struct Mixer {
-    both: bool,
+    source: AudioSource,
     gain: f32,
     /// Mixed samples from timeline position `base`.
     buffer: VecDeque<f32>,
@@ -171,7 +171,7 @@ impl Mixer {
     pub fn new(source: AudioSource) -> Self {
         let both = source == AudioSource::Both;
         Self {
-            both,
+            source,
             gain: if both { 0.5 } else { 1.0 },
             buffer: VecDeque::new(),
             base: 0,
@@ -185,8 +185,22 @@ impl Mixer {
         self.base + self.buffer.len() as u64
     }
 
+    /// Keep the session clock and any mixed tail when the user changes inputs.
+    pub(crate) fn set_source(&mut self, source: AudioSource) {
+        self.source = source;
+        self.gain = if source == AudioSource::Both { 0.5 } else { 1. };
+        if source != AudioSource::Both {
+            self.tracks[if source == AudioSource::System { 1 } else { 0 }] = DeviceTrack::default();
+        }
+    }
+
     /// Adds one captured block.
     pub fn push(&mut self, frame: &AudioFrame) {
+        // A frame from a retired stream may already be queued when routing changes.
+        if matches!((self.source, frame.device),
+            (AudioSource::System, CaptureDevice::Microphone) | (AudioSource::Microphone, CaptureDevice::System)) {
+            return;
+        }
         let channels = usize::from(frame.channels);
         if channels == 0 || frame.sample_rate == 0 || frame.samples.len() < channels {
             return;
@@ -246,7 +260,7 @@ impl Mixer {
     /// Mixed samples that no late frame can still change.
     pub fn take_ready(&mut self) -> Vec<i16> {
         let newest = self.tracks.iter().filter_map(|track| track.cursor).max().unwrap_or(self.base);
-        let ready = if self.both {
+        let ready = if self.source == AudioSource::Both {
             let oldest = self.tracks.iter().map(|track| track.cursor.unwrap_or(self.base)).min().unwrap_or(self.base);
             oldest.max(newest.saturating_sub(LATENESS))
         } else {
