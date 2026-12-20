@@ -20,7 +20,7 @@ Use **Start without a repository** for an empty project. You can rename a projec
 
 ### What happens by itself
 
-The end of a meeting may make draft tickets, when a project was chosen for it (`MEETINGS.md`). That is all. These always wait for a person: approving a ticket, moving it, publishing or assigning an issue, opening a terminal or a code session, posting a review, a pull request. The automatic path can only call `TicketStore::add_drafts`; it waits while Meeting focus is on, makes tickets once for each meeting and does not try again after a failure.
+The end of a meeting may make draft tickets, when a project was chosen for it (`MEETINGS.md`). That is all. These always wait for a person: approving a ticket, moving it, publishing or assigning an issue, opening a terminal or a code session, posting a review, a pull request. Automatic drafting waits during Meeting focus. It can resume interrupted requests on restart and skips meetings that already have tickets. A failed request waits for **Retry tickets**. The workspace is stored independently of ticket eligibility. See [Workspace and recovery](MEETINGS.md#workspace-and-recovery).
 
 A name in a transcript becomes the **suggested owner** of a draft only when it is one of the speakers of that meeting. It is a word on the card. GitHub hears of it only when a person assigns the issue.
 

@@ -213,6 +213,8 @@ pub struct WorkbenchState {
     pub workspaces: Arc<Vec<Workspace>>,
     /// `personal` or a workspace id; empty means Personal.
     pub active_workspace: String,
+    /// Pinned until the local meeting ends, including while paused.
+    pub listening_workspace: Option<String>,
     /// Meeting id to workspace id, for the meetings that are not Personal.
     pub meeting_workspaces: Arc<BTreeMap<String, String>>,
     /// The source and the speakers of the meetings that this PC did not hear itself.
@@ -695,6 +697,9 @@ impl WorkbenchServices {
 
     /// Every change to tickets, projects and folders.
     fn perform(&mut self, state: &mut WorkbenchState, env: &Env, action: &WorkbenchAction) -> Result<Done, String> {
+        if matches!(action, WorkbenchAction::RemoveWorkspace(id) if state.listening_workspace.as_ref() == Some(id)) {
+            return Err("Finish the meeting in this workspace before removing it.".into());
+        }
         let done = self.apply(env, action);
         self.publish(state);
         done
@@ -1145,10 +1150,16 @@ impl Store {
                     }
                     Err(e) => Message::error(e),
                 };
+                if self.state.workbench.meeting_count(&meeting) > 0 {
+                    self.drafts_finished(&meeting, false, cx);
+                }
                 self.workbench_message(message, cx);
                 cx.emit(StoreEvent::WorkbenchChanged);
             }
-            WorkbenchAction::SetAutoTickets(project) => self.set_auto_project(project.as_deref(), cx),
+            WorkbenchAction::SetAutoTickets(project) => {
+                let workspace = self.state.workbench.listening_workspace.clone();
+                self.set_auto_project_in(workspace.as_deref(), project.as_deref(), cx);
+            }
             action if action.is_sharing(&self.state.workbench) => self.shared_action(action, cx),
             action if action.is_people() => self.people_action(action, cx),
             WorkbenchAction::Code(action) => self.code_action(action, cx),
@@ -1185,6 +1196,9 @@ impl Store {
             WorkbenchAction::CancelTickets => {
                 if let Some(w) = self.workbench.as_mut() {
                     w.cancel_tickets();
+                }
+                if let Some(job) = self.state.workbench.working.clone().filter(|a| a.auto) {
+                    self.drafts_finished(&job.meeting_id, false, cx);
                 }
             }
             WorkbenchAction::FindRepositories if self.state.workbench.repo_folders.is_empty() => self.choose_folder(cx),
@@ -1277,7 +1291,17 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
             let result = running.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
                 let Some(w) = store.workbench.as_mut() else { return };
-                let message = w.finish_tickets(&mut store.state.workbench, &meeting, project.as_deref(), cancel.is_cancelled(), result);
+                let state = &store.state.workbench;
+                let auto = state.working.as_ref().is_some_and(|a| a.auto);
+                // Revalidate after the provider returns. A move, deletion or manual
+                // draft must not send late results to an unrelated board.
+                let stale = auto && (state.meeting_count(&meeting.id) > 0
+                    || !store.recovery.contains_key(&meeting.id)
+                    || !state.all_projects.iter().any(|p| Some(&p.id) == project.as_ref() && p.workspace == state.meeting_workspace(&meeting.id)));
+                let message = w.finish_tickets(&mut store.state.workbench, &meeting, project.as_deref(), cancel.is_cancelled() || stale, result);
+                if auto || store.state.workbench.meeting_count(&meeting.id) > 0 {
+                    store.drafts_finished(&meeting.id, message.error, cx);
+                }
                 store.workbench_message(message, cx);
                 cx.emit(StoreEvent::WorkbenchChanged);
                 cx.notify();

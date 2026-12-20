@@ -1,5 +1,8 @@
 //! The end of a meeting, the same for every source: it is saved, gets its notes, and then the
 //! draft tickets that were asked for. A transcript from a file is one of the sources.
+mod recovery;
+pub(crate) use recovery::{Phase, Work};
+
 use std::path::PathBuf;
 
 use copilot_core::history::{Meeting, now_ms};
@@ -18,7 +21,7 @@ pub(crate) struct Ended {
     pub started: i64,
     pub transcript: String,
     pub extras: MeetingExtras,
-    /// The workspace it was held in, when that is known: the one of a room.
+    /// Captured at the start of listening, import, room or agent dispatch.
     pub workspace: Option<String>,
 }
 
@@ -26,6 +29,10 @@ impl Store {
     /// Saves what was said and starts what follows. Every source of a meeting ends here. The
     /// project for the tickets is the one that is chosen now, not when the notes are there.
     pub(crate) fn save_meeting(&mut self, ended: Ended, cx: &mut Context<Self>) -> Result<Meeting, String> {
+        self.archive_meeting(ended, false, cx)
+    }
+
+    pub(crate) fn archive_meeting(&mut self, ended: Ended, defer: bool, cx: &mut Context<Self>) -> Result<Meeting, String> {
         let Some(s) = self.services.as_mut() else { return Err("Meetings cannot be saved in preview mode.".into()) };
         let meeting = match &ended.past {
             Some((title, end)) => s.history.add_past(title, ended.started, *end, &ended.transcript)?,
@@ -34,37 +41,45 @@ impl Store {
         if let Some(Err(e)) = self.workbench.as_mut().map(|w| w.keep_extras(&mut self.state.workbench, &meeting.id, Some(ended.extras))) {
             self.workbench_message(Message::error(format!("The names in {} could not be saved. {e}", quoted(&meeting.title))), cx);
         }
-        if let Some(Err(e)) = self.workbench.as_mut().map(|w| w.belongs_to(&mut self.state.workbench, &meeting.id, ended.workspace.as_deref())) {
-            self.workbench_message(Message::error(format!("{} stayed in the Personal workspace. {e}", quoted(&meeting.title))), cx);
-        }
+        let project = self.plan_auto_tickets(&meeting, ended.workspace.as_deref(), cx).map(|p| p.project);
+        let saved = self.remember_work(&meeting.id, project);
         self.history_changed(cx);
-        let tickets = self.plan_auto_tickets(&meeting, ended.workspace.as_deref(), cx);
-        let Some(s) = self.services.as_mut() else { return Ok(meeting) };
+        if let Err(e) = &saved {
+            self.workbench_message(Message::error(format!("Transcript saved. Keep the app open until processing finishes. {e}")), cx);
+        }
+        if !defer || saved.is_err() {
+            self.write_recap(meeting.clone(), cx);
+        }
+        Ok(meeting)
+    }
+
+    pub(super) fn write_recap(&mut self, meeting: Meeting, cx: &mut Context<Self>) {
+        let Some(s) = self.services.as_mut() else { return };
         let Ok(provider) = s.provider() else {
-            self.queue_auto_tickets(tickets, cx);
-            return Ok(meeting);
+            self.failed_notes.insert(meeting.id.clone());
+            self.update_work(&meeting.id, |w| w.notes = Phase::Failed, cx);
+            return self.resume_drafts(&meeting.id, cx);
         };
-        let (language, of) = (s.output_language(), meeting.clone());
+        let language = s.output_language();
         let id = meeting.id.clone();
         self.pending_auto_notes.insert(id.clone());
-        let job = s.runtime.spawn(async move { copilot_ai::notes::meeting_notes(provider.as_ref(), &of.transcript, &language).await.map(|notes| (of, notes)) });
+        let job = s.runtime.spawn(async move { copilot_ai::notes::meeting_notes(provider.as_ref(), &meeting.transcript, &language).await.map(|notes| (meeting, notes)) });
         cx.spawn(async move |this, cx| {
             let notes = job.await;
             let _ = this.update(cx, |store, cx| {
-                let current = store.pending_auto_notes.remove(&id);
-                if current {
+                if store.pending_auto_notes.remove(&id) {
                     match notes {
                         Ok(Ok((meeting, notes))) if !notes.trim().is_empty() => store.apply_notes(&meeting, &notes, cx),
-                        _ => { store.failed_notes.insert(id); }
+                        _ => { store.failed_notes.insert(id.clone()); }
                     }
-                    cx.notify();
+                    let failed = store.failed_notes.contains(&id);
+                    store.update_work(&id, |w| w.notes = if failed { Phase::Failed } else { Phase::Done }, cx);
                 }
-                // With notes, without them, or after an error.
-                store.queue_auto_tickets(tickets, cx);
+                store.resume_drafts(&id, cx);
+                cx.notify();
             });
         })
         .detach();
-        Ok(meeting)
     }
 
     /// Both automatic notes and explicit rewrites finish here. The store
@@ -107,10 +122,11 @@ impl Store {
     /// Reads the file in the background, saves it as a meeting and shows it.
     pub(crate) fn import_transcript(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(s) = self.services.as_ref() else { return self.notify_user("This action is not available in preview mode.", true, cx) };
+        let workspace = self.state.workbench.active().id;
         let reading = s.runtime.spawn_blocking(move || read_transcript(&path, now_ms()));
         cx.spawn(async move |this, cx| {
             let read = reading.await.unwrap_or_else(|_| Err("The file could not be read.".into()));
-            let _ = this.update(cx, |store, cx| match read.and_then(|file| store.save_import(file, cx)) {
+            let _ = this.update(cx, |store, cx| match read.and_then(|file| store.save_import(file, workspace, cx)) {
                 Ok(m) => {
                     store.workbench_message(Message::info(format!("{} was imported.", quoted(&m.title))), cx);
                     if store.state.page == crate::model::Page::History {
@@ -123,8 +139,8 @@ impl Store {
         .detach();
     }
 
-    fn save_import(&mut self, file: ImportedTranscript, cx: &mut Context<Self>) -> Result<Meeting, String> {
+    fn save_import(&mut self, file: ImportedTranscript, workspace: String, cx: &mut Context<Self>) -> Result<Meeting, String> {
         let extras = MeetingExtras { source: Source::Import, speakers: file.speakers };
-        self.save_meeting(Ended { past: Some((file.title, file.ended_at)), started: file.started_at, transcript: file.transcript, extras, workspace: None }, cx)
+        self.save_meeting(Ended { past: Some((file.title, file.ended_at)), started: file.started_at, transcript: file.transcript, extras, workspace: Some(workspace) }, cx)
     }
 }

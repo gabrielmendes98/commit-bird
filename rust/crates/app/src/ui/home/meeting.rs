@@ -131,11 +131,11 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     let messages = !chat.read(cx).is_empty();
     let mut header = page_header(Page::Meeting);
     if !state.listening && view.audio.panel == Panel::Prep {
-        header.line = "Device check".into();
+        header.line = format!("Device check · {}", state.workbench.listening_destination().name).into();
         return Frame::new(header, audio::prep(view, state, window, cx));
     }
     if !messages && !state.session_open() && view.audio.panel == Panel::Quick {
-        header.line = "New session".into();
+        header.line = format!("Save to {}", state.workbench.listening_destination().name).into();
         let input = composer(view, state, ask_first(view, state, cx), wide, cx);
         return Frame::new(header, audio::quick(view, state, window, cx)).foot(Some(super::foot(view, input, cx)));
     }
@@ -169,6 +169,9 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
         }
     }
     if !wide && state.session_open() { header.line = "".into(); }
+    if wide && (messages || state.session_open()) {
+        header.line = format!("{} · {}", header.line, state.workbench.listening_destination().name).into();
+    }
     let header = header.tool(edit_mode).tool(new_chat_button(state, cx));
 
     let ask_first = ask_first(view, state, cx);
@@ -520,7 +523,7 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
                 .when(ready, |d| d.child(kit::small("Let everyone know before you start.").mt(px(9.))))
         })
         .when(open, |d| d.child(div().mt(px(8.)).child(audio_control(view, state))))
-        .when(state.has_stt_key || open, |d| d.children(super::after::line(view, state)))
+        .when(state.has_stt_key || open, |d| d.child(super::after::destination(view, state).mt(px(6.))).children(super::after::line(view, state)))
 }
 
 /// What the question goes with at the left, the field, the mode and "Ask AI" at the right. Where

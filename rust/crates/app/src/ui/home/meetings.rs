@@ -83,11 +83,27 @@ fn minutes(meeting: &MeetingItem) -> i64 {
 }
 
 /// What a meeting has, in chips: its words, how long it was, its tickets.
-fn chips(state: &AppState, meeting: &MeetingItem) -> Vec<Div> {
+fn chips(store: &Store, meeting: &MeetingItem) -> Vec<Div> {
+    use crate::meetings::Phase::{Failed, Pending};
+    let state = &store.state;
     let tickets = state.workbench.meeting_count(&meeting.id);
     let (source, label) = if meeting.has_notes { (icons::FILE_NOTES, "Notes") } else { (icons::TRANSCRIPT, "Transcript") };
+    let work = store.recovery.get(&meeting.id);
+    let status = if store.pending_auto_notes.contains(&meeting.id) || store.rewriting_notes.as_deref() == Some(&meeting.id) {
+        kit::icon_tag(icons::FILE_NOTES, "Writing recap", kit::Tone::Plain)
+    } else if store.failed_notes.contains(&meeting.id) {
+        kit::icon_tag(icons::WARNING, "Recap failed", kit::Tone::Warn)
+    } else if work.is_some_and(|w| w.tickets == Failed) {
+        kit::icon_tag(icons::WARNING, "Drafts failed", kit::Tone::Warn)
+    } else if work.is_some_and(|w| w.tickets == Pending) {
+        kit::icon_tag(icons::BOARD, "Drafts pending", kit::Tone::Plain)
+    } else if meeting.has_notes {
+        kit::icon_tag(source, "Recap ready", kit::Tone::Good)
+    } else {
+        kit::icon_tag(source, label, kit::Tone::Plain)
+    };
     let mut chips = vec![
-        kit::icon_tag(source, label, kit::Tone::Plain),
+        status,
         kit::icon_tag(icons::CLOCK, format!("{} min", minutes(meeting)), kit::Tone::Plain),
     ];
     if tickets > 0 {
@@ -202,7 +218,7 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
             .about(meeting.line.clone())
             .date(format_date(meeting.started_at))
             .beside(columns > 1.)
-            .chips(chips(state, meeting))
+            .chips(chips(store.read(cx), meeting))
             .probe(format!("meeting{n}"))
             .on_click(act(store, Action::OpenMeeting(meeting.id.clone())))
     });

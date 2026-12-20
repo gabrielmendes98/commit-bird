@@ -160,6 +160,7 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
         s.refresh_from_services();
         s.read_recent_meetings();
         s.workbench_started(cx);
+        s.recover_meetings(cx);
     });
 
     automation::start(store.clone(), cx);

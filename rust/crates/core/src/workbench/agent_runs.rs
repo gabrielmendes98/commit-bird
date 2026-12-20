@@ -78,6 +78,9 @@ pub struct AgentRun {
     pub service: AgentService,
     /// Milliseconds since the Unix epoch.
     pub started_at: i64,
+    /// The workspace selected at dispatch, including when the app restarts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
     /// The saved meeting, when only the copy at the service is left to delete.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting_id: Option<String>,
@@ -152,7 +155,7 @@ mod tests {
     use super::*;
 
     fn run(id: &str) -> AgentRun {
-        AgentRun { id: id.into(), service: AgentService::Vexa, started_at: 5, meeting_id: None }
+        AgentRun { id: id.into(), service: AgentService::Vexa, started_at: 5, workspace: None, meeting_id: None }
     }
 
     #[test]

@@ -297,7 +297,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
                     run.over = true;
                     agent.run = Some(run);
                 }
-                "AGENT-LEFT" => agent.left = std::sync::Arc::new(vec![copilot_core::workbench::agent_runs::AgentRun { id: "x".into(), service: Default::default(), started_at: 0, meeting_id: None }]),
+                "AGENT-LEFT" => agent.left = std::sync::Arc::new(vec![copilot_core::workbench::agent_runs::AgentRun { id: "x".into(), service: Default::default(), started_at: 0, workspace: None, meeting_id: None }]),
                 _ => agent.form = Some(AgentForm::default()),
             }
             s.page = if id == "AGENT-HEARD" { Page::Transcript } else { Page::Meeting };

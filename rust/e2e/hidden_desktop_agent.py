@@ -18,7 +18,7 @@ PEOPLE = ["Priya Shah", "Bob Lima", "Ana"]
 
 
 def main():
-    a = HiddenApp("agent", app, mock, work, "Ctrl+Alt+Shift+F21", mock_env={"MOCK_AGENT_STEP_MS": "700"})
+    a = HiddenApp("agent", app, mock, work, "Ctrl+Shift+F21", mock_env={"MOCK_AGENT_STEP_MS": "700"})
     agent = lambda s: s["meetingAgent"]
     runs = lambda: a.ask("/__agents")
     words = lambda s: (agent(s)["run"] or {}).get("words", "")
@@ -180,6 +180,8 @@ def main():
             a.page("meeting")
             a.click("agentDismiss")
         count = len(a.state()["meetings"])
+        a.cmd("add-workspace org acme alice")
+        team = a.wait(lambda s: s["activeWorkspace"] != "personal")["activeWorkspace"]
         a.cmd("agent-send " + MEET % "good")
         a.wait(lambda s: "In the meeting" in words(s), 12)
         a.kill()
@@ -191,8 +193,12 @@ def main():
         check("after a restart the page offers the transcript", agent(s)["left"] == [False] and "agentFetch" in s["probes"] and agent(s)["run"] is None, agent(s))
         time.sleep(1.5)
         check("... and fetches nothing by itself", runs()[-1]["looks"] == looks and len(a.state()["meetings"]) == count, (looks, runs()[-1]["looks"]))
+        a.cmd("workspace personal")
+        a.wait(lambda s: s["activeWorkspace"] == "personal")
         a.click("agentFetch")
         s = a.wait(lambda s: len(s["meetings"]) == count + 1, 20)
+        check("the recovered agent saves in the team chosen at dispatch",
+              s["activeWorkspace"] == "personal" and list(s["meetingWorkspaces"].values()) == [team])
         check("a click fetches it and saves the meeting", any(m["source"] == "agent" and m["speakers"] == PEOPLE for m in s["meetings"]) and len(s["meetings"]) == count + 1, s["meetings"][:2])
         # The service has deleted it before the app has read its answer.
         s = a.wait(lambda s: runs()[-1]["deleted"] and not agent(s)["left"])

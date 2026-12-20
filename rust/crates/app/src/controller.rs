@@ -79,6 +79,7 @@ pub enum Action {
     OpenMeeting(String),
     SaveMeeting { id: String, title: String, notes: String },
     GenerateNotes(String),
+    RetryMeetingTickets(String),
     ExportMeeting { id: String, copy: bool },
     DeleteMeeting(String),
     AskHistory { id: Option<String>, question: String, query: String },
@@ -172,6 +173,7 @@ pub struct Store {
     pub(crate) pending_auto_notes: std::collections::HashSet<String>,
     pub(crate) rewriting_notes: Option<String>,
     pub(crate) failed_notes: std::collections::HashSet<String>,
+    pub(crate) recovery: std::collections::BTreeMap<String, crate::meetings::Work>,
     pub workbench: Option<WorkbenchServices>,
     /// The live terminals of the Code page. Not in the state, which is cloned.
     pub terminals: crate::workbench::code::Terminals,
@@ -203,6 +205,7 @@ impl Store {
             pending_auto_notes: Default::default(),
             rewriting_notes: None,
             failed_notes: Default::default(),
+            recovery: Default::default(),
             workbench: None,
             terminals: Default::default(),
             workspace_in_front: false,
@@ -520,9 +523,10 @@ impl Store {
                 }
                 match self.svc().history.edit(&id, &title, &notes) {
                     Ok(m) => {
-                        self.failed_notes.remove(&id);
                         if !m.notes.is_empty() {
+                            self.failed_notes.remove(&id);
                             self.pending_auto_notes.remove(&id);
+                            self.update_work(&id, |work| work.notes = crate::meetings::Phase::Done, cx);
                         }
                         self.notify_user("Meeting saved.", false, cx);
                         cx.emit(StoreEvent::MeetingOpened { id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
@@ -532,6 +536,7 @@ impl Store {
                 }
             }
             Action::GenerateNotes(id) => self.generate_notes(id, cx),
+            Action::RetryMeetingTickets(id) => self.retry_drafts(&id, cx),
             Action::ExportMeeting { id, copy } => self.export_meeting(id, copy, cx),
             Action::DeleteMeeting(id) => {
                 if self.state.busy {
@@ -541,6 +546,7 @@ impl Store {
                     Ok(()) => {
                         self.pending_auto_notes.remove(&id);
                         self.failed_notes.remove(&id);
+                        self.drop_work(&id, cx);
                         self.forget_speakers(&id);
                         cx.emit(StoreEvent::MeetingClosed);
                         self.notify_user("Meeting deleted.", false, cx);
@@ -686,6 +692,7 @@ impl Store {
         }
         // Pin even the default source so a preferences change cannot switch inputs on resume.
         self.state.meeting_audio = Some(self.state.audio_source());
+        self.state.workbench.listening_workspace = Some(self.state.workbench.listening_destination().id);
         self.state.session_started_at = Some(Instant::now());
         self.state.latest_reply.clear();
         self.state.reply_edit = Default::default();
@@ -839,7 +846,7 @@ impl Store {
             self.notify_user("Wait for the current action to finish before quitting.", false, cx);
         } else if self.listening() {
             self.finish_audio(false, true, cx);
-        } else if self.archive_session(cx) {
+        } else if self.archive_session(true, cx) {
             self.ask_quit(cx);
         }
     }
@@ -881,7 +888,7 @@ impl Store {
                 store.svc().paused_transcript = transcript;
                 store.state.busy = false;
                 let failed = matches!(&result, Err(e) if e != copilot_ai::live::NOT_LISTENING_MESSAGE && e != copilot_ai::live::STOPPED_MESSAGE);
-                let saved = !pause && !(failed && quitting) && store.archive_session(cx);
+                let saved = !pause && !(failed && quitting) && store.archive_session(quitting, cx);
                 match result {
                     Err(e) if e != copilot_ai::live::NOT_LISTENING_MESSAGE && e != copilot_ai::live::STOPPED_MESSAGE => store.send_state(Status::Error, e, None, cx),
                     _ => store.show_stopped_recording(cx),
@@ -909,18 +916,23 @@ impl Store {
         if self.state.busy || self.state.session_started_at.is_none() {
             return;
         }
-        self.archive_session(cx);
+        self.archive_session(false, cx);
     }
 
     /// `archiveSession`: save the transcript, then ask for meeting notes.
-    fn archive_session(&mut self, cx: &mut Context<Self>) -> bool {
+    fn archive_session(&mut self, quitting: bool, cx: &mut Context<Self>) -> bool {
         if self.state.session_started_at.is_none() {
             return true;
         }
         let transcript = self.state.transcript.trim().to_string();
         let started = self.svc().session_started_ms.unwrap_or_else(copilot_core::history::now_ms);
         if !transcript.is_empty() {
-            match self.save_meeting(crate::meetings::Ended { started, transcript, ..Default::default() }, cx) {
+            let workspace = self.state.workbench.listening_workspace.clone();
+            let ended = crate::meetings::Ended { started, transcript, workspace, ..Default::default() };
+            // Avoid sending a request that immediate shutdown would abandon. If
+            // terminal confirmation can still be cancelled, process normally.
+            let defer = quitting && self.quits_immediately();
+            match self.archive_meeting(ended, defer, cx) {
                 Ok(meeting) => cx.emit(StoreEvent::MeetingArchived(meeting.id)),
                 Err(e) => {
                     self.notify_user(e, true, cx);
@@ -930,6 +942,7 @@ impl Store {
         }
         self.svc().session_started_ms = None;
         self.state.session_started_at = None;
+        self.state.workbench.listening_workspace = None;
         self.state.meeting_audio = None;
         self.audio_devices = Default::default();
         self.state.listen_problem.clear();
@@ -942,7 +955,7 @@ impl Store {
         if self.services.is_some() && !self.state.session_open() && !self.state.busy {
             self.begin_session();
             self.state.transcript = words.to_string();
-            self.archive_session(cx);
+            self.archive_session(false, cx);
             cx.notify();
         }
     }
@@ -965,8 +978,12 @@ impl Store {
             return;
         }
         let started = s.session_started_ms.take().unwrap_or_else(copilot_core::history::now_ms);
-        let _ = s.history.add(started, &transcript);
+        if let Ok(meeting) = s.history.add(started, &transcript) {
+            let workspace = self.state.workbench.listening_workspace.clone();
+            self.defer_work(&meeting, workspace.as_deref());
+        }
         self.state.session_started_at = None;
+        self.state.workbench.listening_workspace = None;
         self.state.meeting_audio = None;
     }
 
@@ -1605,6 +1622,9 @@ impl Store {
         self.state.busy = true;
         self.pending_auto_notes.remove(&id);
         self.failed_notes.remove(&id);
+        if meeting.notes.is_empty() {
+            self.retry_recap(&id, cx);
+        }
         self.rewriting_notes = Some(id.clone());
         let job = self.svc().runtime.spawn(async move { copilot_ai::notes::meeting_notes(provider.as_ref(), &meeting.transcript, &language).await.map(|n| (meeting, n)) });
         cx.spawn(async move |this, cx| {
@@ -1615,10 +1635,13 @@ impl Store {
                 match result {
                     Ok((meeting, notes)) if !notes.trim().is_empty() => s.apply_notes(&meeting, &notes, cx),
                     other => {
-                        s.failed_notes.insert(id);
+                        s.failed_notes.insert(id.clone());
                         s.notify_user(other.err().unwrap_or_else(|| "The provider did not return notes.".into()), true, cx);
                     }
                 }
+                let failed = s.failed_notes.contains(&id);
+                s.update_work(&id, |w| w.notes = if failed { crate::meetings::Phase::Failed } else { crate::meetings::Phase::Done }, cx);
+                s.resume_drafts(&id, cx);
                 cx.notify();
             });
         })

@@ -281,6 +281,7 @@ impl Store {
         }
         let service = self.state.workbench.agent_service();
         let client = self.agent_client(service)?;
+        let workspace = self.state.workbench.active().id;
         self.set_auto_project(project, cx);
         let place = link.venue.label();
         let invitation = Invitation { link, notice: notice(&name), name };
@@ -298,7 +299,7 @@ impl Store {
                 let problem = match sent {
                     Ok(Ok(id)) => {
                         store.state.workbench.agent.form = None;
-                        let run = AgentRun { id, service, started_at: now_ms(), meeting_id: None };
+                        let run = AgentRun { id, service, started_at: now_ms(), workspace: Some(workspace), meeting_id: None };
                         store.keep_run(run.clone(), cx);
                         store.follow_agent(run, client, Some(place), cx);
                         None
@@ -439,7 +440,7 @@ impl Store {
             // A run of before ended at some time that nobody saw here: it is at least as long as its words.
             let past = (!here).then(|| (meeting_title(run.started_at), run.started_at + 60_000 * (transcript.split_whitespace().count() as i64 / 130 + 1)));
             let extras = MeetingExtras { source: Source::Agent, speakers };
-            match self.save_meeting(Ended { past, started: run.started_at, transcript, extras, workspace: None }, cx) {
+            match self.save_meeting(Ended { past, started: run.started_at, transcript, extras, workspace: run.workspace.clone() }, cx) {
                 Ok(meeting) => {
                     let title = quoted(&meeting.title);
                     let message = match status {
