@@ -45,15 +45,15 @@ impl Store {
             return Ok(meeting);
         };
         let (language, of) = (s.output_language(), meeting.clone());
+        let id = meeting.id.clone();
+        self.pending_auto_notes.insert(id.clone());
         let job = s.runtime.spawn(async move { copilot_ai::notes::meeting_notes(provider.as_ref(), &of.transcript, &language).await.map(|notes| (of, notes)) });
         cx.spawn(async move |this, cx| {
             let notes = job.await;
             let _ = this.update(cx, |store, cx| {
-                if let Ok(Ok((meeting, notes))) = notes {
-                    if let Some(s) = store.services.as_mut().filter(|_| !notes.is_empty()) {
-                        let _ = s.history.edit(&meeting.id, &meeting.title, &notes);
-                    }
-                    store.history_changed(cx);
+                let current = store.pending_auto_notes.remove(&id);
+                if current && let Ok(Ok((meeting, notes))) = notes && !notes.trim().is_empty() {
+                    store.apply_notes(&meeting, &notes, cx);
                 }
                 // With notes, without them, or after an error.
                 store.queue_auto_tickets(tickets, cx);
@@ -61,6 +61,20 @@ impl Store {
         })
         .detach();
         Ok(meeting)
+    }
+
+    /// Both automatic notes and explicit rewrites finish here. The store
+    /// serializes this read and write with Save and Delete, without an await.
+    pub(crate) fn apply_notes(&mut self, requested: &Meeting, notes: &str, cx: &mut Context<Self>) {
+        let Some(s) = &self.services else { return };
+        match s.history.apply_generated_notes(requested, notes) {
+            Ok(Some(m)) => {
+                cx.emit(StoreEvent::NotesGenerated { id: m.id, notes: m.notes });
+                self.history_changed(cx);
+            }
+            Ok(None) => self.notify_user("The meeting changed while notes were generated. Your edits were kept.", false, cx),
+            Err(e) => self.notify_user(e, true, cx),
+        }
     }
 
     /// The names go with the meeting that was deleted.

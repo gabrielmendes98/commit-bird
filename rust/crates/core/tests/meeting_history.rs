@@ -15,6 +15,40 @@ fn strings(items: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn automatic_notes_preserve_a_rename_and_never_replace_edited_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = MeetingHistory::new(dir.path());
+    let pending = history.add(1_000, "Discussed rollout timing.").unwrap();
+    let renamed = history.edit(&pending.id, "Shipping review", "").unwrap();
+    let saved = history.apply_generated_notes(&pending, "  Summary  ").unwrap().unwrap();
+    assert_eq!(saved, Meeting { notes: "Summary".into(), ..renamed });
+
+    let mine = history.edit(&pending.id, "My review", "Ask Alex first.").unwrap();
+    assert_eq!(history.apply_generated_notes(&pending, "Late summary").unwrap(), None);
+    assert_eq!(history.apply_generated_notes(&saved, "Late rewrite").unwrap(), None);
+    assert_eq!(MeetingHistory::new(dir.path()).get(&pending.id).unwrap(), mine);
+
+    let rewritten = history.apply_generated_notes(&mine, "Requested rewrite").unwrap().unwrap();
+    assert_eq!(rewritten, Meeting { notes: "Requested rewrite".into(), ..mine });
+}
+
+#[test]
+fn invalid_stale_or_deleted_meetings_are_never_written_by_generation() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = MeetingHistory::new(dir.path());
+    let pending = history.add_past("Project sync", 100, 200, "Initial transcript").unwrap();
+    assert!(history.apply_generated_notes(&pending, "  ").is_err());
+    assert!(history.apply_generated_notes(&pending, &"x".repeat(120_001)).is_err());
+    let stale = Meeting { transcript: "Earlier transcript".into(), ..pending.clone() };
+    assert_eq!(history.apply_generated_notes(&stale, "Wrong notes").unwrap(), None);
+    assert_eq!(history.get(&pending.id).unwrap(), pending);
+
+    history.delete(&pending.id).unwrap();
+    assert!(history.apply_generated_notes(&pending, "Too late").is_err());
+    assert!(history.list("").unwrap().is_empty());
+}
+
+#[test]
 fn history_survives_restart_searches_across_editable_notes_and_the_original_transcript_and_exports_markdown()
  {
     let dir = tempfile::tempdir().unwrap();

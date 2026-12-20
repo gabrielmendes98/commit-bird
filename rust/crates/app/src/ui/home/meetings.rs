@@ -359,7 +359,10 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
         kit::confirm("Replace these notes with a new AI summary?", move |cx| Store::dispatch(&s, Action::GenerateNotes(id.clone()), cx))
     };
     // With notes there the first thing to do is to change them. A new summary takes their place.
-    let summary = kit::button("generate-notes", if notes.is_empty() { "Generate notes" } else { "Rewrite notes" }).icon(icons::IMPROVE).disabled(state.busy).on_click(generate);
+    let summary = kit::button("generate-notes", if notes.is_empty() { "Generate notes" } else { "Rewrite notes" })
+        .icon(icons::IMPROVE).disabled(state.busy)
+        .blocked((notes != ps.meeting_saved.1).then_some("Save or reset your notes before generating a summary."))
+        .on_click(generate);
     let summary = if notes.is_empty() { summary.raised() } else { summary.quiet() };
     let said = ps.said.clone();
 
