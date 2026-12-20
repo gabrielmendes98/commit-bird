@@ -18,7 +18,13 @@ use crate::ui::kit::{self, MenuEntry, Tone, icons};
 use crate::ui::repositories;
 use crate::ui::shell::{Frame, page_header};
 use crate::ui::workspace::WorkspaceView;
-use crate::workbench::{WorkbenchAction, WorkbenchState, board_address, one_line};
+use crate::workbench::{ProjectSource, WorkbenchAction, WorkbenchState, board_address, one_line};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    Folder,
+    Github,
+}
 
 /// Which card is open.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,14 +39,21 @@ enum Open {
 /// What the dialog with the name is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Naming {
+    From(Origin),
     New,
     Rename(String),
 }
 
 pub struct ProjectsView {
+    workspace: String,
     open: Open,
     naming: Option<Naming>,
     name: Entity<InputState>,
+    folder: Entity<InputState>,
+    remote: Entity<InputState>,
+    add_origin: Option<Origin>,
+    editing_board: bool,
+    picker: u64,
     address: Entity<InputState>,
     /// The GitHub repository of the shared board, as typed.
     board: Entity<InputState>,
@@ -57,11 +70,17 @@ impl ProjectsView {
     pub fn new(state: &AppState, window: &mut Window, cx: &mut App) -> Self {
         let first = state.workbench.projects.first();
         Self {
+            workspace: state.workbench.active_workspace.clone(),
             open: Open::First,
             naming: None,
             name: fields::new_input("", "Project name", false, window, cx),
-            address: fields::new_input("", "owner/name or a GitHub address", false, window, cx),
-            board: fields::new_input(first.and_then(|p| p.board_repository.as_deref()).unwrap_or(""), "owner/name", false, window, cx),
+            folder: fields::new_input("", "Choose a folder or paste its path", false, window, cx),
+            remote: fields::new_input("", "https://github.com/example/checkout", false, window, cx),
+            add_origin: None,
+            editing_board: false,
+            picker: 0,
+            address: fields::new_input("", "Paste a GitHub repository link", false, window, cx),
+            board: fields::new_input(first.and_then(|p| p.board_repository.as_deref()).unwrap_or(""), "Paste a GitHub repository link", false, window, cx),
             board_loaded: first.and_then(|p| p.board_repository.clone()),
             finding: false,
             picked: BTreeSet::new(),
@@ -80,6 +99,10 @@ impl ProjectsView {
         };
         vec![
             redraw(&self.name, window, cx),
+            redraw(&self.folder, window, cx),
+            redraw(&self.remote, window, cx),
+            fields::on_enter(&self.folder, window, cx, |this, _, cx| save_name(this, cx)),
+            fields::on_enter(&self.remote, window, cx, |this, _, cx| save_name(this, cx)),
             redraw(&self.address, window, cx),
             redraw(&self.board, window, cx),
             fields::on_enter(&self.name, window, cx, |this, _, cx| save_name(this, cx)),
@@ -112,6 +135,10 @@ fn current(v: &WorkspaceView, cx: &App) -> Option<Project> {
 
 fn open(v: &mut WorkspaceView, next: Open, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     v.projects.open = next;
+    v.projects.add_origin = None;
+    v.projects.editing_board = false;
+    v.projects.finding = false;
+    v.projects.picker += 1;
     v.projects.picked.clear();
     v.projects.address.update(cx, |i, cx| i.set_value("", window, cx));
     fill_board(v, true, window, cx);
@@ -123,6 +150,7 @@ fn open(v: &mut WorkspaceView, next: Open, window: &mut Window, cx: &mut Context
 fn fill_board(v: &mut WorkspaceView, force: bool, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     let stored = current(v, cx).and_then(|p| p.board_repository);
     if force || stored != v.projects.board_loaded {
+        v.projects.editing_board = false;
         let text = stored.clone().unwrap_or_default();
         v.projects.board.update(cx, |i, cx| i.set_value(text, window, cx));
         v.projects.board_loaded = stored;
@@ -135,6 +163,7 @@ fn board_changed(v: &ProjectsView, project: &Project, cx: &App) -> bool {
 }
 
 fn save_board(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
+    if !v.projects.editing_board { return; }
     let Some(project) = current(v, cx).filter(|p| board_changed(&v.projects, p, cx)) else { return };
     let repository = board_address(&fields::input_value(&v.projects.board, cx));
     send(&v.store, WorkbenchAction::SetBoardRepository { project: project.id, repository }, cx);
@@ -143,6 +172,12 @@ fn save_board(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
 /// Follows a change of the stored projects.
 pub fn reload(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     let w = v.store.read(cx).state.workbench.clone();
+    if v.projects.workspace != w.active_workspace {
+        v.projects.workspace = w.active_workspace;
+        v.projects.naming = None;
+        open(v, Open::First, window, cx);
+        return;
+    }
     // Renamed, or gone: the dialog is done. A refused name stays to be corrected.
     let named = match &v.projects.naming {
         Some(Naming::Rename(id)) => w.project(id).is_none_or(|p| p.name == fields::input_value(&v.projects.name, cx).trim()),
@@ -157,7 +192,8 @@ pub fn reload(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<Works
     } else {
         // An added address is done with; a refused one stays to be corrected.
         let typed = fields::input_value(&v.projects.address, cx);
-        let added = current(v, cx).is_some_and(|p| p.repositories.last().and_then(|r| r.github.clone()).is_some_and(|g| !typed.is_empty() && typed.to_lowercase().contains(&g.to_lowercase())));
+        let added = matches!(ProjectSource::github(&typed), Some(ProjectSource::Github(ref full))
+            if current(v, cx).is_some_and(|p| p.repositories.last().and_then(|r| r.github.as_ref()).is_some_and(|g| full.eq_ignore_ascii_case(g))));
         if added {
             v.projects.address.update(cx, |i, cx| i.set_value("", window, cx));
         }
@@ -172,16 +208,18 @@ pub fn reload(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<Works
 
 pub fn project_created(v: &mut WorkspaceView, id: &str, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     v.projects.naming = None;
+    for input in [&v.projects.remote, &v.projects.folder] {
+        input.update(cx, |i, cx| i.set_value("", window, cx));
+    }
     open(v, Open::Project(id.to_string()), window, cx);
 }
 
 /// What the dialog with the name would store: nothing for an empty or unchanged name.
 fn name_to_save(v: &WorkspaceView, cx: &App) -> Option<WorkbenchAction> {
     let name = fields::input_value(&v.projects.name, cx);
-    if name.trim().is_empty() {
-        return None;
-    }
     match v.projects.naming.clone()? {
+        Naming::From(origin) => selected_source(&v.projects, origin, cx).map(WorkbenchAction::CreateFrom),
+        _ if name.trim().is_empty() => None,
         Naming::New => Some(WorkbenchAction::CreateProject(name)),
         Naming::Rename(id) => {
             let same = v.store.read(cx).state.workbench.project(&id).is_none_or(|p| p.name == name.trim());
@@ -204,8 +242,12 @@ fn add_address(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
 
 /// Opens the dialog with the name.
 fn name(v: &mut WorkspaceView, naming: Naming, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    v.projects.picker += 1;
+    for value in [&v.projects.folder, &v.projects.remote] {
+        value.update(cx, |i, cx| i.set_value("", window, cx));
+    }
     let text = match &naming {
-        Naming::New => String::new(),
+        Naming::New | Naming::From(_) => String::new(),
         Naming::Rename(id) => v.store.read(cx).state.workbench.project(id).map(|p| one_line(&p.name)).unwrap_or_default(),
     };
     v.projects.name.update(cx, |i, cx| i.set_value(text, window, cx));
@@ -215,7 +257,54 @@ fn name(v: &mut WorkspaceView, naming: Naming, window: &mut Window, cx: &mut Con
 
 /// "New project", from the header and from the menu of the workspace.
 pub fn new_project(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
-    name(v, Naming::New, window, cx);
+    let local = v.store.read(cx).state.workbench.is_personal();
+    name(v, Naming::From(if local { Origin::Folder } else { Origin::Github }), window, cx);
+}
+
+fn selected_source(p: &ProjectsView, origin: Origin, cx: &App) -> Option<ProjectSource> {
+    match origin {
+        Origin::Folder => ProjectSource::local(&fields::input_value(&p.folder, cx)),
+        Origin::Github => ProjectSource::github(&fields::input_value(&p.remote, cx)),
+    }
+}
+
+fn source_tabs(view: &Entity<WorkspaceView>, active: Origin, creating: bool) -> Div {
+    let tabs = [(Origin::Folder, "Local folder", icons::PROJECTS, "Local"), (Origin::Github, "GitHub", icons::GITHUB, "Github")];
+    div().flex().gap(px(6.)).children(tabs.into_iter().map(|(origin, label, icon, key)| {
+        let view = view.clone();
+        let id = format!("{}Source{key}", if creating { "project" } else { "add" });
+        kit::tab(SharedString::from(id.clone()), label).icon(icon).selected(active == origin).probe(id).on_press(move |window, cx| {
+            if active == origin { return; }
+            view.update(cx, |v, cx| {
+                if creating {
+                    name(v, Naming::From(origin), window, cx);
+                    let field = if origin == Origin::Folder { &v.projects.folder } else { &v.projects.remote };
+                    field.update(cx, |i, cx| i.focus(window, cx));
+                } else {
+                    v.projects.add_origin = Some(origin);
+                    v.projects.address.update(cx, |i, cx| i.set_value("", window, cx));
+                    v.projects.finding = false;
+                    v.projects.picked.clear();
+                    cx.notify();
+                }
+            });
+        })
+    }))
+}
+
+fn browse(view: Entity<WorkspaceView>, cx: &mut App) {
+    let Some(window) = cx.active_window() else { return };
+    let token = view.read(cx).projects.picker;
+    let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Use this folder".into()) });
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(paths))) = rx.await else { return };
+        let Some(path) = paths.first() else { return };
+        let _ = window.update(cx, |_, window, cx| view.update(cx, |v, cx| {
+            if v.projects.picker != token || v.projects.naming != Some(Naming::From(Origin::Folder)) { return; }
+            v.projects.folder.update(cx, |i, cx| i.set_value(path.display().to_string(), window, cx));
+            cx.notify();
+        }));
+    }).detach();
 }
 
 // ---------- page ----------
@@ -429,12 +518,14 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
     };
     let add = kit::button("add-address", "Add").disabled(!typed).probe("addAddress").on_click(move |_, _, cx| e_address.update(cx, add_address));
     let address = |add: kit::Button| with_button(kit::text_field(&p.address).probe("repositoryAddress"), Some(add));
-    // With GitHub its list is the first way. Without it the address is.
+    let origin = p.add_origin.unwrap_or_else(|| {
+        if w.is_personal() && project.repositories.iter().all(|r| r.github.is_none()) { Origin::Folder } else { Origin::Github }
+    });
     let buttons = div().flex().flex_wrap().gap(px(8.));
-    let ways = div().flex().flex_col().gap(px(12.));
-    let ways = match repositories::list_button(state, project, store) {
-        Some(list) => ways.child(buttons.child(list).child(find.raised())).child(address(add.raised())),
-        None => ways.child(address(add.primary())).child(buttons.child(find.raised())),
+    let ways = div().flex().flex_col().gap(px(12.)).child(source_tabs(entity, origin, false));
+    let ways = match origin {
+        Origin::Folder => ways.child(buttons.child(find.raised())),
+        Origin::Github => ways.child(address(add.raised())).children(repositories::list_button(state, project, store)),
     };
     let check = w.github.board.get(&project.id).map(|check| {
         let tone = match check {
@@ -445,6 +536,25 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
         div().id("board-check").child(kit::banner(tone, board_text(check)))
     });
     let save = board_changed(p, project, cx).then(|| kit::button("save-board-repository", "Save").save().probe("saveBoardRepository").on_click(move |_, _, cx| e_board.update(cx, save_board)));
+    let board = if p.editing_board {
+        let e = entity.clone();
+        div().flex().flex_col().gap(px(6.))
+            .child(kit::labelled("Board repository", with_button(kit::text_field(&p.board).icon(icons::BOARD).probe("boardRepository"), save))
+                .help("Published tickets become issues there. Clear the link to keep this board local."))
+            .child(div().flex().child(kit::button("cancel-board", "Cancel").quiet().on_click(move |_, window, cx| {
+                e.update(cx, |v, cx| { fill_board(v, true, window, cx); cx.notify(); })
+            })))
+    } else {
+        let e = entity.clone();
+        let title = project.board_repository.as_deref().and_then(|key| key.rsplit('/').next()).unwrap_or(&project.name);
+        let location = if project.board_repository.is_some() { "GitHub" } else { "Local" };
+        div().flex().items_center().gap(px(9.))
+            .child(kit::icon(icons::BOARD, 18.))
+            .child(div().flex_1().min_w_0().child(kit::section_title(format!("Board · {}", one_line(title))).cut()).child(kit::small(location)))
+            .child(kit::button("edit-board", "Change board").quiet().probe("editBoard").on_click(move |_, _, cx| {
+                e.update(cx, |v, cx| { v.projects.editing_board = true; cx.notify(); })
+            }))
+    };
     div()
         .p(px(16.))
         .flex()
@@ -479,7 +589,7 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(kit::labelled("Board repository (optional)", with_button(kit::text_field(&p.board).icon(icons::BOARD).probe("boardRepository"), save)).help("Published tickets become issues there. Use a private repository."))
+                .child(board)
                 .children(check),
         )
 }
@@ -490,15 +600,45 @@ fn name_dialog(view: &WorkspaceView, window: &mut Window, cx: &mut Context<Works
     let entity = cx.entity();
     kit::dialog_when(view.projects.naming.is_some(), "project-name", window, cx, move |_, cx| {
         let view = entity.read(cx);
-        let new = view.projects.naming == Some(Naming::New);
+        let new = !matches!(view.projects.naming, Some(Naming::Rename(_)));
         let (e_save, e_close) = (entity.clone(), entity.clone());
-        kit::dialog(if new { "New project" } else { "Rename project" })
-            .sentence("Group repositories by project. Each ticket can change some and use others for reference.")
-            .body(kit::text_field(&view.projects.name).label("Project name").probe("projectName"))
-            .focus_first(view.projects.name.read(cx).focus_handle(cx))
-            .on_close(move |_, cx| {
+        let dialog = kit::dialog(if new { "New project" } else { "Rename project" });
+        let dialog = if let Some(Naming::From(origin)) = view.projects.naming {
+            let local = origin == Origin::Folder;
+            let p = &view.projects;
+            let input = if local { &p.folder } else { &p.remote };
+            let source = selected_source(p, origin, cx);
+            let error = (source.is_none() && !fields::input_value(input, cx).trim().is_empty()).then_some(
+                if local { "Enter a full folder path." } else { "Paste a link to a GitHub repository." });
+            let field = kit::text_field(input).error(error).probe(if local { "projectFolder" } else { "projectGithub" });
+            let (choose, empty) = (entity.clone(), entity.clone());
+            let controls = div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(field))
+                .when(local, |d| d.child(kit::button("project-browse", "Choose folder").raised().large().probe("projectBrowse")
+                    .on_click(move |_, _, cx| browse(choose.clone(), cx))));
+            dialog.body(div().flex().flex_col().gap(px(14.))
+                .child(source_tabs(&entity, origin, true))
+                .child(kit::labelled(if local { "Project folder" } else { "GitHub repository" }, controls)
+                    .help(if local { "Use the folder already on this PC. The board stays local." }
+                        else { "The repository also hosts the board. Nothing downloads or publishes when you create the project." }))
+                .children(source.map(|s| kit::section_title(format!("Project and board · {}", one_line(s.name()))).cut()))
+                .child(div().flex().child(kit::button("project-empty", "Start without a repository").quiet().probe("projectEmpty")
+                    .on_click(move |_, window, cx| empty.update(cx, |v, cx| {
+                        name(v, Naming::New, window, cx);
+                        v.projects.name.update(cx, |i, cx| i.focus(window, cx));
+                    })))))
+                .focus_first(input.read(cx).focus_handle(cx))
+        } else {
+            dialog.body(kit::text_field(&view.projects.name).label("Project name").probe("projectName"))
+                .focus_first(view.projects.name.read(cx).focus_handle(cx))
+        };
+        dialog
+            .on_close(move |window, cx| {
                 e_close.update(cx, |v, cx| {
                     v.projects.naming = None;
+                    v.projects.picker += 1;
+                    for input in [&v.projects.remote, &v.projects.folder] {
+                        input.update(cx, |i, cx| i.set_value("", window, cx));
+                    }
                     cx.notify();
                 })
             })
