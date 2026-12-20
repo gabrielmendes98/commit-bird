@@ -343,6 +343,7 @@ mod imp {
     fn open(kind: CaptureDevice, choice: Option<Endpoint>, origin: u128, tx: &Sender<AudioFrame>, shared: &Arc<Shared>) -> Result<Opened, String> {
         let host = cpal::default_host();
         let loopback = kind == CaptureDevice::System;
+        let is_default = choice.is_none();
         let device = if let Some(choice) = choice {
             let mut list = if loopback { host.output_devices() } else { host.input_devices() }.map_err(|e| e.to_string())?;
             list.find(|device| device.id().is_ok_and(|id| id.to_string() == choice.id))
@@ -352,12 +353,46 @@ mod imp {
         } else {
             host.default_input_device().ok_or("No microphone is available. Connect one or choose System audio.")?
         };
-        let (stream, info) = open_input(&device, loopback, kind, origin, tx, shared)?;
+        let (device, (stream, info)) = activate(
+            device,
+            is_default,
+            |default| host.device_by_id(&default.id().ok()?),
+            |d| open_input(d, loopback, kind, origin, tx, shared),
+        )
+        .map_err(|e| start_error(kind, e))?;
         let mut streams = vec![stream];
         if loopback && let Ok(keep_alive) = silent_output(&device) {
             streams.push(keep_alive);
         }
         Ok((streams, info))
+    }
+
+    // WASAPI uses ActivateAudioInterfaceAsync for the virtual default. Windows can
+    // reject it with RPC_E_CHANGED_MODE. Retry once via IMMDevice::Activate on
+    // the same endpoint. Successful virtual opens keep automatic rerouting.
+    fn activate<D, T>(
+        device: D,
+        is_default: bool,
+        resolve: impl FnOnce(&D) -> Option<D>,
+        mut open: impl FnMut(&D) -> Result<T, cpal::Error>,
+    ) -> Result<(D, T), cpal::Error> {
+        match open(&device) {
+            Ok(stream) => Ok((device, stream)),
+            Err(error) if is_default && changed_mode(&error) => {
+                let endpoint = resolve(&device).ok_or(error)?;
+                let stream = open(&endpoint)?;
+                Ok((endpoint, stream))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn changed_mode(error: &cpal::Error) -> bool {
+        use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+        // cpal 0.18 wraps the HRESULT as an io::Error in its context message.
+        // Match only the numeric OS error suffix, independent of the Windows language.
+        error.kind() == cpal::ErrorKind::BackendError
+            && error.message().is_some_and(|m| m.ends_with(&format!("(os error {})", RPC_E_CHANGED_MODE.0)))
     }
 
     fn device_name(device: &cpal::Device) -> String {
@@ -382,9 +417,8 @@ mod imp {
         origin: u128,
         tx: &Sender<AudioFrame>,
         shared: &Arc<Shared>,
-    ) -> Result<(cpal::Stream, DeviceInfo), String> {
-        let supported = if loopback { device.default_output_config() } else { device.default_input_config() }
-            .map_err(|e| start_error(kind, e))?;
+    ) -> Result<(cpal::Stream, DeviceInfo), cpal::Error> {
+        let supported = if loopback { device.default_output_config() } else { device.default_input_config() }?;
         let config = supported.config();
         let format = supported.sample_format();
         let info = DeviceInfo {
@@ -403,9 +437,8 @@ mod imp {
             SampleFormat::I32 => build::<i32>(device, config, kind, origin, tx, shared),
             SampleFormat::U8 => build::<u8>(device, config, kind, origin, tx, shared),
             SampleFormat::U16 => build::<u16>(device, config, kind, origin, tx, shared),
-            other => return Err(format!("Unsupported audio sample format {other}.")),
-        }
-        .map_err(|e| start_error(kind, e))?;
+            other => return Err(cpal::Error::with_message(cpal::ErrorKind::UnsupportedConfig, format!("Unsupported audio sample format {other}."))),
+        }?;
         Ok((stream, info))
     }
 
@@ -467,6 +500,71 @@ mod imp {
             |_error| {},
             None,
         )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use cpal::{Error, ErrorKind};
+        use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+
+        // Exercise the actual cpal conversion of a Windows error, without needing hardware.
+        fn mode_error() -> Error {
+            let cause = Error::from(windows::core::Error::from_hresult(RPC_E_CHANGED_MODE));
+            Error::with_message(cause.kind(), format!("Failed to get audio client: {cause}"))
+        }
+
+        #[test]
+        fn changed_mode_retries_only_the_resolved_default_endpoint() {
+            for (default, endpoint) in [("default input", "mic"), ("default output", "speakers")] {
+                let mut attempts = Vec::new();
+                let (opened, stream) = activate(
+                    default,
+                    true,
+                    |d| {
+                        assert_eq!(*d, default);
+                        Some(endpoint)
+                    },
+                    |d| {
+                        attempts.push(*d);
+                        if *d == default { Err(mode_error()) } else { Ok("stream") }
+                    },
+                )
+                .unwrap();
+                assert_eq!(attempts, [default, endpoint]);
+                assert_eq!((opened, stream), (endpoint, "stream"));
+            }
+        }
+
+        #[test]
+        fn successful_default_and_explicit_or_unrelated_failures_never_reroute() {
+            let keep = activate("default", true, |_| panic!("unexpected resolution"), |_| Ok(1)).unwrap();
+            assert_eq!(keep, ("default", 1));
+            for (default, error) in [
+                (false, mode_error()),
+                (true, Error::new(ErrorKind::PermissionDenied)),
+                (true, Error::new(ErrorKind::DeviceBusy)),
+                (true, Error::with_message(ErrorKind::BackendError, "Failed to get audio client: (os error -2147024891)")),
+            ] {
+                let expected = error.to_string();
+                let mut error = Some(error);
+                let result = activate("original", default, |_| panic!("unexpected resolution"), |_| Err::<(), _>(error.take().unwrap()));
+                assert_eq!(result.unwrap_err().to_string(), expected);
+            }
+        }
+
+        #[test]
+        fn missing_endpoint_preserves_the_cause_and_a_failed_retry_stops() {
+            let missing = activate("default", true, |_| None, |_| Err::<(), _>(mode_error()));
+            assert!(changed_mode(&missing.unwrap_err()));
+            let mut attempts = 0;
+            let failed = activate("default", true, |_| Some("endpoint"), |_| {
+                attempts += 1;
+                Err::<(), _>(if attempts == 1 { mode_error() } else { Error::new(ErrorKind::DeviceNotAvailable) })
+            });
+            assert_eq!(attempts, 2);
+            assert_eq!(failed.unwrap_err().kind(), ErrorKind::DeviceNotAvailable);
+        }
     }
 }
 

@@ -16,6 +16,8 @@ The local test runs for up to 12 seconds. It has no transcription connection and
 
 Select **Meeting prep** for a larger view of both level meters, source selection and the configured transcription and assistant providers. Use the device menus to refresh the list or select **Windows default**. The Windows default is resolved when the input opens.
 
+If Windows reports a thread mode conflict while opening a default input, Copilot retries once using that device directly. A recovered stream stays on that device until you reopen it or choose another one. Other inputs keep running. Choosing a device by name always uses that device.
+
 ![Meeting prep with source choices and a separate meter for each input](kite-audio/prep.png)
 
 Selections apply to this meeting, including pause and resume. Ending the meeting restores the saved source and default devices. Use **Settings → Transcription** to change the default source.
