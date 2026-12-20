@@ -129,8 +129,30 @@ fn volume(samples: &[i16]) -> f32 {
     ((10. * power.log10() + 54.) / 42.).clamp(0., 1.)
 }
 
+/// A display tap on the mixed PCM. It holds no audio, and producers never
+/// block capture waiting for a display frame. Loopback can go silent without
+/// sending a final zero, so a reading has a short lifetime.
+#[derive(Default)]
+pub struct AudioMeter(Mutex<Option<(Instant, f32)>>);
+
+impl AudioMeter {
+    pub fn feed(&self, samples: &[i16]) -> f32 {
+        let level = volume(samples);
+        if !samples.is_empty() && let Ok(mut meter) = self.0.try_lock() {
+            *meter = Some((Instant::now(), level));
+        }
+        level
+    }
+
+    pub fn level(&self) -> f32 {
+        let sample = *self.0.lock().unwrap_or_else(|e| e.into_inner());
+        sample.filter(|(at, _)| at.elapsed() < Duration::from_millis(100))
+            .map_or(0., |(_, level)| level)
+    }
+}
+
 struct Shared {
-    meter: Mutex<Option<(Instant, f32)>>,
+    meter: AudioMeter,
     state: Mutex<State>,
     cancel: CancellationToken,
     events: mpsc::UnboundedSender<LiveEvent>,
@@ -235,7 +257,7 @@ impl LiveSession {
         options: LiveOptions,
     ) -> (Self, mpsc::UnboundedReceiver<LiveEvent>) {
         let (events, event_receiver) = mpsc::unbounded_channel();
-        let shared = Arc::new(Shared { meter: Mutex::new(None), state: Mutex::new(State::default()), cancel: CancellationToken::new(), events });
+        let shared = Arc::new(Shared { meter: AudioMeter::default(), state: Mutex::new(State::default()), cancel: CancellationToken::new(), events });
         let (commands, command_receiver) = std::sync::mpsc::channel();
         let (jobs, job_receiver) = mpsc::unbounded_channel();
         let worker = tokio::spawn(run_worker(job_receiver, shared.clone(), transcriber));
@@ -267,9 +289,7 @@ impl LiveSession {
 
     /// Latest mixed level in 0..=1. Loopback devices can stop sending frames in silence.
     pub fn audio_level(&self) -> f32 {
-        let sample = *self.shared.meter.lock().unwrap_or_else(|e| e.into_inner());
-        sample.filter(|(at, _)| at.elapsed() < Duration::from_millis(100))
-            .map_or(0., |(_, level)| level)
+        self.shared.meter.level()
     }
 
     /// Listening and not stopped.
@@ -399,13 +419,7 @@ impl AudioPump {
         self.report_activity(frame);
         self.mixer.push(frame);
         let ready = self.mixer.take_ready();
-        // Never wait for a display reader on the audio thread.
-        if !ready.is_empty() {
-            let level = volume(&ready);
-            if let Ok(mut meter) = self.shared.meter.try_lock() {
-                *meter = Some((Instant::now(), level));
-            }
-        }
+        self.shared.meter.feed(&ready);
         for chunk in self.chunker.push(&ready) {
             self.enqueue(chunk, None);
         }

@@ -5,6 +5,7 @@ pub mod github;
 pub mod home;
 pub mod kit;
 pub mod markdown;
+pub mod onboarding;
 pub mod overlay;
 pub mod overlay_kit;
 pub mod overlay_markdown;

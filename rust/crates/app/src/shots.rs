@@ -222,6 +222,12 @@ fn heard(text: &str) -> Vec<(usize, i64)> {
 pub fn shot(id: &str) -> (AppState, ShotWindow) {
     let mut s = base_state();
     let window = match id {
+        id if id.starts_with("ONBOARD-") => {
+            s.has_agent_key = false;
+            s.has_stt_key = false;
+            s.agent_ready = false;
+            ShotWindow::Workspace
+        }
         "CONVERSATION" | "LIVE-SPLIT" | "SPEAKER" | "SPEAKER-CODE" => {
             use copilot_core::workbench::settings::MeetingLayout;
             s = shot(if id == "SPEAKER-CODE" { "P02" } else { "S02" }).0;

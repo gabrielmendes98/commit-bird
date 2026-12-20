@@ -190,7 +190,7 @@ impl WorkspaceView {
     }
 
     /// Whether something in the form is not saved.
-    pub(super) fn settings_changed(&self, state: &AppState, cx: &App) -> bool {
+    pub(in crate::ui) fn settings_changed(&self, state: &AppState, cx: &App) -> bool {
         let f = &self.settings;
         let workbench = f.workbench_input(state, cx);
         let stored = &state.workbench;

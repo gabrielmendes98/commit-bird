@@ -15,6 +15,8 @@ cd rust
 cargo run -p meeting-copilot --release
 ```
 
+On first launch, [try a sample meeting and set up your audio](../docs/kite-onboarding.md). You can skip setup and resume from the workspace checklist.
+
 Configuration comes from a `.env` file in the working directory or next to the executable (same keys as the original, see `../.env.example`), overridden by what you save in Settings. API keys saved in Settings are stored in Windows Credential Manager under "Meeting Copilot".
 
 | Key | Meaning |

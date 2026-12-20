@@ -11,12 +11,12 @@ use crate::ui::probe::probe;
 /// Always as many, however long the key is.
 const DOTS: &str = "••••••••••••••••";
 
-pub(super) fn key_field(input: &Entity<InputState>, label: &'static str, saved: bool, probe: &'static str) -> KeyField {
+pub(in crate::ui) fn key_field(input: &Entity<InputState>, label: &'static str, saved: bool, probe: &'static str) -> KeyField {
     KeyField { input: input.clone(), label, saved, probe }
 }
 
 #[derive(IntoElement)]
-pub(super) struct KeyField {
+pub(in crate::ui) struct KeyField {
     input: Entity<InputState>,
     label: &'static str,
     saved: bool,

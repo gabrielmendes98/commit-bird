@@ -18,7 +18,7 @@ mod agent;
 mod code;
 mod desktop;
 mod form;
-mod key;
+pub(in crate::ui) mod key;
 mod meeting;
 mod meeting_agent;
 mod rooms;
