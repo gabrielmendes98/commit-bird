@@ -106,6 +106,10 @@ A shortcut is recorded, not typed (`kit::shortcut_field`, `recorder.rs`): a clic
 - A menu opens under its button: rows of 34 px, the destructive row in red and last. A second press on the button closes it, on the release.
 - Messages appear above the composer at the bottom centre, one at a time, with an icon for information or error and the link if there is one.
 
+## Floating overlay
+
+[Glance, Cue strip and Sidecar](../../docs/kite-overlay.md) share the same floating window and follow the desktop theme. The layout changes immediately from the overlay menu or the Meeting and overlay settings. The window resizes around its top centre, including when collapsed. The main Meeting layout stays independent.
+
 ## Pages
 
 | Page | Follows | What it has |

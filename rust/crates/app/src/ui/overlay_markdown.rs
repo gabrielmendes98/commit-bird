@@ -7,7 +7,6 @@ use gpui_kit::*;
 use crate::theme as t;
 use crate::ui::markdown::{Block, Span, parse};
 
-const BASE: f32 = 14.0;
 
 fn word_tokens(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -100,8 +99,8 @@ fn heading_scale(level: usize) -> f32 {
 }
 
 /// A reply in the overlay.
-pub fn render(source: &str, opacity: f32) -> Div {
-    render_blocks(source, BASE, t::o_ink().into(), opacity)
+pub fn render(source: &str, opacity: f32, base: f32) -> Div {
+    render_blocks(source, base, t::o_ink().into(), opacity)
 }
 
 fn render_blocks(source: &str, base: f32, ink: Hsla, opacity: f32) -> Div {

@@ -80,7 +80,7 @@ pub fn open_meeting_for(id: &str) -> Option<(&'static str, &'static str, &'stati
 }
 
 pub fn more_open_for(id: &str) -> bool {
-    id == "S12"
+    matches!(id, "S12" | "OVERLAY-MORE")
 }
 
 pub fn defaults() -> BTreeMap<String, String> {
@@ -697,12 +697,37 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.overlay = OverlayState { status: Status::Error, text: "Add your API keys in Meeting Copilot → Settings to get started.".into(), label: None };
             ShotWindow::Overlay { transcript_open: false }
         }
+        "GLANCE" | "CUE-STRIP" | "SIDECAR" | "OVERLAY-MORE" => {
+            use copilot_core::workbench::settings::OverlayLayout;
+            let layout = match id {
+                "CUE-STRIP" => OverlayLayout::CueStrip,
+                "SIDECAR" => OverlayLayout::Sidecar,
+                _ => OverlayLayout::Glance,
+            };
+            s.workbench.settings.overlay_layout = layout;
+            let question = "Can we still ship on Friday?";
+            let answer = "Let’s keep Friday as the target. Priya will test the payment fix on Thursday. If retries no longer cause duplicate charges, we can ship.";
+            s.latest_reply = answer.into();
+            s.overlay = OverlayState { status: Status::Answer, text: answer.into(), label: None };
+            s.conversation = vec![Turn { question: question.into(), answer: answer.into() }];
+            if layout == OverlayLayout::Sidecar {
+                let said = [("Priya", "The fix is in staging. I can test payment retries on Thursday."), ("Maya", question)];
+                s.workbench.agent.run = Some(crate::agents::AgentView::example(copilot_ai::meeting_agent::AgentStatus::InMeeting, &said));
+            } else {
+                s.listening = true;
+                s.session_started_at = Some(Instant::now() - Duration::from_secs(756));
+                s.clock_override = Some("12:36".into());
+            }
+            ShotWindow::Overlay { transcript_open: layout == OverlayLayout::Sidecar }
+        }
         "S04" => {
             s.overlay = OverlayState { status: Status::Idle, text: String::new(), label: Some("Ready".into()) };
             ShotWindow::Overlay { transcript_open: false }
         }
         "S05" => {
             s.selected_mode = "coding-interview".into();
+            s.latest_reply = CODE.into();
+            s.conversation = vec![Turn { question: "Solve the problem in my screenshot".into(), answer: CODE.into() }];
             s.overlay = OverlayState { status: Status::Answer, text: CODE.into(), label: Some("Ask AI".into()) };
             ShotWindow::Overlay { transcript_open: false }
         }

@@ -38,7 +38,7 @@ cd D:\meeting-copilot\rust; cargo run -p meeting-copilot
 - [ ] Maximise the window, then click **Full screenshot**. The window stays maximised, and the app is not in the picture.
 
 ### 3. Live session
-- [ ] Play a video with speech. Press **Ctrl+Shift+\\**. The overlay turns red ("Recording") and the clock starts.
+- [ ] Play a video with speech. Press **Ctrl+Shift+\\**. The overlay shows the audio meter and the clock starts.
 - [ ] Open **Transcript**. Text appears about every 6 to 10 seconds.
 - [ ] Press **Ctrl+Enter**. The answer uses the transcript.
 - [ ] Type a question in the workspace and press **Ctrl+Enter** there. Your question is the one that is asked.
@@ -58,9 +58,13 @@ cd D:\meeting-copilot\rust; cargo run -p meeting-copilot
 - [ ] **Ctrl+\\** hides and shows it.
 - [ ] While it is visible: **Ctrl+Arrows** move it, **Ctrl+Shift+Up/Down** scroll a long answer.
 - [ ] **Alt+Shift+-** and **Alt+Shift+=** change opacity. **Alt+Shift+0** resets it.
-- [ ] The **•••** button opens the menu. **Transcript** in it shows the transcript panel.
-- [ ] Click the mode name in the toolbar and choose another mode.
-- [ ] Drag it by the ⠿ handle, slowly and then quickly. It follows the mouse and stops when you let go.
+- [ ] Start with a fresh profile. **Glance** opens by default. Type a draft and use **… → Overlay layout** to switch to **Cue strip**. Use **Ask** to reveal the same draft.
+- [ ] Use the arrows on a long plain answer. Opening and closing **…** keeps the same cue. Code and tables scroll intact.
+- [ ] Switch to **Sidecar**. Toggle the transcript, collapse and expand the window, then restart the app. Sidecar stays selected and the main Meeting layout stays unchanged.
+- [ ] Choose **Glance** under **Settings → Meeting and overlay → Floating overlay**. The change applies immediately.
+- [ ] Save an answer in the overlay and check it under **Saved meetings → Saved answers**. Shorten and restore the answer, checking both windows.
+- [ ] Click the mode name in the header or **…** menu and choose another mode.
+- [ ] Drag by the bar at the top, slowly and then quickly. It follows the mouse and stops when you let go.
 - [ ] Click anywhere in the overlay, then press **Esc**. It hides.
 - [ ] With no session and **Use screen context** off: show the overlay with **Ctrl+\\**, click another app, then press **Ctrl+Enter** and type. The text goes into the overlay. **Esc** hides it.
 

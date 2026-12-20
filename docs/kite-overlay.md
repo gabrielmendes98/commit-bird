@@ -1,0 +1,40 @@
+# Kite floating overlay
+
+Use **Ctrl+\\** to show the floating window. Select **… → Overlay layout** or **Settings → Meeting and overlay → Floating overlay**. The choice saves immediately on this computer. Changing the floating window leaves the main [Meeting layout](active-meeting-layouts.md) alone.
+
+## Glance
+
+The default keeps the question, answer and follow-up field together. The waveform responds to local audio while listening. Use the transcript button to bring the conversation into view.
+
+![Glance with a live waveform, a reply and the follow-up field](kite-overlay/glance.png)
+
+## Cue strip
+
+The large text is designed for reading aloud. The arrows page through a completed prose answer. Formatted responses, including code blocks and tables, stay together in a scrollable view. **Ask** opens the follow-up field. **Save** bookmarks the whole answer, including the other cues.
+
+![Cue strip on the first of two cues, with the floating controls below](kite-overlay/cue-strip.png)
+
+## Sidecar
+
+The narrow window opens with the transcript above the answer. A voice room or meeting agent can supply speaker names. Unattributed speech appears as **Meeting audio**. For longer meetings, the overlay shows the latest 24 segments and links to the full transcript.
+
+![Sidecar showing a question from Maya and the suggested reply](kite-overlay/sidecar.png)
+
+## Shared controls
+
+Drag the top handle to move the window. Collapse it to keep the audio controls nearby. Switching layouts keeps the same session, reply and unsent draft.
+
+**Shorten** and **Restore** change the answer shown in both windows. **Copy** and **Save** use the displayed version. In Cue strip, open **…** for the additional answer controls.
+
+![The overlay menu with Glance selected and two other layouts available](kite-overlay/menu.png)
+
+## Reproducing the screenshots
+
+These are native Windows renders with sample meeting data in the Dark theme. From the `rust` directory, run `cargo build -p meeting-copilot`, then use PowerShell to capture the layouts.
+
+```powershell
+$env:COPILOT_SHOT_THEME = 'dark'
+foreach ($id in 'GLANCE', 'CUE-STRIP', 'SIDECAR', 'OVERLAY-MORE') {
+    .\target\debug\meeting-copilot.exe --shot $id --out "$id.png" | Out-Host
+}
+```

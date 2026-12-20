@@ -1,6 +1,6 @@
 # Parity with the Electron app
 
-**Since 2026-12-18 only the meeting assistant and the overlay follow the original.** The main window has its own look (`UI.md`), and Board, Code, Pull requests and workspaces are not in the original (`WORKBENCH.md`). Neither are agents, voice rooms, transcript import, names of speakers and automatic tickets (`MEETINGS.md`, `ROOMS.md`). The overlay is compared with the program from before that change: the five overlay stills (S04, S05, S06, S12, S13) have to be identical in every pixel. The stills of the main window below are from the port and no longer apply.
+**The screenshots below record the original port.** The workspace now follows [the Rust UI guide](UI.md) and the floating window uses the [Kite overlay layouts](../../docs/kite-overlay.md). The former overlay images (S04, S05, S06, S12 and S13) are historical references. Use the native layout screenshots for visual review and `e2e/hidden_desktop.py` to check the Windows controls and shortcuts.
 
 How each part of the original is reproduced, how it was checked, and where the port differs on purpose. "Verified" means a command ran and passed on 2026-11-28 on Windows 10 (19045).
 

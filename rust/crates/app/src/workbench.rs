@@ -935,8 +935,7 @@ impl WorkbenchServices {
 /// ones; an empty value clears one.
 fn with_stored(mut form: WorkbenchSettings, stored: &WorkbenchSettings) -> WorkbenchSettings {
     form.active_workspace = stored.active_workspace.clone();
-    // The layout is edited directly in Meeting, never by a settings form.
-    form.meeting_layout = stored.meeting_layout;
+    form.keep_live_layouts(stored);
     form.auto_tickets = stored.auto_tickets.clone();
     form.agent = form.agent.or_else(|| stored.agent.clone());
     form.rooms = form.rooms.or_else(|| stored.rooms.clone());
@@ -1468,15 +1467,17 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         .detach();
     }
 
-    pub fn set_meeting_layout(&mut self, layout: copilot_core::workbench::settings::MeetingLayout, cx: &mut Context<Self>) {
-        if self.state.workbench.settings.meeting_layout == layout { return; }
+    pub fn set_layout<T: Copy + PartialEq>(
+        &mut self, layout: T, field: impl Fn(&mut WorkbenchSettings) -> &mut T, cx: &mut Context<Self>,
+    ) {
+        if *field(&mut self.state.workbench.settings) == layout { return; }
         if let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) {
-            if let Err(error) = w.save_workbench_settings(&s.env, |settings| settings.meeting_layout = layout) {
+            if let Err(error) = w.save_workbench_settings(&s.env, |settings| *field(settings) = layout) {
                 self.notify_user(error, true, cx);
                 return;
             }
         }
-        self.state.workbench.settings.meeting_layout = layout;
+        *field(&mut self.state.workbench.settings) = layout;
     }
 
     // ---------- settings and the focus shortcut ----------

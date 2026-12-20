@@ -19,7 +19,7 @@ The screenshots use synthetic data. Reproduce them with the Rust app's `--shot` 
 
 ### Reply actions
 
-- **Shorten** sends only the answer text to the selected assistant. The app keeps the original for the overlay and future questions. Stop, errors, empty results and rewrites that are no shorter leave the original intact. **Restore** switches back without calling the provider.
+- **Shorten** sends only the answer text to the selected assistant. The [floating overlay](kite-overlay.md) shows the same version as Meeting. The app keeps the original for future questions. Stop, errors, empty results and rewrites that are no shorter leave the original intact. **Restore** switches back without calling the provider.
 - **Save** keeps the displayed version. **Saved** removes that bookmark. Both versions can be saved independently. **Saved meetings → Saved answers** lists local copies newest first, with controls to read, copy and remove them. This works without audio capture.
 - [Reply controller](../rust/crates/app/src/controller/replies.rs) and [local storage](../rust/crates/core/src/saved_answers.rs) handle these actions separately from the transcript and recorded meeting archive.
 

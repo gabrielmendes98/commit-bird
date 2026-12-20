@@ -194,11 +194,13 @@ def main():
         return int(x + w / 2), int(y + h / 2)
 
     def toolbar_gap():
-        """Between the app's mark and the first switch of the toolbar, where nothing is."""
-        places = wait(lambda s: {"settings", "screen"} <= set(s["overlayProbes"]))["overlayProbes"]
-        (ax, ay, aw, ah), (bx, _, _, _) = places["settings"], places["screen"]
-        assert bx - (ax + aw) > 20, places
-        return (ax + aw + bx) / 2, ay + ah / 2
+        """The gap between the live status and the controls, away from the drag handle."""
+        if baseline:
+            places = wait(lambda s: {"settings", "screen"} <= set(s["overlayProbes"]))["overlayProbes"]
+            (ax, ay, aw, ah), (bx, _, _, _) = places["settings"], places["screen"]
+            assert bx - (ax + aw) > 20, places
+            return (ax + aw + bx) / 2, ay + ah / 2
+        return spot("headerGap")
 
     def show():
         if not state()["overlayShown"]:
@@ -255,6 +257,68 @@ def main():
         key(h, 0x0D)
         asked = conversation_after(0)
         check("typing in the composer and Enter asks it", asked == ["typed question"], asked)
+        if not baseline:
+            # All three presentations share one overlay and one draft. A resize
+            # must shrink the native hit area, not only the painted surface.
+            def layout(choice, name):
+                click(h, *spot("overlayMore"))
+                wait(lambda s: choice in s["overlayProbes"])
+                settled()
+                click(h, *spot(choice))
+                s = wait(lambda s: s["overlayLayout"] == name and choice not in s["overlayProbes"])
+                check("switch to " + name, s["overlayLayout"] == name and s["meetingLayout"] == "conversation", s["overlayLayout"])
+                return settled()
+
+            s = state()
+            check("Glance is the overlay default", s["overlayLayout"] == "glance", s["overlayLayout"])
+            original, wide = s["latestReply"], settled()
+            click(h, *spot("composer"))
+            type_text(h, "a draft across layouts")
+            click(h, *spot("saveOverlay"))
+            s = wait(lambda s: s["savedAnswerCount"] == 1)
+            check("Save bookmarks the visible answer", s["savedAnswerCount"] == 1, s["savedAnswerCount"])
+            side = layout("overlaySidecar", "sidecar")
+            s = state()
+            check("Sidecar shows transcript and the same answer", "overlayTranscript" in s["overlayProbes"] and
+                  s["displayedReply"] == original and "unsaveOverlay" in s["overlayProbes"] and side[2] < wide[2], (side, wide))
+            click(h, *spot("toggleTranscript"))
+            wait(lambda s: "overlayTranscript" not in s["overlayProbes"])
+            check("the transcript can be tucked away", "overlayTranscript" not in state()["overlayProbes"], sorted(state()["overlayProbes"]))
+            click(h, *spot("collapseOverlay"))
+            tiny = settled()
+            check("collapse reduces the popup", tiny[3] < side[3] and "expandOverlay" in state()["overlayProbes"], (tiny, side))
+            click(h, *spot("expandOverlay"))
+            settled()
+            with open(os.path.join(data, "workbench-settings.json"), encoding="utf8") as f:
+                check("Sidecar was saved independently of the Meeting layout", json.load(f)["overlayLayout"] == "sidecar", "workbench-settings.json")
+            strip = layout("overlayCueStrip", "cueStrip")
+            check("Cue strip keeps the composer tucked away", strip[2] > wide[2] and "composer" not in state()["overlayProbes"], strip)
+            click(h, *spot("unsaveOverlay"))
+            s = wait(lambda s: s["savedAnswerCount"] == 0)
+            check("Cue strip can remove the same bookmark", s["savedAnswerCount"] == 0, s["savedAnswerCount"])
+            click(h, *spot("nextCue"))
+            s = wait(lambda s: s["overlayCue"] == 2)
+            check("Next cue advances the text", s["overlayCue"] == 2, s["overlayCue"])
+            settled()
+            click(h, *spot("overlayMore"))
+            wait(lambda s: "overlayGlance" in s["overlayProbes"])
+            settled()
+            click(h, *spot("overlayMore"))
+            s = wait(lambda s: "prevCue" in s["overlayProbes"])
+            check("closing More preserves the current cue", s["overlayCue"] == 2, s["overlayCue"])
+            settled()
+            click(h, *spot("prevCue"))
+            s = wait(lambda s: s["overlayCue"] == 1)
+            check("Previous cue returns to the first cue", s["overlayCue"] == 1, s["overlayCue"])
+            settled()
+            click(h, *spot("cueAsk"))
+            wait(lambda s: "composer" in s["overlayProbes"])
+            settled()
+            click(h, *spot("composer"))
+            key(h, 0x0D)
+            check("Ask sends the original draft once", conversation_after(1) == ["a draft across layouts"], state()["conversation"])
+            back = layout("overlayGlance", "glance")
+            check("Glance returns to its original width", back[2] == wide[2], (wide, back))
         esc_hides("after an answer", h)
         new_chat()
 
@@ -343,6 +407,23 @@ def main():
             # From another page the workspace goes back to Meeting first (`showPage("meeting")`).
             cmd("page settings")
             wait(lambda s: s["page"] == "Settings")
+            w = workspace()
+            activate(w)
+
+            def select_menu(probe):
+                s = wait(lambda s: probe in s["probes"])
+                x, y, width, height = s["probes"][probe]
+                click(w, int(x + width / 2), int(y + height / 2))
+
+            select_menu("settings:meeting")
+            for probe, value in (("overlaySidecar", "sidecar"), ("overlayCueStrip", "cueStrip"), ("overlayGlance", "glance")):
+                select_menu("settingsOverlayLayout")
+                select_menu(probe)
+                s = wait(lambda s: s["overlayLayout"] == value)
+                with open(os.path.join(data, "workbench-settings.json"), encoding="utf8") as f:
+                    saved = json.load(f)
+                check("Settings changes and saves " + value, saved["overlayLayout"] == value and s["meetingLayout"] == "conversation", saved)
+            check("Settings returns the overlay to Glance width", settled()[2] == wide[2], state()["overlayRect"])
             cmd("type-workspace from settings")
             time.sleep(0.4)
             cmd("ask-in workspace")
@@ -497,7 +578,15 @@ def main():
 
 
 # SetThreadDesktop needs a thread that owns no windows.
-t = threading.Thread(target=main)
+def run_checks():
+    try:
+        main()
+    except BaseException:
+        results.append(False)
+        raise
+
+
+t = threading.Thread(target=run_checks)
 t.start()
 t.join()
 sys.exit(0 if results and all(results) else 1)

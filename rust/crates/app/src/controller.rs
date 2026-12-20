@@ -25,6 +25,7 @@ pub enum Action {
     Capture,
     SetMeetingAudio(AudioSource),
     SetMeetingLayout(copilot_core::workbench::settings::MeetingLayout),
+    SetOverlayLayout(copilot_core::workbench::settings::OverlayLayout),
     Pause,
     EndSession,
     /// HOTKEY: `endOrStartSession`.
@@ -334,7 +335,8 @@ impl Store {
         let has_services = self.services.is_some();
         match action {
             Action::SetScreenContext(on) => self.state.use_screen_context = on,
-            Action::SetMeetingLayout(layout) => self.set_meeting_layout(layout, cx),
+            Action::SetMeetingLayout(layout) => self.set_layout(layout, |s| &mut s.meeting_layout, cx),
+            Action::SetOverlayLayout(layout) => self.set_layout(layout, |s| &mut s.overlay_layout, cx),
             Action::SetMeetingAudio(source) => {
                 if !self.state.session_open() && !self.state.busy {
                     self.state.meeting_audio = Some(source);
