@@ -76,6 +76,9 @@ pub fn open_ticket_for(id: &str) -> Option<&'static str> {
 
 /// The meeting that is open in a still: id, title, notes and transcript.
 pub fn open_meeting_for(id: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
+    if matches!(id, "RECAP" | "RECAP-BOARD" | "RECAP-MAIL") {
+        return Some(("a1", "Checkout review", RECAP_NOTES, RECAP_TRANSCRIPT));
+    }
     matches!(id, "S25" | "P05").then_some(("a1", "Weekly product sync", NOTES, TRANSCRIPT))
 }
 
@@ -598,6 +601,18 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             }
             ShotWindow::Workspace
         }
+        "RECAP" | "RECAP-BOARD" | "RECAP-MAIL" => {
+            use copilot_core::workbench::meetings::{MeetingExtras, Speaker};
+            let speakers = ["Maya", "Leo", "You"].map(|name| Speaker { name: name.to_owned(), login: None }).to_vec();
+            std::sync::Arc::make_mut(&mut s.workbench.meeting_extras).insert("a1".into(), MeetingExtras { speakers, ..Default::default() });
+            s.page = Page::History;
+            s.meetings = meetings();
+            s.meetings[0].title = "Checkout review".into();
+            s.meetings[0].started_at = at("2026-12-16T10:00");
+            s.meetings[0].ended_at = at("2026-12-16T10:24");
+            s.recent_meetings = s.meetings.clone();
+            ShotWindow::Workspace
+        }
         "S25" | "P05" => {
             s.page = Page::History;
             s.meetings = meetings();
@@ -767,6 +782,20 @@ fn meetings() -> Vec<MeetingItem> {
         MeetingItem { id: "a3".into(), title: "Meeting · Nov 24, 2026, 9:05 AM".into(), started_at: at("2026-11-24T09:05"), ended_at: at("2026-11-24T09:17"), has_notes: false, line: "Morning. Short one today, I only want to go through the open reviews.".into() },
     ]
 }
+
+const RECAP_NOTES: &str = "## Summary
+The team approved a limited checkout launch for Thursday. On Friday, they’ll review errors and decide whether to expand access.
+
+## Decisions
+- Keep the first rollout to 10% of customers. [04:18]
+- Roll back if checkout errors exceed 1%. [09:42]
+
+## Action items
+- You: Share the rollout plan with Support (by Wed, Dec 16)
+- Leo: Set up checkout error alerts (by Thu, Dec 17)
+- Maya: Share the checkout error report (by Fri, Dec 18)";
+
+const RECAP_TRANSCRIPT: &str = "Maya: [04:18] Let’s start with ten percent of customers on Thursday.\n\nLeo: [09:42] Roll back if checkout errors exceed one percent. I’ll set up alerts on Thursday.\n\nYou: I’ll share the plan with Support today.\n\nMaya: I’ll send the report on Friday.";
 
 const NOTES: &str = "## Decisions\n- The 2.4 release stays paused until the payment retries pass in staging.\n- Support gets a short timeline of the incident.\n\n## Action items\n- Priya: retry fix by Thursday.\n- Marco: incident timeline with support.";
 

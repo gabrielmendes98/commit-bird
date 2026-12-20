@@ -12,7 +12,7 @@ from hidden_app import HiddenApp, check, run
 
 
 def exercise(a):
-    ready, release, sent = (threading.Event() for _ in range(3))
+    ready, release, sent, reject = (threading.Event() for _ in range(4))
 
     class DelayedNotes(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -22,8 +22,10 @@ def exercise(a):
             body = self.rfile.read(int(self.headers["Content-Length"]))
             mock = HTTPConnection("127.0.0.1", int(a.base.rsplit(":", 1)[1]), timeout=8)
             try:
-                mock.request("POST", self.path, body=body,
-                             headers={"Authorization": "Bearer mock", "Content-Type": "application/json"})
+                headers = {"Authorization": "Bearer mock", "Content-Type": "application/json"}
+                if reject.is_set():
+                    headers["x-mock-status"] = "400"
+                mock.request("POST", self.path, body=body, headers=headers)
                 response = mock.getresponse()
                 reply = response.read()
                 ready.set()
@@ -52,8 +54,9 @@ def exercise(a):
         if not ready.wait(10):
             raise AssertionError("Missing mock notes request")
         path, = set(folder.glob("*.json")) - files
-        click("recentMeeting0")
-        state = a.wait(lambda s: "meetingNotes" in s["probes"])
+        state = a.wait(lambda s: s["page"] == "History" and "recapWriting" in s["probes"])
+        if "meetingNotes" not in state["probes"] or "recapWriting" not in state["probes"]:
+            raise AssertionError("The saved meeting did not open while its notes were pending")
         return path, state["probes"]["meetingDetail"]
 
     def read(path):
@@ -112,6 +115,18 @@ def exercise(a):
             save()
             check("the draft was preserved and can be saved", read(draft)["notes"] == "Draft typed before delivery")
             check("late responses never changed the original meeting", read(original) == mine)
+
+            reject.set()
+            failed, _ = start("Check the launch plan again.")
+            finish()
+            state = a.wait(lambda s: "retrySummary" in s["probes"])
+            check("a failed summary keeps the transcript and offers retry",
+                  "retrySummary" in state["probes"] and read(failed)["transcript"] == "Check the launch plan again." and not read(failed)["notes"])
+            reject.clear()
+            click("retrySummary")
+            state = a.wait(lambda s: "recapTask0" in s["probes"])
+            check("retry fills the same meeting without changing a previous one",
+                  "recapTask0" in state["probes"] and bool(read(failed)["notes"]) and read(original) == mine)
         finally:
             release.set()
             server.shutdown()

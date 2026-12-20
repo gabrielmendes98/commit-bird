@@ -29,7 +29,7 @@ pub fn full_window(view: &WorkspaceView, state: &AppState, body: impl IntoElemen
                 .border_t_1()
                 .border_color(t::divider())
                 .child(body)
-                .children(super::toast(view, state).map(|toast| deferred(toast.bottom(px(16.) + foot)))),
+                .children(super::toast(view, state, false).map(|toast| deferred(toast.bottom(px(16.) + foot)))),
         )
 }
 

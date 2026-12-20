@@ -52,8 +52,12 @@ impl Store {
             let notes = job.await;
             let _ = this.update(cx, |store, cx| {
                 let current = store.pending_auto_notes.remove(&id);
-                if current && let Ok(Ok((meeting, notes))) = notes && !notes.trim().is_empty() {
-                    store.apply_notes(&meeting, &notes, cx);
+                if current {
+                    match notes {
+                        Ok(Ok((meeting, notes))) if !notes.trim().is_empty() => store.apply_notes(&meeting, &notes, cx),
+                        _ => { store.failed_notes.insert(id); }
+                    }
+                    cx.notify();
                 }
                 // With notes, without them, or after an error.
                 store.queue_auto_tickets(tickets, cx);
@@ -73,7 +77,10 @@ impl Store {
                 self.history_changed(cx);
             }
             Ok(None) => self.notify_user("The meeting changed while notes were generated. Your edits were kept.", false, cx),
-            Err(e) => self.notify_user(e, true, cx),
+            Err(e) => {
+                self.failed_notes.insert(requested.id.clone());
+                self.notify_user(e, true, cx);
+            }
         }
     }
 

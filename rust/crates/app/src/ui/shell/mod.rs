@@ -158,6 +158,8 @@ pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Win
 }
 
 fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool) -> Div {
+    // A ticket confirmation must not cover the recap's bottom actions.
+    let inline_notice = state.page == Page::History && view.page_state.selected_meeting.is_some();
     div()
         .flex_1()
         .min_w_0()
@@ -194,8 +196,9 @@ fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool) -> Div
                                         .child(div().when(!frame.full_width, |d| d.max_w(BODY_MAX)).mx_auto().px(t::PAGE_PAD).pt(px(16.)).pb(if frame.full_width { t::FLOAT } else { px(24.) }).child(frame.body)),
                                 )
                                 .child(kit::scrollbar("main".into(), &view.main_scroll))
-                                .children(toast(view, state).map(deferred)),
+                                .when(!inline_notice, |d| d.children(toast(view, state, false).map(deferred))),
                         )
+                        .when(inline_notice, |d| d.children(toast(view, state, true)))
                         .when_some(frame.foot, |d, foot| d.child(div().flex_none().px(t::FLOAT).pb(t::FLOAT).child(foot))),
                 )
                 .when_some(frame.people.filter(|_| wide), |d, people| d.child(div().flex_none().w(t::PEOPLE + px(1.)).h_full().border_l_1().border_color(t::divider()).bg(t::page()).child(people))),
@@ -213,13 +216,16 @@ fn focus_line(view: &WorkspaceView, state: &AppState) -> Option<Div> {
 }
 
 /// The message of the app, one at a time, above whatever stays at the bottom.
-fn toast(view: &WorkspaceView, state: &AppState) -> Option<Div> {
+fn toast(view: &WorkspaceView, state: &AppState, inline: bool) -> Option<Div> {
     let notice = state.notice.as_ref()?;
     let link = notice.link.filter(|page| !page.is_work() || !state.focus_active());
     let ttl = if notice.error || link.is_some() { 9 } else { 4 };
     (notice.at.elapsed().as_secs() < ttl).then(|| {
         let toast = kit::toast(notice.text.clone(), if notice.error { Tone::Bad } else { Tone::Good })
             .when_some(link, |d, page: Page| d.child(kit::button("notice-link", format!("Open {}", page.title())).link().probe("noticeLink").on_click(act(view, Action::OpenPage(page)))));
-        div().absolute().bottom(px(16.)).left_0().right_0().px(px(16.)).flex().justify_center().child(toast.occlude())
+        div().px(px(16.)).flex().justify_center()
+            .when(inline, |d| d.flex_none().pb(t::FLOAT))
+            .when(!inline, |d| d.absolute().bottom(px(16.)).left_0().right_0())
+            .child(toast.occlude())
     })
 }

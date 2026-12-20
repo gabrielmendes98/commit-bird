@@ -105,6 +105,13 @@ impl WorkspaceView {
                 }
                 StoreEvent::ProjectCreated(id) => projects::project_created(this, id, window, cx),
                 StoreEvent::WorkPageClosed => this.main_scroll.set_offset(point(px(0.), px(0.))),
+                StoreEvent::MeetingArchived(id) => {
+                    let state = &this.store.read(cx).state;
+                    if matches!(state.page, Page::Meeting | Page::Transcript) && !state.stealth
+                        && !pages::meeting_edited(&this.page_state, cx) {
+                        this.open_meeting(id, cx);
+                    }
+                }
                 StoreEvent::MeetingOpened { id, title, notes, transcript } => {
                     let changed = this.page_state.selected_meeting.as_ref() != Some(id);
                     let ps = &mut this.page_state;
@@ -113,8 +120,14 @@ impl WorkspaceView {
                     let (title, notes) = (title.clone(), notes.clone());
                     ps.meeting_title.update(cx, |i, cx| i.set_value(title, window, cx));
                     ps.meeting_notes.update(cx, |i, cx| i.set_value(notes, window, cx));
+                    let refresh = !changed && this.page_state.notes_open;
                     pages::meeting_shown(this, cx);
+                    if refresh {
+                        pages::notes_updated(&mut this.page_state, window, cx);
+                    }
                     if changed {
+                        this.main_scroll.set_offset(point(px(0.), px(0.)));
+                        this.page_state.recap.open(id, window, cx);
                         board::meeting_opened(this, window, cx);
                         pages::follow_projects(this, true, window, cx);
                     }
@@ -129,12 +142,14 @@ impl WorkspaceView {
                         if fields::textarea_value(&ps.meeting_notes, cx) == ps.meeting_saved.1 {
                             ps.meeting_notes.update(cx, |i, cx| i.set_value(notes.clone(), window, cx));
                             ps.notes_open = false;
+                            pages::notes_updated(ps, window, cx);
                         }
                         ps.meeting_saved.1.clone_from(notes);
                         cx.notify();
                     }
                 }
                 StoreEvent::MeetingClosed => {
+                    this.page_state.recap.forget(window, cx);
                     this.page_state.selected_meeting = None;
                     cx.notify();
                 }
