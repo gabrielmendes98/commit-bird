@@ -100,6 +100,7 @@ impl Status {
 
 #[derive(Default)]
 pub(super) struct Readiness {
+    pub(super) to_tray: bool,
     pub panel: Panel,
     inventory: Inventory,
     scanning: bool,
@@ -296,11 +297,20 @@ pub(super) fn follow(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
     let leaving_check = v.audio.panel == Panel::Quick && (s.chat_active || !s.conversation.is_empty());
     let changed = v.audio.source.is_some_and(|source| s.audio_source() != source);
     if v.audio.live != live {
+        let move_to_tray = live && v.audio.to_tray;
+        v.audio.to_tray = false;
         v.audio.panel = Panel::Closed;
         v.audio.stop();
         v.audio.live = live;
         if live {
             monitor(v, cx);
+            if move_to_tray {
+                cx.defer(|cx| {
+                    if cx.try_global::<crate::windows::AppWindows>().is_some_and(|w| w.store.read(cx).state.listening) {
+                        crate::tray::background(cx);
+                    }
+                });
+            }
         }
     } else if away || leaving_check || (v.audio.onboard && !v.onboarding.showing(s)) || (!live && !v.audio.onboard && changed) {
         if !live {
@@ -388,6 +398,12 @@ enum Event {
     Device(CaptureDevice, Option<Endpoint>),
     Retry(CaptureDevice),
     Start,
+}
+
+pub(super) fn open_devices(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
+    let live = v.store.read(cx).state.listening;
+    change(v, Event::Open(if live { Panel::Monitor } else { Panel::Prep }), cx);
+    cx.notify();
 }
 
 fn change(v: &mut WorkspaceView, event: Event, cx: &mut Context<WorkspaceView>) {

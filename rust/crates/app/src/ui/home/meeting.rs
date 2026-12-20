@@ -131,7 +131,7 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     let messages = !chat.read(cx).is_empty();
     let mut header = page_header(Page::Meeting);
     if !state.listening && view.audio.panel == Panel::Prep {
-        header.line = "Meeting prep".into();
+        header.line = "Device check".into();
         return Frame::new(header, audio::prep(view, state, window, cx));
     }
     if !messages && !state.session_open() && view.audio.panel == Panel::Quick {
@@ -156,6 +156,10 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
         header = header.tool(div().w(px(48.)).h(px(24.)).child(wave.clone()));
     }
     if messages || state.session_open() {
+        if state.session_open() && crate::tray::available(cx) {
+            header = header.tool(kit::icon_button("move-to-tray", icons::DOWN, "Move to system tray")
+                .probe("moveToTray").on_click(|_, _, cx| crate::tray::background(cx)));
+        }
         header = header.tool(audio::header(view, state, cx)).tool(super::layout::picker(view, state));
         if let Some(after) = super::after::tool(view, state).filter(|_| messages || super::layout::split(state)) {
             header = header.tool(after);
@@ -268,7 +272,7 @@ fn suggestions(cx: &mut Context<WorkspaceView>) -> kit::IconButton {
     })
 }
 
-pub(super) fn audio_label(source: AudioSource) -> &'static str {
+pub(in crate::ui) fn audio_label(source: AudioSource) -> &'static str {
     match source {
         AudioSource::System => "System audio",
         AudioSource::Microphone => "Microphone",
@@ -304,6 +308,7 @@ const REST: Levels = [0.; BARS.len()];
 
 enum Feed {
     Session,
+    Input(copilot_core::CaptureDevice),
     Preview(crate::ui::audio::Inputs),
     Trace(copilot_platform::audio::InputMeter),
     Still { trace: bool },
@@ -321,6 +326,10 @@ pub(in crate::ui) struct Waveform {
 impl Waveform {
     pub(in crate::ui) fn new(store: Entity<Store>) -> Self {
         Self { store, feed: Feed::Session, last: std::time::Instant::now(), levels: REST, right: REST, split: false }
+    }
+
+    pub(in crate::ui) fn input(store: Entity<Store>, kind: copilot_core::CaptureDevice) -> Self {
+        Self { feed: Feed::Input(kind), ..Self::new(store) }
     }
 
     /// Static reference images only, from the --shot runner.
@@ -348,6 +357,10 @@ impl Render for Waveform {
             Feed::Still { trace } => return waves(self.levels, (!*trace).then_some(self.right), true, *trace),
             Feed::Preview(inputs) => inputs.levels(),
             Feed::Trace(meter) => (meter.read().level, None),
+            Feed::Input(kind) => {
+                let capture = self.store.read(cx).services.as_ref().and_then(|s| s.capture.as_ref());
+                (capture.and_then(|c| c.input(*kind)).map_or(0., |m| m.read().level), None)
+            }
             Feed::Session => {
                 let capture = self.store.read(cx).services.as_ref().and_then(|s| s.capture.as_ref());
                 let read = |kind| capture.and_then(|c| c.input(kind)).map(|m| m.read().level);
@@ -369,7 +382,7 @@ impl Render for Waveform {
             self.levels = REST;
             self.right = REST;
         }
-        waves(self.levels, self.split.then_some(self.right), motion, matches!(self.feed, Feed::Trace(_)))
+        waves(self.levels, self.split.then_some(self.right), motion, matches!(self.feed, Feed::Trace(_) | Feed::Input(_)))
     }
 }
 
@@ -486,9 +499,9 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
     } else if !state.listen_problem.is_empty() {
         ("Check your audio", "Choose an audio source and try listening again.")
     } else if !state.live {
-        ("Ready when you are", "Record a clip and pause to transcribe it.")
+        ("Listen in the background", "Record a clip and pause to transcribe it. No bot joins your call.")
     } else {
-        ("Ready when you are", "Start listening to get a live transcript and ask questions about the conversation.")
+        ("Listen in the background", "Get a live transcript while you work in other apps. No bot joins your call.")
     };
     // Keep the Kite anchored when the start button disappears.
     div().w_full().min_h(px(298.)).flex().flex_col().items_center()
@@ -501,9 +514,13 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
                     .shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture));
                 d.child(if primary { button.primary() } else { button.raised() })
             });
-            d.child(actions.child(audio::launchers(cx)))
+            d.child(actions)
+                .child(div().mt(px(7.)).flex().items_center().justify_center().flex_wrap().gap(px(5.))
+                    .when(state.has_stt_key, |d| d.child(audio_control(view, state))).child(audio::launchers(cx)))
+                .when(ready, |d| d.child(kit::small("Let everyone know before you start.").mt(px(9.))))
         })
-        .when(state.has_stt_key || open, |d| d.child(div().mt(px(8.)).child(audio_control(view, state))).children(super::after::line(view, state)))
+        .when(open, |d| d.child(div().mt(px(8.)).child(audio_control(view, state))))
+        .when(state.has_stt_key || open, |d| d.children(super::after::line(view, state)))
 }
 
 /// What the question goes with at the left, the field, the mode and "Ask AI" at the right. Where

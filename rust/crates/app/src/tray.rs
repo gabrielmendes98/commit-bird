@@ -2,12 +2,14 @@
 use copilot_platform::tray::{Tray, TrayItem};
 use gpui_kit::*;
 
-use crate::windows::AppWindows;
+use crate::{win, windows::AppWindows};
 
 pub struct TrayState {
     pub tray: Option<Tray>,
     last: Vec<TrayItem>,
     appearance: crate::theme::Appearance,
+    session: Option<bool>,
+    pub panel: Option<(AnyWindowHandle, isize)>,
 }
 
 impl Global for TrayState {}
@@ -18,11 +20,13 @@ fn items(cx: &App) -> Vec<TrayItem> {
     let stealth_key = crate::ui::kit::shortcut_chip(&state.setting("STEALTH_HOTKEY"));
     vec![
         TrayItem::item("open", "Open Meeting Copilot", true),
+        TrayItem::item("companion", "Tray companion", true),
         TrayItem::item("stealth", &format!("Enter stealth mode: {stealth_key}"), state.stealth_available),
         TrayItem::item("settings", "Settings", true),
         TrayItem::item("history", "History", true),
         TrayItem::Separator,
-        TrayItem::item("stop", "Stop listening", state.listening),
+        TrayItem::item("toggle", if state.listening { "Pause listening" } else if state.session_open() { "Resume listening" } else { "Background listener…" }, !state.busy),
+        TrayItem::item("stop", "End meeting", state.session_open() && !state.busy),
         TrayItem::Separator,
         TrayItem::item("quit", "Quit", true),
     ]
@@ -30,8 +34,9 @@ fn items(cx: &App) -> Vec<TrayItem> {
 
 pub fn create(cx: &mut App) {
     let items = items(cx);
-    let tray = Tray::new(crate::assets::tray_icon_png(), &items).ok();
-    cx.set_global(TrayState { tray, last: items, appearance: crate::theme::appearance() });
+    let mut tray = Tray::new(crate::assets::tray_icon_png(), &items).ok();
+    if let Some(t) = tray.as_mut() { t.on_left_click("companion"); }
+    cx.set_global(TrayState { tray, last: items, appearance: crate::theme::appearance(), session: None, panel: None });
     refresh(cx);
 }
 
@@ -41,21 +46,56 @@ pub fn refresh(cx: &mut App) {
         return;
     }
     let next = items(cx);
-    let (listening, busy) = {
+    let (session, busy) = {
         let s = &cx.global::<AppWindows>().store.read(cx).state;
-        (s.listening, s.busy)
+        (s.session_open().then_some(s.listening), s.busy)
     };
     let state = cx.global_mut::<TrayState>();
     let Some(tray) = state.tray.as_mut() else { return };
     let appearance = crate::theme::appearance();
-    if state.appearance != appearance && tray.set_icon(crate::assets::tray_icon_png()).is_ok() {
-        state.appearance = appearance;
+    if state.appearance != appearance || state.session != session {
+        let png = crate::assets::tray_icon_png();
+        let updated = match session {
+            Some(listening) => tray.set_session_icon(png, !listening),
+            None => tray.set_icon(png),
+        };
+        if updated.is_ok() {
+            state.appearance = appearance;
+            state.session = session;
+        }
     }
     if state.last != next {
         let _ = tray.set_items(&next);
         state.last = next;
     }
-    let _ = tray.set_tooltip(if listening { "Meeting Copilot — listening" } else if busy { "Meeting Copilot — working" } else { "Meeting Copilot" });
+    let _ = tray.set_tooltip(match session {
+        Some(true) => "Meeting Copilot — listening",
+        Some(false) => "Meeting Copilot — paused",
+        None if busy => "Meeting Copilot — working",
+        None => "Meeting Copilot",
+    });
+}
+
+pub fn available(cx: &App) -> bool {
+    cx.try_global::<TrayState>().is_some_and(|state| state.tray.is_some())
+}
+
+pub fn background(cx: &mut App) {
+    if !available(cx) { return; }
+    let windows = cx.global::<AppWindows>();
+    if let Some((_, _, hwnd)) = &windows.workspace {
+        win::hide(*hwnd);
+    }
+    let store = windows.store.clone();
+    crate::controller::Store::dispatch(&store, crate::controller::Action::DismissOverlay, cx);
+    cx.defer(crate::ui::companion::show);
+}
+
+pub fn dismiss(cx: &mut App) {
+    if cx.has_global::<TrayState>()
+        && let Some((handle, _)) = cx.global_mut::<TrayState>().panel.take() {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+    }
 }
 
 pub fn set_visible(visible: bool, cx: &mut App) {
@@ -65,6 +105,7 @@ pub fn set_visible(visible: bool, cx: &mut App) {
         }
         create(cx);
     } else if cx.has_global::<TrayState>() {
+        dismiss(cx);
         cx.global_mut::<TrayState>().tray = None;
     }
 }

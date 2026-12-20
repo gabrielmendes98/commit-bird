@@ -82,6 +82,11 @@ impl Recap {
         fields::textarea_value(&self.body, cx) != self.generated.body
     }
 
+    pub(in crate::ui) fn has_drafts(&self, cx: &App) -> bool {
+        !self.drafts.is_empty() || (!self.id.is_empty()
+            && (self.customized(cx) || fields::input_value(&self.subject, cx) != self.generated.subject))
+    }
+
     fn set_draft(&self, draft: Draft, window: &mut Window, cx: &mut App) {
         if fields::input_value(&self.subject, cx) != draft.subject {
             self.subject.update(cx, |f, cx| f.set_value(draft.subject, window, cx));

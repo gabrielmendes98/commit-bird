@@ -191,6 +191,15 @@ impl CaptureHandle {
     /// Open replacements first. On failure the original routes and active
     /// streams remain intact. Newly opened streams are muted until commit.
     pub fn switch(&mut self, source: AudioSource, selection: &Selection, retry: Option<CaptureDevice>) -> Result<(), String> {
+        // Isolated desktop tests feed samples via the automation channel.
+        // Opening or changing routes in these tests must never touch real audio.
+        #[cfg(debug_assertions)]
+        if synthetic_inputs() {
+            return self.switch_with(source, selection, retry, |device, _, _, _| Ok(InputStream {
+                stop_tx: None, thread: None, shared: Arc::default(),
+                info: DeviceInfo { device, name: "Test audio".into(), sample_rate: 16000, channels: 1, sample_format: "f32".into() },
+            }));
+        }
         self.switch_with(source, selection, retry, imp::start)
     }
 
@@ -221,6 +230,12 @@ impl CaptureHandle {
         self.devices = self.streams.iter().map(|s| s.info.clone()).collect();
         Ok(())
     }
+}
+
+pub fn synthetic_inputs() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("COPILOT_DATA_DIR").is_some()
+        && std::env::var_os("COPILOT_AUTOMATION").is_some()
+        && std::env::var("COPILOT_TEST_AUDIO").as_deref() == Ok("synthetic")
 }
 
 pub fn start_selected(source: AudioSource, selection: &Selection, tx: Sender<AudioFrame>) -> Result<CaptureHandle, String> {

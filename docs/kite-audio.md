@@ -1,10 +1,10 @@
 # Audio readiness and recovery
 
-**Start listening** still starts a meeting in one click. **Check audio** and **Meeting prep** are optional. Opening either panel lists devices. Only **Test audio** or **Start listening** starts capture.
+**Start listening** uses the audio devices on this PC. **Quick check** and **Device check** are optional. Opening either panel lists devices. Only **Test audio** or **Start listening** starts capture. For an unattended meeting, explicitly choose **Send a meeting agent** and complete the provider and consent steps.
 
 ## Quick check
 
-In **Meeting**, select **Check audio**. Enable both inputs to check both sides of a call. Select the microphone you speak into and the output where the call plays. Choose **Test audio**, then speak and play a sound on that output.
+In **Meeting**, select **Quick check**. Enable both inputs to check both sides of a call. Select the microphone you speak into and the output where the call plays. Choose **Test audio**, then speak and play a sound on that output.
 
 ![Quick check shows a silent microphone and active system sound](kite-audio/quick.png)
 
@@ -12,15 +12,21 @@ Each device has its own meter. With both selected, the left side of Kite follows
 
 The local test runs for up to 12 seconds. It has no transcription connection and saves no recording. **Stop test**, changing an input, closing the check or starting a meeting ends the test. The results describe the selected inputs during the check.
 
-## Meeting prep
+## Device check
 
-Select **Meeting prep** for a larger view of both level meters, source selection and the configured transcription and assistant providers. Use the device menus to refresh the list or select **Windows default**. The Windows default is resolved when the input opens.
+Select **Device check** for a larger view of both level meters, source selection and the configured transcription and assistant providers. Use the device menus to refresh the list or select **Windows default**. The Windows default is resolved when the input opens.
 
 If Windows reports a thread mode conflict while opening a default input, Copilot retries once using that device directly. A recovered stream stays on that device until you reopen it or choose another one. Other inputs keep running. Choosing a device by name always uses that device.
 
-![Meeting prep with source choices and a separate meter for each input](kite-audio/prep.png)
+![Device check with source choices and a separate meter for each input](kite-audio/prep.png)
 
 Selections apply to this meeting, including pause and resume. Ending the meeting restores the saved source and default devices. Use **Settings → Transcription** to change the default source.
+
+## Tray companion
+
+Select **Move to the system tray when listening starts** in Device check or **Move to system tray** during a meeting. Click the Kite icon in the Windows notification area to check levels, pause, resume, end the meeting or reopen the workspace. The green dot means listening and amber means paused. Right-click the icon for the menu.
+
+Closing an idle window quits the app. During an active or paused meeting, closing offers to keep the meeting in the tray, cancel or end and quit. Ending waits for the last words and saves the transcript before exiting.
 
 ## Smart monitor
 

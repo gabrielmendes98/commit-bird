@@ -44,8 +44,10 @@ impl AgentFields {
 }
 
 /// Starts with an empty link and no tick every time: people are told for each meeting.
-fn open(view: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) {
+pub(in crate::ui) fn open(view: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) {
     view.update(cx, |v, cx| {
+        if v.audio.testing() { v.audio.stop(); }
+        v.audio.panel = crate::ui::audio::Panel::Closed;
         let w = &v.store.read(cx).state.workbench;
         let name = agents::default_name(&w.settings.agent.clone().unwrap_or_default(), agents::person(std::env::var_os("COPILOT_DATA_DIR").is_some() || crate::shots::active()).as_deref());
         let mut projects = vec![Opt::new(NO_PROJECT, "No tickets")];
@@ -63,8 +65,10 @@ fn open(view: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) {
 /// The way to the dialog on the start page. Not while an agent is in a meeting: its line is there.
 pub(super) fn start(state: &AppState, cx: &mut Context<WorkspaceView>) -> Option<Div> {
     let entity = cx.entity();
-    let button = kit::button("send-agent", SEND).quiet().icon(icons::AGENT).probe("sendAgent").on_click(move |_, window, cx| open(&entity, window, cx));
-    state.workbench.agent.active().is_none().then(|| div().mt(px(6.)).flex().justify_center().child(button))
+    let button = kit::button("send-agent", "Send a meeting agent").quiet().icon(icons::AGENT).probe("sendAgent").on_click(move |_, window, cx| open(&entity, window, cx));
+    (!state.session_open() && state.workbench.agent.active().is_none()).then(|| div().mt(px(15.)).pt(px(10.))
+        .border_t_1().border_color(t::divider()).flex().items_center().gap(px(5.)).justify_center()
+        .child(kit::help("Can’t attend?")).child(button))
 }
 
 /// The same in the header, when there are messages on the page.
@@ -141,7 +145,8 @@ fn build(entity: &Entity<WorkspaceView>, cx: &mut App) -> kit::Dialog {
     };
 
     let close = store.clone();
-    let dialog = kit::dialog(SEND).body(body).focus_first(fields.link.read(cx).focus_handle(cx)).on_close(move |_, cx| Store::dispatch(&close, action(AgentAction::CloseForm), cx));
+    let dialog = kit::dialog(SEND).sentence("For meetings you can’t attend. A visible bot requests to join now.")
+        .body(body).focus_first(fields.link.read(cx).focus_handle(cx)).on_close(move |_, cx| Store::dispatch(&close, action(AgentAction::CloseForm), cx));
     if !has_key {
         let open = entity.clone();
         return dialog.action(kit::button("agent-settings", "Open settings").primary().probe("agentSettings").on_click(move |_, _, cx| {

@@ -82,12 +82,57 @@ pub fn create_overlay(store: Entity<Store>, backdrop: bool, bounds: Option<(f32,
 pub fn create_workspace(store: Entity<Store>, x: f32, y: f32, cx: &mut App) -> anyhow::Result<(AnyWindowHandle, Entity<WorkspaceView>, isize)> {
     let _ = &store;
     let (handle, stage) = gpui_kit::open_window(workspace_options(x, y), cx, |window, cx| {
+        // GPUI's explicit quit mode otherwise destroys only this window and
+        // leaves a live process, global shortcuts and the overlay behind.
+        window.on_window_should_close(cx, |window, cx| {
+            request_close(window, cx);
+            false
+        });
         let view = cx.new(|cx| WorkspaceView::new(store.clone(), window, cx));
         cx.new(|_| crate::ui::code::Stage::new(view))
     })?;
     let view = stage.read(cx).workspace.clone();
     let hwnd = handle.update(cx, |_, window, _| win::hwnd_of(window))?.unwrap_or_default();
     Ok((handle, view, hwnd))
+}
+
+pub fn request_close(window: &mut Window, cx: &mut App) {
+    use crate::ui::kit;
+    let windows = cx.global::<AppWindows>();
+    let Some((_, view, _)) = &windows.workspace else { return };
+    let store = windows.store.clone();
+    let state = &store.read(cx).state;
+    let session = state.session_open();
+    let agent = state.workbench.agent.active().is_some() || state.workbench.agent.sending;
+    let room = state.workbench.room.active().is_some();
+    let dirty = view.read(cx).has_unsaved_edits(cx);
+    if !session && !agent && !room && !dirty {
+        Store::dispatch(&store, Action::Quit, cx);
+        return;
+    }
+    open_workspace(cx);
+    kit::open_dialog("close-app", window, cx, move |_, cx| {
+        let store = store.clone();
+        let mut details = Vec::new();
+        if session { details.push("Quitting ends this meeting and saves the transcript on this PC."); }
+        if room { details.push("You’ll leave the voice room."); }
+        if agent { details.push("Quitting won’t recall a meeting agent. You can recover its transcript when you reopen the app."); }
+        if dirty { details.push("Unsaved changes will be discarded."); }
+        let mut dialog = kit::dialog("Quit Meeting Copilot?").sentence(details.join(" "));
+        if session && crate::tray::available(cx) {
+            dialog = dialog.body(kit::button("close-to-tray", "Keep meeting in tray").raised().probe("closeToTray")
+                .on_click(|_, window, cx| {
+                    kit::close_dialog("close-app", window, cx);
+                    crate::tray::background(cx);
+                }));
+        }
+        dialog.action(kit::button("confirm-quit", if session { "End and quit" } else { "Quit" })
+            .danger().probe("confirmQuit").disabled(session && store.read(cx).state.busy)
+            .on_click(move |_, window, cx| {
+                kit::close_dialog("close-app", window, cx);
+                store.update(cx, |s, cx| s.finish_and_quit(cx));
+            }))
+    });
 }
 
 /// Overlay max height in logical pixels: 55% of the work area (`overlayMaxHeight`).
@@ -194,6 +239,9 @@ pub fn on_store_event(event: &StoreEvent, cx: &mut App) {
         }
         StoreEvent::WorkspaceRequested | StoreEvent::OpenPage(_) => open_workspace(cx),
         StoreEvent::ProtectionChanged(protect) => {
+            if let Some((_, hwnd)) = cx.try_global::<crate::tray::TrayState>().and_then(|s| s.panel) {
+                let _ = copilot_platform::window::set_exclude_from_capture(hwnd, *protect);
+            }
             let windows = cx.global::<AppWindows>();
             for hwnd in [windows.overlay.as_ref().map(|o| o.2), windows.workspace.as_ref().map(|w| w.2)].into_iter().flatten() {
                 let _ = copilot_platform::window::set_exclude_from_capture(hwnd, *protect);

@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod companion;
 pub mod board;
 pub mod code;
 pub mod fields;

@@ -47,6 +47,8 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.to_string();
     let action = match cmd {
+        "companion" => return crate::ui::companion::show(cx),
+        "background" => return crate::tray::background(cx),
         "capture" => Action::Capture,
         "pause" => Action::Pause,
         "end" => Action::EndSession,
@@ -723,6 +725,12 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         "busy": s.busy,
         "listening": s.listening,
         "session": s.session_started_at.is_some(),
+        "workspaceShown": windows.workspace.as_ref().is_some_and(|w| crate::win::visible(w.2)),
+        "trayAvailable": crate::tray::available(cx),
+        "syntheticInputs": copilot_platform::audio::synthetic_inputs(),
+        "companion": cx.try_global::<crate::tray::TrayState>().and_then(|s| s.panel).map(|(_,hwnd)| serde_json::json!({
+            "hwnd": hwnd, "controls": crate::ui::probe::all_companion(), "rect": crate::win::client_rect(hwnd),
+        })),
         "conversation": s.conversation.iter().map(|t| serde_json::json!({"q": t.question, "a": t.answer.chars().take(80).collect::<String>()})).collect::<Vec<_>>(),
         "chatActive": s.chat_active,
         "useScreen": s.use_screen_context,

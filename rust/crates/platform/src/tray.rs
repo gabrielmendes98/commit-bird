@@ -41,12 +41,13 @@ pub use imp::Tray;
 mod imp {
     use super::{TrayItem, truncate_tooltip};
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-    use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
+    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
     /// The tray icon and its menu. Dropping it removes the icon.
     pub struct Tray {
         icon: TrayIcon,
         items: Vec<(String, MenuItem)>,
+        left_action: Option<String>,
     }
 
     fn decode_icon(png: &[u8]) -> Result<Icon, String> {
@@ -85,7 +86,13 @@ mod imp {
                 .with_menu_on_left_click(true)
                 .build()
                 .map_err(|e| format!("Could not create the tray icon: {e}"))?;
-            Ok(Tray { icon, items })
+            Ok(Tray { icon, items, left_action: None })
+        }
+
+        /// Reserve the primary click for an app panel. Right-click keeps the native menu.
+        pub fn on_left_click(&mut self, action: &str) {
+            self.icon.set_show_menu_on_left_click(false);
+            self.left_action = Some(action.to_owned());
         }
 
         /// Replace the whole menu (`tray.setContextMenu(Menu.buildFromTemplate(..))`).
@@ -98,9 +105,15 @@ mod imp {
 
         /// Ids of menu items clicked since the last poll, oldest first.
         pub fn poll(&mut self) -> Vec<String> {
-            // Icon events (hover, clicks) are not used; drain them so the channel cannot grow.
-            while TrayIconEvent::receiver().try_recv().is_ok() {}
             let mut ids = Vec::new();
+            while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+                if let TrayIconEvent::Click { id, button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event
+                    && &id == self.icon.id()
+                    && let Some(action) = &self.left_action
+                {
+                    ids.push(action.clone());
+                }
+            }
             while let Ok(event) = MenuEvent::receiver().try_recv() {
                 if self.items.iter().any(|(id, _)| event.id == id.as_str()) {
                     ids.push(event.id.0);
@@ -142,6 +155,22 @@ mod imp {
                 .map_err(|e| format!("Could not update the tray icon: {e}"))
         }
 
+        pub fn set_session_icon(&self, png: &[u8], paused: bool) -> Result<(), String> {
+            let mut image = image::load_from_memory(png).map_err(|e| e.to_string())?.to_rgba8();
+            let (w, h) = image.dimensions();
+            let r = w.min(h) as i32 / 5;
+            for (x, y, pixel) in image.enumerate_pixels_mut() {
+                let distance = (x as i32 - w as i32 + r + 1).pow(2) + (y as i32 - h as i32 + r + 1).pow(2);
+                if distance <= r * r {
+                    *pixel = image::Rgba(if paused { [255, 196, 95, 255] } else { [76, 220, 147, 255] });
+                } else if distance <= (r + 2).pow(2) {
+                    *pixel = image::Rgba([32, 33, 37, 255]);
+                }
+            }
+            let icon = Icon::from_rgba(image.into_raw(), w, h).map_err(|e| e.to_string())?;
+            self.icon.set_icon(Some(icon)).map_err(|e| e.to_string())
+        }
+
         /// Raw `HWND` of the tray's hidden window (diagnostics).
         pub fn window_handle(&self) -> isize {
             self.icon.window_handle() as isize
@@ -164,6 +193,10 @@ mod imp {
 
     impl Tray {
         pub fn new(_icon_png: &[u8], _items: &[TrayItem]) -> Result<Tray, String> {
+            Err(crate::not_supported("The tray icon"))
+        }
+        pub fn on_left_click(&mut self, _: &str) {}
+        pub fn set_session_icon(&self, _: &[u8], _: bool) -> Result<(), String> {
             Err(crate::not_supported("The tray icon"))
         }
         pub fn set_items(&mut self, _items: &[TrayItem]) -> Result<(), String> {
