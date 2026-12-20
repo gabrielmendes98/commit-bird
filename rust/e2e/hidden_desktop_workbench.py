@@ -1045,8 +1045,17 @@ def main():
     print(f"{sum(results)}/{len(results)} checks passed", flush=True)
 
 
+def run_checks():
+    try:
+        main()
+    except BaseException:
+        # A script that breaks off has not passed.
+        results.append(False)
+        raise
+
+
 # SetThreadDesktop needs a thread that owns no windows.
-t = threading.Thread(target=main)
+t = threading.Thread(target=run_checks)
 t.start()
 t.join()
 sys.exit(0 if results and all(results) else 1)

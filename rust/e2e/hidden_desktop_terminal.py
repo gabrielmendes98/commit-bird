@@ -361,12 +361,15 @@ def main():
         key(0x0D)
         see("Enter runs it", shows("pasted"))
         clip("echo first\r\necho second\r\n")
+        # The next prompt comes after what the command printed, and belongs to the rows before the paste.
+        wait(lambda s: rows(0, s)[grid(0, s)["cursor"][0]].endswith(">"))
         before = rows()
         key(0x56, CTRL, SHIFT)
         s = wait(lambda s: "terminalPasteNow" in s["probes"])
         check("several lines ask first, and nothing was sent", "terminalPasteNow" in s["probes"] and rows() == before and "paste 2" in s["trial"]["events"], s["trial"]["events"][-3:])
         key(0x1B, pause=0.4)
-        check("Esc says no", "terminalPasteNow" not in state()["probes"] and rows() == before, rows()[-5:])
+        s = wait(lambda s: "terminalPasteNow" not in s["probes"])
+        check("Esc says no", "terminalPasteNow" not in s["probes"] and rows() == before, ("terminalPasteNow" in s["probes"], [r for r in before if r][-4:], [r for r in rows() if r][-4:]))
         see("... and the terminal has the keyboard again", lambda g: g["awake"])
         click(*at(2, 2), right=True)
         click(*middle("terminalPaste"))
@@ -594,8 +597,17 @@ while True:
     print(f"{sum(results)}/{len(results)} checks passed", flush=True)
 
 
+def run_checks():
+    try:
+        main()
+    except BaseException:
+        # A script that breaks off has not passed.
+        results.append(False)
+        raise
+
+
 # SetThreadDesktop needs a thread that owns no windows.
-t = threading.Thread(target=main)
+t = threading.Thread(target=run_checks)
 t.start()
 t.join()
 sys.exit(0 if results and all(results) else 1)

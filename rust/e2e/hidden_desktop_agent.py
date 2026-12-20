@@ -114,7 +114,7 @@ def main():
         meeting = s["meetings"][0]
         check("the meeting is saved with its speakers and has notes", meeting["source"] == "agent" and meeting["speakers"] == PEOPLE and meeting["hasNotes"], meeting)
         check("... and its tickets are drafts on the Board", len(s["tickets"]) == 3 and all(t["status"] == "TODO" and not t["approved"] for t in s["tickets"]), s["tickets"])
-        s = a.wait(lambda s: not json.loads(a.read("agent-runs.json") or "{}").get("runs") and runs()[-1]["deleted"])
+        s = a.wait(lambda s: not json.loads(a.read("agent-runs.json") or "{}").get("runs") and runs()[-1]["deleted"] and not agent(s)["left"])
         check("the service was asked to delete its copy, and the run is forgotten", runs()[-1]["deleted"] and not agent(s)["left"] and runs()[-1]["id"] not in a.read("agent-runs.json"), (runs()[-1], a.read("agent-runs.json")))
         a.page("meeting")
         a.click("agentDismiss")
@@ -194,8 +194,9 @@ def main():
         a.click("agentFetch")
         s = a.wait(lambda s: len(s["meetings"]) == count + 1, 20)
         check("a click fetches it and saves the meeting", any(m["source"] == "agent" and m["speakers"] == PEOPLE for m in s["meetings"]) and len(s["meetings"]) == count + 1, s["meetings"][:2])
-        a.wait(lambda s: runs()[-1]["deleted"])
-        check("... and the copy at the service is deleted then too", runs()[-1]["deleted"] and not agent(a.state())["left"], runs()[-1])
+        # The service has deleted it before the app has read its answer.
+        s = a.wait(lambda s: runs()[-1]["deleted"] and not agent(s)["left"])
+        check("... and the copy at the service is deleted then too", runs()[-1]["deleted"] and not agent(s)["left"], (agent(s)["left"], runs()[-1]))
         a.cmd("quit")
         a.ended()
         a.kill()

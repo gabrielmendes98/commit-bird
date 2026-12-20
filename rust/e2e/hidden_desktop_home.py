@@ -196,6 +196,11 @@ def main():
     def press(name):
         click(*middle(name))
 
+    def redraw():
+        """Draws all of the window, so every place is the one of the layout that is there now."""
+        resize(1281, 800)
+        resize(1280, 800)
+
     def type_text(text):
         for c in text:
             post(0x0102, ord(c), 1, 0.02)
@@ -350,9 +355,10 @@ def main():
                   and s["meetingAudio"] == before["meetingAudio"] and not s["listening"] and not s["busy"], sorted(s["probes"]))
             check(value + " shows Shorten and Save", "shortenReply" in s["probes"] and "saveReply" in s["probes"], sorted(s["probes"]))
             if value == "liveSplit":
+                redraw()
                 press("saveReply")
                 s = wait(lambda s: s["savedAnswerCount"] == 1 and "unsaveReply" in s["probes"])
-                check("the split saves an answer", s["savedAnswerCount"] == 1)
+                check("the split saves an answer", s["savedAnswerCount"] == 1, (s["savedAnswerCount"], s["notice"], s["probes"].get("saveReply"), s["probes"].get("unsaveReply")))
                 press("unsaveReply")
                 wait(lambda s: s["savedAnswerCount"] == 0)
                 press("shortenReply")
@@ -404,7 +410,8 @@ def main():
         wait(lambda s: "meeting0" in s["probes"])
 
         def open_it():
-            cmd("open-first-meeting")
+            # By its name: when the PC plays a sound, the session above was saved too and is the first.
+            press(f"meeting{[m['title'] for m in state()['meetings']].index('An hour of talk')}")
             wait(lambda s: "meetingDetail" in s["probes"], 8)
             time.sleep(0.5)
 
@@ -532,8 +539,17 @@ def main():
     print(f"{sum(results)}/{len(results)} checks passed", flush=True)
 
 
+def run_checks():
+    try:
+        main()
+    except BaseException:
+        # A script that breaks off has not passed.
+        results.append(False)
+        raise
+
+
 # SetThreadDesktop needs a thread that owns no windows.
-t = threading.Thread(target=main)
+t = threading.Thread(target=run_checks)
 t.start()
 t.join()
 sys.exit(0 if results and all(results) else 1)

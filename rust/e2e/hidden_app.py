@@ -139,8 +139,14 @@ class HiddenApp:
             if not kernel32.CreateProcessW(self.app, None, None, None, True, 0x400 | 0x08000000, block, self.work, ctypes.byref(si), ctypes.byref(self.process)):
                 sys.exit(f"cannot start the app: {ctypes.get_last_error()}")
         s = self.wait(lambda s: s.get("overlayRect"), 20)
-        check("the app runs on the hidden desktop", bool(s.get("overlayRect")) and self.workspace(), s)
+        check("the app runs on the hidden desktop", bool(s.get("overlayRect")) and self.workspace(), s or self.fate())
         return s
+
+    def fate(self):
+        """What became of an app that says nothing. It ends with 0 when it finds another one with its data folder."""
+        code = wt.DWORD()
+        kernel32.GetExitCodeProcess(self.process.hProcess, ctypes.byref(code))
+        return f"it ended with code {code.value}" if self.ended(0) else "it runs and says nothing"
 
     def ended(self, timeout=8):
         return kernel32.WaitForSingleObject(self.process.hProcess, int(timeout * 1000)) == 0
@@ -149,7 +155,9 @@ class HiddenApp:
         """The end without a goodbye, as after a power cut. Only the process this script started."""
         if self.process:
             kernel32.TerminateProcess(self.process.hProcess, 1)
-            kernel32.WaitForSingleObject(self.process.hProcess, 5000)
+            # Until it is gone it holds the lock of its data folder, and the next one would hand over to it and end.
+            if not self.ended(60):
+                check("a stopped app is gone within a minute", False)
             kernel32.CloseHandle(self.process.hThread)
             kernel32.CloseHandle(self.process.hProcess)
             self.process = None
