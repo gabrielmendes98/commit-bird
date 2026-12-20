@@ -3,7 +3,7 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{PageState, act, card, format_date};
+use super::{PageState, act, card, format_date, recap};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, MeetingItem, Page};
 use crate::theme::{self as t, TypeStyles as _};
@@ -57,7 +57,7 @@ pub fn meeting_shown(v: &mut WorkspaceView, cx: &mut App) {
     let speakers = v.page_state.selected_meeting.as_ref().map(|id| v.store.read(cx).state.workbench.speakers(id).to_vec()).unwrap_or_default();
     let ps = &mut v.page_state;
     ps.meeting_saved = meeting_words(ps, cx);
-    ps.notes_open = ps.meeting_saved.1.is_empty();
+    ps.notes_open = false;
     ps.said = super::Said::new(&ps.meeting_transcript, &speakers);
 }
 
@@ -74,7 +74,7 @@ fn meeting_words(ps: &PageState, cx: &App) -> (String, String) {
     (fields::input_value(&ps.meeting_title, cx), fields::textarea_value(&ps.meeting_notes, cx))
 }
 
-fn meeting_edited(ps: &PageState, cx: &App) -> bool {
+pub fn meeting_edited(ps: &PageState, cx: &App) -> bool {
     ps.selected_meeting.is_some() && meeting_words(ps, cx) != ps.meeting_saved
 }
 
@@ -145,9 +145,10 @@ fn foot(view: &WorkspaceView, state: &AppState, open: Option<String>, cx: &mut C
                 e.update(cx, |v, cx| {
                     let ps = &mut v.page_state;
                     let (title, notes) = ps.meeting_saved.clone();
-                    ps.notes_open = notes.is_empty();
+                    ps.notes_open = false;
                     ps.meeting_title.update(cx, |i, cx| i.set_value(title, window, cx));
                     ps.meeting_notes.update(cx, |i, cx| i.set_value(notes, window, cx));
+                    recap::updated(ps, window, cx);
                     cx.notify();
                 })
             }))
@@ -303,7 +304,7 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
     let item = state.meetings.iter().chain(&state.recent_meetings).find(|m| m.id == id);
     let export = |copy: bool| act(store, Action::ExportMeeting { id: id.to_string(), copy });
     let notes = fields::textarea_value(&ps.meeting_notes, cx);
-    let writing = ps.notes_open || notes.is_empty();
+    let writing = ps.notes_open && !ps.recap.transcript;
 
     let leave = move |cx: &mut App| {
         entity.update(cx, |v, cx| {
@@ -321,14 +322,32 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
     let (for_copy, for_chat) = (store.clone(), cx.entity());
     let delete = std::rc::Rc::new(delete);
     let busy = state.busy;
-    // The title stands on the page, where it can be changed.
-    let header = Header::new(icons::SAVED, Page::History.title(), item.map(|m| format_date(m.started_at)).unwrap_or_default())
+    let edit = cx.entity();
+    let ai_tickets = std::rc::Rc::new(super::tickets::ask(view, &state.workbench, id, None, cx));
+    let blocked = state.focus_active() || state.workbench.working.is_some();
+    let header = Header::new(icons::SAVED, Page::History.title(), "Recap")
         .back(kit::icon_button("meeting-back", icons::BACK, "Back to Saved meetings").probe("meetingBack").on_click(back))
+        .tool(recap::transcript_button(view, cx))
+        .tool(kit::button("edit-notes", if writing { "Preview" } else { "Edit notes" }).quiet().icon(icons::EDIT).probe("editNotes")
+            .on_click(move |_, window, cx| edit.update(cx, |v, cx| {
+                if writing {
+                    v.page_state.notes_open = false;
+                    recap::updated(&mut v.page_state, window, cx);
+                } else {
+                    recap::show_editor(&mut v.page_state);
+                    v.page_state.meeting_notes.update(cx, |f, cx| f.focus(window, cx));
+                }
+                v.main_scroll.set_offset(point(px(0.), px(0.)));
+                cx.notify();
+            })))
         .tool(kit::icon_button("export-meeting", icons::EXPORT, "Export Markdown").on_click(export(false)))
         .tool(kit::icon_button("copy-meeting", icons::COPY, "Copy Markdown").on_click(export(true)))
         .tool(kit::icon_button("meeting-more", icons::MORE, "More").probe("meetingMore").menu(move |_, _| {
             let (store, transcript, chat, delete) = (for_copy.clone(), transcript.clone(), for_chat.clone(), delete.clone());
+            let create = ai_tickets.clone();
             vec![
+                kit::menu_row("Create tickets with AI").icon(icons::BOARD).disabled(blocked).probe("aiMeetingTickets")
+                    .on_pick(move |window, cx| create(&ClickEvent::default(), window, cx)).into(),
                 kit::menu_row("Copy transcript").icon(icons::TRANSCRIPT).probe("copyMeetingTranscript").on_pick(move |_, cx| Store::dispatch(&store, Action::CopyText(transcript.clone()), cx)).into(),
                 kit::menu_row("New chat").icon(icons::NEW_CHAT).disabled(busy).on_pick(move |window, cx| super::meeting::new_chat(&chat, window, cx)).into(),
                 kit::menu_separator(),
@@ -336,22 +355,23 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
             ]
         }));
 
-    let write = || {
-        let e = cx.entity();
-        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-            e.update(cx, |v, cx| {
-                v.page_state.notes_open = true;
-                v.page_state.meeting_notes.update(cx, |i, cx| i.focus(window, cx));
-                cx.notify();
-            })
-        }
+    let speakers = state.workbench.speakers(id);
+    let saved = if meeting_edited(ps, cx) { kit::small("Unsaved changes") } else {
+        div().flex().items_center().gap(px(6.)).type_small().text_color(t::green_text())
+            .child(kit::icon(icons::DONE, 15.)).child("Saved on this PC")
     };
-    let words = if writing {
-        kit::grow_area(&ps.meeting_notes, "meetingNotes", window, cx).into_any_element()
-    } else {
-        // A press on the words is a press into the field, as it was when they always lay in one.
-        div().id("meeting-notes").relative().cursor_text().child(markdown::render_at(&notes, 16., t::text().into(), "notes-", &|code| act(store, Action::CopyText(code)))).child(probe("meetingNotes")).on_click(write()).into_any_element()
-    };
+    let mut body = div().relative().child(probe("meetingDetail"))
+        .child(div().flex().items_center().gap(px(10.))
+            .child(div().flex_1().min_w_0().child(kit::bare_title(&ps.meeting_title))).child(saved))
+        .child(div().mt(px(6.)).flex().flex_wrap().items_center().gap(px(10.))
+            .children(item.map(|m| kit::small(format!("{}  ·  {} min", format_date(m.started_at), minutes(m)))))
+            .children(speakers.iter().take(3).map(|s| kit::avatar(s.name.clone(), 22.)))
+            .when(!speakers.is_empty(), |d| d.child(kit::small(if speakers.len() == 1 { "1 speaker".into() } else { format!("{} speakers", speakers.len()) }))))
+        .children(answer(ps, store, Some(id)));
+    if !writing {
+        body = body.child(recap::body(view, state, id, &notes, window, cx));
+        return Frame::new(header, body);
+    }
     let generate: kit::Click = if notes.is_empty() {
         act(store, Action::GenerateNotes(id.to_string()))
     } else {
@@ -364,26 +384,8 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
         .blocked((notes != ps.meeting_saved.1).then_some("Save or reset your notes before generating a summary."))
         .on_click(generate);
     let summary = if notes.is_empty() { summary.raised() } else { summary.quiet() };
-    let said = ps.said.clone();
-
-    let body = div()
-        .relative()
-        .child(probe("meetingDetail"))
-        .child(kit::bare_title(&ps.meeting_title))
-        .children(item.map(|meeting| div().mt(px(8.)).flex().gap(px(8.)).children(chips(state, meeting))))
-        .children(answer(ps, store, Some(id)))
-        .child(kit::divider_with("Notes").mt(px(20.)).mb(px(12.)))
-        .child(words)
-        .child(
-            div()
-                .mt(px(16.))
-                .flex()
-                .gap(px(8.))
-                .when(!writing, |d| d.child(kit::button("edit-notes", "Edit notes").raised().icon(icons::EDIT).on_click(write())))
-                .child(summary),
-        )
-        .child(super::tickets::row(view, state, id, cx))
-        .child(kit::divider_with("Transcript").mt(px(20.)).mb(px(12.)))
-        .child(said.draw(view, window, cx).mx(-t::PAGE_PAD));
+    body = body.child(kit::divider_with("Notes").mt(px(20.)).mb(px(12.)))
+        .child(kit::grow_area(&ps.meeting_notes, "meetingNotes", window, cx))
+        .child(div().mt(px(16.)).flex().gap(px(8.)).child(summary));
     Frame::new(header, body)
 }

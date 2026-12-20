@@ -21,6 +21,8 @@ mod layout;
 mod meeting;
 mod meetings;
 mod modes;
+mod recap;
+pub use recap::{recap_still, updated as notes_updated};
 pub mod room;
 mod said;
 mod tickets;
@@ -30,7 +32,7 @@ use chat::{Chat, Of};
 pub use context::{context, takes_files};
 pub(super) use meeting::{Waveform, kite_wave};
 pub use meeting::{answered, ask, meeting, new_question, question_changed};
-pub use meetings::{ask_history, history, history_failed, history_opened, meeting_shown};
+pub use meetings::{ask_history, history, history_failed, history_opened, meeting_edited, meeting_shown};
 pub use modes::{apply_mode_import, modes, open_mode_editor, open_selected_mode, save_mode};
 use said::Said;
 pub use tickets::follow_projects;
@@ -58,6 +60,7 @@ pub struct PageState {
     pub meeting_saved: (String, String),
     /// The notes are in their field, not shown as text.
     pub notes_open: bool,
+    pub recap: recap::Recap,
     pub history_answer: Option<String>,
     /// The question of that answer, and the one meeting it was about.
     pub history_asked: Option<(Option<String>, String)>,
@@ -109,6 +112,7 @@ impl PageState {
             room: room::RoomFields::new(window, cx),
             meeting_saved: Default::default(),
             notes_open: false,
+            recap: recap::Recap::new(window, cx),
             history_answer: None,
             history_asked: None,
             context_text: growing(&state.context_text, "Background, project details, or what to prepare for", 4, window, cx),
@@ -182,6 +186,7 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
         "askName": meetings::ask_name(view, state, cx),
         "heardAt": state.heard_at,
         "said": ps.said.json(),
+        "recap": ps.recap.json(ps, cx),
         "historyAnswer": ps.history_answer,
         "ticketsProject": fields::select_value(&ps.tickets_project, cx),
     })

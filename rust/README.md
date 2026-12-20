@@ -61,6 +61,16 @@ Open **Settings → Desktop → Theme**, choose **White**, **Original** or **Dar
 
 Once a meeting starts or a question appears, use the layout menu in the Meeting header. **Conversation** shows the full thread by default. **Live split** places the transcript beside it or uses tabs in a narrow window. **Speaker focus** enlarges the latest answer and keeps earlier turns within reach. The app remembers your choice. Switching layouts keeps your draft and any answer in progress. See [screenshots of the three layouts](../docs/active-meeting-layouts.md).
 
+### Meeting recap
+
+Ending a local session with a transcript opens [**Briefing**](../docs/kite-recap.md) from Meeting or Transcript when it is safe to leave the page. You can also open any meeting in **Saved meetings**. The transcript is available while notes are being written. A failed summary can be retried. Editing your own notes is always an option.
+
+- **Briefing** shows the summary, decisions, open questions and next steps. A matching timecode in a decision and transcript opens the source line. Mark an item complete, then use **Save changes** or **Reset**. **Edit notes** opens the original Markdown.
+- **Action board** lets you add a task, edit its owner and deadline, and choose items for the Board. **Draft tickets** opens a review of the selected tasks. **Add to Board** creates local drafts with no additional AI request. Publishing still requires a separate step.
+- **Follow-up** prepares an editable subject and message locally from the notes and selected tasks. Shorten the draft or restore the full version before editing. After editing, rebuilding requires confirmation. Drafts stay in the current window only. **Copy email** copies the subject and body for pasting into your mail client. The app never sends the email.
+
+Task edits use the meeting’s existing Markdown file. The selection for drafts is temporary. Transcript-only meetings and older free-form notes keep the full reader and editor.
+
 ### Floating overlay
 
 Open **… → Overlay layout** in the floating window or **Settings → Meeting and overlay → Floating overlay**. **Glance** is the default. Choose **Cue strip** for large, paged text or **Sidecar** for a transcript above the answer. This preference saves immediately, independently of the main Meeting layout. See the [Kite overlay screenshots](../docs/kite-overlay.md).
@@ -188,6 +198,7 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 | `hidden_desktop.py` | overlay layouts, drafts, bookmarks, cue navigation, Esc, dragging, Ctrl+Enter and context errors |
 | `hidden_desktop_home.py` | the meeting pages: session panel, transcript, long saved meetings, files |
 | `hidden_desktop_notes.py` | delayed AI summaries, saved edits, title changes and in-progress drafts |
+| `hidden_desktop_recap.py` | Briefing, action edits, local ticket selection, email drafts and reopening after restart |
 | `hidden_desktop_workbench.py` | Meeting focus, projects, tickets, the Board |
 | `hidden_desktop_github.py`, `hidden_desktop_shared.py`, `hidden_desktop_people.py` | workspaces, the Board shared by two people, members and invitations |
 | `hidden_desktop_code.py`, `hidden_desktop_terminal.py`, `hidden_desktop_stage.py` | a whole code session, the terminal with real shells, how it is drawn |

@@ -56,6 +56,8 @@ pub enum WorkbenchAction {
     SetFilter(Filter),
     /// `again`: the person confirmed that the meeting gets more tickets.
     CreateTickets { meeting: String, project: Option<String>, again: bool },
+    /// Only the tasks selected in the recap. No model call or remote publication.
+    DraftActions { meeting: String, project: Option<String>, again: bool, drafts: Vec<DraftTicket> },
     /// The project of the active workspace that gets draft tickets when a meeting ends.
     SetAutoTickets(Option<String>),
     CancelTickets,
@@ -843,31 +845,35 @@ impl WorkbenchServices {
         Ok(provider)
     }
 
-    /// Prepares a ticket creation and marks it as running. `None`: nothing starts, during
-    /// Meeting focus.
-    fn begin_tickets(&mut self, state: &mut WorkbenchState, focus: bool, env: &Env, meeting: &Meeting, project: Option<&str>, again: bool) -> Result<Option<TicketJob>, String> {
-        if focus {
-            return Ok(None);
-        }
+    fn ticket_destination(&self, state: &WorkbenchState, meeting: &str, project: Option<&str>, again: bool) -> Result<Option<Project>, String> {
         if state.working.is_some() {
             return Err("Tickets are already being created. Wait for them or stop.".into());
         }
         if let Some(e) = &self.tickets_error {
             return Err(e.clone());
         }
-        let existing = state.meeting_count(&meeting.id);
+        let existing = state.meeting_count(meeting);
         if existing > 0 && !again {
             return Err(format!("This meeting already has {}. Confirm to create more.", plural(existing, "ticket", "tickets")));
         }
+        let project = project.map(|id| self.projects.get(id)).transpose()?;
+        if project.as_ref().is_some_and(|p| p.workspace != self.meeting_workspaces.workspace_of(meeting)) {
+            return Err("That project is not in the workspace of this meeting. Choose one of its projects, or change the workspace of the meeting.".into());
+        }
+        Ok(project)
+    }
+
+    /// Prepares a ticket creation and marks it as running. `None`: nothing starts, during
+    /// Meeting focus.
+    fn begin_tickets(&mut self, state: &mut WorkbenchState, focus: bool, env: &Env, meeting: &Meeting, project: Option<&str>, again: bool) -> Result<Option<TicketJob>, String> {
+        if focus {
+            return Ok(None);
+        }
+        let project = self.ticket_destination(state, &meeting.id, project, again)?;
         if !copilot_core::config::missing_agent_keys(env)?.is_empty() {
             return Err("Add your AI provider key in Settings.".into());
         }
         let provider = self.provider(env)?;
-        let workspace = self.meeting_workspaces.workspace_of(&meeting.id).to_string();
-        let project = project.and_then(|id| self.projects.get(id).ok());
-        if project.as_ref().is_some_and(|p| p.workspace != workspace) {
-            return Err("That project is not in the workspace of this meeting. Choose one of its projects, or change the workspace of the meeting.".into());
-        }
         let repositories = project.iter().flat_map(|p| p.repositories.iter()).map(|r| RepositoryHint { id: r.id.clone(), name: r.name.clone(), github: r.github.clone() }).collect();
         let cancel = CancellationToken::new();
         self.cancel = Some(cancel.clone());
@@ -1056,6 +1062,23 @@ impl Store {
             }
             _ if self.services.is_none() || self.workbench.is_none() => self.notify_user("This action is not available in preview mode.", true, cx),
             WorkbenchAction::CreateTickets { meeting, project, again } => self.create_tickets(&meeting, project.as_deref(), again, cx),
+            WorkbenchAction::DraftActions { meeting, project, again, drafts } => {
+                if self.state.focus_active() || drafts.is_empty() {
+                    return;
+                }
+                let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return };
+                let state = &mut self.state.workbench;
+                let checked = w.ticket_destination(state, &meeting, project.as_deref(), again).and_then(|_| s.history.get(&meeting));
+                let message = match checked {
+                    Ok(m) => {
+                        state.last_project = Some(project.clone());
+                        w.finish_tickets(state, &MeetingRef { id: m.id, title: m.title }, project.as_deref(), false, Ok(drafts))
+                    }
+                    Err(e) => Message::error(e),
+                };
+                self.workbench_message(message, cx);
+                cx.emit(StoreEvent::WorkbenchChanged);
+            }
             WorkbenchAction::SetAutoTickets(project) => self.set_auto_project(project.as_deref(), cx),
             action if action.is_sharing(&self.state.workbench) => self.shared_action(action, cx),
             action if action.is_people() => self.people_action(action, cx),

@@ -140,6 +140,8 @@ pub enum StoreEvent {
     /// A key while the shortcut of this setting is recorded.
     ShortcutPressed(&'static str, crate::recorder::Press),
     MeetingOpened { id: String, title: String, notes: String, transcript: String },
+    /// Only a finished local session can take the workspace into its recap.
+    MeetingArchived(String),
     MeetingClosed,
     NotesGenerated { id: String, notes: String },
     HistoryAnswer(String),
@@ -168,6 +170,8 @@ pub struct Store {
     /// Automatic jobs still allowed to fill empty notes. An edit or an
     /// explicit rewrite wins even if the user later clears the notes.
     pub(crate) pending_auto_notes: std::collections::HashSet<String>,
+    pub(crate) rewriting_notes: Option<String>,
+    pub(crate) failed_notes: std::collections::HashSet<String>,
     pub workbench: Option<WorkbenchServices>,
     /// The live terminals of the Code page. Not in the state, which is cloned.
     pub terminals: crate::workbench::code::Terminals,
@@ -197,6 +201,8 @@ impl Store {
             services: None,
             audio_devices: Default::default(),
             pending_auto_notes: Default::default(),
+            rewriting_notes: None,
+            failed_notes: Default::default(),
             workbench: None,
             terminals: Default::default(),
             workspace_in_front: false,
@@ -514,6 +520,7 @@ impl Store {
                 }
                 match self.svc().history.edit(&id, &title, &notes) {
                     Ok(m) => {
+                        self.failed_notes.remove(&id);
                         if !m.notes.is_empty() {
                             self.pending_auto_notes.remove(&id);
                         }
@@ -533,6 +540,7 @@ impl Store {
                 match self.svc().history.delete(&id) {
                     Ok(()) => {
                         self.pending_auto_notes.remove(&id);
+                        self.failed_notes.remove(&id);
                         self.forget_speakers(&id);
                         cx.emit(StoreEvent::MeetingClosed);
                         self.notify_user("Meeting deleted.", false, cx);
@@ -903,8 +911,9 @@ impl Store {
         if transcript.is_empty() {
             return;
         }
-        if let Err(e) = self.save_meeting(crate::meetings::Ended { started, transcript, ..Default::default() }, cx) {
-            self.notify_user(e, true, cx);
+        match self.save_meeting(crate::meetings::Ended { started, transcript, ..Default::default() }, cx) {
+            Ok(meeting) => cx.emit(StoreEvent::MeetingArchived(meeting.id)),
+            Err(e) => self.notify_user(e, true, cx),
         }
     }
 
@@ -1575,15 +1584,20 @@ impl Store {
         let language = self.svc().output_language();
         self.state.busy = true;
         self.pending_auto_notes.remove(&id);
+        self.failed_notes.remove(&id);
+        self.rewriting_notes = Some(id.clone());
         let job = self.svc().runtime.spawn(async move { copilot_ai::notes::meeting_notes(provider.as_ref(), &meeting.transcript, &language).await.map(|n| (meeting, n)) });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |s, cx| {
                 s.state.busy = false;
+                s.rewriting_notes = None;
                 match result {
                     Ok((meeting, notes)) if !notes.trim().is_empty() => s.apply_notes(&meeting, &notes, cx),
-                    Ok(_) => s.notify_user("The provider did not return notes.", true, cx),
-                    Err(e) => s.notify_user(e, true, cx),
+                    other => {
+                        s.failed_notes.insert(id);
+                        s.notify_user(other.err().unwrap_or_else(|| "The provider did not return notes.".into()), true, cx);
+                    }
                 }
                 cx.notify();
             });

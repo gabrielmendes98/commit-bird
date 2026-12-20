@@ -270,6 +270,15 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
             if let Some((id, title, notes, transcript)) = shots::open_meeting_for(&args.id) {
                 let event = StoreEvent::MeetingOpened { id: id.into(), title: title.into(), notes: notes.into(), transcript: transcript.into() };
                 events.update(cx, |_, cx| cx.emit(event));
+                if matches!(args.id.as_str(), "RECAP-BOARD" | "RECAP-MAIL") {
+                    let mail = args.id == "RECAP-MAIL";
+                    let view = view.clone();
+                    cx.defer(move |cx| {
+                        if let Some(w) = cx.windows().into_iter().next() {
+                            let _ = w.update(cx, |_, window, cx| view.update(cx, |v, cx| ui::home::recap_still(v, mail, window, cx)));
+                        }
+                    });
+                }
             }
             if let Some(section) = shots::section_for(&args.id) {
                 let (unsaved, recording) = (args.id.starts_with("P08"), args.id == "P09R");
