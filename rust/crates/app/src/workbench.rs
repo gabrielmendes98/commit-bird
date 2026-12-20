@@ -224,8 +224,9 @@ pub struct WorkbenchState {
     pub pulls: PullsState,
     pub agent: AgentState,
     pub room: RoomState,
-    /// Repository id to "its folder is on this PC"; missing while that is being checked.
-    pub ready: Arc<BTreeMap<String, bool>>,
+    /// Last disk check, keyed by repository id. Missing while checking.
+    pub readiness: Arc<BTreeMap<String, Readiness>>,
+    pub(crate) readiness_check: u64,
     pub filter: Filter,
     /// The project chosen for the last ticket creation of this run.
     pub(crate) last_project: Option<Option<String>>,
@@ -278,11 +279,11 @@ impl WorkbenchState {
         self.all_projects.iter().flat_map(|p| p.repositories.iter()).find(|r| r.id == id).map(|r| r.name.as_str())
     }
 
-    /// Whether a repository's folder is on this PC; `None` while that is being checked.
-    pub fn is_ready(&self, repository: &Repository) -> Option<bool> {
+    /// Rendering a project never reads the disk.
+    pub fn repository_status(&self, repository: &Repository) -> Option<Readiness> {
         match repository.path {
-            None => Some(false),
-            Some(_) => self.ready.get(&repository.id).copied(),
+            None => Some(Readiness::NotOnThisPc),
+            Some(_) => self.readiness.get(&repository.id).copied(),
         }
     }
 
@@ -738,8 +739,9 @@ impl WorkbenchServices {
             }
             WorkbenchAction::SetRepositoryFolder { project, repository, folder } => {
                 let project = clone_folder(&self.projects.get(project)?, repository, folder)?;
+                let local_folder = project.repositories.iter().any(|r| &r.id == repository && r.github.is_none());
                 self.save_project(project)?;
-                Done::told("Folder set. The repository is ready.")
+                Done::told(if local_folder { "Project folder updated." } else { "Folder set. The repository is ready." })
             }
             WorkbenchAction::AddFound { project, found } => {
                 let mut project = self.projects.get(project)?;
@@ -1080,9 +1082,9 @@ fn parse_address(text: &str) -> String {
     }
 }
 
-/// Which repositories have their folder on this PC. Reads the disk.
-fn readiness(projects: &[Project]) -> BTreeMap<String, bool> {
-    projects.iter().flat_map(|p| p.repositories.iter()).map(|r| (r.id.clone(), r.readiness() == Readiness::Ready)).collect()
+/// Check the Git layout off the UI thread.
+fn readiness(projects: &[Project]) -> BTreeMap<String, Readiness> {
+    projects.iter().flat_map(|p| p.repositories.iter()).map(|r| (r.id.clone(), r.readiness())).collect()
 }
 
 // ---------- store ----------
@@ -1480,10 +1482,13 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
 
     // ---------- repositories ----------
 
-    /// Checks on a background thread which repositories are on this PC.
+    /// Recheck saved folders without blocking the window.
     pub fn check_repositories(&mut self, cx: &mut Context<Self>) {
         let Some(w) = self.workbench.as_ref() else { return };
-        let projects = self.state.workbench.projects.clone();
+        let state = &mut self.state.workbench;
+        state.readiness_check += 1;
+        let check_id = state.readiness_check;
+        let projects = state.projects.clone();
         if projects.iter().all(|p| p.repositories.is_empty()) {
             return;
         }
@@ -1491,8 +1496,10 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         cx.spawn(async move |this, cx| {
             let Ok(ready) = check.await else { return };
             let _ = this.update(cx, |store, cx| {
-                if *store.state.workbench.ready != ready {
-                    store.state.workbench.ready = Arc::new(ready);
+                let state = &mut store.state.workbench;
+                // A slower check of an old folder must not overwrite a newer result.
+                if state.readiness_check == check_id && *state.readiness != ready {
+                    state.readiness = Arc::new(ready);
                     cx.notify();
                 }
             });

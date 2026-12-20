@@ -1,6 +1,7 @@
 """Exercise Personal's mutually exclusive project sources on a private desktop."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -15,6 +16,14 @@ def exercise(a, folder):
 
     def opened(field):
         return a.wait(lambda s: field in s["probes"] and "dialog" in s["probes"])
+
+    def status(name, expected):
+        def repository(s):
+            return next((p["repositories"][0] for p in s["projects"] if p["name"] == name), {})
+        s = a.wait(lambda s: repository(s).get("readiness") == expected)
+        repo = repository(s)
+        check(f"{name} reports {expected}", repo.get("readiness") == expected
+              and repo.get("ready") == (expected == "Ready"), repo)
 
     a.start()
     a.page("projects")
@@ -36,6 +45,7 @@ def exercise(a, folder):
     check("uses the folder name and only its path even when origin points to GitHub",
           local["name"] == folder.name and not local.get("boardRepository") and not repo.get("github")
           and Path(repo["path"]) == folder, local)
+    status(folder.name, "Ready")
     click("newProject")
     click("projectFolder")
     a.type(str(folder / "missing"))
@@ -52,10 +62,31 @@ def exercise(a, folder):
     check("repository and board use the remote without a stale folder",
           repo["name"] == "Storefront" and not repo.get("path") and
           remote["boardRepository"] == repo["github"] == "Acme/Storefront", remote)
+    status("Storefront", "NotOnThisPc")
     click("addSourceLocal")
     check("existing project shows only local controls", "repositoryAddress" not in a.probes() and "findRepositories" in a.probes())
     click("addSourceGithub")
     check("existing project shows only GitHub controls", "repositoryAddress" in a.probes() and "findRepositories" not in a.probes())
+
+    plain = folder.parent / "Design files"
+    plain.mkdir()
+    click("newProject")
+    click("projectFolder")
+    a.type(str(plain))
+    click("saveProjectName")
+    status(plain.name, "NotGit")
+    recheck = "recheckFolder" + plain.name
+    a.reveal(recheck)
+    check("a plain folder stays local and offers a recheck",
+          not (plain / ".git").exists() and "chooseFolder" + plain.name not in a.probes())
+    subprocess.run(["git", "init", "-q", str(plain)], check=True)
+    click(recheck)
+    status(plain.name, "Ready")
+    check("rechecking preserves all projects", len(a.state()["projects"]) == 3)
+    plain.rename(plain.with_name("Moved files"))
+    a.page("meeting")
+    a.page("projects")
+    status(plain.name, "NotOnThisPc")
 
 
 def main():
@@ -63,6 +94,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="kite-projects-") as tmp:
         folder = Path(tmp) / "Checkout UI"
         (folder / ".git").mkdir(parents=True)
+        (folder / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
         (folder / ".git" / "config").write_text('[remote "origin"]\nurl = https://github.com/other/ignored.git')
         a = HiddenApp("projects", app, mock, os.path.join(tmp, "data"), "Ctrl+Shift+Alt+F19")
         try:

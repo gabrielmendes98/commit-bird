@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use copilot_core::workbench::{TicketEdit, TicketStatus, WorkbenchSettings, WorkspaceKind};
+use copilot_core::workbench::{Readiness, TicketEdit, TicketStatus, WorkbenchSettings, WorkspaceKind};
 use gpui_kit::*;
 
 use copilot_core::workbench::keys::Secret;
@@ -258,7 +258,7 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
         // repository-folder <path>: the folder of the first repository that is not on this PC
         "repository-folder" => {
             let first = w.projects.first()?;
-            let missing = first.repositories.iter().find(|r| w.is_ready(r) == Some(false))?;
+            let missing = first.repositories.iter().find(|r| w.repository_status(r) == Some(Readiness::NotOnThisPc))?;
             WorkbenchAction::SetRepositoryFolder { project: first.id.clone(), repository: missing.id.clone(), folder: PathBuf::from(arg) }
         }
         // ---- workspaces and GitHub ----
@@ -646,7 +646,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
             "name": p.name,
             "workspace": p.workspace,
             "boardRepository": p.board_repository,
-            "repositories": p.repositories.iter().map(|r| serde_json::json!({"name": r.name, "github": r.github, "ready": w.is_ready(r), "access": r.access.as_ref().map(|a| serde_json::json!({"role": a.role, "public": a.public, "checkedAt": a.checked_at}))})).collect::<Vec<_>>(),
+            "repositories": p.repositories.iter().map(|r| serde_json::json!({"name": r.name, "github": r.github, "ready": w.repository_status(r).map(|s| s == Readiness::Ready), "readiness": w.repository_status(r).map(|s| format!("{s:?}")), "access": r.access.as_ref().map(|a| serde_json::json!({"role": a.role, "public": a.public, "checkedAt": a.checked_at}))})).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "workspaces": w.workspaces.iter().map(|x| serde_json::json!({"id": x.id, "kind": format!("{:?}", x.kind), "name": x.name, "account": x.account, "login": x.login})).collect::<Vec<_>>(),
         "activeWorkspace": w.active().id,

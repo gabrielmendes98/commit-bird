@@ -14,6 +14,8 @@ Open **Projects → New project** and choose one source. Only the selected sourc
 - **Local folder** is selected in Personal. Choose a folder on this PC or paste its full path. The project and its local board take the folder name. A GitHub remote in that checkout does not connect the board to GitHub.
 - **GitHub** takes a repository link. For `https://github.com/example/checkout`, the project and board both show **checkout**. The saved address still includes the owner so issue operations target the right repository. Creating the project downloads nothing and publishes nothing. Attach the matching local checkout to work on code.
 
+A folder without Git shows **No Git repository**. Its board and reference files remain available. After initializing Git, click **Check again** to refresh the status. **Ready** means the app found a local Git checkout. Code checks for commits and a usable base branch before starting a session. Missing folders and GitHub projects without a local checkout show **Not on this PC**.
+
 Use **Start without a repository** for an empty project. You can rename a project, add repositories or use **Change board** later.
 
 ### What happens by itself
@@ -30,7 +32,7 @@ A name in a transcript becomes the **suggested owner** of a draft only when it i
 - `ProjectStore::new(dir)`: `load`, `list`, `get`, `save(Project)`, `remove(id)`. File `projects.json`. A project that fails the checks on load, or appears twice, is reported in the `LoadReport` and kept as it was read: every `save` and `remove` writes it back unchanged (as JSON, so key order may differ). Only a file that is not a list of projects at all is copied to `projects.json.bad`.
 - `discover(folders: &[PathBuf], max_depth) -> Vec<FoundRepository { name, path, github, branch }>`: reads `.git` (folder, or file for a linked worktree) and its config without starting a process. Skips `node_modules`, `target`, `.git` internals and links. Never leaves the given folders.
 - `github_address(url) -> Option<String>` for https (with or without user and `.git`), `git@github.com:` and `ssh://` URLs. Any embedded credentials are dropped.
-- `Readiness { Ready, NotOnThisPc }` with `Repository::readiness()`.
+- `Readiness { Ready, NotGit, NotOnThisPc }` with `Repository::readiness()`.
 
 `tickets`
 - `TicketStatus { Todo, InProgress, Review, Done }` with labels TODO, IN PROGRESS, REVIEW, DONE.
@@ -63,7 +65,7 @@ A name in a transcript becomes the **suggested owner** of a draft only when it i
 ### Projects
 
 - "Board repository (optional)" is a text field (`owner/name`) with a Save button that appears when the text differs from what is stored, and the line "Tickets will be shared there later. Use a private repository."
-- A repository that is not on this PC has "Choose folder": a native folder prompt, then the folder must be a git repository whose `origin` is the repository's GitHub address (compared without case); otherwise a notice says so and nothing changes. A repository without a GitHub address cannot be checked and is refused. Reading is done with `discover` on that one folder; no process starts.
+- A repository that is not on this PC has "Choose folder": a native folder prompt, then the folder must be a git repository whose `origin` is the repository's GitHub address (compared without case); otherwise a notice says so and nothing changes. For a local project without a GitHub address, select the moved folder under its original name. Reading is done with `discover` on that one folder; no process starts.
 - Rename shows only when the name changed. Remove (repository, project) turns to the danger colour on hover.
 - At start, projects that could not be read give one notice: "One project could not be read and was left as it is." (a count for several).
 

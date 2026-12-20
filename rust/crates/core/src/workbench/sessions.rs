@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::projects::{Project, github_address};
+use super::projects::{Project, Readiness, github_address};
 use super::tickets::{RepoPurpose, Ticket, clamp_text};
 use super::{LoadReport, PERSONAL_WORKSPACE, SkippedFile, WorkbenchSettings, is_id, new_id, read_text_file};
 use crate::history::{now_ms, write_private_json};
@@ -292,11 +292,6 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
 /// Whether `path` is `folder` or below it, as written.
 fn is_inside(path: &Path, folder: &Path) -> bool {
     parts(path).starts_with(&parts(folder))
-}
-
-/// A `.git` folder, or the `.git` file of a linked worktree. A link is not followed.
-fn is_repository(folder: &Path) -> bool {
-    fs::symlink_metadata(folder.join(".git")).is_ok_and(|meta| meta.is_dir() || meta.is_file())
 }
 
 /// Whether nothing stands in the way of making `folder`: it is not there, or it is empty.
@@ -582,22 +577,25 @@ pub fn plan_session(ticket: &Ticket, project: Option<&Project>, root: &Path) -> 
         };
         let name = repository.name.clone();
         let shown = plain_line(&name, NAME_MAX);
-        let here = repository.path.clone().filter(|path| path.is_absolute() && path.is_dir());
         if wanted.purpose == RepoPurpose::Reference {
+            let here = repository.path.clone().filter(|path| path.is_absolute() && path.is_dir());
             if here.is_none() {
                 notes.push(format!("{shown} is not on this PC, so the work cannot read it."));
             }
             references.push(TicketFolder { name, purpose: RepoPurpose::Reference, path: here, branch: None, base_branch: None });
             continue;
         }
-        let Some(original) = here else {
-            problems.push(Problem::NotOnThisPc { name });
-            continue;
+        let original = match (repository.readiness(), &repository.path) {
+            (Readiness::Ready, Some(path)) => path.clone(),
+            (Readiness::NotGit, _) => {
+                problems.push(Problem::NotARepository { name });
+                continue;
+            }
+            _ => {
+                problems.push(Problem::NotOnThisPc { name });
+                continue;
+            }
         };
-        if !is_repository(&original) {
-            problems.push(Problem::NotARepository { name });
-            continue;
-        }
         if let Some(first) = trees.iter().find(|tree| same_path(&tree.original, &original)) {
             problems.push(Problem::SameFolder { first: first.name.clone(), second: name });
             continue;
@@ -906,6 +904,7 @@ mod tests {
     fn clone(root: &Path, name: &str) -> Repository {
         let path = root.join(name);
         fs::create_dir_all(path.join(".git")).unwrap();
+        fs::write(path.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         Repository { path: Some(path), ..Repository::new(name) }
     }
 
