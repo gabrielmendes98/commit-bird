@@ -56,6 +56,12 @@ When the app was closed in between, the Meeting page offers the transcript. Noth
 
 **The live connection** gets no key, and its address comes from an answer of the service. The app opens it only to the same host, or within `skribby.io` for the usual address. Otherwise the log says that it was not opened, and the words come when the app asks again. Skribby's documents do not name the host, so this was not seen with the real service.
 
+### TODO — Meeting Copilot’s own service for unattended meetings
+
+- [ ] Build a Meeting Copilot–hosted agent for meetings the user cannot attend. Keep background listening on this PC as the default for attended calls. Sending an agent must always be an explicit choice.
+- [ ] Reuse the provider interface in `ai/src/meeting_agent.rs` alongside Skribby and Vexa. Support a visible participant name, consent confirmation, lobby refusal, recall and clear failure states. Never send an agent automatically if local audio fails.
+- [ ] Verify that a user can close the desktop app after dispatch, reopen it and recover one transcript and recap. Test remote deletion and retry after an interruption. Keep meeting links and passcodes out of logs and saved meeting records.
+
 ## Where it is in the code
 
 | File | What |
