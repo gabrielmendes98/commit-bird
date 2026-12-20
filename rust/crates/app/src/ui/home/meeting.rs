@@ -283,14 +283,14 @@ const BARS: [f32; 18] = [3., 6., 11., 5., 16., 28., 12., 7., 21., 38., 64., 32.,
 type Levels = [f32; BARS.len()];
 const REST: Levels = [0.; BARS.len()];
 
-pub(super) struct Waveform {
+pub(in crate::ui) struct Waveform {
     store: Entity<Store>,
     last: std::time::Instant,
     levels: Levels,
 }
 
 impl Waveform {
-    pub(super) fn new(store: Entity<Store>) -> Self {
+    pub(in crate::ui) fn new(store: Entity<Store>) -> Self {
         Self { store, last: std::time::Instant::now(), levels: REST }
     }
 }

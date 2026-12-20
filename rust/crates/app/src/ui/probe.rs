@@ -30,6 +30,12 @@ pub fn get(name: &str) -> Option<[f32; 4]> {
     PROBES.lock().ok()?.get(name).copied()
 }
 
+pub fn clear_overlay() {
+    if let Ok(mut probes) = OVERLAY.lock() {
+        probes.clear();
+    }
+}
+
 /// The same for the overlay, in its own window.
 pub fn all_overlay() -> BTreeMap<String, [f32; 4]> {
     OVERLAY.lock().map(|probes| probes.clone()).unwrap_or_default()

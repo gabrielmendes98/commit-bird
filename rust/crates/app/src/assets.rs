@@ -25,7 +25,7 @@ macro_rules! kite {
     }};
 }
 
-/// The untiled mark for the Meeting page, using the same colors as the app tiles.
+/// The untiled mark for the Meeting page and overlay, using the same colors as the app tiles.
 pub fn kite_bird() -> Arc<Image> {
     static BIRDS: [OnceLock<Arc<Image>>; 3] = [const { OnceLock::new() }; 3];
     let choice = appearance();
@@ -38,10 +38,6 @@ pub fn kite_bird() -> Arc<Image> {
         };
         Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
     }).clone()
-}
-
-pub fn app_icon() -> Arc<Image> {
-    kite!(appearance(), "kite-60.png")
 }
 
 pub fn preview(mode: Appearance) -> Arc<Image> {

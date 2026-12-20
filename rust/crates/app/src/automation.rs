@@ -715,6 +715,8 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         "overlayVisible": s.overlay_visible,
         "overlayShown": overlay_shown,
         "overlayRect": overlay_rect,
+        "overlayLayout": s.workbench.settings.overlay_layout,
+        "overlayCue": windows.overlay.as_ref().map(|o| o.1.read(cx).cue + 1),
         "opacity": s.overlay_opacity,
         "latestReply": s.latest_reply,
         "transcript": s.transcript,

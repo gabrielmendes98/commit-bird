@@ -106,6 +106,9 @@ icons! {
     MODE_LECTURE = GraduationCap;
     MODE_OWN = NotebookPen;
     // The window itself
+    PREVIOUS = ChevronLeft;
+    COLLAPSE = Minus;
+    SUBMIT = ArrowUp;
     WINDOW_MIN = WindowMinimize;
     WINDOW_MAX = WindowMaximize;
     WINDOW_RESTORE = WindowRestore;

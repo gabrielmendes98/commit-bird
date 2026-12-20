@@ -803,7 +803,7 @@ def main():
         saved = json.load(open(settings_file, encoding="utf8"))
         allowed = set(public) | {"shortcutVersion"}
         check("the main settings file has no new keys", set(saved) <= allowed and not any("focus" in k.lower() or "repo" in k.lower() for k in saved), sorted(set(saved) - allowed))
-        check("the workbench settings have their own file", json.load(open(workbench_file, encoding="utf8")) == {"meetingLayout": "conversation", "focusHotkey": "Ctrl+Alt+Shift+F22", "repoFolders": [code]}, open(workbench_file).read())
+        check("the workbench settings have their own file", json.load(open(workbench_file, encoding="utf8")) == {"meetingLayout": "conversation", "overlayLayout": "glance", "focusHotkey": "Ctrl+Alt+Shift+F22", "repoFolders": [code]}, open(workbench_file).read())
 
         # ---- restart
         work_step("approve-first-ticket", lambda s: s["tickets"][0]["approved"])

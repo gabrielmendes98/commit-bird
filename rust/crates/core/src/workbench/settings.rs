@@ -33,6 +33,17 @@ pub enum MeetingLayout {
     Conversation,
 }
 
+/// The floating panel has its own presentation, independent of the main meeting page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OverlayLayout {
+    CueStrip,
+    Sidecar,
+    #[default]
+    #[serde(other)]
+    Glance,
+}
+
 /// Application-wide appearance, stored with the desktop's other Rust-only preferences.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -51,6 +62,7 @@ pub struct WorkbenchSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub appearance: Option<Appearance>,
     pub meeting_layout: MeetingLayout,
+    pub overlay_layout: OverlayLayout,
     /// System-wide shortcut for Meeting focus; empty switches it off.
     pub focus_hotkey: String,
     /// Folders searched for repositories.
@@ -180,6 +192,7 @@ impl Default for WorkbenchSettings {
         Self {
             appearance: None,
             meeting_layout: MeetingLayout::default(),
+            overlay_layout: OverlayLayout::default(),
             focus_hotkey: FOCUS_HOTKEY_DEFAULT.into(),
             repo_folders: Vec::new(),
             active_workspace: None,
@@ -324,6 +337,13 @@ fn known_auto_tickets(entries: &BTreeMap<String, String>) -> BTreeMap<String, St
 }
 
 impl WorkbenchSettings {
+    /// Layout pickers save immediately. A settings form opened earlier can
+    /// contain stale choices and must preserve both current values.
+    pub fn keep_live_layouts(&mut self, stored: &Self) {
+        self.meeting_layout = stored.meeting_layout;
+        self.overlay_layout = stored.overlay_layout;
+    }
+
     /// Checks the settings against the main settings `env` and returns them as they
     /// are stored: the shortcut must parse and must not be the shortcut of another
     /// action (an empty one switches Meeting focus off); folders are full paths, at
@@ -392,6 +412,7 @@ impl WorkbenchSettings {
         Ok(WorkbenchSettings {
             appearance: self.appearance,
             meeting_layout: self.meeting_layout,
+            overlay_layout: self.overlay_layout,
             focus_hotkey,
             repo_folders,
             active_workspace,
@@ -493,6 +514,26 @@ mod tests {
             let settings = WorkbenchSettings { meeting_layout: layout, ..Default::default() };
             settings.save(dir.path(), &Env::new()).unwrap();
             assert_eq!(WorkbenchSettings::load(dir.path()).unwrap().meeting_layout, layout);
+        }
+    }
+
+    #[test]
+    fn overlay_layout_is_independent_and_defaults_to_glance() {
+        for json in ["{}", r#"{"overlayLayout":"future"}"#] {
+            let settings: WorkbenchSettings = serde_json::from_str(json).unwrap();
+            assert_eq!(settings.overlay_layout, OverlayLayout::Glance);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        for overlay_layout in [OverlayLayout::CueStrip, OverlayLayout::Sidecar, OverlayLayout::Glance] {
+            let settings = WorkbenchSettings { overlay_layout, meeting_layout: MeetingLayout::SpeakerFocus, ..Default::default() };
+            settings.save(dir.path(), &Env::new()).unwrap();
+            let saved = WorkbenchSettings::load(dir.path()).unwrap();
+            assert_eq!(saved.overlay_layout, overlay_layout);
+            assert_eq!(saved.meeting_layout, MeetingLayout::SpeakerFocus);
+            let mut form = WorkbenchSettings::default();
+            form.keep_live_layouts(&saved);
+            assert_eq!(form.overlay_layout, overlay_layout);
+            assert_eq!(form.meeting_layout, MeetingLayout::SpeakerFocus);
         }
     }
 

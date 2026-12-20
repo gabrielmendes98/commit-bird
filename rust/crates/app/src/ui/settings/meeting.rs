@@ -35,7 +35,21 @@ pub(super) fn section(view: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div 
                 })
             }))
     });
+    let layout = view.store.read(cx).state.workbench.settings.overlay_layout;
+    let picker = kit::button("settings-overlay-layout", crate::ui::overlay::layout_name(layout))
+        .icon(icons::WIDGET).probe("settingsOverlayLayout")
+        .menu({
+            let store = view.store.clone();
+            move |_, _| crate::ui::overlay::LAYOUTS.into_iter().map(|(choice, label, id)| {
+                let store = store.clone();
+                kit::menu_row(label).checked(choice == layout).probe(id).on_pick(move |_, cx| {
+                    crate::controller::Store::dispatch(&store, crate::controller::Action::SetOverlayLayout(choice), cx)
+                }).into()
+            }).collect()
+        });
     div()
+        .child(kit::settings_row("Floating overlay", "Choose a layout for the floating window. Changes apply immediately.")
+            .control(picker).width(super::CONTROL))
         .child(
             kit::settings_row("Opacity of the reply panel", "From 30 to 100 percent. Shortcuts change it until the next start.")
                 .control(kit::text_field(&f.opacity).probe("overlayOpacity"))

@@ -5,12 +5,11 @@ use std::time::Duration;
 use gpui_kit::*;
 
 use crate::controller::{Action, Store, StoreEvent};
-use crate::ui::overlay::OverlayView;
+use crate::ui::overlay::{OverlayView, overlay_width};
 use crate::ui::workspace::WorkspaceView;
 use crate::win;
 
-pub const OVERLAY_WIDTH: f32 = 840.;
-pub const OVERLAY_MIN_HEIGHT: f32 = 140.;
+const INITIAL_HEIGHT: f32 = 140.;
 
 pub struct AppWindows {
     pub store: Entity<Store>,
@@ -21,9 +20,9 @@ pub struct AppWindows {
 
 impl Global for AppWindows {}
 
-pub fn overlay_options(x: f32, y: f32, height: f32) -> WindowOptions {
+fn overlay_options(x: f32, y: f32, width: f32, height: f32) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(OVERLAY_WIDTH), px(height))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(width), px(height))))),
         titlebar: None,
         focus: false,
         // GPUI on Windows applies `window_bounds` only when the window is shown at
@@ -54,8 +53,9 @@ pub fn workspace_options(x: f32, y: f32) -> WindowOptions {
 /// Opens the overlay window (hidden) and returns its handle, view and HWND.
 pub fn create_overlay(store: Entity<Store>, backdrop: bool, bounds: Option<(f32, f32, f32)>, cx: &mut App) -> anyhow::Result<(AnyWindowHandle, Entity<OverlayView>, isize)> {
     let (_, _, aw, _) = win::work_area_at(0, 0);
-    let (x, y, h) = bounds.unwrap_or((((aw as f32 - OVERLAY_WIDTH) / 2.).max(0.), 32., OVERLAY_MIN_HEIGHT));
-    let (handle, view) = gpui_kit::open_window(overlay_options(x, y, h), cx, |window, cx| {
+    let width = overlay_width(store.read(cx).state.workbench.settings.overlay_layout, false);
+    let (x, y, h) = bounds.unwrap_or((((aw as f32 - width) / 2.).max(0.), 32., INITIAL_HEIGHT));
+    let (handle, view) = gpui_kit::open_window(overlay_options(x, y, width, h), cx, |window, cx| {
         cx.new(|cx| {
             let mut v = OverlayView::new(store.clone(), window, cx);
             v.backdrop = backdrop;
@@ -99,20 +99,23 @@ pub fn overlay_max_height(hwnd: isize, scale: f32) -> f32 {
 
 /// Resizes the overlay to its content (`resizeOverlay`) and keeps it on the work area.
 /// Height changes go through GPUI's own `resize` (it ignores sizes set behind its back).
-pub fn fit_overlay(window: &mut Window, content: f32) {
+pub fn fit_overlay(window: &mut Window, width: f32, content: f32) {
     let Some(hwnd) = win::hwnd_of(window) else { return };
     if content <= 0. || !win::visible(hwnd) {
         return;
     }
     let scale = window.scale_factor();
-    let want = content.max(OVERLAY_MIN_HEIGHT).min(overlay_max_height(hwnd, scale)).ceil();
     let (x, y, w, h) = win::client_rect(hwnd);
-    if (want * scale - h as f32).abs() <= scale {
+    let (ax, ay, aw, ah) = win::work_area_at(x, y);
+    let width = width.min((aw as f32 / scale).floor());
+    let height = content.min(overlay_max_height(hwnd, scale)).ceil();
+    let target = ((width * scale).round() as i32, (height * scale).round() as i32);
+    if (target.0 - w).abs() <= 1 && (target.1 - h).abs() <= 1 {
         return;
     }
-    window.resize(size(px(OVERLAY_WIDTH), px(want)));
-    let (ax, ay, aw, ah) = win::work_area_at(x, y);
-    let r = copilot_layout(x, y, w, (want * scale).round() as i32, ax, ay, aw, ah);
+    // Keep the top centre steady when a layout changes or the panel collapses.
+    window.resize(size(px(width), px(height)));
+    let r = copilot_layout(x + (w - target.0) / 2, y, target.0, target.1, ax, ay, aw, ah);
     if (r.0, r.1) != (x, y) {
         win::move_client(hwnd, r.0, r.1);
     }
@@ -127,8 +130,8 @@ pub fn start_overlay_autosize(cx: &mut App) {
                 let Some(windows) = cx.try_global::<AppWindows>() else { return };
                 let Some((handle, view, hwnd)) = windows.overlay.clone() else { return };
                 if win::visible(hwnd) {
-                    let content = view.read(cx).content_height;
-                    let _ = handle.update(cx, |_, window, _| fit_overlay(window, content));
+                    let (width, content) = (view.read(cx).content_width, view.read(cx).content_height);
+                    let _ = handle.update(cx, |_, window, _| fit_overlay(window, width, content));
                 }
             });
         }

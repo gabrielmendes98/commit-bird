@@ -169,7 +169,7 @@ pub fn heard_time(marks: &[(usize, i64)], at: usize) -> Option<i64> {
 }
 
 /// A presentation choice for the most recent completed turn. The full text
-/// remains in the chat history for later questions and in the overlay.
+/// remains in the chat history for later questions. Both windows share the edit.
 #[derive(Clone, Debug, Default)]
 pub enum ReplyEdit {
     #[default]
