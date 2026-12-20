@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use copilot_core::workbench::{FoundRepository, Project, Repository, WorkbenchSettings};
+use copilot_core::workbench::{FoundRepository, Project, Readiness, Repository, WorkbenchSettings};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -351,15 +351,22 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
     let ringed = kit::rings(&focus, kit::Look::Rest, window);
     let total = project.repositories.len();
     let mut ready = 0;
-    let mut missing = 0;
+    let mut plain = 0;
+    let mut checking = false;
     for repo in &project.repositories {
-        match state.workbench.is_ready(repo) {
-            Some(true) => ready += 1,
-            Some(false) => missing += 1,
-            None => {}
+        match state.workbench.repository_status(repo) {
+            Some(Readiness::Ready) => ready += 1,
+            Some(Readiness::NotGit) => plain += 1,
+            Some(Readiness::NotOnThisPc) => {}
+            None => checking = true,
         }
     }
-    let line = if total == 0 { "Add a repository to get started".into() } else { count_of(total) };
+    let line = match (total, plain) {
+        (0, _) => "Add a repository to get started".into(),
+        (1, 1) => "Local folder".into(),
+        (_, 0) => count_of(total),
+        _ => format!("{total} project folders"),
+    };
     let toggle = {
         let (e, id) = (entity.clone(), project.id.clone());
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -403,10 +410,12 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
                 .child(kit::help(line).cut()),
         )
         .when(total > 0, |d| {
-            if ready + missing < total {
+            if checking {
                 d.child(ready_badge(None))
+            } else if plain == total {
+                d.child(ready_badge(Some(Readiness::NotGit)))
             } else {
-                let (icon, tone) = if missing > 0 { (icons::PROJECTS, Tone::Plain) } else { (icons::CHECK, Tone::Good) };
+                let (icon, tone) = if ready < total { (icons::PROJECTS, Tone::Plain) } else { (icons::CHECK, Tone::Good) };
                 d.child(kit::icon_tag(icon, format!("{ready} of {total} ready"), tone))
             }
         })
@@ -426,11 +435,11 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
         .when(ringed, |d| d.child(kit::ring(t::RADIUS_8, true)))
 }
 
-/// "Ready" or "Not on this PC", in words.
-fn ready_badge(ready: Option<bool>) -> Div {
+fn ready_badge(ready: Option<Readiness>) -> Div {
     match ready {
-        Some(true) => kit::icon_tag(icons::CHECK, "Ready", Tone::Good),
-        Some(false) => kit::icon_tag(icons::WARNING, "Not on this PC", Tone::Warn),
+        Some(Readiness::Ready) => kit::icon_tag(icons::CHECK, "Ready", Tone::Good),
+        Some(Readiness::NotGit) => kit::icon_tag(icons::PROJECTS, "No Git repository", Tone::Plain),
+        Some(Readiness::NotOnThisPc) => kit::icon_tag(icons::WARNING, "Not on this PC", Tone::Warn),
         None => kit::tag("Checking", Tone::Plain),
     }
 }
@@ -445,7 +454,7 @@ fn repository_about(r: &Repository) -> Stateful<Div> {
     if places.is_empty() { line } else { kit::with_tip(line, id, tip) }
 }
 
-fn repository_row(project: &Project, r: &Repository, ready: Option<bool>, store: &Entity<Store>) -> Div {
+fn repository_row(project: &Project, r: &Repository, ready: Option<Readiness>, store: &Entity<Store>) -> Div {
     let menu = {
         let (store, project, repository) = (store.clone(), project.id.clone(), r.id.clone());
         move |_: &mut Window, _: &mut App| -> Vec<MenuEntry> {
@@ -454,12 +463,20 @@ fn repository_row(project: &Project, r: &Repository, ready: Option<bool>, store:
             vec![kit::menu_row("Remove from the project").probe("repoRemove").icon(icons::CLOSE).danger().on_pick(move |window, cx| remove(&ClickEvent::default(), window, cx)).into()]
         }
     };
-    let choose = (ready == Some(false)).then(|| {
-        kit::button(SharedString::from(format!("choose-folder-{}", r.id)), "Choose folder")
+    let plain = ready == Some(Readiness::NotGit);
+    let choose = if plain && r.github.is_none() {
+        let store = store.clone();
+        Some(kit::button(SharedString::from(format!("recheck-{}", r.id)), "Check again")
+            .raised().probe(format!("recheckFolder{}", r.name))
+            .on_click(move |_, _, cx| store.update(cx, |s, cx| s.check_repositories(cx))))
+    } else if plain || ready == Some(Readiness::NotOnThisPc) {
+        Some(kit::button(SharedString::from(format!("choose-folder-{}", r.id)), "Choose folder")
             .raised()
             .probe(format!("chooseFolder{}", r.name))
-            .on_click(act(store, WorkbenchAction::ChooseRepositoryFolder { project: project.id.clone(), repository: r.id.clone() }))
-    });
+            .on_click(act(store, WorkbenchAction::ChooseRepositoryFolder { project: project.id.clone(), repository: r.id.clone() })))
+    } else {
+        None
+    };
     div()
         .min_h(t::TABLE_ROW)
         .py(px(10.))
@@ -485,6 +502,7 @@ fn repository_row(project: &Project, r: &Repository, ready: Option<bool>, store:
                         .children(repositories::access_tags(r)),
                 )
                 .child(repository_about(r))
+                .when(plain, |d| d.child(kit::small("Boards and references work here. Code changes need a Git checkout.")))
                 .children(repositories::access_limit(r).map(kit::small)),
         )
         .child(
@@ -573,7 +591,7 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
                         .children(repositories::refresh_button(state, project, store)),
                 )
                 .when(project.repositories.is_empty(), |d| d.child(kit::help("No repositories yet. Add the ones that belong to this project.").py(px(8.))))
-                .children(project.repositories.iter().map(|r| repository_row(project, r, w.is_ready(r), store)))
+                .children(project.repositories.iter().map(|r| repository_row(project, r, w.repository_status(r), store)))
                 .children(repositories::errors(state)),
         )
         .child(

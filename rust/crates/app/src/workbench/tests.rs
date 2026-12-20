@@ -411,10 +411,11 @@ fn found_repositories_are_added_once_and_fill_in_a_known_address() {
     let mut s = WorkbenchState::default();
     let (mut w, _) = board(&dir, &mut s, &[]);
     let project = s.projects[0].id.clone();
-    assert_eq!(s.is_ready(&s.projects[0].repositories[0]), Some(false), "no folder, no check needed");
+    assert_eq!(s.repository_status(&s.projects[0].repositories[0]), Some(Readiness::NotOnThisPc), "no folder, no check needed");
     let found = |name: &str, github: Option<&str>| {
         let path = dir.0.join(name);
-        std::fs::create_dir_all(&path).unwrap();
+        std::fs::create_dir_all(path.join(".git")).unwrap();
+        std::fs::write(path.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         FoundRepository { name: name.into(), path, github: github.map(Into::into), branch: Some("feature/x".into()) }
     };
     let api = found("checkout-api", Some("Acme/Checkout-API"));
@@ -426,10 +427,10 @@ fn found_repositories_are_added_once_and_fill_in_a_known_address() {
     assert_eq!(repositories[0].path.as_ref(), Some(&api.path));
     assert_eq!(repositories[1].default_branch, None, "the checked-out branch is not the default branch");
     assert!(repositories.iter().all(|r| is_id(&r.id)));
-    assert!(readiness(&s.projects).values().all(|ready| *ready));
-    assert_eq!(s.is_ready(&repositories[0]), None, "not known before the check");
-    s.ready = Arc::new(readiness(&s.projects));
-    assert_eq!(s.is_ready(&repositories[0]), Some(true));
+    assert!(readiness(&s.projects).values().all(|ready| *ready == Readiness::Ready));
+    assert_eq!(s.repository_status(&repositories[0]), None, "not known before the check");
+    s.readiness = Arc::new(readiness(&s.projects));
+    assert_eq!(s.repository_status(&repositories[0]), Some(Readiness::Ready));
     assert!(w.perform(&mut s, &env(), &add).is_err(), "already there");
     // The board repository is a repository of its own. It is not one of the project's and
     // removing a repository does not touch it.
@@ -487,7 +488,7 @@ fn a_folder_is_tied_to_a_missing_repository_only_when_it_is_a_clone_of_it() {
     assert_eq!(done.notice.as_deref(), Some("Folder set. The repository is ready."));
     assert_eq!(stored(&s), Some(api));
     assert_eq!(s.projects[0].repositories[0].default_branch, None);
-    assert!(readiness(&s.projects).values().all(|ready| *ready));
+    assert!(readiness(&s.projects).values().all(|ready| *ready == Readiness::Ready));
 
     // A repository that is not in the project any more, or has no address to compare.
     let gone = WorkbenchAction::SetRepositoryFolder { project: project.clone(), repository: new_id(), folder: dir.0.clone() };

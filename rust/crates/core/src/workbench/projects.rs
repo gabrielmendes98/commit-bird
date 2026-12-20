@@ -26,6 +26,7 @@ pub const PROJECTS_MAX: usize = 100;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Readiness {
     Ready,
+    NotGit,
     NotOnThisPc,
 }
 
@@ -73,12 +74,15 @@ impl Repository {
         }
     }
 
-    /// `Ready` when the folder is on this PC, `NotOnThisPc` when there is no folder or
-    /// it is gone.
+    /// An ordinary folder can still hold reference files for a ticket.
     pub fn readiness(&self) -> Readiness {
-        match &self.path {
-            Some(path) if path.is_dir() => Readiness::Ready,
-            _ => Readiness::NotOnThisPc,
+        let Some(dir) = self.path.as_deref().filter(|p| p.is_absolute() && p.is_dir()) else {
+            return Readiness::NotOnThisPc;
+        };
+        if git_layout(dir).is_some() {
+            Readiness::Ready
+        } else {
+            Readiness::NotGit
         }
     }
 }
@@ -256,7 +260,7 @@ fn git_layout(dir: &Path) -> Option<(PathBuf, PathBuf)> {
         return None;
     }
     if meta.is_dir() {
-        return Some((dot_git.clone(), dot_git));
+        return dot_git.join("HEAD").is_file().then(|| (dot_git.clone(), dot_git));
     }
     if !meta.is_file() {
         return None;
@@ -267,7 +271,7 @@ fn git_layout(dir: &Path) -> Option<(PathBuf, PathBuf)> {
         .find_map(|line| js_trim(line).strip_prefix("gitdir:").map(js_trim))
         .filter(|value| !value.is_empty())?;
     let gitdir = resolve(dir, gitdir);
-    if !gitdir.is_dir() {
+    if !gitdir.join("HEAD").is_file() {
         return None;
     }
     let common = read_text_file(&gitdir.join("commondir"))
@@ -927,11 +931,15 @@ mod tests {
     }
 
     #[test]
-    fn readiness_depends_on_the_folder() {
+    fn readiness_distinguishes_a_checkout_from_an_ordinary_or_missing_folder() {
         let dir = tempfile::tempdir().unwrap();
         let mut repository = Repository::new("api");
         assert_eq!(repository.readiness(), Readiness::NotOnThisPc);
         repository.path = Some(dir.path().to_path_buf());
+        assert_eq!(repository.readiness(), Readiness::NotGit);
+        fs::create_dir(dir.path().join(".git")).unwrap();
+        assert_eq!(repository.readiness(), Readiness::NotGit);
+        write(&dir.path().join(".git/HEAD"), "ref: refs/heads/main\n");
         assert_eq!(repository.readiness(), Readiness::Ready);
         repository.path = Some(dir.path().join("gone"));
         assert_eq!(repository.readiness(), Readiness::NotOnThisPc);
@@ -940,6 +948,20 @@ mod tests {
         fs::write(&file, "x").unwrap();
         repository.path = Some(file);
         assert_eq!(repository.readiness(), Readiness::NotOnThisPc);
+    }
+
+    #[test]
+    fn readiness_follows_a_worktree_pointer_but_rejects_a_broken_one() {
+        let root = tempfile::tempdir().unwrap();
+        let linked = root.path().join("linked");
+        let mut repo = Repository::new("linked");
+        repo.path = Some(linked.clone());
+        write(&linked.join(".git"), "garbage\n");
+        assert_eq!(repo.readiness(), Readiness::NotGit);
+        write(&linked.join(".git"), "gitdir: ../metadata\n");
+        assert_eq!(repo.readiness(), Readiness::NotGit);
+        write(&root.path().join("metadata/HEAD"), "0123456789abcdef0123456789abcdef01234567\n");
+        assert_eq!(repo.readiness(), Readiness::Ready);
     }
 
     fn sample_project() -> Project {

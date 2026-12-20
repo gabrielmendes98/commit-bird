@@ -1286,7 +1286,7 @@ fn code_session() -> crate::workbench::WorkbenchState {
 
 /// Two projects and eight tickets, for the stills of the WORK pages.
 fn workbench() -> crate::workbench::WorkbenchState {
-    use copilot_core::workbench::{Approval, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus};
+    use copilot_core::workbench::{Approval, Project, Readiness, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus};
     use std::sync::Arc;
     let repository = |id: &str, github: Option<&str>, path: Option<&str>| Repository {
         id: id.into(),
@@ -1353,13 +1353,13 @@ fn workbench() -> crate::workbench::WorkbenchState {
         ticket(7, "Explain refunds in the help center", Review, true, Some("p2"), &["help-center"], &[], SYNC),
         ticket(8, "Decide who approves a paused release", Todo, false, None, &[], &[], SYNC),
     ];
-    let ready = projects.iter().flat_map(|p| p.repositories.iter()).map(|r| (r.id.clone(), r.path.is_some())).collect();
+    let ready = projects.iter().flat_map(|p| p.repositories.iter()).filter(|r| r.path.is_some()).map(|r| (r.id.clone(), Readiness::Ready)).collect();
     crate::workbench::WorkbenchState {
         all_tickets: Arc::new(tickets.clone()),
         all_projects: Arc::new(projects.clone()),
         tickets: Arc::new(tickets),
         projects: Arc::new(projects),
-        ready: Arc::new(ready),
+        readiness: Arc::new(ready),
         focus_hotkey: "Alt+Shift+M".into(),
         repo_folders: vec!["D:\\code".into()],
         ..Default::default()
@@ -1412,8 +1412,9 @@ mod tests {
         assert!(empty.page == Page::Board && empty.workbench.tickets.is_empty());
         let projects = state("S23");
         let w = &projects.workbench;
-        let ready: Vec<Option<bool>> = w.projects[0].repositories.iter().map(|r| w.is_ready(r)).collect();
-        assert_eq!((projects.page, ready), (Page::Projects, vec![Some(true), Some(true), Some(false)]));
+        use copilot_core::workbench::Readiness::{NotOnThisPc, Ready};
+        let ready: Vec<_> = w.projects[0].repositories.iter().map(|r| w.repository_status(r)).collect();
+        assert_eq!((projects.page, ready), (Page::Projects, vec![Some(Ready), Some(Ready), Some(NotOnThisPc)]));
         let focus = state("S24");
         assert!(focus.page == Page::Meeting && focus.focus_active() && !focus.session_open());
         let history = state("S25");
