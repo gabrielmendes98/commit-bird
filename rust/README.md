@@ -187,6 +187,7 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 | --- | --- |
 | `hidden_desktop.py` | overlay layouts, drafts, bookmarks, cue navigation, Esc, dragging, Ctrl+Enter and context errors |
 | `hidden_desktop_home.py` | the meeting pages: session panel, transcript, long saved meetings, files |
+| `hidden_desktop_notes.py` | delayed AI summaries, saved edits, title changes and in-progress drafts |
 | `hidden_desktop_workbench.py` | Meeting focus, projects, tickets, the Board |
 | `hidden_desktop_github.py`, `hidden_desktop_shared.py`, `hidden_desktop_people.py` | workspaces, the Board shared by two people, members and invitations |
 | `hidden_desktop_code.py`, `hidden_desktop_terminal.py`, `hidden_desktop_stage.py` | a whole code session, the terminal with real shells, how it is drawn |

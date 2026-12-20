@@ -206,6 +206,23 @@ impl MeetingHistory {
         Ok(meeting)
     }
 
+    /// Called on the store thread when a provider finishes. Keep the latest
+    /// title and only replace the notes the request was made against. A stale
+    /// result is a no-op, including when the source transcript has changed.
+    pub fn apply_generated_notes(
+        &self,
+        requested: &Meeting,
+        notes: &str,
+    ) -> Result<Option<Meeting>, String> {
+        let mut current = self.get(&requested.id)?;
+        if current.notes != requested.notes || current.transcript != requested.transcript {
+            return Ok(None);
+        }
+        current.notes = bounded_text(Some(notes), 120_000, "Notes", false)?;
+        write_private_json(&self.file(&requested.id)?, &current)?;
+        Ok(Some(current))
+    }
+
     /// Delete a meeting; deleting one that is already gone succeeds.
     pub fn delete(&self, id: &str) -> Result<(), String> {
         match fs::remove_file(self.file(id)?) {
