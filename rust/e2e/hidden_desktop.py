@@ -68,8 +68,8 @@ def main():
     names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
     settings = {n: "" for n in names}
     settings["shortcutVersion"] = "2"
-    # Another key than the other scripts: a shortcut belongs to one program at a time.
-    settings["STEALTH_HOTKEY"] = "Ctrl+Alt+Shift+F20"
+    # All hidden desktops share global hotkeys. Rooms already uses Ctrl+Alt+Shift+F20.
+    settings["STEALTH_HOTKEY"] = "Ctrl+Alt+F19"
     json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
     # The Meeting focus shortcut has its own file and a default; off here as well.
     json.dump({"focusHotkey": ""}, open(os.path.join(data, "workbench-settings.json"), "w"))
@@ -329,6 +329,8 @@ def main():
         check("activating the workspace gives it the keyboard", focus_of(w) == w, (w, focus_of(w)))
         activate(h)
         check("activating the overlay gives it the keyboard", focus_of(h) == h, (h, focus_of(h)))
+        if not baseline:
+            check("the overlay test owns its stealth shortcut", state()["stealthAvailable"], settings["STEALTH_HOTKEY"])
         cmd("stealth")
         wait(lambda s: s["stealth"])
         time.sleep(0.6)
