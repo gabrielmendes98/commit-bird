@@ -12,6 +12,19 @@ type Places = Mutex<BTreeMap<String, [f32; 4]>>;
 static PROBES: Places = Mutex::new(BTreeMap::new());
 /// The overlay, which draws on its own time.
 static OVERLAY: Places = Mutex::new(BTreeMap::new());
+static COMPANION: Places = Mutex::new(BTreeMap::new());
+
+pub fn companion(name: &'static str) -> impl IntoElement {
+    measure(&COMPANION, name.into(), || {})
+}
+
+pub fn clear_companion() {
+    if let Ok(mut places) = COMPANION.lock() { places.clear(); }
+}
+
+pub fn all_companion() -> BTreeMap<String, [f32; 4]> {
+    COMPANION.lock().map(|p| p.clone()).unwrap_or_default()
+}
 
 /// Forgets every measurement; the next frame measures again.
 pub fn clear() {

@@ -206,6 +206,10 @@ pub fn page_opened(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
     }
 }
 
+pub(super) fn unsaved(v: &WorkspaceView, cx: &App) -> bool {
+    ticket::is_dirty(&v.board, &v.store.read(cx).state.workbench, cx)
+}
+
 // ---------- page ----------
 
 fn on_github(w: &WorkbenchState) -> bool {

@@ -499,6 +499,44 @@ fn a_folder_is_tied_to_a_missing_repository_only_when_it_is_a_clone_of_it() {
 }
 
 #[test]
+fn one_source_creates_a_complete_personal_project_or_nothing() {
+    let dir = TempDir::new();
+    let mut s = app().workbench;
+    let mut w = services(&dir, &mut s);
+    let missing = ProjectSource::Local(dir.0.join("gone"));
+    assert!(w.perform(&mut s, &env(), &WorkbenchAction::CreateFrom(missing)).is_err());
+    assert!(s.projects.is_empty());
+    let path = clone_of(&dir, "My Checkout", "https://github.com/another/ignored.git");
+    let local = ProjectSource::local(&format!("\"{}\"", path.display())).unwrap();
+    w.perform(&mut s, &env(), &WorkbenchAction::CreateFrom(local)).unwrap();
+    let remote = ProjectSource::github("https://github.com/Acme/Checkout.git?ref=test").unwrap();
+    w.perform(&mut s, &env(), &WorkbenchAction::CreateFrom(remote)).unwrap();
+    let _reloaded = services(&dir, &mut s);
+    assert_eq!(s.projects.len(), 2);
+    let local = s.projects.iter().find(|p| p.name == "My Checkout").unwrap();
+    assert_eq!(local.workspace, PERSONAL_WORKSPACE);
+    assert_eq!(local.board_repository, None);
+    assert_eq!(local.repositories[0].path.as_ref(), Some(&path));
+    assert_eq!(local.repositories[0].github, None);
+    let remote = s.projects.iter().find(|p| p.name == "Checkout").unwrap();
+    assert_eq!(remote.board_repository.as_deref(), Some("Acme/Checkout"));
+    assert_eq!(remote.repositories[0].name, "Checkout");
+    assert_eq!(remote.repositories[0].github, remote.board_repository);
+    assert_eq!(remote.repositories[0].path, None);
+}
+
+#[test]
+fn only_repository_links_are_valid_project_sources() {
+    for address in ["https://github.com/Acme/API.git", "git@github.com:Acme/API.git", "github.com/Acme/API/", "Acme/API"] {
+        assert_eq!(ProjectSource::github(address), Some(ProjectSource::Github("Acme/API".into())));
+    }
+    for address in ["", "https://gitlab.com/acme/wrong", "https://github.com/acme", "github.com/acme", "acme/API/issues", "file:///checkout"] {
+        assert_eq!(ProjectSource::github(address), None, "{address}");
+    }
+    assert_eq!(ProjectSource::local("acme/checkout"), None);
+}
+
+#[test]
 fn projects_that_could_not_be_read_are_one_notice_at_start_and_stay_in_the_file() {
     assert_eq!(unreadable_projects(1), "One project could not be read and was left as it is.");
     assert_eq!(unreadable_projects(3), "3 projects could not be read and were left as they are.");

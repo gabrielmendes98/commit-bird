@@ -143,6 +143,12 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
     windows::start_overlay_autosize(cx);
     windows::intercept_keys(cx);
     tray::create(cx);
+    // Subscribe once for all popup lifetimes, including after leaving stealth.
+    cx.on_window_closed(|cx, id| {
+        if cx.try_global::<tray::TrayState>().and_then(|s| s.panel).is_some_and(|(h, _)| h.window_id() == id) {
+            cx.global_mut::<tray::TrayState>().panel = None;
+        }
+    }).detach();
 
     // Hotkeys live on the main thread, which pumps their Win32 messages.
     store.update(cx, |s, cx| {
@@ -193,12 +199,22 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
                 }
                 for id in tray::poll(cx) {
                     let action = match id.as_str() {
+                        "companion" => { ui::companion::show(cx); None }
+                        "toggle" if store.read(cx).state.session_open() => Some(Action::OverlayAudio),
+                        "toggle" => { ui::companion::show(cx); None }
                         "open" => Some(Action::OpenWorkspace),
                         "stealth" => Some(Action::ToggleStealth),
                         "settings" => Some(Action::OpenPage(Page::Settings)),
                         "history" => Some(Action::OpenPage(Page::History)),
                         "stop" => Some(Action::EndSession),
-                        "quit" => Some(Action::Quit),
+                        "quit" => {
+                            if let Some((handle, _, _)) = cx.global::<AppWindows>().workspace.clone() {
+                                let _ = handle.update(cx, |_, window, cx| windows::request_close(window, cx));
+                            } else {
+                                Store::dispatch(&store, Action::Quit, cx);
+                            }
+                            None
+                        }
                         _ => None,
                     };
                     if let Some(action) = action {

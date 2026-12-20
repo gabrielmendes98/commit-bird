@@ -832,7 +832,23 @@ impl Store {
     }
 
     /// `stopListening(pause)`: flush the last words, stop, and archive unless pausing.
+    /// The window stays open until the transcription worker has flushed and
+    /// the meeting has actually been saved. Terminal confirmation still applies.
+    pub(crate) fn finish_and_quit(&mut self, cx: &mut Context<Self>) {
+        if self.state.busy && self.state.session_open() {
+            self.notify_user("Wait for the current action to finish before quitting.", false, cx);
+        } else if self.listening() {
+            self.finish_audio(false, true, cx);
+        } else if self.archive_session(cx) {
+            self.ask_quit(cx);
+        }
+    }
+
     fn stop_listening(&mut self, pause: bool, cx: &mut Context<Self>) {
+        self.finish_audio(pause, false, cx);
+    }
+
+    fn finish_audio(&mut self, pause: bool, quitting: bool, cx: &mut Context<Self>) {
         self.quiet.cancel();
         if self.state.busy {
             return;
@@ -864,13 +880,13 @@ impl Store {
                 let transcript = store.state.transcript.clone();
                 store.svc().paused_transcript = transcript;
                 store.state.busy = false;
-                if !pause {
-                    store.archive_session(cx);
-                }
+                let failed = matches!(&result, Err(e) if e != copilot_ai::live::NOT_LISTENING_MESSAGE && e != copilot_ai::live::STOPPED_MESSAGE);
+                let saved = !pause && !(failed && quitting) && store.archive_session(cx);
                 match result {
                     Err(e) if e != copilot_ai::live::NOT_LISTENING_MESSAGE && e != copilot_ai::live::STOPPED_MESSAGE => store.send_state(Status::Error, e, None, cx),
                     _ => store.show_stopped_recording(cx),
                 }
+                if quitting && saved { store.ask_quit(cx); }
                 cx.notify();
             });
         })
@@ -897,24 +913,28 @@ impl Store {
     }
 
     /// `archiveSession`: save the transcript, then ask for meeting notes.
-    fn archive_session(&mut self, cx: &mut Context<Self>) {
+    fn archive_session(&mut self, cx: &mut Context<Self>) -> bool {
         if self.state.session_started_at.is_none() {
-            return;
+            return true;
         }
         let transcript = self.state.transcript.trim().to_string();
-        let started = self.svc().session_started_ms.take().unwrap_or_else(copilot_core::history::now_ms);
+        let started = self.svc().session_started_ms.unwrap_or_else(copilot_core::history::now_ms);
+        if !transcript.is_empty() {
+            match self.save_meeting(crate::meetings::Ended { started, transcript, ..Default::default() }, cx) {
+                Ok(meeting) => cx.emit(StoreEvent::MeetingArchived(meeting.id)),
+                Err(e) => {
+                    self.notify_user(e, true, cx);
+                    return false;
+                }
+            }
+        }
+        self.svc().session_started_ms = None;
         self.state.session_started_at = None;
         self.state.meeting_audio = None;
         self.audio_devices = Default::default();
         self.state.listen_problem.clear();
         self.svc().paused_transcript.clear();
-        if transcript.is_empty() {
-            return;
-        }
-        match self.save_meeting(crate::meetings::Ended { started, transcript, ..Default::default() }, cx) {
-            Ok(meeting) => cx.emit(StoreEvent::MeetingArchived(meeting.id)),
-            Err(e) => self.notify_user(e, true, cx),
-        }
+        true
     }
 
     /// For the off-screen checks: a meeting where this was said, without opening a sound device.

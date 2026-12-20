@@ -10,6 +10,8 @@ use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, icons};
 use crate::ui::probe::probe;
 
+const CAPTION_WIDTH: f32 = 46.;
+
 pub(super) fn titlebar(state: &AppState, place: Place, window: &Window) -> Div {
     let name: SharedString = match place {
         Place::Home => "Meeting Copilot".into(),
@@ -26,7 +28,10 @@ pub(super) fn titlebar(state: &AppState, place: Place, window: &Window) -> Div {
         .gap(px(8.))
         // Room for the buttons of the window, the same on both sides: the name stays centred.
         .px(px(150.))
-        .window_control_area(WindowControlArea::Drag)
+        // Windows uses the first matching GPUI control area. A draggable
+        // parent would intercept all three caption buttons as HTCAPTION.
+        .child(div().absolute().left_0().top_0().bottom_0().right(px(3. * CAPTION_WIDTH))
+            .window_control_area(WindowControlArea::Drag))
         .child(probe("titleBar"))
         .child(img(crate::assets::app_mark(false, window.scale_factor())).flex_none().size(px(18.)))
         .child(div().min_w_0().cut().in_middle().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(name))
@@ -47,7 +52,9 @@ fn caption(id: &'static str, name: IconName, area: WindowControlArea) -> Statefu
     let close = id == "window-close";
     div()
         .id(id)
-        .w(px(46.))
+        .relative()
+        .child(probe(id))
+        .w(px(CAPTION_WIDTH))
         .h(t::TITLE_BAR)
         .flex()
         .items_center()

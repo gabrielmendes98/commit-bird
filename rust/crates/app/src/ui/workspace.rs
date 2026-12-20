@@ -40,6 +40,13 @@ pub struct WorkspaceView {
 }
 
 impl WorkspaceView {
+    pub(crate) fn has_unsaved_edits(&self, cx: &App) -> bool {
+        let state = &self.store.read(cx).state;
+        pages::meeting_edited(&self.page_state, cx) || board::unsaved(self, cx)
+            || self.page_state.recap.has_drafts(cx) || self.page_state.mode_edited
+            || (state.page == Page::Settings && self.settings_changed(state, cx))
+    }
+
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let state = store.read(cx).state.clone();
         let question = pages::new_question(window, cx);

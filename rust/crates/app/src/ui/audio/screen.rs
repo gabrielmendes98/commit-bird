@@ -250,8 +250,8 @@ fn tray(v: &WorkspaceView, s: &AppState, cx: &Context<WorkspaceView>) -> Div {
 pub(in crate::ui) fn launchers(cx: &Context<WorkspaceView>) -> Div {
     row()
         .gap(px(3.))
-        .child(button("quickCheck", "Check audio", Event::Open(Panel::Quick), cx).quiet().icon(icons::MODES))
-        .child(button("meetingPrep", "Meeting prep", Event::Open(Panel::Prep), cx).quiet().icon(icons::SETTINGS))
+        .child(button("quickCheck", "Quick check", Event::Open(Panel::Quick), cx).quiet().icon(icons::MODES))
+        .child(button("meetingPrep", "Device check", Event::Open(Panel::Prep), cx).quiet().icon(icons::SETTINGS))
 }
 
 pub(in crate::ui) fn header(v: &WorkspaceView, s: &AppState, cx: &Context<WorkspaceView>) -> kit::Button {
@@ -356,10 +356,10 @@ pub(in crate::ui) fn quick(v: &WorkspaceView, s: &AppState, window: &Window, cx:
                 })
                 .child(kit::help(detail)),
         )
-        .child(row().child(start(v, s, cx)).child(button("closeCheck", "Check audio", Event::Close, cx).raised().icon(icons::UP)))
+        .child(row().child(start(v, s, cx)).child(button("closeCheck", "Quick check", Event::Close, cx).raised().icon(icons::UP)))
         .child(tray(v, s, cx).max_w(px(532.)))
         .child(
-            row().child(privacy()).child(button("meetingPrep", "Meeting prep", Event::Open(Panel::Prep), cx).quiet().icon(icons::SETTINGS)),
+            row().child(privacy()).child(button("meetingPrep", "Device check", Event::Open(Panel::Prep), cx).quiet().icon(icons::SETTINGS)),
         )
 }
 
@@ -419,6 +419,8 @@ pub(in crate::ui) fn prep(v: &WorkspaceView, s: &AppState, window: &Window, cx: 
         .child(kit::icon(icons::CODE, 16.).ml(px(14.)))
         .child(kit::help("Assistant"))
         .child(agent);
+    let agent = cx.entity();
+    let auto = cx.entity();
     let panel = col()
         .w_full()
         .max_w(px(732.))
@@ -426,10 +428,19 @@ pub(in crate::ui) fn prep(v: &WorkspaceView, s: &AppState, window: &Window, cx: 
         .child(
             col()
                 .gap(px(5.))
-                .child(div().type_display().text_color(t::strong()).child("Meeting prep"))
-                .child(kit::help("Choose which parts of the conversation Copilot hears.")),
+                .child(row().child(img(crate::assets::kite_bird()).size(px(30.)))
+                    .child(div().type_display().text_color(t::strong()).child("Device check")))
+                .child(kit::help("System audio captures all sound on the selected output. Let everyone know before listening.")),
         )
+        .when(!s.session_open() && s.workbench.agent.active().is_none(), |d| d.child(
+            row().bg(t::chrome()).p(px(4.)).rounded(t::RADIUS_8)
+                .child(div().flex_1().child(kit::button("local-listener", "Background listener").full().icon(icons::LISTEN).quiet().on(true)))
+                .child(div().flex_1().child(kit::button("prep-agent", "Meeting agent").full().icon(icons::AGENT).quiet().probe("prepAgent")
+                    .on_click(move |_, window, cx| home::open_agent(&agent, window, cx))))))
         .child(div().flex().gap(px(22.)).child(inputs).child(check))
+        .when(crate::tray::available(cx), |d| d.child(
+            kit::checkbox("auto-tray", v.audio.to_tray, "Move to the system tray when listening starts")
+                .probe("autoTray").on_change(move |on, _, cx| auto.update(cx, |v, cx| { v.audio.to_tray = on; cx.notify(); }))))
         .child(kit::divider())
         .child(providers)
         .child(kit::divider())

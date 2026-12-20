@@ -7,6 +7,15 @@ Rules for every part:
 - Workbench data lives in its own files under the data folder. The meeting format and the settings tables of the original app do not change.
 - Tickets are local drafts until a person publishes them (step 3). The checkouts of the person are never changed: work happens in worktrees of their own (`CODE_PANEL.md`). Since step 2, part B the app reads from GitHub through the `gh` login of the person; since step 3 it writes issues and labels of the board repository, and since step 4 it sends and cancels invitations to an organization or a repository. Each write comes right after an action of the person, and there is no other one (see "Step 3" and "Step 4").
 
+### Creating a project
+
+Open **Projects → New project** and choose one source. Only the selected source is validated and saved.
+
+- **Local folder** is selected in Personal. Choose a folder on this PC or paste its full path. The project and its local board take the folder name. A GitHub remote in that checkout does not connect the board to GitHub.
+- **GitHub** takes a repository link. For `https://github.com/example/checkout`, the project and board both show **checkout**. The saved address still includes the owner so issue operations target the right repository. Creating the project downloads nothing and publishes nothing. Attach the matching local checkout to work on code.
+
+Use **Start without a repository** for an empty project. You can rename a project, add repositories or use **Change board** later.
+
 ### What happens by itself
 
 The end of a meeting may make draft tickets, when a project was chosen for it (`MEETINGS.md`). That is all. These always wait for a person: approving a ticket, moving it, publishing or assigning an issue, opening a terminal or a code session, posting a review, a pull request. The automatic path can only call `TicketStore::add_drafts`; it waits while Meeting focus is on, makes tickets once for each meeting and does not try again after a failure.

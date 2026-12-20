@@ -66,6 +66,7 @@ pub enum WorkbenchAction {
     MoveTicket { id: String, status: TicketStatus },
     DeleteTicket(String),
     CreateProject(String),
+    CreateFrom(ProjectSource),
     RenameProject { id: String, name: String },
     RemoveProject(String),
     /// `owner/name` or a GitHub address of the repository that will hold the board.
@@ -661,6 +662,12 @@ impl WorkbenchServices {
         self.projects.save_in(project, &self.workspaces)
     }
 
+    fn create_project(&mut self, mut project: Project) -> Result<Done, String> {
+        project.workspace = self.active_id();
+        let project = self.save_project(project)?;
+        Ok(Done { notice: Some("Project created.".into()), created_project: Some(project.id) })
+    }
+
     fn save_workbench_settings(&mut self, env: &Env, change: impl FnOnce(&mut WorkbenchSettings)) -> Result<(), String> {
         let mut settings = self.settings.clone();
         change(&mut settings);
@@ -711,12 +718,8 @@ impl WorkbenchServices {
                 self.tickets.delete(id)?;
                 Done::told("Ticket deleted.")
             }
-            WorkbenchAction::CreateProject(name) => {
-                let mut project = Project::new(name);
-                project.workspace = self.active_id();
-                let project = self.save_project(project)?;
-                Ok(Done { notice: Some("Project created.".into()), created_project: Some(project.id) })
-            }
+            WorkbenchAction::CreateProject(name) => self.create_project(Project::new(name)),
+            WorkbenchAction::CreateFrom(source) => self.create_project(source.project()?),
             WorkbenchAction::RenameProject { id, name } => {
                 let mut project = self.projects.get(id)?;
                 project.name = name.clone();
@@ -961,6 +964,61 @@ fn unreadable_projects(count: usize) -> String {
     }
 }
 
+/// One source per new project. The local board follows the project name. A
+/// remote board also needs the full repository key for unambiguous API calls.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectSource {
+    Local(PathBuf),
+    Github(String),
+}
+
+impl ProjectSource {
+    pub fn local(text: &str) -> Option<Self> {
+        let path = PathBuf::from(text.trim().trim_matches('"'));
+        (path.is_absolute() && path.file_name().is_some()).then_some(Self::Local(path))
+    }
+
+    pub fn github(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let address = github_address(text)
+            .or_else(|| github_address(&format!("https://{text}")))
+            .or_else(|| {
+                // Accept the old short form as a convenience, but never
+                // reinterpret another host or an incomplete URL as GitHub.
+                let (owner, repo) = text.split_once('/')?;
+                if owner.contains(['.', ':', '@']) || repo.contains('/') { return None; }
+                github_address(&format!("https://github.com/{text}"))
+            })?;
+        Some(Self::Github(address))
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Local(path) => path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+            Self::Github(full) => full.rsplit('/').next().unwrap_or_default(),
+        }
+    }
+
+    fn project(&self) -> Result<Project, String> {
+        let mut project = Project::new(self.name());
+        let mut repo = Repository::new(&project.name);
+        match self {
+            Self::Local(folder) => {
+                if !folder.is_absolute() || !folder.is_dir() {
+                    return Err("Choose an existing project folder on this PC.".into());
+                }
+                repo.path = Some(folder.clone());
+            }
+            Self::Github(full) => {
+                repo.github = Some(full.clone());
+                project.board_repository = Some(full.clone());
+            }
+        }
+        project.repositories.push(repo);
+        Ok(project)
+    }
+}
+
 /// Ties `folder` to the repository when it is a clone of it, by the GitHub address of its
 /// origin. Reads only the files of the folder.
 fn clone_folder(project: &Project, repository: &str, folder: &std::path::Path) -> Result<Project, String> {
@@ -969,7 +1027,14 @@ fn clone_folder(project: &Project, repository: &str, folder: &std::path::Path) -
         return Err("That repository is no longer in this project.".into());
     };
     let Some(github) = target.github.clone() else {
-        return Err("This repository has no GitHub address to compare the folder with.".into());
+        if folder.file_name().is_none() || folder.file_name() != target.path.as_deref().and_then(std::path::Path::file_name) {
+            return Err("This repository has no GitHub address. Choose the original folder name.".into());
+        }
+        if !folder.is_absolute() || !folder.is_dir() {
+            return Err("Choose an existing project folder on this PC.".into());
+        }
+        target.path = Some(folder.to_path_buf());
+        return Ok(project);
     };
     let Some(found) = discover(&[folder.to_path_buf()], 0).into_iter().next() else {
         return Err("That folder is not a git repository.".into());
@@ -1003,14 +1068,16 @@ fn add_found(project: &mut Project, found: &FoundRepository) -> bool {
 /// is not recognised stays as typed, and saving the project refuses it.
 pub fn board_address(text: &str) -> Option<String> {
     let text = text.trim();
-    (!text.is_empty()).then(|| github_address(text).unwrap_or_else(|| text.to_string()))
+    (!text.is_empty()).then(|| parse_address(text))
 }
 
 /// `owner/name` from an address a person typed. What is not recognised stays as typed, and
 /// saving the project refuses it.
 fn parse_address(text: &str) -> String {
-    let text = text.trim();
-    github_address(text).or_else(|| github_address(&format!("https://{text}"))).unwrap_or_else(|| text.to_string())
+    match ProjectSource::github(text) {
+        Some(ProjectSource::Github(full)) => full,
+        _ => text.trim().to_string(),
+    }
 }
 
 /// Which repositories have their folder on this PC. Reads the disk.

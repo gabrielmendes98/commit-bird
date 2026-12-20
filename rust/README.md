@@ -85,7 +85,9 @@ Use **Shorten** under the latest completed answer in any meeting layout. The sel
 
 On **Meeting**, choose **System audio**, **Microphone**, or **System audio + mic** below **Start listening**. This choice applies to one meeting and stays in effect when you pause and resume from the sidebar. End the meeting to return to the saved default in **Settings → Transcription**.
 
-Choose **Check audio** for a 12-second local test or **Meeting prep** to pick devices. During a meeting, open **Audio** to see each signal, reconnect a device or continue on the other input. See [Audio readiness and recovery](../docs/kite-audio.md) for the screens and warning behavior.
+**Start listening** captures the selected devices on this PC. It sends no participant into the call. Use **Quick check** for a 12-second local test or **Device check** to pick devices. During a meeting, open **Audio** to see each signal, reconnect a device or continue on the other input. See [Audio readiness and recovery](../docs/kite-audio.md) for the screens and warning behavior.
+
+To leave the meeting running in the background, choose **Move to system tray** or select **Move to the system tray when listening starts** in Device check. Click the Kite tray icon to start, pause, resume or end a meeting. Right-click for the app menu. **X** quits an idle app. During a meeting you can cancel, move it to the tray or end it and quit.
 
 With both inputs enabled, the left half of Kite and the compact waveform follows the microphone. The right half follows system audio. The waves settle in silence and stay still when reduced motion is enabled. Open **Suggested questions** in the Meeting header to fill the composer with a sample question.
 
@@ -105,7 +107,7 @@ Without Docker: `cargo run -p copilot-mock` (listens on 127.0.0.1:8787). See `do
 
 | | What you need | Where |
 | --- | --- | --- |
-| **Agent** in Google Meet, Teams or Zoom | An account and a key of Skribby or Vexa | Settings → Meeting agent, then **Send an agent to a meeting** on the Meeting page |
+| **Agent** in Google Meet, Teams or Zoom | An account and a key of Skribby or Vexa | Settings → Meeting agent, then **Send a meeting agent** on the Meeting page |
 | **Voice room**, one for each project | A LiveKit project or server of your team, and `copilot-room.exe` | Settings → Rooms, then the room in the sidebar |
 | **Import** | A `.vtt`, `.srt`, `.txt` or `.docx` file | Saved meetings |
 
