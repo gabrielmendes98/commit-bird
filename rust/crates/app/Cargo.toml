@@ -12,7 +12,9 @@ copilot-core.workspace = true
 copilot-ai.workspace = true
 copilot-platform.workspace = true
 copilot-term.workspace = true
+copilot-rooms.workspace = true
 tokio-util.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
 gpui-kit = "0.11.0"
@@ -26,6 +28,7 @@ chrono = "0.4"
 smallvec = "1"
 
 [dev-dependencies]
+base64.workspace = true
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]

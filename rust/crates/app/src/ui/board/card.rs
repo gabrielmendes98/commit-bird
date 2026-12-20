@@ -26,6 +26,11 @@ pub(super) fn owner_of(ticket: &Ticket, size: f32) -> Option<(kit::Avatar, Strin
 }
 
 /// Nobody has it yet.
+/// Who took the work in the meeting, until the ticket has an owner.
+pub(super) fn suggested_owner(ticket: &Ticket) -> Option<String> {
+    ticket.suggested_owner.as_deref().filter(|_| ticket.remote.as_ref().is_none_or(|r| r.owner.is_none())).map(one_line)
+}
+
 fn no_owner(size: f32) -> (kit::Avatar, String) {
     (kit::avatar("", size).icon(icons::PERSON), "No owner yet".into())
 }
@@ -217,6 +222,7 @@ pub(super) fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, e
         )
         .when(project.is_some() || state.is_some(), |d| d.child(div().flex().items_center().gap(px(6.)).children(project).children(state)))
         .children(from_line(ticket, w))
+        .children(suggested_owner(ticket).map(|name| kit::small(format!("Suggested owner: {name}")).cut()))
         .children(waits)
         .child(
             own_press(div())

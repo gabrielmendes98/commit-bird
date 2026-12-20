@@ -54,10 +54,11 @@ pub fn history_failed(v: &mut WorkspaceView, window: &mut Window, cx: &mut Conte
 
 /// A meeting was opened or saved and its words are in the fields.
 pub fn meeting_shown(v: &mut WorkspaceView, cx: &mut App) {
+    let speakers = v.page_state.selected_meeting.as_ref().map(|id| v.store.read(cx).state.workbench.speakers(id).to_vec()).unwrap_or_default();
     let ps = &mut v.page_state;
     ps.meeting_saved = meeting_words(ps, cx);
     ps.notes_open = ps.meeting_saved.1.is_empty();
-    ps.said = super::Said::new(&ps.meeting_transcript);
+    ps.said = super::Said::new(&ps.meeting_transcript, &speakers);
 }
 
 /// Saved meetings was pressed, so the list is wanted. A meeting with changes stays open.
@@ -230,6 +231,7 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
                 .child(kit::section_title(if searching { "Matches" } else { "All meetings" }))
                 .child(kit::count(state.meetings.len()))
                 .child(div().flex_1())
+                .child(kit::button("import-transcript", "Import a transcript").quiet().icon(icons::FILE_NOTES).tip(kit::Tip::new("Import a transcript").line("From Teams, Zoom or Google Meet: .vtt, .srt, .txt or .docx")).probe("importTranscript").on_click(act(store, Action::ImportTranscript)))
                 .child(div().flex().items_center().gap(px(6.)).text_color(t::muted()).child(kit::icon(icons::LOCK, 12.)).child(kit::small("Saved on this PC"))),
         )
         .child(posts);

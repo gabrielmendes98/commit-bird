@@ -190,6 +190,7 @@ impl WorkspaceView {
         subs.extend(projects.subscriptions(window, cx));
         subs.extend(github.subscriptions(window, cx));
         subs.extend(people.subscriptions(window, cx));
+        subs.extend(page_state.room.subscriptions(window, cx));
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -262,7 +263,10 @@ impl WorkspaceView {
     fn frame(&mut self, state: &AppState, window: &mut Window, cx: &mut Context<Self>) -> Frame {
         let header = shell::page_header(state.page);
         match state.page {
-            Page::Meeting => pages::meeting(self, state, window, cx),
+            Page::Meeting => {
+                pages::agent_dialog(state, window, cx);
+                pages::meeting(self, state, window, cx)
+            }
             Page::Transcript => pages::transcript(self, state, window, cx),
             // It has the whole window: `settings_window`.
             Page::Settings => Frame::new(header, div()),
@@ -301,6 +305,7 @@ impl Render for WorkspaceView {
         }
         self.follow_reveal(state.page, window, cx);
         shell::add_workspace_dialog(self, &state, window, cx);
+        crate::ui::home::room::dialog(&state, window, cx);
         code::questions(self, &state, window, cx);
         crate::ui::pulls::begin_frame(self, &state, window, cx);
         let shown = if state.page == Page::Settings {

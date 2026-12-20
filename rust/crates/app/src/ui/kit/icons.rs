@@ -50,6 +50,10 @@ icons! {
     END = PhoneOff;
     RECORD = Disc;
     LISTEN = Headphones;
+    LISTEN_OFF = HeadphoneOff;
+    MIC = Mic;
+    MIC_OFF = MicOff;
+    ROOM = Volume2;
     INVITE = UserPlus;
     FOCUS = Focus;
     WIDGET = PictureInPicture2;

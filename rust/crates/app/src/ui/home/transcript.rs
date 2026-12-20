@@ -11,7 +11,31 @@ use crate::ui::probe::probe;
 use crate::ui::shell::{Frame, page_header};
 use crate::ui::workspace::WorkspaceView;
 
+/// Whose words are coming, when this PC does not listen itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Elsewhere {
+    Room,
+    Agent,
+}
+
+/// A room with notes, or an agent in a meeting. What can be read already goes first.
+fn elsewhere(state: &AppState) -> Option<Elsewhere> {
+    if state.session_open() {
+        return None;
+    }
+    if let Some(heard) = state.heard_elsewhere().filter(|heard| !heard.over) {
+        return Some(if heard.room { Elsewhere::Room } else { Elsewhere::Agent });
+    }
+    let room = state.workbench.room.call.as_ref().is_some_and(|call| call.notes.is_some());
+    if room { Some(Elsewhere::Room) } else { state.workbench.agent.active().map(|_| Elsewhere::Agent) }
+}
+
 fn empty_message(state: &AppState) -> (&'static str, &'static str) {
+    match elsewhere(state) {
+        Some(Elsewhere::Room) => return ("Notes of the room", "What the people in the room say appears here, with their names."),
+        Some(Elsewhere::Agent) => return ("The agent is listening", "What it hears appears here. With most speech models that is when the meeting is over."),
+        None => {}
+    }
     match (state.listening, state.live) {
         (true, true) => ("Listening for speech", "Words will appear here as you speak."),
         (true, false) => ("Recording audio", "Pause or end the meeting to transcribe this clip."),
@@ -37,12 +61,17 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
     } else {
         chat.clone().into_any_element()
     };
-    let copy = kit::icon_button("copy-transcript", icons::COPY, "Copy transcript").disabled(empty).probe("copyTranscript").on_click(view.act(Action::CopyTranscript));
-    let needs_setup = empty && !state.session_open() && !state.has_stt_key && state.listen_problem.is_empty();
-    let audio_error = !state.listening && !state.listen_problem.is_empty();
+    let what = state.heard_elsewhere().map_or(Action::CopyTranscript, |heard| Action::CopyText(heard.transcript.clone()));
+    let copy = kit::icon_button("copy-transcript", icons::COPY, "Copy transcript").disabled(empty).probe("copyTranscript").on_click(view.act(what));
+    // The audio of this PC and its key do not matter to words that come from somewhere else.
+    let other = elsewhere(state);
+    let needs_setup = other.is_none() && empty && !state.session_open() && !state.has_stt_key && state.listen_problem.is_empty();
+    let audio_error = other.is_none() && !state.listening && !state.listen_problem.is_empty();
     let (sign, ink, line) = match (state.listening, state.live) {
         (true, true) => (icons::AUDIO, t::green_text(), "Listening"),
         (true, false) => (icons::RECORD, t::green_text(), "Recording"),
+        _ if other == Some(Elsewhere::Room) => (icons::ROOM, t::green_text(), "Notes of the room"),
+        _ if other == Some(Elsewhere::Agent) => (icons::AGENT, t::green_text(), "Words of the agent"),
         _ if audio_error => (icons::WARNING, t::yellow_text(), "Audio stopped"),
         _ if needs_setup => (icons::SETTINGS, t::muted(), "Setup required"),
         _ if state.session_open() => (icons::PAUSE, t::yellow_text(), "Paused"),
@@ -53,21 +82,39 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
         .child(kit::icon(sign, 16.).flex_none().text_color(ink))
         .child(div().type_label().text_color(ink).child(line))
         .when(state.session_open(), |d| d.child(kit::help(super::meeting::audio_label(state.audio_source())).cut()))
+        .when(other == Some(Elsewhere::Room), |d| d.child(kit::help("Everybody in the room sees them.").cut()))
         .child(div().flex_1())
         .when(state.listening && !empty, |d| d.child(div().w(px(48.)).h(px(24.)).child(view.page_state.waveform.clone())))
         .when(needs_setup, |d| d.child(super::meeting::open_settings(view, true)))
         .when(audio_error || (!state.session_open() && !needs_setup), |d| {
-            d.child(kit::button("open-meeting", "Open Meeting").icon(icons::MEETING).primary()
-                .probe("openMeeting").on_click(view.act(Action::OpenPage(Page::Meeting))))
+            let open = kit::button("open-meeting", "Open Meeting").icon(icons::MEETING).probe("openMeeting").on_click(view.act(Action::OpenPage(Page::Meeting)));
+            d.child(if other.is_some() { open } else { open.primary() })
         });
-    let body = super::fill(view, state, window).child(div().flex_1().min_h_0().relative().child(words).child(probe("transcript")));
+    let body = super::fill(view, state, window).children(super::agent::line(view, state)).child(div().flex_1().min_h_0().relative().child(words).child(probe("transcript")));
     Frame::new(page_header(Page::Transcript).tool(copy), body).foot(Some(super::foot(view, bar, cx)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::empty_message;
+    use super::{Elsewhere, elsewhere, empty_message};
     use crate::shots::shot;
+
+    #[test]
+    fn words_from_a_room_or_an_agent_do_not_ask_for_the_audio_of_this_pc() {
+        let (mut state, _) = shot("ROOM-NOTES");
+        assert_eq!(elsewhere(&state), Some(Elsewhere::Room));
+        // Notes that just began, on a PC without a key and with an old problem of its microphone.
+        let call = state.workbench.room.call.as_mut().unwrap();
+        call.transcript.clear();
+        (state.has_stt_key, state.listen_problem) = (false, "Device disconnected".into());
+        assert_eq!((elsewhere(&state), empty_message(&state).0), (Some(Elsewhere::Room), "Notes of the room"));
+        // Without notes, and while this PC listens itself, its own state counts again.
+        state.workbench.room.call.as_mut().unwrap().notes = None;
+        assert_eq!((elsewhere(&state), empty_message(&state).0), (None, "Check your audio"));
+        let (mut state, _) = shot("ROOM-NOTES");
+        state.listening = true;
+        assert_eq!(elsewhere(&state), None);
+    }
 
     #[test]
     fn empty_transcript_instructions_follow_the_session() {

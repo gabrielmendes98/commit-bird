@@ -1,6 +1,7 @@
 //! Meeting Copilot: pure-Rust port of the Electron app, UI in GPUI.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod assets;
 mod automation;
 mod avatars;
@@ -9,9 +10,11 @@ mod codex;
 mod controller;
 mod github;
 mod library;
+mod meetings;
 mod model;
 mod people;
 mod recorder;
+mod rooms;
 mod services;
 mod shortcuts;
 mod shots;

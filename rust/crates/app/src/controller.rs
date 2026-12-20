@@ -82,6 +82,8 @@ pub enum Action {
     DeleteMeeting(String),
     AskHistory { id: Option<String>, question: String, query: String },
     // Context library (`app-context-*`).
+    /// A transcript that another program wrote becomes a saved meeting.
+    ImportTranscript,
     AddContext,
     RemoveContext(String),
     /// A file that is still being read.
@@ -518,6 +520,7 @@ impl Store {
                 }
                 match self.svc().history.delete(&id) {
                     Ok(()) => {
+                        self.forget_speakers(&id);
                         cx.emit(StoreEvent::MeetingClosed);
                         self.notify_user("Meeting deleted.", false, cx);
                         self.history_changed(cx);
@@ -526,6 +529,7 @@ impl Store {
                 }
             }
             Action::AskHistory { id, question, query } => self.ask_history(id, question, query, cx),
+            Action::ImportTranscript => self.choose_transcript(cx),
             Action::AddContext => self.add_context(cx),
             Action::RemoveContext(id) => {
                 if let Err(e) = self.svc().context.remove(&id) {
@@ -678,6 +682,9 @@ impl Store {
         }
         if self.listening() {
             return self.stop_listening(false, cx);
+        }
+        if self.state.workbench.room.active().is_some() {
+            return self.notify_user(crate::rooms::IN_A_ROOM, true, cx);
         }
         let source = self.state.audio_source();
         let s = self.svc();
@@ -859,31 +866,26 @@ impl Store {
         if transcript.is_empty() {
             return;
         }
-        let meeting = match self.svc().history.add(started, &transcript) {
-            Ok(m) => m,
-            Err(e) => return self.notify_user(e, true, cx),
-        };
-        self.history_changed(cx);
-        let Ok(provider) = self.svc().provider() else { return };
-        let language = self.svc().output_language();
-        let job = self.svc().runtime.spawn(async move { copilot_ai::notes::meeting_notes(provider.as_ref(), &meeting.transcript, &language).await.map(|n| (meeting, n)) });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok((meeting, notes))) = job.await {
-                let _ = this.update(cx, |store, cx| {
-                    if !notes.is_empty() {
-                        let _ = store.svc().history.edit(&meeting.id, &meeting.title, &notes);
-                    }
-                    store.history_changed(cx);
-                });
-            }
-        })
-        .detach();
+        if let Err(e) = self.save_meeting(crate::meetings::Ended { started, transcript, ..Default::default() }, cx) {
+            self.notify_user(e, true, cx);
+        }
+    }
+
+    /// For the off-screen checks: a meeting where this was said, without opening a sound device.
+    pub(crate) fn hold_meeting(&mut self, words: &str, cx: &mut Context<Self>) {
+        if self.services.is_some() && !self.state.session_open() && !self.state.busy {
+            self.begin_session();
+            self.state.transcript = words.to_string();
+            self.archive_session(cx);
+            cx.notify();
+        }
     }
 
     /// The last step of the app, also when Windows shuts down: the open meeting first, then the
     /// terminals with everything that runs in them.
     pub fn end_on_quit(&mut self) {
         self.save_on_quit();
+        self.save_room_on_quit();
         self.end_terminals();
         // Some milliseconds each. The files of a question must not outlive the app.
         crate::codex::end_all(Duration::from_secs(2));
@@ -1506,7 +1508,7 @@ impl Store {
         cx.notify();
     }
 
-    fn history_changed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn history_changed(&mut self, cx: &mut Context<Self>) {
         self.read_recent_meetings();
         cx.emit(StoreEvent::HistoryChanged);
         cx.notify();

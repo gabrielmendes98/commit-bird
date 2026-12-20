@@ -1,0 +1,28 @@
+# The helper program of the voice rooms. It is a workspace of its own: WebRTC is large, wants the
+# static C runtime, and none of it may reach the app. Build it from inside this folder, because
+# Cargo reads `.cargo/config.toml` from where it is run:
+#
+#   cd rust/room-helper
+#   cargo build --release
+[workspace]
+
+[package]
+name = "copilot-room"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The calls of Meeting Copilot's voice rooms, in a program of their own"
+
+[dependencies]
+copilot-rooms = { path = "../crates/rooms" }
+cpal = "0.18"
+futures-util = "0.3"
+# Exact, all three: they belong together, and gate 1 to 6 of `rust/docs/ROOMS.md` was run with them.
+# `native-tls` is the encryption of Windows itself, so no other library is compiled for it.
+livekit = { version = "=0.14.0", features = ["native-tls"] }
+livekit-signaling = "=0.4.2"
+libwebrtc = "=0.5.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+
+[profile.release]
+strip = true

@@ -525,6 +525,7 @@ mod tests {
                 acceptance: vec![],
                 questions: vec![],
                 excerpt: String::new(),
+                suggested_owner: None,
                 status: TicketStatus::Todo,
                 workspace: "personal".into(),
                 project_id: None,

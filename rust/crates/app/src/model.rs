@@ -234,6 +234,16 @@ pub struct AppState {
     pub workbench: WorkbenchState,
 }
 
+/// Words of a meeting that another program or another person writes down.
+pub struct Elsewhere<'a> {
+    /// Of a room; otherwise of an agent.
+    pub room: bool,
+    /// No more words come.
+    pub over: bool,
+    pub transcript: &'a String,
+    pub speakers: &'a [copilot_core::workbench::meetings::Speaker],
+}
+
 impl AppState {
     pub fn displayed_reply(&self) -> &str {
         match &self.reply_edit {
@@ -263,6 +273,18 @@ impl AppState {
         let started = self.session_started_at?;
         let elapsed = started.elapsed().as_secs();
         Some(format!("{:02}:{:02}", elapsed / 60, elapsed % 60))
+    }
+
+    /// The words on the Transcript page that this PC did not hear itself: those of a room or of an
+    /// agent. What this PC hears goes first, and what is still going on before what is over.
+    pub fn heard_elsewhere(&self) -> Option<Elsewhere<'_>> {
+        if self.session_open() {
+            return None;
+        }
+        let agent = self.workbench.agent.run.as_ref().map(|run| Elsewhere { room: false, over: run.over, transcript: &run.transcript, speakers: &run.speakers });
+        let room = self.workbench.room.call.as_ref().map(|call| Elsewhere { room: true, over: call.notes.is_none(), transcript: &call.transcript, speakers: &call.speakers });
+        let both = [room, agent].into_iter().flatten().filter(|heard| !heard.transcript.is_empty());
+        both.min_by_key(|heard| heard.over)
     }
 
     /// A session is open: listening, or paused.

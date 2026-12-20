@@ -1171,9 +1171,11 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha1_smol",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "uuid",
 ]
 
 [[package]]
@@ -1198,12 +1200,18 @@ name = "copilot-mock"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
+ "copilot-ai",
  "copilot-core",
  "copilot-platform",
+ "copilot-rooms",
  "futures-util",
+ "hyper",
+ "hyper-util",
  "reqwest",
  "serde",
  "serde_json",
+ "sha1_smol",
  "tempfile",
  "tokio",
 ]
@@ -1219,6 +1227,18 @@ dependencies = [
  "keyring",
  "serde_json",
  "tray-icon",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "copilot-rooms"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "hmac 0.12.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "windows 0.62.2",
 ]
 
@@ -4567,16 +4587,19 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-channel",
+ "base64 0.22.1",
  "chrono",
  "copilot-ai",
  "copilot-core",
  "copilot-platform",
+ "copilot-rooms",
  "copilot-term",
  "global-hotkey",
  "gpui-kit",
  "image",
  "raw-window-handle",
  "reqwest",
+ "serde",
  "serde_json",
  "smallvec",
  "tempfile",

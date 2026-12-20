@@ -27,6 +27,7 @@ mod full;
 mod header;
 mod places;
 mod rail;
+mod room;
 mod sidebar;
 mod titlebar;
 

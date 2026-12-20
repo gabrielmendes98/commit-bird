@@ -10,6 +10,7 @@ use copilot_ai::service::AgentProvider;
 use copilot_ai::tickets::{RepositoryHint, TicketInput};
 use copilot_core::history::Meeting;
 use copilot_core::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
+use copilot_core::workbench::meetings::{MeetingExtras, MeetingExtrasStore, Speaker};
 use copilot_core::workbench::reviews::ReviewStore;
 use copilot_core::workbench::sessions::SessionStore;
 use copilot_core::workbench::{
@@ -24,10 +25,14 @@ use tokio_util::sync::CancellationToken;
 pub use code::{CodeAction, CodeState};
 pub use pulls::{PullAction, PullsState};
 pub use shared::SharedState;
+use copilot_core::workbench::keys::Secret;
+
+use crate::agents::{AgentAction, AgentState, AgentWork};
 use crate::controller::{Action, Store, StoreEvent};
 use crate::github::{self, GithubState, RepoRow, Work};
 use crate::model::{AppState, Page};
 use crate::people::PeopleState;
+use crate::rooms::{RoomAction, RoomState, RoomWork};
 use crate::shortcuts;
 
 /// The name the Meeting focus shortcut is registered under. It is not one of
@@ -51,6 +56,8 @@ pub enum WorkbenchAction {
     SetFilter(Filter),
     /// `again`: the person confirmed that the meeting gets more tickets.
     CreateTickets { meeting: String, project: Option<String>, again: bool },
+    /// The project of the active workspace that gets draft tickets when a meeting ends.
+    SetAutoTickets(Option<String>),
     CancelTickets,
     EditTicket { id: String, edit: TicketEdit },
     ApproveTicket(String),
@@ -135,6 +142,12 @@ pub enum WorkbenchAction {
     Code(CodeAction),
     /// The Pull requests page: drafts, their state and reviews.
     Pull(PullAction),
+    /// The agent in a remote meeting.
+    Agent(AgentAction),
+    /// The voice room of a project.
+    Room(RoomAction),
+    /// Stores a key of the workbench in the Credential Manager.
+    SaveKey { key: &'static str, value: Secret },
 }
 
 /// The action of a registered shortcut that is not one of `SHORTCUT_KEYS`.
@@ -158,6 +171,8 @@ pub enum Filter {
 pub struct Working {
     pub meeting_id: String,
     pub meeting_title: String,
+    /// Started by the end of the meeting, not by a press.
+    pub auto: bool,
 }
 
 /// A workbench message, shown as a notice or held during Meeting focus.
@@ -169,11 +184,11 @@ pub struct Message {
 }
 
 impl Message {
-    fn info(text: impl Into<String>) -> Self {
+    pub(crate) fn info(text: impl Into<String>) -> Self {
         Self { text: text.into(), error: false, link: None }
     }
 
-    fn error(text: impl Into<String>) -> Self {
+    pub(crate) fn error(text: impl Into<String>) -> Self {
         Self { text: text.into(), error: true, link: None }
     }
 }
@@ -197,11 +212,15 @@ pub struct WorkbenchState {
     pub active_workspace: String,
     /// Meeting id to workspace id, for the meetings that are not Personal.
     pub meeting_workspaces: Arc<BTreeMap<String, String>>,
+    /// The source and the speakers of the meetings that this PC did not hear itself.
+    pub meeting_extras: Arc<BTreeMap<String, MeetingExtras>>,
     pub github: GithubState,
     pub shared: SharedState,
     pub people: PeopleState,
     pub code: CodeState,
     pub pulls: PullsState,
+    pub agent: AgentState,
+    pub room: RoomState,
     /// Repository id to "its folder is on this PC"; missing while that is being checked.
     pub ready: Arc<BTreeMap<String, bool>>,
     pub filter: Filter,
@@ -333,7 +352,7 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn quoted(title: &str) -> String {
+pub(crate) fn quoted(title: &str) -> String {
     let title = one_line(title);
     let short: String = title.chars().take(60).collect();
     if short == title { format!("“{title}”") } else { format!("“{}…”", short.trim_end()) }
@@ -468,7 +487,15 @@ pub struct WorkbenchServices {
     projects: ProjectStore,
     workspaces: WorkspaceStore,
     meeting_workspaces: MeetingWorkspaces,
+    /// Where the words of a meeting came from, and the names in it.
+    extras: MeetingExtrasStore,
     settings: WorkbenchSettings,
+    /// The agent in a remote meeting (`agents.rs`).
+    pub(crate) agent: AgentWork,
+    /// The room this PC is in (`rooms.rs`).
+    pub(crate) room: RoomWork,
+    /// Meetings that wait for their tickets (`auto.rs`).
+    auto: std::collections::VecDeque<auto::AutoTickets>,
     /// The GitHub CLI; `None` switches GitHub off. Set by `Store::start_workbench`.
     gh_program: Option<PathBuf>,
     gh_cancel: Option<Cancel>,
@@ -520,6 +547,14 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(e),
         }
+        let (agent, problem) = AgentWork::new(dir.clone());
+        problems.extend(problem);
+        let mut extras = MeetingExtrasStore::new(dir.clone());
+        match extras.load() {
+            Ok(report) if !report.skipped.is_empty() => problems.push("Some names of meeting speakers could not be read and stayed where they were.".into()),
+            Ok(_) => {}
+            Err(e) => problems.push(e),
+        }
         let mut tickets = TicketStore::new(dir.clone());
         let mut tickets_error = None;
         match tickets.load() {
@@ -545,11 +580,22 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(format!("The reviews could not be read. {e}")),
         }
-        Self { runtime: Some(runtime), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, settings, gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
+        Self { runtime: Some(runtime), agent, room: RoomWork::new(), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, extras, settings, auto: Default::default(), gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
     }
 
-    fn runtime(&self) -> &tokio::runtime::Runtime {
+    pub(crate) fn runtime(&self) -> &tokio::runtime::Runtime {
         self.runtime.as_ref().expect("workbench runtime")
+    }
+
+    /// A run with a data folder of its own, as the tests have it.
+    pub(crate) fn isolated(&self) -> bool {
+        self.code.isolated
+    }
+
+    /// What there is of the agents and the rooms, which have their keys together.
+    pub(crate) fn publish_keys(&self, state: &mut WorkbenchState) {
+        self.agent.publish(state);
+        self.room.publish(&self.agent.keys, state);
     }
 
     /// Copies the stores into the state the pages render.
@@ -566,6 +612,8 @@ impl WorkbenchServices {
         state.all_tickets = Arc::new(tickets);
         state.all_projects = Arc::new(projects);
         state.workspaces = Arc::new(self.workspaces.list());
+        state.meeting_extras = Arc::new(self.extras.entries().clone());
+        self.publish_keys(state);
         state.meeting_workspaces = Arc::new(self.meeting_workspaces.entries().map(|(m, w)| (m.to_string(), w.to_string())).collect());
         if state.active_workspace != active {
             state.filter = Filter::All;
@@ -824,7 +872,7 @@ impl WorkbenchServices {
         let cancel = CancellationToken::new();
         self.cancel = Some(cancel.clone());
         state.last_project = Some(project.as_ref().map(|p| p.id.clone()));
-        state.working = Some(Working { meeting_id: meeting.id.clone(), meeting_title: meeting.title.clone() });
+        state.working = Some(Working { meeting_id: meeting.id.clone(), meeting_title: meeting.title.clone(), auto: false });
         Ok(Some(TicketJob {
             meeting: MeetingRef { id: meeting.id.clone(), title: meeting.title.clone() },
             project: project.map(|p| p.id),
@@ -833,6 +881,7 @@ impl WorkbenchServices {
                 transcript: meeting.transcript.clone(),
                 notes: meeting.notes.clone(),
                 repositories,
+                speakers: state.speakers(&meeting.id).iter().map(|s| s.name.clone()).collect(),
                 language: copilot_core::settings::output_language(env).to_string(),
             },
             provider,
@@ -842,11 +891,12 @@ impl WorkbenchServices {
 
     /// Stores the drafts of a finished ticket creation and says what happened.
     fn finish_tickets(&mut self, state: &mut WorkbenchState, meeting: &MeetingRef, project: Option<&str>, stopped: bool, result: Result<Vec<DraftTicket>, String>) -> Message {
-        state.working = None;
+        let auto = state.working.take().is_some_and(|working| working.auto);
         self.cancel = None;
+        let failed = |e: String| if auto { format!("Could not create tickets from {}. {e}", quoted(&meeting.title)) } else { format!("Could not create tickets. {e}") };
         let message = match result {
             _ if stopped => Message::info("Ticket creation stopped."),
-            Err(e) => Message::error(format!("Could not create tickets. {e}")),
+            Err(e) => Message::error(failed(e)),
             Ok(mut drafts) => {
                 // The project or its repositories may have changed in the meantime.
                 let project = project.and_then(|id| self.projects.get(id).ok());
@@ -855,12 +905,17 @@ impl WorkbenchServices {
                 }
                 let workspace = project.as_ref().map(|p| p.workspace.clone()).unwrap_or_else(|| self.meeting_workspaces.workspace_of(&meeting.id).to_string());
                 match self.tickets.add_drafts_in(meeting, project.as_ref().map(|p| p.id.as_str()), &workspace, &drafts) {
+                    Ok(tickets) if tickets.is_empty() && auto => Message::info(format!("No tickets came out of {}.", quoted(&meeting.title))),
                     Ok(tickets) if tickets.is_empty() => Message::info(format!("No work to turn into tickets was found in {}.", quoted(&meeting.title))),
                     Ok(tickets) => Message {
                         link: Some(Page::Board),
-                        ..Message::info(format!("{} created from {}.", plural(tickets.len(), "ticket", "tickets"), quoted(&meeting.title)))
+                        ..Message::info(match (auto, tickets.len()) {
+                            (true, 1) => format!("1 draft ticket from {} is on the Board.", quoted(&meeting.title)),
+                            (true, n) => format!("{n} draft tickets from {} are on the Board.", quoted(&meeting.title)),
+                            (false, n) => format!("{} created from {}.", plural(n, "ticket", "tickets"), quoted(&meeting.title)),
+                        })
                     },
-                    Err(e) => Message::error(format!("Could not create tickets. {e}")),
+                    Err(e) => Message::error(failed(e)),
                 }
             }
         };
@@ -882,6 +937,9 @@ fn with_stored(mut form: WorkbenchSettings, stored: &WorkbenchSettings) -> Workb
     form.active_workspace = stored.active_workspace.clone();
     // The layout is edited directly in Meeting, never by a settings form.
     form.meeting_layout = stored.meeting_layout;
+    form.auto_tickets = stored.auto_tickets.clone();
+    form.agent = form.agent.or_else(|| stored.agent.clone());
+    form.rooms = form.rooms.or_else(|| stored.rooms.clone());
     form.appearance = form.appearance.or(stored.appearance);
     form.sessions_folder = form.sessions_folder.or_else(|| stored.sessions_folder.clone());
     form.shell = form.shell.or_else(|| stored.shell.clone());
@@ -967,6 +1025,7 @@ impl Store {
         workbench.code.find = code::terminals::find_programs;
         workbench.publish(&mut self.state.workbench);
         self.workbench = Some(workbench);
+        self.load_workbench_keys();
     }
 
     /// Says what went wrong at startup, once.
@@ -998,10 +1057,14 @@ impl Store {
             }
             _ if self.services.is_none() || self.workbench.is_none() => self.notify_user("This action is not available in preview mode.", true, cx),
             WorkbenchAction::CreateTickets { meeting, project, again } => self.create_tickets(&meeting, project.as_deref(), again, cx),
+            WorkbenchAction::SetAutoTickets(project) => self.set_auto_project(project.as_deref(), cx),
             action if action.is_sharing(&self.state.workbench) => self.shared_action(action, cx),
             action if action.is_people() => self.people_action(action, cx),
             WorkbenchAction::Code(action) => self.code_action(action, cx),
             WorkbenchAction::Pull(action) => self.pull_action(action, cx),
+            WorkbenchAction::Agent(action) => self.agent_action(action, cx),
+            WorkbenchAction::Room(action) => self.room_action(action, cx),
+            WorkbenchAction::SaveKey { key, value } => self.save_workbench_key(key, &value, cx),
             WorkbenchAction::GhConnect => self.gh_connect(cx),
             WorkbenchAction::OpenAddWorkspace { account } => self.gh_open_add(account, cx),
             WorkbenchAction::CloseAddWorkspace => {
@@ -1070,7 +1133,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     }
 
     /// Shows a workbench message in the workspace, or holds it during Meeting focus.
-    fn workbench_message(&mut self, message: Message, cx: &mut Context<Self>) {
+    pub(crate) fn workbench_message(&mut self, message: Message, cx: &mut Context<Self>) {
         if let Some(message) = hold(&mut self.state, message) {
             self.show_message(message, cx);
         }
@@ -1088,6 +1151,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     pub fn sync_focus(&mut self, cx: &mut Context<Self>) {
         self.code_focus(cx);
         self.sync_pulls(cx);
+        self.next_auto_tickets(cx);
         let Some(change) = sync_focus(&mut self.state) else { return };
         if change.started {
             self.cancel_github();
@@ -1105,11 +1169,15 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         let focus = self.state.focus_active();
         let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return };
         let job = s.history.get(meeting).and_then(|m| w.begin_tickets(&mut self.state.workbench, focus, &s.env, &m, project, again));
-        let job = match job {
-            Ok(Some(job)) => job,
-            Ok(None) => return,
-            Err(e) => return self.workbench_message(Message::error(e), cx),
-        };
+        match job {
+            Ok(Some(job)) => self.run_tickets(job, cx),
+            Ok(None) => {}
+            Err(e) => self.workbench_message(Message::error(e), cx),
+        }
+    }
+
+    fn run_tickets(&mut self, job: TicketJob, cx: &mut Context<Self>) {
+        let Some(w) = self.workbench.as_mut() else { return };
         let TicketJob { meeting, project, input, provider, cancel } = job;
         let token = cancel.clone();
         let running = w.runtime().spawn(async move { copilot_ai::tickets::meeting_tickets(provider.as_ref(), &input, token).await });
@@ -1482,6 +1550,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     }
 }
 
+mod auto;
 pub mod code;
 pub mod people;
 pub mod pulls;

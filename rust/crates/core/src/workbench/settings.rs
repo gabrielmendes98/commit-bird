@@ -2,12 +2,14 @@
 //! (`workbench-settings.json`): the system-wide shortcut for Meeting focus and the
 //! folders searched for repositories.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use super::read_text_file;
+use super::agent_runs::AgentService;
+use super::meetings::single_line;
 use crate::history::write_private_json;
 use crate::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
 use crate::text::{js_len, js_trim};
@@ -71,6 +73,106 @@ pub struct WorkbenchSettings {
     /// The CLI preferred for reviews. The author of the code never reviews it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review_cli: Option<String>,
+    /// The project that gets draft tickets by itself when a meeting ends, by workspace
+    /// (`personal` or an id). No entry means no automatic tickets.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub auto_tickets: BTreeMap<String, String>,
+    /// Who sends agents to remote meetings. `None` in a form keeps the stored ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentSettings>,
+    /// The team's room server. `None` in a form keeps the stored one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rooms: Option<RoomSettings>,
+}
+
+/// "Rooms". The secret and the passphrase are not here (`keys.rs`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RoomSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The public half of the key of the room server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
+    /// What others read in a room of the Personal workspace, which has no GitHub login.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Letters in the name of a person in a room.
+pub const ROOM_NAME_MAX: usize = 40;
+
+impl RoomSettings {
+    fn checked(&self) -> Result<Self, String> {
+        let text = |value: &Option<String>| value.as_deref().map(single_line).filter(|v| !v.is_empty());
+        let address = text(&self.address).map(|a| a.trim_end_matches('/').to_string());
+        // A room server has both kinds of address, and the same rules count for both.
+        let web = |a: &str| a.strip_prefix("wss://").map(|rest| format!("https://{rest}")).or_else(|| a.strip_prefix("ws://").map(|rest| format!("http://{rest}")));
+        if address.as_deref().is_some_and(|a| !service_address(&web(a).unwrap_or_else(|| a.into()))) {
+            return Err("The address of the room server has to begin with wss://, or be on this PC.".into());
+        }
+        let key_id = text(&self.key_id);
+        if key_id.as_deref().is_some_and(|id| id.len() > 100 || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))) {
+            return Err("The API key of the room server is one short word, like APIa1b2c3.".into());
+        }
+        let name = text(&self.name).and_then(|n| super::meetings::speaker_name(&n)).map(|n| n.chars().take(ROOM_NAME_MAX).collect());
+        Ok(Self { address, key_id, name })
+    }
+}
+
+/// "Meeting agent". The key is not here (`keys.rs`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentSettings {
+    pub service: AgentService,
+    /// Another address than that of the service, for a copy that a team runs itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The name in the meeting, when it is not the usual one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// What turns speech into text at Skribby.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Recording and transcript stay at the service after the meeting was saved here.
+    pub keep_at_service: bool,
+}
+
+/// The model that Skribby's documents show. Its words come when the meeting is over.
+pub const AGENT_MODEL: &str = "groq/whisper-large-v3-turbo";
+
+impl AgentSettings {
+    pub fn address(&self) -> &str {
+        self.address.as_deref().unwrap_or(self.service.address())
+    }
+
+    pub fn model(&self) -> &str {
+        self.model.as_deref().unwrap_or(AGENT_MODEL)
+    }
+
+    fn checked(&self) -> Result<Self, String> {
+        let text = |value: &Option<String>| value.as_deref().map(single_line).filter(|v| !v.is_empty());
+        let address = text(&self.address).map(|a| a.trim_end_matches('/').to_string()).filter(|a| a != self.service.address());
+        if address.as_deref().is_some_and(|a| !service_address(a)) {
+            return Err("The address of the agent service has to begin with https://, or be on this PC.".into());
+        }
+        let model = text(&self.model).filter(|m| m != AGENT_MODEL);
+        if model.as_deref().is_some_and(|m| m.len() > 100 || !m.contains('/') || !m.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))) {
+            return Err("The speech model of the agent looks like provider/model.".into());
+        }
+        let name = text(&self.name).map(|n| n.chars().take(AGENT_NAME_MAX).collect());
+        Ok(Self { service: self.service, address, name, model, keep_at_service: self.keep_at_service })
+    }
+}
+
+/// Teams shows 50 characters of a name, the others more.
+pub const AGENT_NAME_MAX: usize = 50;
+
+/// An address that a key may be sent to: encrypted, or this PC. Nothing else is in it.
+pub fn service_address(address: &str) -> bool {
+    let plain = !address.contains(['@', '?', '#', '\\', ' ']) && address.len() <= 300;
+    let here = ["http://127.0.0.1", "http://localhost", "http://[::1]"].iter().filter_map(|h| address.strip_prefix(h)).any(|rest| rest.is_empty() || rest.starts_with([':', '/']));
+    plain && (here || address.strip_prefix("https://").is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '[')))
 }
 
 impl Default for WorkbenchSettings {
@@ -85,6 +187,9 @@ impl Default for WorkbenchSettings {
             shell: None,
             code_cli: None,
             review_cli: None,
+            auto_tickets: BTreeMap::new(),
+            agent: None,
+            rooms: None,
         }
     }
 }
@@ -211,6 +316,13 @@ fn checked_shell(id: &Option<String>) -> Result<Option<String>, String> {
     }
 }
 
+/// The entries that can mean something. A broken one is left out: it must not stop other
+/// settings from being saved.
+fn known_auto_tickets(entries: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let known = |workspace: &str| workspace == super::PERSONAL_WORKSPACE || super::is_id(workspace);
+    entries.iter().filter(|(workspace, project)| known(workspace) && super::is_id(project)).map(|(w, p)| (w.clone(), p.clone())).collect()
+}
+
 impl WorkbenchSettings {
     /// Checks the settings against the main settings `env` and returns them as they
     /// are stored: the shortcut must parse and must not be the shortcut of another
@@ -287,6 +399,9 @@ impl WorkbenchSettings {
             shell: checked_shell(&self.shell)?,
             code_cli: checked_cli(&self.code_cli)?,
             review_cli: checked_cli(&self.review_cli)?,
+            auto_tickets: known_auto_tickets(&self.auto_tickets),
+            agent: self.agent.as_ref().map(AgentSettings::checked).transpose()?.filter(|a| *a != AgentSettings::default()),
+            rooms: self.rooms.as_ref().map(RoomSettings::checked).transpose()?.filter(|r| *r != RoomSettings::default()),
         })
     }
 
@@ -315,6 +430,57 @@ impl WorkbenchSettings {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn the_agent_sends_its_key_only_to_a_safe_address() {
+        for good in ["https://api.example.com/v1", "http://127.0.0.1:8787", "http://localhost/x"] {
+            assert!(service_address(good), "{good}");
+        }
+        for bad in ["http://api.example.com", "http://127.0.0.1.evil.com", "http://localhost@evil.com", "https://user:x@a.com", "https://", "ftp://a", "https://a.com/?k=1", "file:///c"] {
+            assert!(!service_address(bad), "{bad}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let agent = AgentSettings { address: Some(" https://platform.skribby.io/api/v1/ ".into()), name: Some("Notes\nfor ".to_string() + &"x".repeat(80)), model: Some("soniox/stt-rt-v6".into()), ..Default::default() };
+        let settings = WorkbenchSettings { agent: Some(agent.clone()), ..Default::default() };
+        let saved = settings.save(dir.path(), &Env::new()).unwrap().agent.unwrap();
+        assert_eq!((saved.address.as_deref(), saved.model()), (None, "soniox/stt-rt-v6"));
+        assert!(saved.name.as_deref().is_some_and(|n| n.starts_with("Notes for xx") && n.chars().count() == AGENT_NAME_MAX));
+        for wrong in [AgentSettings { address: Some("http://a.com".into()), ..agent.clone() }, AgentSettings { model: Some("no model".into()), ..agent }] {
+            assert!(WorkbenchSettings { agent: Some(wrong), ..Default::default() }.save(dir.path(), &Env::new()).is_err());
+        }
+    }
+
+    #[test]
+    fn the_room_server_is_encrypted_or_on_this_pc() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = |rooms: RoomSettings| WorkbenchSettings { rooms: Some(rooms), ..Default::default() }.save(dir.path(), &Env::new()).map(|s| s.rooms);
+        let rooms = RoomSettings { address: Some(" wss://team.livekit.cloud/ ".into()), key_id: Some(" APIa1b2c3 ".into()), name: Some("Nina:\nthe ".to_string() + &"x".repeat(80)) };
+        let saved = save(rooms.clone()).unwrap().unwrap();
+        assert_eq!((saved.address.as_deref(), saved.key_id.as_deref()), (Some("wss://team.livekit.cloud"), Some("APIa1b2c3")));
+        assert!(saved.name.as_deref().is_some_and(|n| n.starts_with("Nina the xx") && n.chars().count() == ROOM_NAME_MAX));
+        assert_eq!(WorkbenchSettings::load(dir.path()).unwrap().rooms, Some(saved));
+        for good in ["ws://127.0.0.1:7880", "https://rooms.example:8443", "ws://localhost"] {
+            assert!(save(RoomSettings { address: Some(good.into()), ..Default::default() }).is_ok(), "{good}");
+        }
+        for bad in ["ws://rooms.example", "http://rooms.example", "team.livekit.cloud", "wss://", "ws://127.0.0.1.example", "wss://a@b.example", "file:///c"] {
+            assert!(save(RoomSettings { address: Some(bad.into()), ..Default::default() }).is_err(), "{bad}");
+        }
+        assert!(save(RoomSettings { key_id: Some("two words".into()), ..rooms }).is_err());
+        assert_eq!(save(RoomSettings { address: Some(" ".into()), ..Default::default() }).unwrap(), None, "nothing typed is nothing stored");
+    }
+
+    #[test]
+    fn automatic_tickets_are_off_in_old_files_and_broken_entries_are_dropped() {
+        let old: WorkbenchSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.auto_tickets.is_empty() && !serde_json::to_string(&old).unwrap().contains("autoTickets"));
+        let dir = tempfile::tempdir().unwrap();
+        let (workspace, project) = (crate::workbench::new_id(), crate::workbench::new_id());
+        let entry = |w: &str, p: &str| (w.to_string(), p.to_string());
+        let settings = WorkbenchSettings { auto_tickets: [entry("personal", &project), entry(&workspace, &project), entry("../x", &project), entry("other", "no id")].into(), ..Default::default() };
+        settings.save(dir.path(), &Env::new()).unwrap();
+        let kept = WorkbenchSettings::load(dir.path()).unwrap().auto_tickets;
+        assert_eq!(kept, [entry("personal", &project), entry(&workspace, &project)].into());
+    }
 
     #[test]
     fn meeting_layout_survives_validation_and_unknown_values_use_conversation() {
@@ -547,7 +713,7 @@ mod tests {
             focus_hotkey: " Alt+Shift+J ".into(),
             repo_folders: vec![absolute("code")],
             active_workspace: None,
-            sessions_folder: None,
+            sessions_folder: None,
             ..WorkbenchSettings::default()
         };
         let stored = wanted.save(dir.path(), &Env::new()).unwrap();

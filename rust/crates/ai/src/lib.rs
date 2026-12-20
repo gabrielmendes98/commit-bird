@@ -4,11 +4,14 @@ pub mod audio;
 pub mod auto_answer;
 mod js;
 pub mod live;
+pub mod meeting_agent;
 pub mod notes;
 pub mod openai;
 pub mod prompts;
 pub mod request;
 pub mod service;
+pub mod socket;
+pub mod speakers;
 pub mod stt;
 pub mod tickets;
 

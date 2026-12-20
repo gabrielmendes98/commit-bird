@@ -35,5 +35,6 @@ pub fn full_window(view: &WorkspaceView, state: &AppState, body: impl IntoElemen
 
 /// The session panel on its own, while a session is open: what runs, Pause and End.
 pub fn session_box(view: &WorkspaceView, state: &AppState) -> Option<Div> {
-    state.session_open().then(|| div().w_full().rounded(t::RADIUS_8).bg(t::panel()).border_1().border_color(t::border_panel()).child(foot::session(view, state)))
+    let parts: Vec<Div> = super::room::panel(view, state).into_iter().chain(state.session_open().then(|| foot::session(view, state))).collect();
+    (!parts.is_empty()).then(|| div().w_full().rounded(t::RADIUS_8).bg(t::panel()).border_1().border_color(t::border_panel()).children(parts))
 }

@@ -157,8 +157,11 @@ fn tickets_answer(user_text: &str) -> String {
         .map(String::as_str)
         .chain([UNKNOWN_REPOSITORY_ID])
         .collect();
+    // The first speaker takes the first ticket, and somebody who was not there the second.
+    let speaker = serde_json::from_str::<Value>(user_text).ok().and_then(|v| v["speakers"][0].as_str().map(str::to_string)).unwrap_or_default();
     serde_json::json!({ "tickets": [
         {
+            "owner": speaker,
             "title": "Fix the Apple Pay certificate for iOS checkout",
             "description": "iOS is about a week behind Android on the payment integration because of an Apple Pay certificate issue. Resolve it with Apple developer support so the March 14 launch date holds.",
             "acceptance": [
@@ -170,6 +173,7 @@ fn tickets_answer(user_text: &str) -> String {
             "repositoryIds": with_unknown,
         },
         {
+            "owner": "Somebody Else",
             "title": "Add address verification for guest checkout",
             "description": "Guest orders have a higher chargeback rate. Verify the shipping address for guest orders and keep the existing fraud rules.",
             "acceptance": [

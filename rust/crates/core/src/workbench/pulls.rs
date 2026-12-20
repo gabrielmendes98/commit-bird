@@ -1101,6 +1101,7 @@ mod tests {
             acceptance: vec!["Sign in works".into()],
             questions: vec!["QUESTION-MARKER?".into()],
             excerpt: "EXCERPT-MARKER said hello".into(),
+            suggested_owner: None,
             status: TicketStatus::InProgress,
             workspace: "personal".into(),
             project_id: None,

@@ -870,7 +870,7 @@ def main():
         click("selectOption2")
         click_fixed("saveSettings")
         wait(lambda s: "sessionsFolder" in workbench_file())
-        check("Save stores the folder and the CLI, and nothing else changes", workbench_file() == {**before, "sessionsFolder": "C:" + chr(92) + "mc", "reviewCli": "codex"}, (workbench_file(), notice(state())))
+        check("Save stores the folder, the CLI and the theme of the form, and nothing else changes", workbench_file() == {**before, "appearance": "dark", "sessionsFolder": "C:" + chr(92) + "mc", "reviewCli": "codex"}, (workbench_file(), notice(state())))
         check("... and the bar is gone, in the same section", "saveSettings" not in probes() and "sessionsFolder" in probes(), sorted(probes()))
         click("sessionsFolder")
         key(0x23)
@@ -879,7 +879,7 @@ def main():
         click("selectOption0")
         click_fixed("saveSettings")
         wait(lambda s: "sessionsFolder" not in workbench_file())
-        check("an empty field and the first choice clear them again", workbench_file() == before, workbench_file())
+        check("an empty field and the first choice clear them again", workbench_file() == {**before, "appearance": "dark"}, workbench_file())
         # ---- a main setting, through its switch
         def auto_answer():
             return json.load(open(os.path.join(data, "settings.json"), encoding="utf8")).get("AUTO_ANSWER", "off")

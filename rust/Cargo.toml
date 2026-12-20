@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/ai", "crates/platform", "crates/term", "crates/mock", "crates/app"]
+members = ["crates/core", "crates/ai", "crates/platform", "crates/term", "crates/rooms", "crates/mock", "crates/app"]
+# WebRTC stays out of this workspace: see room-helper/Cargo.toml.
+exclude = ["room-helper"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +14,7 @@ copilot-core = { path = "crates/core" }
 copilot-ai = { path = "crates/ai" }
 copilot-platform = { path = "crates/platform" }
 copilot-term = { path = "crates/term" }
+copilot-rooms = { path = "crates/rooms" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

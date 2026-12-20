@@ -12,6 +12,8 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use copilot_core::workbench::meetings::{Speaker, speaker_of};
+
 use crate::controller::{Action, Store};
 use crate::model::{AppState, ReplyEdit, Status, heard_time};
 use crate::theme::{self as t, TypeStyles as _};
@@ -62,6 +64,8 @@ pub struct Line {
     /// When it was heard, for speech, in milliseconds since 1970. Nothing in the same minute as the
     /// paragraph before.
     at: Option<i64>,
+    /// Whose words these are, where the source of the meeting knows it.
+    who: Option<SharedString>,
 }
 
 /// Keep these in the cached row so changing a bookmark or restoring the
@@ -75,11 +79,11 @@ struct ReplyTools {
 
 impl Line {
     fn new(kind: Kind, text: impl Into<SharedString>) -> Self {
-        Self { kind, text: text.into(), current: false, tools: None, improve: None, at: None }
+        Self { kind, text: text.into(), current: false, tools: None, improve: None, at: None, who: None }
     }
 
     fn same(&self, other: &Line) -> bool {
-        self.kind.from() == other.kind.from() && self.text == other.text
+        self.kind.from() == other.kind.from() && self.text == other.text && self.who == other.who
     }
 }
 
@@ -171,6 +175,22 @@ fn transcript(text: &str, marks: &[(usize, i64)]) -> Vec<Line> {
     paragraphs(text).into_iter().enumerate().map(line).collect()
 }
 
+/// What an agent heard: a message for everybody who spoke, with their name.
+fn named(text: &str, speakers: &[Speaker]) -> Vec<Line> {
+    let mut last: Option<Option<&str>> = None;
+    let mut lines = Vec::new();
+    for paragraph in text.split("\n\n").filter(|p| !p.trim().is_empty()) {
+        let (who, words) = speaker_of(paragraph, speakers).map_or((None, paragraph), |(name, words)| (Some(name), words));
+        for (n, piece) in paragraphs(words).into_iter().enumerate() {
+            let more = n > 0 || last == Some(who);
+            let who = (!more).then(|| SharedString::from(who.unwrap_or("Unknown speaker").to_string()));
+            lines.push(Line { who, ..Line::new(if more { Kind::HeardMore } else { Kind::Heard }, piece.to_string()) });
+        }
+        last = Some(who);
+    }
+    lines
+}
+
 /// How the old messages become the new ones: the first `front` go, the next `keep` stay as they
 /// are, the last `tail` of both belong together, and what is between is replaced.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -231,9 +251,14 @@ pub fn follow(chat: &Entity<Chat>, seen: bool, cx: &mut App) {
     let state = &this.store.read(cx).state;
     let (next, mode) = match this.of {
         Of::Conversation => (conversation(state, this.asked.as_deref()), state.active_mode().map(|mode| SharedString::from(mode.title.clone()))),
-        Of::Transcript if this.heard == state.transcript => return,
         Of::Transcript => {
-            let (lines, heard) = (transcript(&state.transcript, &state.heard_at), state.transcript.clone());
+            let other = state.heard_elsewhere();
+            let heard = other.as_ref().map_or(&state.transcript, |other| other.transcript);
+            if this.heard == *heard {
+                return;
+            }
+            let lines = other.as_ref().map_or_else(|| transcript(heard, &state.heard_at), |other| named(heard, other.speakers));
+            let heard = heard.clone();
             chat.update(cx, |chat, _| chat.heard = heard);
             (lines, None)
         }
@@ -561,7 +586,7 @@ impl MessageView {
 
 /// Who it is from, and beside it what is said in small letters: on the same base line, which is 2
 /// lower than the middle of the line `kit::message` has for both.
-fn head(name: &'static str, beside: impl IntoIterator<Item = SharedString>) -> Div {
+fn head(name: SharedString, beside: impl IntoIterator<Item = SharedString>) -> Div {
     div()
         .absolute()
         .top(px(-22.))
@@ -580,11 +605,13 @@ impl Render for MessageView {
         // Tooltips are found by the name of their control, so no two messages may share one.
         let (key, names) = (cx.entity_id().as_u64(), Self::names(cx.entity_id()));
         let (name, picture) = match line.kind {
+            Kind::Heard if line.who.is_some() => ("", kit::avatar(line.who.clone().unwrap_or_default(), 40.).into_any_element()),
             Kind::Heard | Kind::HeardMore => ("Meeting audio", kit::avatar("Meeting audio", 40.).icon(icons::AUDIO).into_any_element()),
             Kind::Asked => ("You", kit::avatar("You", 40.).icon(icons::PERSON).into_any_element()),
             _ => ("Copilot", kit::AppPicture.into_any_element()),
         };
         let mode = self.mode.clone().filter(|_| self.mode_is_new);
+        let name = line.who.clone().unwrap_or(name.into());
         let head = head(name, mode.into_iter().chain(line.at.map(clock).or(self.time.clone())));
         // The name is drawn by `head`, over the first line of the message.
         let message = kit::message(("message", key), "")
@@ -632,6 +659,18 @@ mod tests {
         assert_eq!(super::turn_start(1, None), 0);
         assert_eq!(super::turn_start(4, Some(Kind::Asked)), 2);
         assert_eq!(super::turn_start(3, Some(Kind::Answered)), 2);
+    }
+
+    #[test]
+    fn what_an_agent_heard_has_the_name_of_everybody_who_spoke() {
+        use copilot_core::workbench::meetings::Spoken;
+        let mut spoken = Spoken::default();
+        spoken.say(Some("Priya"), "Hello.");
+        spoken.say(Some("Bob"), "Priya: I pay for it.");
+        spoken.say(None, "Somebody is here too.");
+        let lines = super::named(&spoken.transcript(), &spoken.speakers());
+        let seen: Vec<_> = lines.iter().map(|l| (l.kind, l.who.as_deref(), &*l.text)).collect();
+        assert_eq!(seen, [(Kind::Heard, Some("Priya"), "Hello."), (Kind::Heard, Some("Bob"), "Priya: I pay for it."), (Kind::Heard, Some("Unknown speaker"), "Somebody is here too.")]);
     }
 
     #[test]

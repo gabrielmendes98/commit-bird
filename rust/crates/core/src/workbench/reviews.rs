@@ -654,6 +654,7 @@ mod tests {
             acceptance: vec!["Sign in works".into()],
             questions: vec!["Which browsers?".into()],
             excerpt: "EXCERPT-MARKER".into(),
+            suggested_owner: None,
             status: TicketStatus::InProgress,
             workspace: "personal".into(),
             project_id: None,

@@ -2,6 +2,9 @@
 //! `rust/docs/WORKBENCH.md`. Everything here is plain files under the data folder:
 //! no process is started and nothing touches the network.
 
+pub mod agent_runs;
+pub mod keys;
+pub mod meetings;
 pub mod projects;
 pub mod pulls;
 pub mod reviews;
@@ -9,6 +12,7 @@ pub mod sessions;
 pub mod settings;
 pub mod sharing;
 pub mod tickets;
+pub mod transcript_file;
 pub mod workspaces;
 
 pub use projects::{

@@ -2,6 +2,8 @@
 
 A pure-Rust port of the Electron Meeting Copilot in `../src`. Press a hotkey to transcribe the meeting's audio, ask AI about the conversation or your screen, and read the answer in a floating overlay. Windows first; the UI is GPUI (`gpui-kit` 0.11).
 
+A meeting can also be heard by an agent that you send to Google Meet, Teams or Zoom, or be held in a voice room of the app. Then the transcript says who spoke. See [Meetings with names](#meetings-with-names).
+
 It also carries a meeting on to the work: tickets from a saved meeting, a Board, code sessions in your own Claude Code or Codex, and pull requests with a review. See [From a meeting to a pull request](#from-a-meeting-to-a-pull-request).
 
 ## Build and run
@@ -35,6 +37,20 @@ Configuration comes from a `.env` file in the working directory or next to the e
 - Speech still needs its own provider and key.
 - It is separate from **Code and reviews**, where you choose the CLI that works on tickets.
 
+### The program for voice rooms
+
+Voice rooms need a second program, `copilot-room.exe`. Without it the app works as before and has no rooms. It is built on its own, because the call library is large: the first build downloads 114 MB, takes about 5 minutes and needs 2 GB.
+
+```powershell
+Set-Location rust\room-helper
+cargo build --release
+Copy-Item target\release\copilot-room.exe ..\target\release\
+```
+
+- Start the build from inside `rust\room-helper`. Cargo reads a setting there that the library needs.
+- The path of the build folder can have at most 68 characters, or the build stops with `cannot open include file`. With a longer one, set a short folder first: `$env:CARGO_TARGET_DIR = "C:\room"`, and copy the program from there.
+- Put the program beside `meeting-copilot.exe`.
+
 ### Appearance
 
 Open **Settings → Desktop → Theme**, choose **White**, **Original** or **Dark**, then select **Save settings**. Dark is the default. The workspace, overlay, terminal and Kite icons update together. See the [Kite brand guide](../brand/kite/index.html) for the logo and downloadable artwork.
@@ -66,6 +82,32 @@ cargo run -p meeting-copilot
 ```
 
 Without Docker: `cargo run -p copilot-mock` (listens on 127.0.0.1:8787). See `docker/README.md` for the mock's control headers.
+
+## Meetings with names
+
+| | What you need | Where |
+| --- | --- | --- |
+| **Agent** in Google Meet, Teams or Zoom | An account and a key of Skribby or Vexa | Settings → Meeting agent, then **Send an agent to a meeting** on the Meeting page |
+| **Voice room**, one for each project | A LiveKit project or server of your team, and `copilot-room.exe` | Settings → Rooms, then the room in the sidebar |
+| **Import** | A `.vtt`, `.srt`, `.txt` or `.docx` file | Saved meetings |
+
+A guest without your key joins a room with a pass that works for one hour. Use headphones in a room.
+
+Choose a project for the tickets, and the end of a meeting makes draft tickets on your Board by itself. They are drafts on this PC: nothing is approved, published or started. [docs/MEETINGS.md](docs/MEETINGS.md) and [docs/ROOMS.md](docs/ROOMS.md) say more.
+
+Transcribing a meeting can need the consent of the people in it. Tell them before you start.
+
+### What leaves this PC
+
+| When | What goes where |
+| --- | --- |
+| You listen | The sound goes to your transcription provider. Questions, the transcript and screenshots you ask about go to your AI provider. |
+| An agent is in a meeting | The sound of the meeting goes to the bot service and never through this PC. The words come back from there. The service is asked to delete its copy, unless you keep it. |
+| You are in a room | Your voice goes to the room server of your team and from there to the others. With a passphrase the server cannot hear it. |
+| You take the notes of a room | The voices of **everybody** in it go from this PC to your transcription provider. The others see that notes are on, and by whom. |
+| A meeting ends | Its transcript goes to your AI provider for the notes, and for tickets when you want them. |
+
+There is no server of this project, and nothing is sent to one.
 
 ## From a meeting to a pull request
 
@@ -112,10 +154,12 @@ crates/core      copilot-core       settings, config, history, modes, context li
 crates/ai        copilot-ai         prompts, OpenAI streaming, cloud transcription, audio mixer/chunker, live session, notes
 crates/platform  copilot-platform   WASAPI loopback + microphone, screen capture, hotkeys, Credential Manager, window control, tray, autostart, single instance
 crates/term      copilot-term       the terminal of the Code page: pseudo console, screen, keys, and the review run of a CLI
-crates/mock      copilot-mock       OpenAI/Groq mock server (also in Docker), a fake GitHub (`copilot-fake-gh`) and a fake coding CLI (`copilot-fake-cli`)
+crates/rooms     copilot-rooms      voice rooms without the call itself: messages to the helper, tokens, guest passes
+crates/mock      copilot-mock       OpenAI/Groq mock server (also in Docker) with both agent services, a fake GitHub (`copilot-fake-gh`), a fake coding CLI (`copilot-fake-cli`) and a fake helper for rooms (`copilot-fake-room`)
 crates/app       meeting-copilot    the GPUI app: workspace window, overlay, region selector, controller
+room-helper/     copilot-room       the call of a voice room: a program and a cargo workspace of its own
 parity/          recordings of the original TypeScript's behaviour (1,184 cases) used by replay tests
-docs/            ARCHITECTURE.md, PARITY.md, WORKBENCH.md, CODE_PANEL.md, PULL_REQUESTS.md, UI.md, spec/ (evidence spec with file:line citations)
+docs/            ARCHITECTURE.md, PARITY.md, MEETINGS.md, ROOMS.md, WORKBENCH.md, CODE_PANEL.md, PULL_REQUESTS.md, UI.md, spec/ (evidence spec with file:line citations)
 e2e/             checks that drive the built app on a hidden Windows desktop
 ```
 
@@ -139,6 +183,9 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 | `hidden_desktop_github.py`, `hidden_desktop_shared.py`, `hidden_desktop_people.py` | workspaces, the Board shared by two people, members and invitations |
 | `hidden_desktop_code.py`, `hidden_desktop_terminal.py`, `hidden_desktop_stage.py` | a whole code session, the terminal with real shells, how it is drawn |
 | `hidden_desktop_pulls.py` | pull requests and reviews. Its second argument is `copilot-fake-gh.exe` |
+| `hidden_desktop_agent.py` | agents in remote meetings, with both services faked by the mock |
+| `hidden_desktop_rooms.py` | voice rooms on `copilot-fake-room`, which it takes from the folder of the mock |
+| `rooms_gate.py` | the real helper against a LiveKit server on this PC, with sound files. See docs/ROOMS.md |
 | `hidden_desktop_speed.py` | the meeting assistant next to two terminals that print without end. Run it alone |
 
 Other end-to-end checks (need the mock running) live outside the repo's product code in `../cook/tools/`: `flows.py` drives every flow through a test-only automation hook (`COPILOT_AUTOMATION`, `COPILOT_DATA_DIR`), and `e2e.py` uses real hotkeys and loopback audio.
@@ -147,4 +194,4 @@ Other end-to-end checks (need the mock running) live outside the repo's product 
 
 `%APPDATA%\Meeting Copilot`: `settings.json`, `meetings\*.json`, `meeting-modes.json`, `context-files.json`, `context-text.json`: the same formats as the Electron app (API keys excepted).
 
-The workbench has its own files there and changes none of these: `workspaces.json`, `projects.json`, `workbench-settings.json`, `meeting-workspaces.json`, `ignored-issues.json`, and the folders `tickets`, `sessions` and `reviews`. No token is in any of them. The folders with the worktrees are in `Meeting Copilot\sessions` in your home folder, or where Settings says.
+The workbench has its own files there and changes none of these: `workspaces.json`, `projects.json`, `workbench-settings.json`, `meeting-workspaces.json`, `meeting-extras.json` (who spoke), `agent-runs.json`, `ignored-issues.json`, and the folders `tickets`, `sessions` and `reviews`. No token is in any of them. The folders with the worktrees are in `Meeting Copilot\sessions` in your home folder, or where Settings says.

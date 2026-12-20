@@ -20,6 +20,8 @@ mod desktop;
 mod form;
 mod key;
 mod meeting;
+mod meeting_agent;
+mod rooms;
 mod shortcuts;
 mod stealth;
 mod transcription;
@@ -41,6 +43,8 @@ pub enum Section {
     #[default]
     Agent,
     Transcription,
+    MeetingAgent,
+    Rooms,
     Meeting,
     Shortcuts,
     OverlayShortcuts,
@@ -52,7 +56,7 @@ pub enum Section {
 }
 
 const GROUPS: &[(&str, &[Section])] = &[
-    ("Copilot", &[Section::Agent, Section::Transcription, Section::Meeting]),
+    ("Copilot", &[Section::Agent, Section::Transcription, Section::MeetingAgent, Section::Rooms, Section::Meeting]),
     ("App", &[Section::Shortcuts, Section::OverlayShortcuts, Section::Stealth, Section::Desktop]),
     ("Workspaces", &[Section::Github, Section::People, Section::Code]),
 ];
@@ -68,6 +72,20 @@ impl Section {
                 icons::AUDIO,
                 "Turns speech into text, on this PC or with a service that gets short pieces of audio.",
                 "speech provider api key audio source microphone system audio auto-answer language windows permissions groq",
+            ),
+            Self::MeetingAgent => (
+                "meeting-agent",
+                "Meeting agent",
+                icons::AGENT,
+                "Sends a participant that everybody sees to a Google Meet, Microsoft Teams or Zoom meeting. It listens and brings back who said what.",
+                "bot skribby vexa service api key address name transcript recording remote call google meet teams zoom",
+            ),
+            Self::Rooms => (
+                "rooms",
+                "Rooms",
+                icons::ROOM,
+                "Every project has a voice room for your team, on a server of your own. One of you can take the notes for everybody.",
+                "livekit server address api key secret passphrase encryption voice call talk microphone headphones guest pass name",
             ),
             Self::Meeting => ("meeting", "Meeting and overlay", icons::WIDGET, "The floating reply panel, and what Meeting focus hides.", "opacity appearance meeting focus shortcut repository folders board"),
             Self::Shortcuts => ("shortcuts", "Shortcuts", icons::KEYBOARD, "Click a shortcut, then press the new keys.", "keyboard keys hotkey session screen improve new chat screenshot stealth"),
@@ -306,6 +324,8 @@ impl WorkspaceView {
             .child(match section {
                 Section::Agent => agent::section(self, state, cx),
                 Section::Transcription => transcription::section(self, state, cx),
+                Section::MeetingAgent => meeting_agent::section(self, state, cx),
+                Section::Rooms => rooms::section(self, state),
                 Section::Meeting => meeting::section(self, cx),
                 Section::Shortcuts => shortcuts::section(self, shortcuts::SHORTCUTS, cx),
                 Section::OverlayShortcuts => shortcuts::section(self, shortcuts::OVERLAY_SHORTCUTS, cx),
@@ -362,11 +382,12 @@ mod tests {
     #[test]
     fn every_section_is_in_the_navigation_once_and_the_search_finds_its_settings() {
         let ids: std::collections::BTreeSet<_> = sections().map(|s| s.about().0).collect();
-        assert_eq!((sections().count(), ids.len()), (10, 10));
+        assert_eq!((sections().count(), ids.len()), (12, 12));
         let found = |query: &str| sections().filter(|s| s.found(query)).map(Section::name).collect::<Vec<_>>();
-        assert_eq!(found("").len(), 10);
+        assert_eq!(found("").len(), 12);
         assert_eq!(found("Opacity"), ["Meeting and overlay", "Overlay shortcuts"]);
-        assert_eq!(found("api key"), ["AI agent", "Transcription"]);
+        assert_eq!(found("api key"), ["AI agent", "Transcription", "Meeting agent", "Rooms"]);
+        assert_eq!(found("livekit"), ["Rooms"]);
         assert_eq!(found("codex"), ["AI agent", "Code and reviews"]);
         assert_eq!(found("theme"), ["Desktop"]);
         assert!(found("nothing like it").is_empty());

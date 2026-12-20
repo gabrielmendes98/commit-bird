@@ -98,6 +98,22 @@ Without Codex or its plan, `python e2e/hidden_desktop_codex.py <app.exe> <copilo
 - [ ] Run the app command again in a third window (set the environment line there too). It exits at once and the first app's workspace comes to the front.
 - [ ] Tray icon, **Quit**. The app closes.
 
+### Meetings with names
+
+Safe with the mock, without an account:
+
+- [ ] On **Meeting**, choose a project for the tickets, listen for a minute and end the session. Draft tickets appear on the **Board**, all in To do.
+- [ ] In **Saved meetings**, import a `.vtt` file. The meeting shows who spoke.
+
+These need an account, a second person or a real device. No automatic check did them:
+
+- [ ] **A room on two PCs.** Build `copilot-room.exe` (see the README), enter the address and the key of a LiveKit project of your team in **Settings → Rooms** on both, and join the same project. Talk, once with headphones and once with speakers. Listen for an echo, and for the first word of somebody who just came.
+- [ ] Start the notes on one PC. The other one shows by whom. End them: only the first PC saves the meeting, with both names.
+- [ ] **Copy a guest pass**, and join with it on a PC that has no key. The dialog shows the server before you press **Join**, and the guest is not offered to take notes.
+- [ ] **An agent in a real Google Meet and a real Teams meeting.** It asks to join, has the name you gave it, and writes one line in the chat. Afterwards the names are right and the copy at the service is gone. With Skribby, see whether lines come while people speak: if the log says that the live connection leads away from Skribby, its host has to be added in `ai/src/meeting_agent.rs`. Try Zoom once, to see whether it gets in at all.
+- [ ] Look up what one hour cost: at the bot service, and for the notes of a room with four people.
+- [ ] Let somebody read the sentence about consent who does not know the feature. Ask them what it does.
+
 ## Not tested yet, please watch these
 
 My automated checks did not cover: tray menu clicks, scrolling a long answer, the microphone with real speech, more than one monitor or display scaling, a real Meet/Zoom/Teams call, and real OpenAI or Groq keys.
