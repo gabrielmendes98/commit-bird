@@ -163,6 +163,7 @@ pub enum StoreEvent {
 pub struct Store {
     pub state: AppState,
     pub services: Option<Services>,
+    pub audio_devices: copilot_platform::audio::Selection,
     pub workbench: Option<WorkbenchServices>,
     /// The live terminals of the Code page. Not in the state, which is cloned.
     pub terminals: crate::workbench::code::Terminals,
@@ -190,6 +191,7 @@ impl Store {
         Self {
             state,
             services: None,
+            audio_devices: Default::default(),
             workbench: None,
             terminals: Default::default(),
             workspace_in_front: false,
@@ -677,6 +679,29 @@ impl Store {
         s.context_starts_at = 0;
     }
 
+    /// Reconfigure a meeting in place. Changing devices never archives the meeting,
+    /// resets its transcript or creates a new transcription worker.
+    pub fn route_audio(&mut self, source: AudioSource, devices: copilot_platform::audio::Selection,
+                       retry: Option<copilot_core::CaptureDevice>, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.state.busy { return Err("Wait for the current action to finish.".into()); }
+        if self.state.listening {
+            let svc = self.services.as_mut().ok_or("Audio capture is unavailable.")?;
+            let capture = svc.capture.as_mut().ok_or("Audio capture is unavailable.")?;
+            capture.switch(source, &devices, retry)?;
+            if source != self.state.audio_source() {
+                self.quiet.cancel();
+                self.pending_quiet = None;
+                if let Some(live) = &svc.live {
+                    live.set_source(source, source == AudioSource::System && self.state.setting("AUTO_ANSWER") == "on");
+                }
+            }
+        }
+        self.state.meeting_audio = Some(source);
+        self.audio_devices = devices;
+        cx.notify();
+        Ok(())
+    }
+
     /// `toggleCapture` + `toggleLiveListening`.
     fn toggle_capture(&mut self, cx: &mut Context<Self>) {
         if self.state.busy {
@@ -722,7 +747,7 @@ impl Store {
 
         let (tx, rx) = std::sync::mpsc::channel();
         crate::timing::listening(&tx);
-        let capture = copilot_platform::audio::start_capture(source, tx);
+        let capture = copilot_platform::audio::start_selected(source, &self.audio_devices, tx);
         let capture = match capture {
             Ok(c) => c,
             Err(e) => {
@@ -863,6 +888,7 @@ impl Store {
         let started = self.svc().session_started_ms.take().unwrap_or_else(copilot_core::history::now_ms);
         self.state.session_started_at = None;
         self.state.meeting_audio = None;
+        self.audio_devices = Default::default();
         self.state.listen_problem.clear();
         self.svc().paused_transcript.clear();
         if transcript.is_empty() {

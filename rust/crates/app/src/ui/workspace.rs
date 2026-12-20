@@ -23,6 +23,7 @@ pub struct WorkspaceView {
     pub mode_select: SelectBox,
     pub settings: SettingsForm,
     pub page_state: pages::PageState,
+    pub(super) audio: super::audio::Readiness,
     pub(super) onboarding: super::onboarding::Onboarding,
     pub board: BoardView,
     pub projects: ProjectsView,
@@ -55,6 +56,7 @@ impl WorkspaceView {
                 if !this.onboarding.showing(&this.store.read(cx).state) {
                     this.onboarding.leave(window, cx);
                 }
+                super::audio::follow(this, cx);
                 pages::follow(this, cx);
                 cx.notify()
             }),
@@ -199,7 +201,7 @@ impl WorkspaceView {
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { store, focus, onboarding, view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), _settings_subscriptions: settings_subs, _subscriptions: subs }
+        Self { store, focus, onboarding, audio: Default::default(), view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
     /// Test automation only.
@@ -323,7 +325,13 @@ impl Render for WorkspaceView {
         };
         shown
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|view, event, _, cx| crate::ui::pulls::key_down(view, event, cx)))
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() && super::audio::escape(view, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                crate::ui::pulls::key_down(view, event, cx)
+            }))
             .child(kit::layers())
 
     }

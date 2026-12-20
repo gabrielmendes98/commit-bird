@@ -9,6 +9,7 @@ use super::open_selected_mode;
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
 use crate::theme::{self as t, TypeStyles as _};
+use crate::ui::audio::{self, Panel};
 use crate::ui::fields;
 use crate::ui::kit::{self, Tone, icons};
 use crate::ui::probe::probe;
@@ -129,6 +130,15 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     let chat = &view.page_state.conversation;
     let messages = !chat.read(cx).is_empty();
     let mut header = page_header(Page::Meeting);
+    if !state.listening && view.audio.panel == Panel::Prep {
+        header.line = "Meeting prep".into();
+        return Frame::new(header, audio::prep(view, state, window, cx));
+    }
+    if !messages && !state.session_open() && view.audio.panel == Panel::Quick {
+        header.line = "New session".into();
+        let input = composer(view, state, ask_first(view, state, cx), wide, cx);
+        return Frame::new(header, audio::quick(view, state, window, cx)).foot(Some(super::foot(view, input, cx)));
+    }
     if !messages {
         header.line = if state.session_open() { "Session in progress" } else { "New session" }.into();
         if view.onboarding.paused() && !state.session_open() {
@@ -142,10 +152,11 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
         header = header.tool(kit::icon_button("capture", icons::LISTEN, "Listen").shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture)));
     }
     if state.listening && (messages || super::layout::split(state)) {
-        header = header.tool(div().w(px(48.)).h(px(24.)).child(view.page_state.waveform.clone()));
+        let wave = view.audio.preview.as_ref().unwrap_or(&view.page_state.waveform);
+        header = header.tool(div().w(px(48.)).h(px(24.)).child(wave.clone()));
     }
     if messages || state.session_open() {
-        header = header.tool(super::layout::picker(view, state));
+        header = header.tool(audio::header(view, state, cx)).tool(super::layout::picker(view, state));
         if let Some(after) = super::after::tool(view, state).filter(|_| messages || super::layout::split(state)) {
             header = header.tool(after);
         }
@@ -153,6 +164,7 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
             header = header.tool(agent);
         }
     }
+    if !wide && state.session_open() { header.line = "".into(); }
     let header = header.tool(edit_mode).tool(new_chat_button(state, cx));
 
     let ask_first = ask_first(view, state, cx);
@@ -163,11 +175,15 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     } else if messages {
         chat.clone().into_any_element()
     } else {
-        super::middle(start(view, state, !ask_first).children(super::agent::start(state, cx))).into_any_element()
+        div().id("meeting-stage").size_full().overflow_y_scroll().child(
+            div().min_h_full().flex().items_center().justify_center().child(
+                start(view, state, !ask_first, cx).children(super::agent::start(state, cx))
+            )
+        ).into_any_element()
     };
-    let body = super::fill(view, state, window).children(top).children(super::agent::line(view, state)).child(div().flex_1().min_h_0().relative().child(content).child(probe("conversation")));
+    let body = super::fill(view, state, window).children(top).children(audio::live_panel(view, state, cx)).children(super::agent::line(view, state)).child(div().flex_1().min_h_0().relative().child(content).child(probe("conversation")));
     let input = composer(view, state, ask_first, wide, cx);
-    let foot = if messages && state.session_open() && !waits(state) && !state.busy && !view.page_state.written {
+    let foot = if messages && view.audio.panel != Panel::Monitor && state.session_open() && !waits(state) && !state.busy && !view.page_state.written {
         let mut prompts = div().flex().flex_wrap().gap(px(6.)).mb(px(8.));
         for (n, text) in ["What's still open?", "Summarize decisions", "Draft a follow-up"].into_iter().enumerate() {
             let entity = cx.entity().downgrade();
@@ -286,40 +302,74 @@ const BARS: [f32; 18] = [3., 6., 11., 5., 16., 28., 12., 7., 21., 38., 64., 32.,
 type Levels = [f32; BARS.len()];
 const REST: Levels = [0.; BARS.len()];
 
+enum Feed {
+    Session,
+    Preview(crate::ui::audio::Inputs),
+    Trace(copilot_platform::audio::InputMeter),
+    Still { trace: bool },
+}
+
 pub(in crate::ui) struct Waveform {
     store: Entity<Store>,
-    test: Option<std::sync::Arc<copilot_ai::live::AudioMeter>>,
+    feed: Feed,
     last: std::time::Instant,
     levels: Levels,
+    right: Levels,
+    split: bool,
 }
 
 impl Waveform {
     pub(in crate::ui) fn new(store: Entity<Store>) -> Self {
-        Self { store, test: None, last: std::time::Instant::now(), levels: REST }
+        Self { store, feed: Feed::Session, last: std::time::Instant::now(), levels: REST, right: REST, split: false }
     }
 
-    pub(in crate::ui) fn for_test(store: Entity<Store>, meter: std::sync::Arc<copilot_ai::live::AudioMeter>) -> Self {
-        Self { test: Some(meter), ..Self::new(store) }
+    /// Static reference images only, from the --shot runner.
+    pub(in crate::ui) fn still(store: Entity<Store>, trace: bool) -> Self {
+        let sample = [0.02, 0.2, 0.32, 0.11, 0.7, 0.9, 0.3, 0.4, 0.2, 0.8, 0.91, 0.3, 0.22, 0.1, 0.5, 0.15, 0.3, 0.41];
+        Self { feed: Feed::Still { trace }, levels: if trace { sample } else { REST }, right: sample, ..Self::new(store) }
+    }
+
+    pub(in crate::ui) fn preview(store: Entity<Store>, inputs: crate::ui::audio::Inputs) -> Self {
+        Self { feed: Feed::Preview(inputs), ..Self::new(store) }
+    }
+
+    pub(in crate::ui) fn trace(store: Entity<Store>, meter: copilot_platform::audio::InputMeter) -> Self {
+        Self { feed: Feed::Trace(meter), ..Self::new(store) }
     }
 }
 
 impl Render for Waveform {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use copilot_core::CaptureDevice::{Microphone, System};
         let now = std::time::Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32();
         self.last = now;
-        if cx.reduce_motion() {
+        let (left, right) = match &self.feed {
+            Feed::Still { trace } => return waves(self.levels, (!*trace).then_some(self.right), true, *trace),
+            Feed::Preview(inputs) => inputs.levels(),
+            Feed::Trace(meter) => (meter.read().level, None),
+            Feed::Session => {
+                let capture = self.store.read(cx).services.as_ref().and_then(|s| s.capture.as_ref());
+                let read = |kind| capture.and_then(|c| c.input(kind)).map(|m| m.read().level);
+                let (mic, system) = (read(Microphone), read(System));
+                (mic.or(system).unwrap_or_default(), mic.and(system))
+            }
+        };
+        if self.split != right.is_some() {
+            self.split = right.is_some();
             self.levels = REST;
-        } else {
-            let level = match &self.test {
-                Some(meter) => meter.level(),
-                None => self.store.read(cx).services.as_ref()
-                    .and_then(|s| s.live.as_ref()).map_or(0., |session| session.audio_level()),
-            };
-            advance(&mut self.levels, level, dt);
-            window.request_animation_frame();
+            self.right = REST;
         }
-        waves(self.levels, !cx.reduce_motion())
+        let motion = !cx.reduce_motion();
+        if motion {
+            advance(&mut self.levels, left, dt);
+            if let Some(level) = right { advance(&mut self.right, level, dt); }
+            window.request_animation_frame();
+        } else {
+            self.levels = REST;
+            self.right = REST;
+        }
+        waves(self.levels, self.split.then_some(self.right), motion, matches!(self.feed, Feed::Trace(_)))
     }
 }
 
@@ -345,24 +395,60 @@ fn bar_height(base: f32, level: f32) -> f32 {
     3. + (base * 1.18 - 3.) * level.clamp(0., 1.).sqrt()
 }
 
+fn compact_sample(levels: &Levels, right: Option<&Levels>, i: usize) -> (f32, f32) {
+    if let Some(system) = right {
+        let index = i % 5;
+        let bank = if i < 5 { levels } else { system };
+        ([5., 11., 18., 10., 5.][index], bank[13 + index])
+    } else { (COMPACT_BARS[i], levels[i + 8]) }
+}
+
+fn wing_samples(levels: &Levels, right: Option<&Levels>, i: usize) -> [f32; 2] {
+    [levels[i], right.unwrap_or(levels)[i]]
+}
+
 /// Both wings share a single, fixed-size paint area. No layout changes per bar.
-fn waves(levels: Levels, active: bool) -> impl IntoElement {
+fn waves(levels: Levels, right: Option<Levels>, active: bool, trace: bool) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, _, window, _| {
+        if trace {
+            let width = f32::from(bounds.size.width);
+            let count = if width > 170. { 30 } else { BARS.len() };
+            let dx = width / count as f32;
+            for i in 0..count {
+                let idx = i * BARS.len() / count;
+                let (height, ink) = if count == 30 {
+                    let lit = active && (i as f32) < levels[17].sqrt() * count as f32;
+                    (8., if lit { t::green() } else { t::border() })
+                } else {
+                    let h = if active { bar_height(BARS[idx] * 0.34 + 3., levels[idx]) } else { 3. };
+                    (h, if h > 3. { t::brand() } else { t::muted() })
+                };
+                let origin = bounds.origin + point(px(i as f32 * dx), (bounds.size.height - px(height)) / 2.);
+                window.paint_quad(fill(Bounds::new(origin, size(px((dx - 2.).max(1.)), px(height))), ink).corner_radii(px(1.5)));
+            }
+            return;
+        }
         if bounds.size.width <= px(48.) {
-            for (i, base) in COMPACT_BARS.into_iter().enumerate() {
-                let height = px(if active { bar_height(base, levels[i + 8]) } else { base });
+            for i in 0..COMPACT_BARS.len() {
+                let (base, level) = compact_sample(&levels, right.as_ref(), i);
+                let height = px(if active { bar_height(base, level) } else { base });
                 let origin = bounds.origin + point(px(i as f32 * 5.), (bounds.size.height - height) / 2.);
                 window.paint_quad(fill(Bounds::new(origin, size(px(3.), height)), t::brand()).corner_radii(px(1.5)));
             }
             return;
         }
-        for i in 0..BARS.len() {
-            let h = if active { bar_height(BARS[i], levels[i]) } else { BARS[i] };
-            let spacing = ((f32::from(bounds.size.width) - 108.) / 2. / (BARS.len() - 1) as f32).clamp(2., 8.);
-            let offset = i as f32 * spacing;
+        // The narrow prep column has room for fewer bars either side of Kite.
+        let room = ((f32::from(bounds.size.width) - 108.) / 2.).max(0.);
+        let count = (1 + (room / 4.5) as usize).clamp(2, BARS.len());
+        let spacing = (room / (count - 1) as f32).min(8.);
+        for n in 0..count {
+            let i = n * (BARS.len() - 1) / (count - 1);
+            let offset = n as f32 * spacing;
             let opacity = 0.15 + 0.70 * (i as f32 * std::f32::consts::PI / BARS.len() as f32).sin();
             let ink = t::with_alpha(t::brand(), opacity);
-            for x in [offset, f32::from(bounds.size.width) - 3. - offset] {
+            let [left_level, right_level] = wing_samples(&levels, right.as_ref(), i);
+            for (x, level) in [(offset, left_level), (f32::from(bounds.size.width) - 3. - offset, right_level)] {
+                let h = if active { bar_height(BARS[i], level) } else { BARS[i] };
                 let origin = bounds.origin + point(px(x), (bounds.size.height - px(h)) / 2.);
                 window.paint_quad(fill(Bounds::new(origin, size(px(3.), px(h))), ink).corner_radii(px(1.5)));
             }
@@ -380,16 +466,17 @@ pub(in crate::ui) fn kite_wave(meter: Option<Entity<Waveform>>) -> Div {
         .child(div().absolute().inset_0().child(if let Some(meter) = meter {
             meter.into_any_element()
         } else {
-            waves(REST, false).into_any_element()
+            waves(REST, None, false, false).into_any_element()
         }))
         .child(img(crate::assets::kite_bird()).w(px(78.)).h(px(77.)))
 }
 
-fn start(view: &WorkspaceView, state: &AppState, primary: bool) -> Div {
+fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<WorkspaceView>) -> Div {
     let open = state.session_open();
     let ready = !open && state.listen_problem.is_empty() && state.has_stt_key;
     let (title, detail) = if state.listening && state.live {
-        ("Listening", "Open Transcript to follow along, or ask about the conversation below.")
+        ("Listening", if state.audio_source() == AudioSource::Both { "Microphone on the left · System audio on the right" }
+            else { "Open Transcript to follow along, or ask about the conversation below." })
     } else if state.listening {
         ("Recording", "Pause or end the session to transcribe this clip.")
     } else if open {
@@ -408,10 +495,13 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool) -> Div {
         .child(listening_art(view, state.listening))
         .child(div().mt(px(20.)).type_welcome().text_color(t::strong()).child(title))
         .child(div().mt(px(10.)).max_w(px(410.)).text_center().type_body().text_color(t::help()).child(detail))
-        .when(ready, |d| {
-            let button = kit::button("capture", "Start listening").large().icon(icons::AUDIO)
-                .shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture));
-            d.child(div().mt(px(24.)).child(if primary { button.primary() } else { button.raised() }))
+        .when(!open, |d| {
+            let actions = div().mt(px(22.)).flex().items_center().gap(px(6.)).when(ready, |d| {
+                let button = kit::button("capture", "Start listening").large().icon(icons::AUDIO)
+                    .shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture));
+                d.child(if primary { button.primary() } else { button.raised() })
+            });
+            d.child(actions.child(audio::launchers(cx)))
         })
         .when(state.has_stt_key || open, |d| d.child(div().mt(px(8.)).child(audio_control(view, state))).children(super::after::line(view, state)))
 }
@@ -477,6 +567,26 @@ mod tests {
     use crate::model::AppState;
     use crate::shots::base_state;
     use core::prelude::v1::test;
+
+    #[test]
+    fn kite_and_compact_overlay_isolate_the_two_streams() {
+        let (mut left, mut right) = (super::REST, super::REST);
+        for (mic, system) in [(0., 0.85), (0.45, 0.), (0.12, 0.85), (0., 0.)] {
+            for _ in 0..180 {
+                super::advance(&mut left, mic, 1. / 60.);
+                super::advance(&mut right, system, 1. / 60.);
+            }
+            for i in 0..super::BARS.len() {
+                let [a, b] = super::wing_samples(&left, Some(&right), i);
+                assert!((a - mic).abs() < 0.001 && (b - system).abs() < 0.001);
+            }
+            for i in 0..10 {
+                let (_, level) = super::compact_sample(&left, Some(&right), i);
+                let expected = if i < 5 { mic } else { system };
+                assert!((level - expected).abs() < 0.001);
+            }
+        }
+    }
 
     #[test]
     fn small_and_large_waves_follow_voice_amplitude_instead_of_time() {

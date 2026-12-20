@@ -66,13 +66,76 @@ pub struct DeviceInfo {
     pub sample_format: String,
 }
 
-/// A running capture session. [`CaptureHandle::stop`] or dropping it stops the devices; the
-/// frame sender is dropped when the capture thread exits.
+/// Stable endpoint identities. An absent selection follows the Windows default
+/// when the stream is opened. Never silently fall back from an explicit choice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Endpoint {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Devices<T> {
+    pub microphone: T,
+    pub system: T,
+}
+
+impl<T> Devices<T> {
+    pub fn get(&self, kind: CaptureDevice) -> &T {
+        match kind {
+            CaptureDevice::System => &self.system,
+            CaptureDevice::Microphone => &self.microphone,
+        }
+    }
+
+    pub fn set(&mut self, kind: CaptureDevice, value: T) {
+        match kind {
+            CaptureDevice::System => self.system = value,
+            CaptureDevice::Microphone => self.microphone = value,
+        }
+    }
+}
+
+pub type Selection = Devices<Option<Endpoint>>;
+
+#[derive(Clone, Debug, Default)]
+pub struct Inventory {
+    pub defaults: Selection,
+    pub available: Devices<Vec<Endpoint>>,
+}
+
+/// Enumerating devices doesn't start a stream. Call off the UI thread.
+pub fn inventory() -> Result<Inventory, String> {
+    imp::inventory()
+}
+
+pub fn enabled(source: AudioSource, kind: CaptureDevice) -> bool {
+    match kind {
+        CaptureDevice::System => source != AudioSource::Microphone,
+        CaptureDevice::Microphone => source != AudioSource::System,
+    }
+}
+
+mod signal;
+pub use signal::{InputMeter, Reading};
+
+/// Separate owners allow a failed mic to be replaced without closing loopback.
+/// All streams (including replacements) use the original session clock.
 pub struct CaptureHandle {
+    origin: u128,
+    tx: Option<Sender<AudioFrame>>,
+    streams: Vec<InputStream>,
+    devices: Vec<DeviceInfo>,
+    selection: Selection,
+    delivered: u64,
+    stopped_error: Option<String>,
+}
+
+struct InputStream {
     stop_tx: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
-    devices: Vec<DeviceInfo>,
+    info: DeviceInfo,
 }
 
 #[derive(Default)]
@@ -80,44 +143,97 @@ pub struct CaptureHandle {
 struct Shared {
     error: Mutex<Option<String>>,
     frames: AtomicU64,
+    meter: InputMeter,
+    active: std::sync::atomic::AtomicBool,
 }
 
-impl CaptureHandle {
-    /// Stop capturing and wait for the capture thread to finish. Idempotent.
-    pub fn stop(&mut self) {
+#[cfg(any(windows, test))]
+impl Shared {
+    fn deliver(&self, frame: AudioFrame, tx: &Sender<AudioFrame>) {
+        if !self.active.load(Ordering::Acquire) { return; }
+        self.meter.observe(&frame);
+        self.frames.fetch_add(1, Ordering::Relaxed);
+        let _ = tx.send(frame);
+    }
+}
+
+impl Drop for InputStream {
+    fn drop(&mut self) {
         drop(self.stop_tx.take());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
     }
+}
 
-    /// The devices this session opened.
-    pub fn devices(&self) -> &[DeviceInfo] {
-        &self.devices
+impl CaptureHandle {
+    pub fn stop(&mut self) {
+        self.delivered = self.frames_delivered();
+        self.stopped_error = self.error();
+        self.streams.clear();
+        self.tx = None;
     }
 
-    /// A fatal stream error (device unplugged, audio service stopped), if one happened. Capture
-    /// from that device has stopped; the app should stop the session and show this message.
+    pub fn devices(&self) -> &[DeviceInfo] { &self.devices }
+
+    pub fn input(&self, kind: CaptureDevice) -> Option<InputMeter> {
+        self.streams.iter().find(|s| s.info.device == kind).map(|s| s.shared.meter.clone())
+    }
+
     pub fn error(&self) -> Option<String> {
-        self.shared.error.lock().ok().and_then(|e| e.clone())
+        self.stopped_error.clone().or_else(|| self.streams.iter().find_map(|s| s.shared.error.lock().ok()?.clone()))
     }
 
-    /// Frames delivered so far (zero at the end of a session means [`NO_AUDIO_MESSAGE`]).
     pub fn frames_delivered(&self) -> u64 {
-        self.shared.frames.load(Ordering::Relaxed)
+        self.delivered + self.streams.iter().map(|s| s.shared.frames.load(Ordering::Relaxed)).sum::<u64>()
+    }
+
+    /// Open replacements first. On failure the original routes and active
+    /// streams remain intact. Newly opened streams are muted until commit.
+    pub fn switch(&mut self, source: AudioSource, selection: &Selection, retry: Option<CaptureDevice>) -> Result<(), String> {
+        self.switch_with(source, selection, retry, imp::start)
+    }
+
+    fn switch_with(&mut self, source: AudioSource, selection: &Selection, retry: Option<CaptureDevice>,
+                   mut open: impl FnMut(CaptureDevice, Sender<AudioFrame>, u128, Option<Endpoint>) -> Result<InputStream, String>) -> Result<(), String> {
+        let tx = self.tx.as_ref().ok_or("Audio capture has stopped.")?;
+        let mut opened = Vec::new();
+        for kind in [CaptureDevice::System, CaptureDevice::Microphone] {
+            if !enabled(source, kind) { continue; }
+            if retry != Some(kind) && self.selection.get(kind) == selection.get(kind)
+                && self.streams.iter().any(|s| s.info.device == kind) { continue; }
+            opened.push(open(kind, tx.clone(), self.origin, selection.get(kind).clone())?);
+        }
+        self.streams.retain(|s| {
+            let kind = s.info.device;
+            let keep = enabled(source, kind) && !opened.iter().any(|new| new.info.device == kind);
+            if !keep {
+                s.shared.active.store(false, Ordering::Release);
+                self.delivered += s.shared.frames.load(Ordering::Relaxed);
+            }
+            keep
+        });
+        for stream in opened {
+            stream.shared.active.store(true, Ordering::Release);
+            self.streams.push(stream);
+        }
+        self.selection = selection.clone();
+        self.devices = self.streams.iter().map(|s| s.info.clone()).collect();
+        Ok(())
     }
 }
 
-impl Drop for CaptureHandle {
-    fn drop(&mut self) {
-        self.stop();
-    }
+pub fn start_selected(source: AudioSource, selection: &Selection, tx: Sender<AudioFrame>) -> Result<CaptureHandle, String> {
+    let mut capture = CaptureHandle {
+        origin: imp::qpc_now_ns(), tx: Some(tx), streams: Vec::new(), devices: Vec::new(),
+        selection: Selection::default(), delivered: 0, stopped_error: None,
+    };
+    capture.switch(source, selection, None)?;
+    Ok(capture)
 }
 
-/// Start capturing `source`, sending every block of samples to `tx`. Returns once the devices
-/// are running (or failed to start).
 pub fn start_capture(source: AudioSource, tx: Sender<AudioFrame>) -> Result<CaptureHandle, String> {
-    imp::start(source, tx)
+    start_selected(source, &Selection::default(), tx)
 }
 
 #[cfg(windows)]
@@ -131,7 +247,7 @@ mod imp {
 
     /// Nanoseconds on the performance-counter clock, scaled exactly like cpal's WASAPI
     /// `StreamInstant`s (100 ns units, then nanoseconds).
-    fn qpc_now_ns() -> u128 {
+    pub(super) fn qpc_now_ns() -> u128 {
         use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
         let mut counter = 0i64;
         let mut frequency = 0i64;
@@ -145,22 +261,22 @@ mod imp {
         counter as u128 * 10_000_000 / frequency as u128 * 100
     }
 
-    pub fn start(source: AudioSource, tx: Sender<AudioFrame>) -> Result<CaptureHandle, String> {
-        if source != AudioSource::System
+    pub(super) fn start(kind: CaptureDevice, tx: Sender<AudioFrame>, origin: u128, choice: Option<Endpoint>) -> Result<InputStream, String> {
+        if kind == CaptureDevice::Microphone
             && matches!(microphone_status(), PermissionStatus::Denied | PermissionStatus::Restricted)
         {
             return Err(MICROPHONE_DENIED_MESSAGE.into());
         }
         let shared = Arc::new(Shared::default());
-        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<Vec<DeviceInfo>, String>>(1);
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<DeviceInfo, String>>(1);
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let thread_shared = shared.clone();
         let thread = std::thread::Builder::new()
             .name("copilot-audio-capture".into())
-            .spawn(move || run(source, tx, thread_shared, ready_tx, stop_rx))
+            .spawn(move || run(kind, tx, origin, choice, thread_shared, ready_tx, stop_rx))
             .map_err(|e| format!("Could not start audio capture: {e}"))?;
         match ready_rx.recv() {
-            Ok(Ok(devices)) => Ok(CaptureHandle { stop_tx: Some(stop_tx), thread: Some(thread), shared, devices }),
+            Ok(Ok(info)) => Ok(InputStream { stop_tx: Some(stop_tx), thread: Some(thread), shared, info }),
             Ok(Err(message)) => {
                 let _ = thread.join();
                 Err(message)
@@ -173,13 +289,15 @@ mod imp {
     }
 
     fn run(
-        source: AudioSource,
+        kind: CaptureDevice,
         tx: Sender<AudioFrame>,
+        origin: u128,
+        choice: Option<Endpoint>,
         shared: Arc<Shared>,
-        ready: mpsc::SyncSender<Result<Vec<DeviceInfo>, String>>,
+        ready: mpsc::SyncSender<Result<DeviceInfo, String>>,
         stop: mpsc::Receiver<()>,
     ) {
-        let opened = open_all(source, &tx, &shared);
+        let opened = open(kind, choice, origin, &tx, &shared);
         drop(tx);
         let (streams, devices) = match opened {
             Ok(opened) => opened,
@@ -203,30 +321,43 @@ mod imp {
         drop(streams);
     }
 
-    type Opened = (Vec<cpal::Stream>, Vec<DeviceInfo>);
+    type Opened = (Vec<cpal::Stream>, DeviceInfo);
 
-    fn open_all(source: AudioSource, tx: &Sender<AudioFrame>, shared: &Arc<Shared>) -> Result<Opened, String> {
+    fn endpoint(device: &cpal::Device) -> Option<Endpoint> {
+        Some(Endpoint { id: device.id().ok()?.to_string(), name: device_name(device) })
+    }
+
+    pub fn inventory() -> Result<Inventory, String> {
         let host = cpal::default_host();
-        let origin = qpc_now_ns();
-        let mut streams = Vec::new();
-        let mut devices = Vec::new();
-        if source != AudioSource::Microphone {
-            let output = host.default_output_device().ok_or("No audio output device is available to capture.")?;
-            let (stream, info) = open_input(&output, true, CaptureDevice::System, origin, tx, shared)?;
-            streams.push(stream);
-            devices.push(info);
-            // Best effort: without it loopback is silent-gapped, which only costs continuity.
-            if let Ok(keep_alive) = silent_output(&output) {
-                streams.push(keep_alive);
-            }
+        let defaults = Selection {
+            microphone: host.default_input_device().as_ref().and_then(endpoint),
+            system: host.default_output_device().as_ref().and_then(endpoint),
+        };
+        let available = Devices {
+            microphone: host.input_devices().map_err(|e| e.to_string())?.filter_map(|d| endpoint(&d)).collect(),
+            system: host.output_devices().map_err(|e| e.to_string())?.filter_map(|d| endpoint(&d)).collect(),
+        };
+        Ok(Inventory { defaults, available })
+    }
+
+    fn open(kind: CaptureDevice, choice: Option<Endpoint>, origin: u128, tx: &Sender<AudioFrame>, shared: &Arc<Shared>) -> Result<Opened, String> {
+        let host = cpal::default_host();
+        let loopback = kind == CaptureDevice::System;
+        let device = if let Some(choice) = choice {
+            let mut list = if loopback { host.output_devices() } else { host.input_devices() }.map_err(|e| e.to_string())?;
+            list.find(|device| device.id().is_ok_and(|id| id.to_string() == choice.id))
+                .ok_or_else(|| format!("{} is unavailable. Choose another audio device.", choice.name))?
+        } else if loopback {
+            host.default_output_device().ok_or("No audio output device is available to capture.")?
+        } else {
+            host.default_input_device().ok_or("No microphone is available. Connect one or choose System audio.")?
+        };
+        let (stream, info) = open_input(&device, loopback, kind, origin, tx, shared)?;
+        let mut streams = vec![stream];
+        if loopback && let Ok(keep_alive) = silent_output(&device) {
+            streams.push(keep_alive);
         }
-        if source != AudioSource::System {
-            let input = host.default_input_device().ok_or("No microphone is available. Connect one or choose System audio in Settings.")?;
-            let (stream, info) = open_input(&input, false, CaptureDevice::Microphone, origin, tx, shared)?;
-            streams.push(stream);
-            devices.push(info);
-        }
-        Ok((streams, devices))
+        Ok((streams, info))
     }
 
     fn device_name(device: &cpal::Device) -> String {
@@ -307,8 +438,7 @@ mod imp {
                 let frames = data.len() / usize::from(channels);
                 let at = frame_offset(info.timestamp().capture.as_nanos(), now, origin, frames, rate);
                 let samples = data.iter().map(|&s| s.to_sample::<f32>()).collect();
-                data_shared.frames.fetch_add(1, Ordering::Relaxed);
-                let _ = tx.send(AudioFrame { device: kind, sample_rate: rate, channels, samples, at });
+                data_shared.deliver(AudioFrame { device: kind, sample_rate: rate, channels, samples, at }, &tx);
             },
             move |error: cpal::Error| record_error(&error_shared, kind, error),
             None,
@@ -321,6 +451,7 @@ mod imp {
         if matches!(error.kind(), DeviceChanged | Xrun | RealtimeDenied) {
             return;
         }
+        shared.meter.disconnect();
         if let Ok(mut slot) = shared.error.lock() {
             slot.get_or_insert_with(|| start_error(kind, error));
         }
@@ -343,7 +474,13 @@ mod imp {
 mod imp {
     use super::*;
 
-    pub fn start(_source: AudioSource, _tx: Sender<AudioFrame>) -> Result<CaptureHandle, String> {
+    pub(super) fn qpc_now_ns() -> u128 { 0 }
+
+    pub fn inventory() -> Result<Inventory, String> {
+        Err(crate::not_supported("Audio capture"))
+    }
+
+    pub(super) fn start(_: CaptureDevice, _: Sender<AudioFrame>, _: u128, _: Option<Endpoint>) -> Result<InputStream, String> {
         Err(crate::not_supported("Audio capture"))
     }
 }
@@ -358,6 +495,51 @@ mod tests {
     use super::*;
 
     const S: u128 = 1_000_000_000;
+
+    #[test]
+    fn callbacks_keep_meters_separate_across_failed_and_successful_repairs() {
+        use CaptureDevice::{Microphone, System};
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut capture = CaptureHandle {
+            origin: 987, tx: Some(tx.clone()), streams: vec![], devices: vec![],
+            selection: Selection::default(), delivered: 0, stopped_error: None,
+        };
+        let open = |device, _, origin, _| {
+            assert_eq!(origin, 987);
+            let info = DeviceInfo { device, name: format!("{device:?}"), channels: 1, sample_rate: 16_000, sample_format: "f32".into() };
+            Ok(InputStream { info, shared: Arc::default(), stop_tx: None, thread: None })
+        };
+        let defaults = Selection::default();
+        capture.switch_with(AudioSource::Both, &defaults, None, open).unwrap();
+        let endpoint = |c: &CaptureHandle, k| c.streams.iter().find(|s| s.info.device == k).unwrap().shared.clone();
+        let mic = endpoint(&capture, Microphone);
+        let system = endpoint(&capture, System);
+        let packet = |stream: &Shared, device, amplitude| stream.deliver(AudioFrame {
+            device, channels: 1, at: Duration::ZERO, sample_rate: 16_000, samples: vec![amplitude; 1600],
+        }, &tx);
+        let levels = |c: &CaptureHandle| (c.input(Microphone).unwrap().read().level, c.input(System).unwrap().read().level);
+        packet(&mic, Microphone, 0.);
+        packet(&system, System, 0.5);
+        assert_eq!(levels(&capture), (0., 1.));
+        assert_eq!(rx.recv().unwrap().device, Microphone);
+        assert_eq!(rx.recv().unwrap().device, System);
+        drop(rx); // A local check has no PCM consumer.
+        packet(&mic, Microphone, 0.4);
+        packet(&system, System, 0.);
+        assert_eq!(levels(&capture), (1., 0.));
+        let failed = capture.switch_with(AudioSource::Both, &defaults, Some(Microphone), |_,_,_,_| Err("offline".into()));
+        assert!(failed.is_err());
+        assert!(Arc::ptr_eq(&mic, &endpoint(&capture, Microphone)));
+        capture.switch_with(AudioSource::Both, &defaults, Some(Microphone), open).unwrap();
+        assert!(Arc::ptr_eq(&system, &endpoint(&capture, System)));
+        packet(&mic, Microphone, 0.9); // Retired callbacks cannot contribute.
+        packet(&system, System, 0.7);
+        assert_eq!(levels(&capture), (0., 1.));
+        capture.switch_with(AudioSource::System, &defaults, None, open).unwrap();
+        assert!(capture.input(Microphone).is_none());
+        capture.stop();
+        assert_eq!(capture.frames_delivered(), 5);
+    }
 
     #[test]
     fn uses_the_device_capture_time() {

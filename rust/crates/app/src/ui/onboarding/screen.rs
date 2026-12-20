@@ -1,6 +1,6 @@
 use super::*;
 use crate::theme::{self as t, TypeStyles as _};
-use crate::ui::{home, kit::icons, probe::probe};
+use crate::ui::{kit::icons, probe::probe};
 use gpui_kit::{assets::IconName, prelude::FluentBuilder as _};
 
 pub(super) fn row() -> Div { div().flex().items_center().gap(px(8.)) }
@@ -96,8 +96,8 @@ fn transcription(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) 
         .child(note("When you start listening, the selected service receives meeting audio. The audio test stays on this PC."))
 }
 
-fn audio_options(o: &Onboarding, cx: &Context<WorkspaceView>) -> Div {
-    let testing = o.check.is_some();
+fn audio_options(o: &Onboarding, audio: &crate::ui::audio::Readiness, cx: &Context<WorkspaceView>) -> Div {
+    let testing = audio.testing();
     let mut options = col().gap(px(8.)).child(heading("Check your audio", "Choose what Copilot should listen to."));
     for (id, source, text, icon) in [
         ("testSystem", AudioSource::System, "Hear the other people on your call.", icons::LISTEN),
@@ -106,20 +106,15 @@ fn audio_options(o: &Onboarding, cx: &Context<WorkspaceView>) -> Div {
     ] {
         options = options.child(choice(id, audio_label(source), text, icon, o.source == source, Event::Source(source), cx));
     }
-    let message = match (testing, o.signal, o.source) {
-        (true, true, _) => "Sound detected · Testing on this PC",
-        (false, true, _) => "Sound detected · Test stopped",
-        (true, false, AudioSource::System) => "Play some sound on this PC…",
-        (true, false, _) => "Speak into your microphone…",
-        _ => "12-second local test. Nothing is saved or sent.",
-    };
+    let message = audio.setup_hint(o.source);
     options.child(col().items_center().gap(px(6.)).mt(px(4.))
-        .child(home::kite_wave(o.check.as_ref().map(|c| c.wave.clone())).w(px(345.)))
-        .child(kit::help(message).when(o.signal, |d| d.text_color(t::green_text()))))
+        .child(crate::ui::audio::check_wave(audio).w(px(345.)))
+        .child(kit::help(message).when(audio.heard(), |d| d.text_color(t::green_text()))
+            .when(!audio.error.is_empty(), |d| d.text_color(t::red_text()))))
         .child(div().flex().justify_center().child({
             let test = button("setupTest", if testing { "Stop test" } else { "Test audio" }, Event::Test, cx)
                 .icon(if testing { icons::STOP } else { icons::AUDIO });
-            if o.signal { test.raised() } else { test.primary() }
+            if audio.heard() { test.raised() } else { test.primary() }
         }))
 }
 
@@ -157,19 +152,20 @@ fn summary(s: &AppState) -> Div {
     items.child(note("Listening starts only when you choose Start listening."))
 }
 
-fn form(o: &Onboarding, step: Step, state: &AppState, cx: &Context<WorkspaceView>) -> Div {
+fn form(v: &WorkspaceView, step: Step, state: &AppState, cx: &Context<WorkspaceView>) -> Div {
+    let o = &v.onboarding;
     let edit = matches!(o.view, Edit(_));
     let body = match step {
         Assistant => assistant(o, state, cx),
         Transcription => transcription(o, state, cx),
-        Audio => audio_options(o, cx),
+        Audio => audio_options(o, &v.audio, cx),
         Finish => summary(state),
     };
     let next = if step == Finish { Event::Finish } else { Event::Next };
     let label = match step {
         Finish => "Open Meeting",
-        Audio if o.check.is_some() && !o.signal => "Stop and save",
-        Audio if !o.signal => "Save without test",
+        Audio if v.audio.testing() && !v.audio.heard() => "Stop and save",
+        Audio if !v.audio.heard() => "Save without test",
         _ if edit => "Save",
         _ => "Save and continue",
     };
@@ -179,7 +175,7 @@ fn form(o: &Onboarding, step: Step, state: &AppState, cx: &Context<WorkspaceView
         .when(edit || step != Assistant, |d| d.child(button("setupBack", if edit { "Overview" } else { "Back" }, Event::Back, cx).quiet().icon(icons::BACK)))
         .when(!edit && step != Finish, |d| d.child(button("skipSetup", "Set up later", Event::Later, cx).quiet()))
         .child(div().flex_1())
-        .child(if step == Audio && !o.signal { save.raised() } else { save.primary() });
+        .child(if step == Audio && !v.audio.heard() { save.raised() } else { save.primary() });
     col().w_full().max_w(px(560.)).gap(px(16.)).child(body)
         .when(!o.error.is_empty(), |d| d.child(kit::help(o.error.clone()).text_color(t::red_text()).relative().child(probe("setupError"))))
         .child(footer)
@@ -225,7 +221,7 @@ pub(in crate::ui) fn render(v: &WorkspaceView, s: &AppState, window: &Window, cx
         List | Edit(_) => {
             let mut header = shell::page_header(Page::Meeting);
             header.line = "Setup".into();
-            let body = match o.view { Edit(step) => form(o, step, s, cx), _ => checklist(o, s, cx) };
+            let body = match o.view { Edit(step) => form(v, step, s, cx), _ => checklist(o, s, cx) };
             let body = col().min_h((window.viewport_size().height - px(134.)).max(px(0.))).justify_center()
                 .items_center().child(body.w_full().max_w(px(550.)).flex_none());
             shell::window(v, s, shell::Frame::new(header, body), window, cx)
@@ -234,7 +230,7 @@ pub(in crate::ui) fn render(v: &WorkspaceView, s: &AppState, window: &Window, cx
             let h = (window.viewport_size().height - px(34.)).max(px(0.));
             let body = if let Guided(step) = o.view {
                 div().flex().min_h(h).child(side(step, cx))
-                    .child(col().flex_1().min_w_0().p(px(26.)).items_center().justify_center().child(form(o, step, s, cx)))
+                    .child(col().flex_1().min_w_0().p(px(26.)).items_center().justify_center().child(form(v, step, s, cx)))
             } else {
                 col().min_h(h).justify_center().child(sample::page(v, cx))
             };

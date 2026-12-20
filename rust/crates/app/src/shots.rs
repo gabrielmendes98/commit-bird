@@ -222,6 +222,11 @@ fn heard(text: &str) -> Vec<(usize, i64)> {
 pub fn shot(id: &str) -> (AppState, ShotWindow) {
     let mut s = base_state();
     let window = match id {
+        "AUDIO-QUICK" | "AUDIO-PREP" | "AUDIO-MONITOR" | "AUDIO-REPAIR" => {
+            if matches!(id, "AUDIO-MONITOR" | "AUDIO-REPAIR") { s = shot("CONVERSATION").0; }
+            s.meeting_audio = Some(copilot_core::AudioSource::Both);
+            ShotWindow::Workspace
+        }
         id if id.starts_with("ONBOARD-") => {
             s.has_agent_key = false;
             s.has_stt_key = false;

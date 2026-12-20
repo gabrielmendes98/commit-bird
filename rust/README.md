@@ -75,7 +75,9 @@ Use **Shorten** under the latest completed answer in any meeting layout. The sel
 
 On **Meeting**, choose **System audio**, **Microphone**, or **System audio + mic** below **Start listening**. This choice applies to one meeting and stays in effect when you pause and resume from the sidebar. End the meeting to return to the saved default in **Settings → Transcription**.
 
-While listening, the waveform responds to the volume of the selected audio sources. It settles in silence and stays still when reduced motion is enabled. Open **Suggested questions** in the Meeting header to fill the composer with a sample question.
+Choose **Check audio** for a 12-second local test or **Meeting prep** to pick devices. During a meeting, open **Audio** to see each signal, reconnect a device or continue on the other input. See [Audio readiness and recovery](../docs/kite-audio.md) for the screens and warning behavior.
+
+With both inputs enabled, the left half of Kite and the compact waveform follows the microphone. The right half follows system audio. The waves settle in silence and stay still when reduced motion is enabled. Open **Suggested questions** in the Meeting header to fill the composer with a sample question.
 
 ## Run against the local mock (no API keys)
 

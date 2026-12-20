@@ -1,6 +1,5 @@
 //! First run lives in the workspace, outside the actual conversation.
 //! Only an explicit audio test can open devices. The sample has no Store actions.
-mod audio;
 mod screen;
 mod sample;
 #[cfg(test)]
@@ -80,8 +79,6 @@ pub(super) struct Onboarding {
     groq: bool,
     source: AudioSource,
     key: KeyEntry,
-    signal: bool,
-    check: Option<audio::Check>,
     error: String,
 }
 
@@ -92,7 +89,7 @@ impl Onboarding {
         let mut o = Self {
             view, progress, path, from_sample: None, answer: false, recap: false, codex: None,
             assistant: None, groq: false, source: AudioSource::System, key: key_field(window, cx),
-            signal: false, check: None, error: String::new(),
+            error: String::new(),
         };
         o.sync(state);
         if matches!(view, Sample | List) { detect(cx); }
@@ -114,12 +111,10 @@ impl Onboarding {
     pub(super) fn paused(&self) -> bool { self.view == Later }
 
     pub(super) fn leave(&mut self, window: &mut Window, cx: &mut Context<WorkspaceView>) {
-        self.check = None;
         if matches!(self.view, Guided(_) | Sample | Edit(_)) {
             self.view = List;
             self.key = key_field(window, cx);
             self.from_sample = None;
-            self.signal = false;
             self.error.clear();
         }
     }
@@ -251,18 +246,18 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
         }
         _ => {}
     }
-    if matches!(event, Event::Test) && v.onboarding.check.is_none() {
+    if matches!(event, Event::Test) {
         if !v.onboarding.showing(&v.store.read(cx).state) { return Ok(()); }
-        audio::start(v, cx);
+        if v.audio.testing() { v.audio.finish(); }
+        else { crate::ui::audio::test(v, v.onboarding.source, true, cx); }
         return Ok(());
     }
+    v.audio.stop();
     let o = &mut v.onboarding;
-    o.check = None;
     match event {
         Event::Ask(owners) => { o.answer = owners; return Ok(()); }
         Event::Recap => { o.recap = !o.recap; return Ok(()); }
         Event::TrySample => {
-            o.signal = false;
             o.from_sample = Some(o.view);
             o.recap = false;
             o.view = Sample;
@@ -339,7 +334,6 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
             };
         }
     }
-    o.signal = false;
     o.key = key_field(window, cx);
     window.focus(&v.focus, cx);
     Ok(())
