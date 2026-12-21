@@ -3,6 +3,14 @@
  * loads no icon set (README.md › No outside requests).
  */
 const PATHS = {
+    saved: (
+        <>
+            <rect x="3" y="3" width="18" height="18" rx="4" />
+            <path d="m7.5 12 3 3 6-6" />
+        </>
+    ),
+    replay: <path d="M3 4v6h6M4 10a8.5 8.5 0 1 1 1.8 8" />,
+
     mic: (
         <>
             <rect x="9" y="3" width="6" height="11" rx="3" />

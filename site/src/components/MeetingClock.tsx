@@ -279,7 +279,7 @@ export function MeetingClock() {
                                             caption={t("site.meeting.caption", {
                                                 time: stop.time,
                                             })}
-                                            stream={stop.overlay.status === "answer" && "scroll"}
+                                            stream={stop.overlay.status === "answer"}
                                         />
                                     </div>
                                 </li>

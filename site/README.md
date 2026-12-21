@@ -38,7 +38,11 @@ The site makes no API calls and no request to any other host: no analytics, no c
 
 Every user-facing string, the page title and description included, goes through `t('site.…')` from `src/lib/i18n.ts`. A key the catalog does not have fails the build (`scripts/prerender.mjs`), because it would show as itself.
 
-### The overlay on the page
+### Cinematic examples
+
+[Spotlight, Gold Thread and Briefing](src/components/Cinema.tsx) illustrate one fictional meeting. The page renders their final frames at build time. [Playback](src/cinema.ts) runs locally and uses no microphone, screen capture or external service. See [the timing and visual checks](docs/kite-flight.md). The illustrated checkout slide uses [local vector artwork](public/checkout.svg).
+
+### The interactive product tour and meeting timeline
 
 The overlay shown on the page is drawn with the product's own stylesheet, not a copy of it.
 

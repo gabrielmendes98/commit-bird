@@ -20,18 +20,19 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 │  Headline in two lines                                                   │
 │  One sentence                          [main button]  See one meeting ↓  │
 │                             Windows and macOS · your own key · no account │
-│  ┌ a drawn call window: a shared slide, the people, the captions ─────┐  │
-│  │ ● ● ● ●        ┌ the overlay, at its real size ─────────────────┐  │  │
-│  └────────────────│  the answer streams in                         │──┘  │
-│   Ctrl + Enter Kite└────────────────────────────────────────────────┘     │
+│  Spotlight    Shared checkout slide and Marcus’s question                │
+│               Ctrl + Enter → Kite → answer                              │
+│               Playback controls                                         │
 ├ WHAT YOU GET                                                             │
 │  The overlay: move, dim, hide it     │  a page of notes with it on top   │
 │  Every meeting │ A live transcript │ A mode for each kind of meeting     │
 │  the window of the app, on the page of the chosen one                    │
+├ GOLD THREAD  Question, gold waveform and answer                         │
 ├ ONE MEETING, START TO FINISH  (stays on screen while the page scrolls)   │
 │  ●────────●──────────────●──────────────────────────────●  the clock     │
 │  07:42, the keys, what happens       │  the call, and the overlay over it │
 │  (or, without motion, four columns under the ruler)                      │
+├ BRIEFING     The launch question and its two follow-ups                  │
 ├ SET UP IN THREE STEPS                                                    │
 ├ WHAT GOES WHERE: your computer  ⇄  the provider you choose               │
 ├ CLOSING BAND: headline + [main button]      │  still Kite illustration   │
@@ -49,14 +50,9 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 ### Hero
 
 - **Top block:** the `h1` across the top, in two lines; under it, from 1024 px in two columns, one sentence of body text on the left and, flush with the right edge, the main button, a link to the meeting section and a line of three facts (Windows and macOS, your own API key, no account). Below 1024 px everything stacks.
-- **The stage** comes straight under it, so the first screen shows the product. Top to bottom it reads: what is shared, what is asked, what the app answers.
-    - **A call, drawn in CSS as a window** on the page itself: a title bar with its buttons; a slide someone is sharing, with four people beside it (under it on a phone), each with a quiet tint of their own and the speaker edged in the sand their name has in the captions; from 1024 px the form the slide is about, as a small screen on the slide; a captions line with the question someone just asked; and the call controls. The same drawing at every width. No photographs and no other product's interface.
-    - **The overlay at its real size, as a window of its own,** with a shadow. From 1280 px it lies over the lower right of the call and hangs off it, under the row of the captions and the controls, so it covers none of them. Below that it stands under the call.
-- **The overlay** is in the "answer" state with an example answer to the question in the captions line; the answer comes from what was said earlier in the call, not from the slide on screen, because that is what the app adds. The call, the slide and the answer are the meeting the mock server plays (`rust/crates/mock/src/script.rs`). The full answer is in the HTML.
-- **The keys:** from 1280 px the two key caps of the Ask shortcut stand beside the overlay, with "You press, it answers" under them and the Kite beside the first line of the answer. Below that they are a small bar on the lower edge of the call, above the overlay they bring up. It is how the question was put.
-- **The whole picture fits the first screen** where the screen is at least about 900 px tall: the slide takes the height that is left.
-- **In order, once, after the page loads** (under three seconds): the headline, text and button are there from the first frame; then the call, the question in its captions, the overlay (its Recording pill, listening), the key caps going down (and the same key lighting in the overlay's own key row), the bird banking once from Enter to the answer, and the answer word by word. With reduced motion, or with animation unavailable, everything is simply there.
-- **Phone:** the overlay keeps its status, answer and composer. Narrower than 900 px it drops its key row, which would wrap.
+- **Spotlight** shows a checkout slide shared during the weekly product sync. Marcus asks what remains before launch. The slide dims, the caption rises and the Kite banks from the Ask shortcut to a compact answer. Elena will check the terms with Legal and Daniel will send help article drafts by Friday.
+- On a phone the speaker sits above the question, the answer takes the width of the slide and secondary call controls give way to the shortcut.
+- See [Kite in flight](kite-flight.md) for the timing, replay controls and static fallback.
 
 ### What you get
 
@@ -73,6 +69,10 @@ Four things, each shown by the thing itself. The overlay comes first, in a panel
 - **The choices beside the overlay are radio buttons, not a script.** The stylesheet moves, dims or hides the overlay from which one is checked (`:has()`), so the page still ships no JavaScript. They are keyboard reachable, each group is one tab stop, and the change is instant with reduced motion. In a browser without `:has()` they do nothing and the overlay stays as drawn. Under 1024 px the overlay comes before the choices, so both are in view.
 - On screens at least 1280 px wide, three tabs share one frame. Each has a title and sentence. A gold line marks the active tab. The tour opens on Saved meetings. The tabs are native radio buttons with arrow-key navigation and work without JavaScript.
 - Below 1280 px, the three examples stack. Each shows a [pane from the same Windows capture](../README.md#screenshots-of-the-app) at its native scale. Pan horizontally to see the rest on a narrow screen.
+
+### Gold Thread
+
+A full-width transition connects the product tour to the example meeting. Marcus asks who is checking guest addresses. The Ask shortcut sits in a gold waveform and the reply identifies Sofia and her two-day estimate.
 
 ### One meeting, start to finish
 
@@ -93,6 +93,10 @@ The page's signature. The overlay shows a session clock; this section tells one 
 | 07:42 | Ask                  | Someone asks, and you ask about the conversation                   | Answer from the transcript | What Marcus said       |
 | 19:05 | Region screenshot    | You drag a box around part of the screen                           | Answer from the screenshot | The chart in its box   |
 | 42:10 | Start or end session | You end the session; the transcript is saved and notes are written | Ready                      | The meeting in History |
+
+### Briefing
+
+After the timeline reaches 42:10, the closing illustration revisits the launch question. A saved briefing takes the place of the answer and identifies Elena and Daniel’s follow-ups. The sheet stacks below the speaker on narrow displays.
 
 ### Set up in three steps
 
@@ -131,7 +135,7 @@ The page offers the Windows app and the macOS app. They share their default shor
 
 - **Widths:** checked at 375, 768, 1280 and 1440 px. No horizontal scroll at any of them.
 - **Phone:** one column. The overlay drops its key row and toolbar. The clock line is hidden and the four stops stack, each with its time. Stills keep their shape and scale down.
-- The desktop Kite flies once over 720 ms. The gold strands beside the headline ripple continuously on a 7.2-second cycle. Buttons give a little when pressed. The meeting sequence and the closing wave move with the reader’s scroll. Reduced motion keeps the page still.
+- Each scene plays once on entry. The 720 ms Kite flight works at all widths. Gold strands ripple continuously beside the headline and in the transition. Reduced motion keeps the page still.
 - **Keyboard:** every link shows a visible focus ring. Nothing inside an overlay example is a tab stop.
 - **Head:** `width=device-width`, the title and description from the catalog, the app icon as favicon. No canonical address until a domain exists.
 
