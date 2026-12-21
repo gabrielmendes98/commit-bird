@@ -1,4 +1,5 @@
 import { lines } from "./GoldEngraving";
+import codexIcon from "../../../brand/providers/codex-white.png";
 
 export function CodeArt({ pair = false }: { pair?: boolean }) {
     if (pair)
@@ -72,31 +73,20 @@ export function CodeArt({ pair = false }: { pair?: boolean }) {
     );
 }
 
-// Local illustrations distinguish the two terminal tabs without fetching provider assets.
+// Use the same Codex icon as the desktop app, including in the review role switcher.
 export function ToolMark({ tool }: { tool: "claude" | "codex" }) {
+    if (tool === "codex") {
+        return <img className="cd-mark" alt="" width="21" height="21" src={codexIcon} />;
+    }
     return (
         <svg className="cd-mark" aria-hidden="true" viewBox="0 0 32 32">
-            {tool === "claude" ? (
-                <path
-                    d="m2 15 28 2M15 30 17 2M3.5 22 28 10M23 28 9 4M8 27 24 5M27.5 24 4.5 8"
-                    fill="none"
-                    stroke="#f59365"
-                    strokeWidth="3.25"
-                    strokeLinecap="round"
-                />
-            ) : (
-                <>
-                    <rect width="28" height="28" x="2" y="2" rx="8" fill="#81d0ff" />
-                    <path
-                        d="M8 10l6 6-6 6m9 0h7"
-                        stroke="#0d2239"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2.8"
-                        fill="none"
-                    />
-                </>
-            )}
+            <path
+                d="m2 15 28 2M15 30 17 2M3.5 22 28 10M23 28 9 4M8 27 24 5M27.5 24 4.5 8"
+                fill="none"
+                stroke="#f59365"
+                strokeWidth="3.25"
+                strokeLinecap="round"
+            />
         </svg>
     );
 }

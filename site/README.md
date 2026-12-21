@@ -119,7 +119,7 @@ The header, footer, overlay demo and favicon use the [Kite exports](public/). Th
 - [Kite](src/components/Kite.tsx) uses the untiled paths from `brand/kite/bird.svg` so the wings can move independently. Keep these paths in sync when updating the master. [SoundWave](src/components/SoundWave.tsx) draws the gold waveform once at build time. CSS staggers the strands for a continuous ripple beside the headline and lifts the wave on scroll behind the closing bird.
 - Status colours (recording red, reply blue, listening amber) appear only inside the overlay, where the app uses them. Whoever speaks in the drawn call is marked in `sand`, a warm neutral.
 - Type: Bricolage Grotesque for headlines, Instrument Serif italic for the gold line, the system interface font for text (Segoe UI on Windows, as in the app), JetBrains Mono for keys and times.
-- No photographs, and no other product's interface or logo.
+- The [Codex icon](../brand/providers/README.md) identifies the integration in the coding demo. Keep it separate from the Kite identity.
 
 ### Copy
 
