@@ -38,7 +38,7 @@ export function MeetingScene({ shared, ended }: MeetingSceneProps) {
         <div className="screen scene" aria-hidden="true">
             {/* The window of the call. When the session ends (`data-dim`) it steps back. */}
             <div className="stage scene-window" data-dim={ended}>
-                <CallWindow speaking={-1} talks={talks} />
+                <CallWindow talks={talks} />
 
                 {/* The captions of the call, one line at a time (`data-line`). */}
                 {spoken.map((line, index) => (

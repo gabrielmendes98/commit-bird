@@ -1,3 +1,4 @@
+import { GoldThread, Briefing } from "@/components/Cinema";
 import { ClosingBand } from "@/components/ClosingBand";
 import { Hero } from "@/components/Hero";
 import { MeetingClock } from "@/components/MeetingClock";
@@ -19,7 +20,9 @@ export function LandingPage() {
             <main id="content">
                 <Hero />
                 <WhatYouGet />
+                <GoldThread />
                 <MeetingClock />
+                <Briefing />
                 <SetupSteps />
                 <WhatGoesWhere />
                 <ClosingBand />

@@ -35,16 +35,12 @@ interface OverlayDemoProps {
     caption: string;
     /** `full` is the whole overlay; `compact` keeps the status and the text. */
     variant?: "full" | "compact";
-    /** Bring the words in one after another: once, or as the reader scrolls (index.css). */
-    stream?: boolean | "scroll";
+    /** Bring the words in one after another: as the reader scrolls (index.css). */
+    stream?: boolean;
     /** The background opacity, 0.3 to 1, as the app's opacity keys set it. */
     opacity?: number;
     /** The session clock, while a session is running. */
     clock?: string;
-    /** Its pill and text until the keys went down; only the opening sequence shows them. */
-    before?: { label: string; text: string };
-    /** The key the example shows being pressed, once (index.css, `key-press`). */
-    pressed?: ShortcutName;
     className?: string;
 }
 
@@ -57,8 +53,6 @@ export function OverlayDemo({
     stream = false,
     opacity = 1,
     clock,
-    before,
-    pressed,
     className,
 }: OverlayDemoProps) {
     const html = renderMarkdown(markdown);
@@ -75,37 +69,18 @@ export function OverlayDemo({
                     <span className="drag-handle" aria-hidden="true">
                         ⠿
                     </span>
-                    <span className="pill-slot">
-                        <span className="pill">{label}</span>
-                        {before && (
-                            <span className="pill pill-before" aria-hidden="true">
-                                {before.label}
-                            </span>
-                        )}
-                    </span>
+                    <span className="pill">{label}</span>
                     <div className="shortcuts" aria-hidden="true">
                         {CHIPS.map(({ labelKey, shortcut }) => (
-                            <span
-                                key={shortcut}
-                                className="shortcut-item"
-                                data-pressed={shortcut === pressed || undefined}
-                            >
+                            <span key={shortcut} className="shortcut-item">
                                 <span>{t(labelKey)}</span>
                                 <kbd>{shortcutLabel(shortcut)}</kbd>
                             </span>
                         ))}
                     </div>
                 </header>
-                {before && (
-                    <p className="before" aria-hidden="true">
-                        {before.text}
-                    </p>
-                )}
                 <div
-                    className={cn(
-                        "text markdown",
-                        stream && (stream === "scroll" ? "scrub" : "stream"),
-                    )}
+                    className={cn("text markdown", stream && "scrub")}
                     dangerouslySetInnerHTML={{ __html: stream ? streamWords(html) : html }}
                 />
                 <div className="overlay-composer" inert aria-hidden="true">
