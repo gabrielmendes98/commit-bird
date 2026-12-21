@@ -1,5 +1,6 @@
 import { GoldThread, Briefing } from "@/components/Cinema";
 import { ClosingBand } from "@/components/ClosingBand";
+import { CodeDemo } from "@/components/CodeDemo";
 import { Hero } from "@/components/Hero";
 import { MeetingClock } from "@/components/MeetingClock";
 import { DecisionTrail } from "@/components/DecisionTrail";
@@ -8,6 +9,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { WhatGoesWhere } from "@/components/WhatGoesWhere";
 import { WhatYouGet } from "@/components/WhatYouGet";
+import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import { t } from "@/lib/i18n";
 
 /* The whole page (docs/landing.md). Rendered to HTML at build time. */
@@ -25,6 +27,8 @@ export function LandingPage() {
                 <MeetingClock />
                 <Briefing />
                 <DecisionTrail />
+                <WorkspaceSwitcher />
+                <CodeDemo />
                 <SetupSteps />
                 <WhatGoesWhere />
                 <ClosingBand />

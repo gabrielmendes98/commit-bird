@@ -3,6 +3,47 @@
  * loads no icon set (README.md › No outside requests).
  */
 const PATHS = {
+    branch: (
+        <>
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="6" r="3" />
+            <path d="M6 15V3m12 6q0 6-9 9" />
+        </>
+    ),
+    code: <path d="m7 6-5 6 5 6m10-12 5 6-5 6M14 4l-4 16" />,
+    swap: <path d="M3 7h17l-4-4m4 14H3l4 4" />,
+    prompt: <path d="m7 5 7 7-7 7" />,
+    alert: (
+        <>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v6m0 4v.1" />
+        </>
+    ),
+    organization: (
+        <>
+            <rect x="8" y="3" width="8" height="6" rx="1.5" />
+            <rect x="1.5" y="15" width="8" height="6" rx="1.5" />
+            <rect x="14.5" y="15" width="8" height="6" rx="1.5" />
+            <path d="M12 9v3M5.5 15v-3h13v3" />
+        </>
+    ),
+    board: (
+        <>
+            <rect x="3" y="3" width="18" height="18" rx="3" />
+            <path d="M8 7v7m4-7v10m4-10v4" />
+        </>
+    ),
+    folder: (
+        <path d="M2 18V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z" />
+    ),
+    ticket: (
+        <>
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+        </>
+    ),
+    plus: <path d="M12 4v16M4 12h16" />,
+    check: <path d="m4 12 5 5L20 6" />,
     waveform: <path d="M3 10v4m4.5-7v10M12 3v18m4.5-14v10m4.5-7v4" />,
     workspace: (
         <>

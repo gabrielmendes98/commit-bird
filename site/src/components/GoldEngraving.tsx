@@ -1,5 +1,5 @@
 /** Build the fine lines once, just like the hero waveform. */
-function lines(count: number, path: (t: number) => number[]) {
+export function lines(count: number, path: (t: number) => number[]) {
     return Array.from({ length: count }, (_, i) => {
         const t = i / (count - 1);
         const points = path(t).map(Math.round);

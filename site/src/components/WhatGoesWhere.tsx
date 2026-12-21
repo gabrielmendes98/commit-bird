@@ -27,7 +27,10 @@ export function WhatGoesWhere() {
             <div className="wrap">
                 <div className="where-head">
                     <SectionHeading id="where-title" text={t("site.where.title")} />
-                    <p className="flow-note">{t("site.where.body")}</p>
+                    <div>
+                        <p className="flow-note">{t("site.where.body")}</p>
+                        <p className="mt-4 max-w-[48ch] text-muted">{t("site.where.github")}</p>
+                    </div>
                 </div>
                 <div className="flow">
                     <div className="flow-stays">

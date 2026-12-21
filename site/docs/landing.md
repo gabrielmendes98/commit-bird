@@ -19,7 +19,7 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 │ HERO                                                                     │
 │  Headline in two lines                                                   │
 │  One sentence                          [main button]  See one meeting ↓  │
-│                             Windows and macOS · your own key · no account │
+│                         Windows and macOS · your own key · no app account │
 │  Spotlight    Shared checkout slide and Marcus’s question                │
 │               Ctrl + Enter → Kite → answer                              │
 │               Playback controls                                         │
@@ -35,7 +35,9 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 │  (or, without motion, four columns under the ruler)                      │
 ├ BRIEFING     The launch question and its two follow-ups                  │
 ├ OUTCOMES     Follow one decision from transcript to draft email          │
-├ SET UP IN THREE STEPS                                                    │
+├ WORKSPACES   Switch between teams and add a GitHub organization          │
+├ CODE         Open a project or a board ticket and try a pair review      │
+├ SET UP YOUR FIRST MEETING                                                │
 ├ WHAT GOES WHERE: your computer  ⇄  the provider you choose               │
 ├ CLOSING BAND: headline + [main button]      │  still Kite illustration   │
 └ FOOTER: the name · on this page · get it · what it needs · small print   ┘
@@ -46,12 +48,12 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 ### Header
 
 - The app icon and name, linking to the top of the page.
-- From 1024 px, the header links to five sections and GitHub. On smaller screens it keeps the brand and GitHub link.
+- From 1024 px, the header links to seven sections and GitHub. On smaller screens it keeps the brand and GitHub link.
 - A "Skip to content" link is the first tab stop.
 
 ### Hero
 
-- **Top block:** the `h1` across the top, in two lines; under it, from 1024 px in two columns, one sentence of body text on the left and, flush with the right edge, the main button, a link to the meeting section and a line of three facts (Windows and macOS, your own API key, no account). Below 1024 px everything stacks.
+- The two-line headline sits over a sentence on the left and the main button, meeting link and three facts on the right. The facts cover Windows and macOS, using your own API key and getting started without a Meeting Copilot account. Below 1024 px everything stacks.
 - **Spotlight** shows a checkout slide shared during the weekly product sync. Marcus asks what remains before launch. The slide dims, the caption rises and the Kite banks from the Ask shortcut to a compact answer. Elena will check the terms with Legal and Daniel will send help article drafts by Friday.
 - On a phone the speaker sits above the question, the answer takes the width of the slide and secondary call controls give way to the shortcut.
 - See [Kite in flight](kite-flight.md) for the timing, replay controls and static fallback.
@@ -108,7 +110,17 @@ After the timeline reaches 42:10, the closing illustration revisits the launch q
 
 The **Decision trail** follows a separate checkout review. Choose Rollout, Rollback or Alerts to see the corresponding words in the transcript, the saved decision or task, and the matching sentence in the follow-up email. The gold highlight moves to the selected sentence. On smaller screens the excerpts reflow as text.
 
-### Set up in three steps
+### GitHub workspaces
+
+The [Switcher example](github-workspaces.md) follows the checkout alert task into Amber’s board. Choose Tide to see a different team’s work, or open **Add workspace** to try the organization picker. All identities and boards are fictional. With JavaScript off, the section shows the Amber board and a caption.
+
+### From conversation to code
+
+**Flight path** opens on a local folder with no ticket. The other path follows Amber’s checkout alert ticket from the meeting recap. **Studio** shows the change in the current folder or a separate Git worktree. Selecting Claude Code or Codex changes the author.
+
+**Pair review** opens the ticket example, even when entered from the local folder. The other tool spots a repeated alert in the committed change. A visitor can swap roles, send the finding back, review the fix and preview a draft pull request. Each action is simulated. Replay, keyboard navigation and reduced motion never require a sign-in.
+
+### Set up your first meeting
 
 A real sequence, so it is numbered: get the app, paste your API key, start a session. Each step shows the thing itself in a frame of one height, with the number of the step before its title, one or two sentences, and one last line under a rule (where the steps are, where the key is kept, the keys that ask) that is level with its neighbours:
 
@@ -125,7 +137,7 @@ A diagram of two boxes and what crosses between them.
 - **Stays on your computer:** transcripts and notes, your documents and modes, your settings, and your API key (in Windows Credential Manager, or encrypted on a Mac).
 - **Goes to the AI provider you choose**, in the same box under a rule, because it starts there: short clips of the audio of the call, your question with the transcript and the documents the mode uses, a screenshot only when you ask about your screen, and the transcript when a session ends (the app writes the notes with it, `archive_session` in `controller.rs`).
 - **The AI provider you choose**, a box of the same two halves across the gap, tinted with the signal colour: who it can be (OpenAI for answers, notes and the transcript; Groq for the transcript only; Cursor for answers and notes, on a Mac only), and under a rule what it sends back for each thing: the words that were said, an answer, an answer about the picture, meeting notes. Both lists stand on one row pitch. From 768 px one pair of arrows crosses the gap, out in the signal colour and back in grey. On a phone what comes back is a second line under each thing, and the provider is a box of its own at the end.
-- One statement beside the heading, on the column of the provider, in the headline face: there is no Meeting Copilot account and no Meeting Copilot server.
+- The note beside the heading explains where meeting data goes. A separate paragraph describes GitHub CLI sign-in for optional Windows workspaces.
 
 ### Closing band
 
@@ -134,8 +146,8 @@ The closing band pairs a still Kite and a gold waveform on plum with the main bu
 ### Footer
 
 - The name and one line on what it is.
-- **On this page:** links to the four sections. **Get it:** the main link and GitHub, plus any other link in `links.ts` that has a destination. **What it needs:** Windows or macOS, an OpenAI key, a call. The links are underlined when pointed at.
-- Below a rule, as one small print: transcribing a call can need the consent of the other people, and the meeting on the page is made up.
+- **On this page** links to the seven sections. **Get it** includes the build links and GitHub. **For meetings** lists Windows or macOS, an OpenAI or Groq transcription key and a call.
+- The small print covers consent and identifies the meetings, workspaces and code changes as fictional examples.
 
 ## Two systems
 

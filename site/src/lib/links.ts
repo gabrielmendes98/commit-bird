@@ -54,6 +54,8 @@ export const pageLinks: readonly { labelKey: string; href: string }[] = [
     { labelKey: "site.what.title", href: "#what" },
     { labelKey: "site.meeting.title", href: "#meeting" },
     { labelKey: "site.nav.outcomes", href: "#outcomes" },
+    { labelKey: "site.nav.workspaces", href: "#workspaces" },
+    { labelKey: "site.nav.code", href: "#code" },
     { labelKey: "site.setup.title", href: "#setup" },
     { labelKey: "site.where.title", href: "#where" },
 ];

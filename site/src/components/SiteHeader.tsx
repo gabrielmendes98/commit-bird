@@ -7,6 +7,8 @@ const SECTIONS = [
     { labelKey: "site.nav.what", href: "#what" },
     { labelKey: "site.nav.meeting", href: "#meeting" },
     { labelKey: "site.nav.outcomes", href: "#outcomes" },
+    { labelKey: "site.nav.workspaces", href: "#workspaces" },
+    { labelKey: "site.nav.code", href: "#code" },
     { labelKey: "site.nav.setup", href: "#setup" },
     { labelKey: "site.nav.where", href: "#where" },
 ];
