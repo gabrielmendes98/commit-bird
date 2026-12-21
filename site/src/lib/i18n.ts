@@ -8,9 +8,9 @@
  */
 
 const en: Record<string, string> = {
-    "site.meta.title": "Meeting Copilot: answers and notes from your calls, on Windows and macOS",
+    "site.meta.title": "Meeting Copilot | From meetings to working code",
     "site.meta.description":
-        "Meeting Copilot listens to your call, keeps a live transcript, and answers your questions about the conversation or your screen in a small overlay. For Windows and macOS, with your own API key.",
+        "Get live answers and meeting notes on Windows and macOS. On Windows, take decisions into Claude Code or Codex and review changes before opening a GitHub pull request.",
 
     "site.brand.name": "Meeting Copilot",
     "site.brand.home": "Meeting Copilot, top of page",
@@ -21,9 +21,9 @@ const en: Record<string, string> = {
     "site.nav.outcomes": "Outcomes",
     "site.nav.workspaces": "Workspaces",
     "site.nav.code": "Code",
-    "site.nav.setup": "Set up",
-    "site.nav.where": "What goes where",
-    "site.action.source": "Get the app",
+    "site.nav.download": "Download",
+    "site.nav.where": "Privacy",
+    "site.action.get": "Get the app",
     "site.action.windows": "Windows",
     "site.action.mac": "macOS",
     "site.action.build.windows": "Build it on Windows",
@@ -31,12 +31,12 @@ const en: Record<string, string> = {
     "site.action.download": "Download for Windows",
     "site.action.github": "GitHub",
 
-    "site.hero.title.1": "Answers from your meeting,",
-    "site.hero.title.2": "while it’s still going.",
+    "site.hero.title.1": "From meetings",
+    "site.hero.title.2": "to working code.",
     "site.hero.press.mac": "Cmd + Enter on a Mac",
     "site.hero.body":
-        "Ask about what was said or what’s on your screen. Meeting Copilot answers in a small overlay above your call.",
-    "site.hero.secondary": "See it in a meeting",
+        "Get live answers during your call and a recap when it ends. On Windows, turn a decision into a pull request with Claude Code or Codex.",
+    "site.hero.secondary": "Follow a decision",
     "site.hero.facts.systems": "Windows and macOS",
     "site.hero.facts.key": "Your own API key",
     "site.hero.facts.account": "No app account",
@@ -170,6 +170,8 @@ const en: Record<string, string> = {
     "site.trail.alerts.briefing.source": "Leo · Thu, Dec 17",
     "site.trail.alerts.briefing": "Set up checkout error alerts.",
     "site.trail.alerts.followup": "Leo will set up checkout alerts by Thursday.",
+    "site.trail.ticket": "Follow ticket #{number} to the board",
+    "site.workspaces.openCode": "Open in Code",
     "site.what.overlay.title": "An overlay that stays out of your way",
     "site.what.overlay.body":
         "It sits on top of your call, your slides or your editor. Move it, dim it or hide it without reaching for the mouse.",
@@ -342,13 +344,86 @@ const en: Record<string, string> = {
     "site.code.repeat": "Alerts again",
     "site.code.quiet": "No alert",
     "site.code.preview": "Preview draft PR",
-    "site.code.draft": "Draft pull request",
     "site.code.draftTitle": "Alert once on the third checkout failure",
-    "site.code.draftDetail": "Preview only · Nothing published",
+    "site.code.draftDetail": "Fictional GitHub demo · Nothing is published",
+    "site.code.prPreview": "Review your",
+    "site.code.prAccent": "pull request.",
+    "site.code.prOpened": "Ready for",
+    "site.code.prOpenedAccent": "your team.",
+    "site.code.prRepository": "amber-demo / checkout",
+    "site.code.prLabel": "Draft preview",
+    "site.code.prNumber": "Draft #58",
+    "site.code.prCompare": "Merge checkout-alerts into main",
+    "site.code.prChanges": "2 commits · 1 file changed",
+    "site.code.prCheck": "Pair review passed",
+    "site.code.prTest": "Checkout test passed",
+    "site.code.prTestDetail": "One alert on the third failure. No repeat on the fourth.",
+    "site.code.prCreate": "Create demo draft",
+    "site.code.prReview": "Back to review",
+    "site.code.prReady":
+        "Draft #58 is linked to ticket #{number} in this example. The main branch is unchanged.",
+    "site.code.prInfo":
+        "On Windows, you choose when to push the branch and create a draft on GitHub.",
     "site.code.back": "Back to code",
     "site.code.swap": "Swap roles",
     "site.code.static":
         "With a board ticket, one tool can review the other’s committed change in a separate Git worktree.",
+
+    "site.download.version": "v{version}",
+    "site.download.size": "{size} MB",
+    "site.download.unsigned": "Unsigned preview",
+    "site.download.for": "for Windows.",
+    "site.download.body": "Get live answers, save meeting notes and turn decisions into code.",
+    "site.download.source": "Download Windows source",
+    "site.download.windows": "Windows 10 or 11",
+    "site.download.mac": "macOS 13 or later",
+    "site.download.format.source": "Source ZIP",
+    "site.download.format.portable": "Portable ZIP",
+    "site.download.format.installer": "Windows installer",
+    "site.download.requirements.source": "Requires Rust 1.99+ with MSVC",
+    "site.download.requirements.portable": "Extract and run the app",
+    "site.download.requirements.installer": "Run the setup file",
+    "site.download.other": "Other platforms",
+    "site.download.guide": "Setup guide",
+    "site.download.back": "Back",
+    "site.download.choose": "Choose your",
+    "site.download.platform": "platform.",
+    "site.download.macBuild": "Build from source",
+    "site.download.macNeeds": "Requires Node.js and npm",
+    "site.download.view": "View build steps",
+    "site.download.key": "Bring an OpenAI or Groq key for transcription.",
+    "site.download.build": "Build on",
+    "site.download.macTitle": "macOS.",
+    "site.download.macIntro":
+        "Get the main branch from GitHub. Follow the setup instructions to configure your provider, then run these commands in the project folder.",
+    "site.download.instructions": "Full steps on GitHub",
+    "site.download.progress": "Windows setup",
+    "site.download.step.source": "Build",
+    "site.download.step.portable": "Extract",
+    "site.download.step.installer": "Install",
+    "site.download.launch": "First launch",
+    "site.download.start.source": "Build the",
+    "site.download.start.portable": "Extract the",
+    "site.download.start.installer": "Open the",
+    "site.download.file.source": "app.",
+    "site.download.file.portable": "app.",
+    "site.download.file.installer": "installer.",
+    "site.download.how.source":
+        "Extract the ZIP. With Rust 1.99+ and MSVC installed, open PowerShell in the extracted project folder and run these commands.",
+    "site.download.how.portable":
+        "In Downloads, right-click the Meeting Copilot ZIP and choose Extract All. Open the extracted folder and run the app.",
+    "site.download.how.installer":
+        "Once the download finishes, open the installer in Downloads and follow the setup prompts.",
+    "site.download.retry": "Download again",
+    "site.download.next": "Next step",
+    "site.download.try": "Try a",
+    "site.download.sample": "sample meeting.",
+    "site.download.first":
+        "Open Meeting Copilot and explore a sample call before setting up your microphone.",
+    "site.download.firstSource":
+        "In Settings, add your transcription key and choose which audio to capture. You can preview a meeting here first.",
+    "site.download.demo": "Preview sample",
+    "site.download.done": "Meeting setup",
 
     "site.setup.title": "Set up your first meeting",
     "site.setup.get.title": "Get the app",
@@ -357,13 +432,11 @@ const en: Record<string, string> = {
     "site.setup.get.download":
         "Download it and run it on Windows 10 or 11. On macOS 13 or later, build it from source.",
     "site.setup.get.commands": "The commands that build and start the app, on Windows and on macOS",
-    "site.setup.get.file": "MeetingCopilot.exe",
-    "site.setup.get.foot.source": "Steps",
-    "site.setup.get.foot.download": "Get it",
+    "site.setup.get.foot": "Get it",
     "site.setup.get.shell": "Terminal",
     "site.setup.key.title": "Paste your API key",
     "site.setup.key.body":
-        "In Settings, paste a key from OpenAI. For transcription, use the same key or one from Groq.",
+        "Use an OpenAI or Groq key for transcription. Choose OpenAI for meeting answers, or sign in to Codex CLI on Windows.",
     "site.setup.key.kept": "Kept",
     "site.setup.key.place": "in Credential Manager, or encrypted on a Mac",
     "site.setup.start.title": "Start a session",
@@ -372,12 +445,19 @@ const en: Record<string, string> = {
     "site.setup.start.ask": "Ask",
     "site.setup.start.overlay": "Example: the overlay when a session starts",
 
-    "site.where.title": "What goes where",
+    "site.where.title": "Privacy and permissions",
     "site.where.body":
-        "You don’t need a Meeting Copilot account. The app sends meeting questions and audio to the AI providers you choose.",
-    "site.where.github":
-        "Optional GitHub workspaces on Windows use your GitHub CLI sign-in to list organizations. Adding a workspace saves your choice on this PC.",
-    "site.where.stays.title": "Stays on your computer",
+        "You choose the audio source and when to start listening. Your meeting history is saved locally. Your AI providers process the content you send.",
+    "site.where.audio.title": "What can the listener hear?",
+    "site.where.audio.body":
+        "Choose system audio, your microphone or both. System audio can include sounds from other apps. Allow recording when your computer asks. Get everyone’s permission before you start, then pause or stop from the meeting controls.",
+    "site.where.accounts.title": "Which accounts do I need?",
+    "site.where.accounts.body":
+        "You don’t need a Meeting Copilot account. For live transcription, use an OpenAI or Groq API key. On Windows you can use your Codex CLI sign-in for meeting answers. Coding uses your own Claude Code or Codex sign-in.",
+    "site.where.github.title": "What can reach GitHub and the coding tools?",
+    "site.where.github.body":
+        "On Windows, connecting GitHub uses the GitHub CLI to list organizations and repositories. Profile pictures are fetched from GitHub and cached locally. Coding tools can read project files and the ticket context you share. You choose when to publish a ticket, create a pull request or post a review.",
+    "site.where.stays.title": "Saved on this computer",
     "site.where.stays.history": "Transcripts and meeting notes",
     "site.where.stays.documents": "Your documents and modes",
     "site.where.stays.settings": "Your settings",
@@ -394,6 +474,8 @@ const en: Record<string, string> = {
     "site.where.provider.openai.does": "Answers, meeting notes and the transcript",
     "site.where.provider.groq": "Groq",
     "site.where.provider.groq.does": "The transcript only, if you choose it",
+    "site.where.provider.codex": "Codex CLI",
+    "site.where.provider.codex.does": "Answers and notes with your Codex sign-in on Windows",
     "site.where.provider.cursor": "Cursor",
     "site.where.provider.cursor.does": "Answers and meeting notes, on a Mac only",
     "site.where.back.to": "Comes back as:",
@@ -416,10 +498,10 @@ const en: Record<string, string> = {
     "site.footer.need.key": "An OpenAI or Groq key for transcription",
     "site.footer.need.call": "A call, in any call app",
     "site.footer.consent":
-        "Transcribing a call can need the consent of the people on it. Tell them when your law or your workplace asks you to.",
+        "Before you start listening, tell everyone on the call and ask for permission.",
     "site.footer.examples":
         "The meetings, workspaces and code changes on this page are fictional examples. The pictures show the Windows app.",
-    "site.footer.privacy": "Privacy",
+    "site.footer.permissions": "Audio and accounts",
     "site.footer.terms": "Terms",
 };
 

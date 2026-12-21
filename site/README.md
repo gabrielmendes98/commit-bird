@@ -18,7 +18,7 @@ npm run preview    # serves dist/ on http://localhost:5181
 
 Other scripts: `npm run typecheck`, `npm run format:check`, `npm run check-facts`.
 
-The build needs no env file. `.env.example` lists the one optional setting.
+The build needs no env file. `.env.example` lists the optional release settings.
 
 ## How it is built
 
@@ -59,9 +59,46 @@ The [Switcher](docs/github-workspaces.md) at `#workspaces` uses only [fictional 
 
 ### From conversation to code
 
-The [Windows Code example](src/components/CodeDemo.tsx) at `#code` starts in a local project. The second path follows the checkout ticket from Amber’s board into a Git worktree. Both paths let visitors select Claude Code or Codex. The optional pair review always shows the board ticket. Swap roles to reverse the reviewer and author, send the finding back, review again and preview the draft pull request.
+**Follow a decision** opens the Alerts transcript and its matching recap. The ticket link opens the fictional Amber board. **Open in Code** on #24 selects the ticket path. Ordinary visits to the [Windows Code example](src/components/CodeDemo.tsx) start with a local project and no ticket.
+
+Both paths let visitors select Claude Code or Codex. Pair review follows committed changes in the checkout ticket’s separate worktree. Swap roles, send the finding back, review the fix, and inspect the final diff and checks. **Create demo draft** shows a fictional GitHub draft linked to #24. The local branch and the GitHub repository are never touched.
 
 The [controller](src/code-demo.ts) changes the displayed example in memory. It never connects to a CLI, an account, a repository or a backend. With JavaScript disabled, the initial diff and both starting points remain visible. With reduced motion, all actions are immediate.
+
+### Downloads
+
+**Get the app** opens [the Windows download panel](src/components/Download.tsx) at `#download`. **Other platforms** opens `#platforms` with a separate macOS build guide. Each screen has a fragment link, so the picker, instructions and browser Back work with JavaScript disabled. With JavaScript enabled, a normal download click also opens `#install` while the browser handles the file. The browser does not tell the page whether a visitor saved or ran the app.
+
+| Build setting          | Windows button and guide                                                     |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| No `VITE_DOWNLOAD_URL` | Download the public `rust-app` source ZIP, then extract and build with Rust. |
+| URL ending in `.zip`   | Download a portable build and extract it before running the app.             |
+| Installer URL          | Download the installer and follow the setup prompts.                         |
+
+Set `VITE_DOWNLOAD_URL` before building to an HTTPS URL or a root-relative file path. Host the file separately or place it at the matching path under `public/`. For a different origin, the server must return a downloadable attachment. Check both download buttons, **Download again** and the first launch step against the real file before publishing.
+
+#### Windows installer
+
+Run `node scripts/package-windows.cjs` at the root of the **rust-app** checkout with its root npm dependencies installed. From the landing page checkout, pass the Rust checkout as the first argument. The script builds the locked Rust release and uses the NSIS toolset from electron-builder. The first run may download the compiler.
+
+The unsigned output in `rust/target/release/` is for local evaluation. It installs the desktop app and a Kite shortcut for the current Windows account. Removing it leaves meeting history and settings intact. The separate voice room helper is outside this package. Sign and verify the release before publishing. Keep binaries and signing material out of Git.
+
+For a local build, run these commands from `site/` on the merged branch. Replace the filename when the version changes. The local preview label and file size come from the build settings.
+
+```powershell
+$installer = Get-Item '../rust/target/release/MeetingCopilot-0.1.0-Setup.exe'
+$env:VITE_DOWNLOAD_URL = '/' + $installer.Name
+$env:VITE_DOWNLOAD_VERSION = $installer.VersionInfo.FileVersion
+$env:VITE_DOWNLOAD_BYTES = [string]$installer.Length
+$env:VITE_DOWNLOAD_PREVIEW = 'true'
+npm run build
+if ($LASTEXITCODE -eq 0) {
+    Copy-Item -LiteralPath $installer.FullName -Destination dist
+    npm run preview -- --host 127.0.0.1
+}
+```
+
+Use a fresh shell for a normal build. For a signed public release, set the URL and metadata for that asset and omit `VITE_DOWNLOAD_PREVIEW`. The source-only build never shows package metadata.
 
 ### Facts come from the Rust source
 
@@ -110,11 +147,11 @@ A claim on the site must be true of the app as it is today.
 
 `src/lib/links.ts` holds every destination. A link without a destination is not rendered, so the page has no dead links.
 
-| Link           | Destination                                                                                                                                                                                                                      |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main button    | Today: the first set-up step, labelled "Get the app", which links to the build steps of each system. With `VITE_DOWNLOAD_URL` set, the release file, labelled "Download for Windows". The label always says what the click does. |
-| GitHub         | The repository.                                                                                                                                                                                                                  |
-| Privacy, Terms | Not rendered until the pages exist.                                                                                                                                                                                              |
+| Link           | Destination                                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Main button    | The download panel at `#download`. The [Windows link and its guide](#downloads) depend on the configured release file. |
+| GitHub         | The repository.                                                                                                        |
+| Privacy, Terms | Not rendered until the pages exist.                                                                                    |
 
 ## Screenshots of the app
 
@@ -152,7 +189,7 @@ Check that no hover tooltip obscures the content. The desktop tour shows the top
 
 ## Before launch
 
-- [ ] A release build people can download, and `VITE_DOWNLOAD_URL` set to it.
+- [ ] A signed release on a public host, with the matching URL and metadata in the site build.
 - [ ] A license for the repository.
 - [ ] The repository owner's agreement to publish the page.
 - [ ] Hosting and a domain. `dist/` works on any static host.

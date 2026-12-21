@@ -99,6 +99,18 @@ function switcher(root: HTMLElement) {
         }
     }
 
+    document.querySelector('.hero-actions [href="#outcomes"]')?.addEventListener("click", () => {
+        const alerts = document.querySelector<HTMLInputElement>(
+            'input[name="decision"][value="alerts"]',
+        );
+        if (alerts) alerts.checked = true;
+    });
+    document.querySelector("[data-follow-ticket]")?.addEventListener("click", () => {
+        picker.hidden = true;
+        main.hidden = false;
+        intro.setAttribute("aria-expanded", "false");
+        show(start);
+    });
     account.addEventListener("change", listChoices);
     root.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && !picker.hidden) {

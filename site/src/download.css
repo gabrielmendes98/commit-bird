@@ -1,0 +1,640 @@
+@layer components {
+    #download {
+        margin-bottom: clamp(48px, 8vw, 110px);
+    }
+
+    #download,
+    .dl-page {
+        scroll-margin-top: clamp(20px, 6vh, 72px);
+    }
+
+    .dl-stage {
+        container-type: inline-size;
+        position: relative;
+        isolation: isolate;
+        max-width: 1024px;
+        margin-inline: auto;
+        overflow: hidden;
+        border-radius: 22px;
+        box-shadow: 0 0 0 1px #ffdc9f30;
+        background:
+            radial-gradient(ellipse at 50% 41%, #714122, #3a2220 28%, #1b1319 55%, transparent 78%),
+            #110e13;
+    }
+
+    /* Fragment links make the picker, setup steps and browser Back work without JS. */
+    .dl-page:not(.dl-direct, :target),
+    .dl-page:target ~ .dl-direct {
+        display: none;
+    }
+
+    .dl-page {
+        position: relative;
+        isolation: isolate;
+        display: flex;
+        flex-direction: column;
+        min-height: clamp(560px, 68cqw, 658px);
+        padding-inline: 6cqw;
+        font-size: clamp(14px, 1.8cqw, 16px);
+        line-height: 1.5;
+    }
+
+    .dl-page .heading {
+        font-size: clamp(34px, 5.8cqw, 58px);
+        font-weight: 565;
+        letter-spacing: -0.05em;
+        line-height: 1.1;
+    }
+
+    .dl-page em {
+        color: var(--color-sand);
+        font: italic 400 1.18em/1 var(--font-accent);
+        letter-spacing: -0.024em;
+    }
+
+    .dl-threads {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: -1;
+        opacity: 0.9;
+        pointer-events: none;
+        mask-image: linear-gradient(0deg, transparent 39%, black 57%, black 62%, transparent 87%);
+    }
+
+    .dl-stage > .dl-threads {
+        height: clamp(490px, 57cqw, 580px);
+    }
+
+    .dl-top,
+    .dl-links {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+    }
+
+    .dl-top {
+        min-height: clamp(76px, 10cqw, 96px);
+        font: 560 clamp(16px, 2.3cqw, 19px)/1.1 var(--font-display);
+        letter-spacing: -0.024em;
+    }
+
+    .dl-top > span,
+    .dl-link,
+    .dl-action,
+    .dl-spec,
+    .dl-advance,
+    .dl-key {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
+
+    .dl-top .kite {
+        width: clamp(26px, 4.1cqw, 38px);
+        height: auto;
+    }
+
+    .dl-link {
+        min-height: 44px;
+        font: 600 14px/1.3 var(--font-sans);
+        letter-spacing: normal;
+    }
+    .dl-link .icon {
+        font-size: 16px;
+    }
+
+    .dl-action {
+        min-height: 52px;
+        padding: 12px 22px;
+        border-radius: 11px;
+        font-size: clamp(15px, 2cqw, 17px);
+        font-weight: 600;
+        line-height: 1.3;
+        text-align: center;
+        gap: 11px;
+    }
+
+    .dl-action .icon {
+        font-size: 1.15em;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .dl-link:hover,
+        .dl-progress a:hover {
+            text-decoration: underline;
+            text-underline-offset: 4px;
+        }
+    }
+
+    /* Direct download */
+    .dl-direct {
+        background:
+            radial-gradient(ellipse at 91% 57%, #9b5c24 1%, #5a3221 24%, transparent 48%),
+            radial-gradient(ellipse at 20% 5%, #342229, transparent 54%), #120f14;
+    }
+
+    .dl-direct .dl-threads {
+        mask-image: linear-gradient(100deg, transparent 17%, #0006 41%, black 66%);
+    }
+
+    .dl-hero {
+        display: grid;
+        grid-template-columns: 60% 40%;
+        flex: 1;
+        align-items: center;
+        padding-block: 24px 42px;
+    }
+
+    .dl-hero .heading {
+        font-size: 6.65cqw;
+    }
+
+    .dl-hero em {
+        display: block;
+        margin-top: 0.03em;
+    }
+
+    .dl-hero p {
+        margin-block: clamp(18px, 3cqw, 27px) 28px;
+        max-width: 33ch;
+        color: #e0d0c7;
+        font-size: clamp(16px, 2.3cqw, 20px);
+        text-wrap: balance;
+    }
+
+    .dl-spec,
+    .dl-needs {
+        display: flex;
+        justify-content: start;
+        color: #d8c9c3;
+        font-size: 14px;
+    }
+
+    .dl-spec {
+        margin-top: 14px;
+    }
+
+    .dl-needs {
+        margin-top: 3px;
+    }
+
+    .dl-links {
+        position: relative;
+        min-height: clamp(72px, 9cqw, 86px);
+        border-top: 1px solid #e6c99644;
+    }
+
+    .dl-links::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: -46px -7cqw -3px;
+        background: linear-gradient(transparent, #130e14 68%);
+        pointer-events: none;
+    }
+
+    .dl-links a:first-child {
+        color: var(--color-sand);
+    }
+
+    /* The tile uses the same untiled Kite as the hero. */
+    .dl-object {
+        position: relative;
+        display: grid;
+        place-items: center;
+        padding-block: 4cqw;
+    }
+
+    .dl-object::before {
+        content: "";
+        position: absolute;
+        width: 87%;
+        height: 16%;
+        top: 99%;
+        background: radial-gradient(ellipse closest-side, #100709b3, transparent);
+        filter: blur(5px);
+        transform: rotate(-8deg);
+    }
+
+    .dl-tile {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 28cqw;
+        aspect-ratio: 1;
+        border-radius: 25%;
+        transform: perspective(980px) rotateX(14deg) rotateY(-25deg) rotateZ(13deg);
+        background: linear-gradient(
+            136deg,
+            #fff5ce,
+            #d69c4c 9%,
+            #955020 18%,
+            #fff2bd 37%,
+            #b9752a 48%,
+            #603315 52%,
+            #fdb958 68%,
+            #ffefb1 75%,
+            #6c3216 90%,
+            #ffd078
+        );
+        box-shadow:
+            inset 0 0 0 0.8px #fff7d6f0,
+            1px 0.4px 0 0.3px #4e2b16,
+            3px 1px #c99351,
+            5px 2px #805220,
+            7px 3px #492517,
+            9px 4px #c18440,
+            11px 5px #f1c875,
+            13px 6px #76401b,
+            14px 7px #9a5a1f,
+            16px 8px #4f2315,
+            23px 20px 25px #240c055c,
+            23px 56px 84px -9px #2c0e0991;
+    }
+
+    .dl-tile::before,
+    .dl-tile::after {
+        position: absolute;
+        content: "";
+        border-radius: inherit;
+    }
+
+    .dl-tile::before {
+        inset: 2%;
+        background: radial-gradient(ellipse at 6% -15%, #786158, #352a2d 35%, #1a151b 68%, #0d0b0f);
+        box-shadow:
+            inset 1px 1px 2px #fff9e452,
+            inset -1px -3px 8px #060307cc,
+            inset 0 0 0 1.5px #2a1610;
+    }
+
+    .dl-tile::after {
+        inset: 3.6%;
+        border: 1px solid #fcdd8c38;
+        background: linear-gradient(124deg, transparent 5%, #fcd5b419 23%, transparent 41%);
+    }
+
+    .dl-tile .kite {
+        width: 69%;
+        height: auto;
+        position: relative;
+        filter: drop-shadow(0 1px 0.35px #ffe3a0) drop-shadow(0 4px 1px #622f15)
+            drop-shadow(1px 7px 7px #0a0507ba);
+    }
+
+    .dl-tile span {
+        position: absolute;
+        width: 36%;
+        height: 1px;
+        top: 0;
+        left: 18%;
+        background: linear-gradient(90deg, transparent, #fffce6, transparent);
+        filter: drop-shadow(0 0 7px #ffe9ad);
+    }
+
+    .dl-tile span::after {
+        content: "";
+        position: absolute;
+        left: 40%;
+        top: -17px;
+        width: 30%;
+        height: 34px;
+        background: radial-gradient(closest-side, #fffcdbef, #ffce6b4a, transparent);
+    }
+
+    /* Platform picker */
+    .dl-picker {
+        background:
+            radial-gradient(ellipse at 69% 4%, #fff5d6, #fde3b2 37%, transparent 74%),
+            linear-gradient(143deg, #ffdfb2, #e9b36e 80%, #c78042);
+        color: #2a1816;
+    }
+
+    .dl-picker :focus-visible {
+        outline-color: #5d2d12;
+    }
+
+    .dl-picker .dl-threads {
+        mask-image: linear-gradient(0deg, #000b 6%, transparent 44%);
+    }
+
+    .dl-picker .dl-top .kite {
+        background: #261c21;
+        padding: 5px;
+        border-radius: 9px;
+    }
+
+    .dl-options,
+    .dl-guide-body {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        text-align: center;
+        padding-block: 14px 5cqw;
+    }
+
+    .dl-picker em {
+        color: #80411e;
+    }
+
+    .dl-systems {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: clamp(16px, 2.4cqw, 26px);
+        width: 100%;
+        margin-block: clamp(22px, 5cqw, 44px) 26px;
+        text-align: left;
+    }
+
+    .dl-system {
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+        padding: clamp(18px, 3.5cqw, 36px);
+        border-radius: 18px;
+        box-shadow:
+            0 12px 22px -10px #69241050,
+            0 0 0 1px #82451954;
+        background: linear-gradient(150deg, #fff6de, #ffe7b8);
+    }
+
+    .dl-system:first-child {
+        color: var(--color-ink);
+        background: linear-gradient(145deg, #4a3328, #1c161d 70%);
+    }
+
+    .dl-os {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+    }
+    .dl-os .icon {
+        font-size: clamp(32px, 5.8cqw, 56px);
+        stroke-width: 1.4;
+    }
+
+    .dl-system:first-child .dl-os .icon {
+        color: var(--color-sand);
+    }
+
+    .dl-os h3 {
+        font: 580 clamp(22px, 3.5cqw, 32px)/1.25 var(--font-display);
+        letter-spacing: -0.035em;
+    }
+    .dl-system .dl-action {
+        margin-top: auto;
+        padding-inline: 10px;
+    }
+    .dl-system .dl-action:not(.btn) {
+        background-color: #2d1d21;
+        color: #ffedc5;
+    }
+
+    .dl-system .btn:focus-visible {
+        outline-color: var(--color-signal-bright);
+    }
+
+    .dl-key {
+        font-weight: 550;
+    }
+
+    /* Guided setup */
+    .dl-progress {
+        width: min(96%, 560px);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin: 0 auto 8px;
+    }
+
+    .dl-progress i {
+        flex: 1;
+        height: 1px;
+        background: linear-gradient(90deg, #eac78699, #eac78644);
+    }
+    .dl-progress a {
+        display: inline-flex;
+        min-height: 44px;
+        align-items: center;
+        gap: 9px;
+        padding-inline: 10px;
+        font-size: 14px;
+        font-weight: 550;
+        color: #eadfd5;
+        border-radius: 12px;
+    }
+
+    .dl-progress span {
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        width: 27px;
+        height: 27px;
+        box-shadow: inset 0 0 0 1px #e8c28988;
+        color: var(--color-sand);
+    }
+
+    .dl-progress [aria-current] {
+        color: var(--color-signal-bright);
+    }
+
+    .dl-progress [aria-current] span {
+        background: linear-gradient(135deg, #fff0c6, #f1b253);
+        box-shadow: 0 0 0 4px #ffca7e26;
+        color: #221516;
+        font-weight: 700;
+    }
+
+    .dl-guide-body {
+        padding-block: 16px 28px;
+    }
+
+    .dl-guide-body .heading {
+        font-size: clamp(32px, 5.6cqw, 54px);
+    }
+
+    .dl-guide-body p {
+        margin-block: 14px 0;
+        max-width: 50ch;
+        font-size: clamp(16px, 2.15cqw, 18px);
+        color: #f4e9de;
+        text-wrap: balance;
+    }
+
+    .dl-folder,
+    .dl-listen {
+        height: clamp(118px, 20cqw, 180px);
+        width: 100%;
+        margin-bottom: 20px;
+        filter: drop-shadow(0 14px 11px #14070d8c);
+    }
+
+    .dl-listen {
+        display: grid;
+        place-items: center;
+    }
+
+    .dl-listen .kite {
+        width: clamp(76px, 13cqw, 120px);
+        height: auto;
+    }
+
+    .dl-advance {
+        gap: clamp(15px, 3.2cqw, 30px);
+        margin-block: 24px 6px;
+    }
+
+    .dl-guide-body > .dl-link,
+    .dl-commands .dl-link {
+        color: var(--color-sand);
+    }
+
+    .dl-commands {
+        margin-top: 18px;
+        max-width: 100%;
+    }
+    .dl-commands pre {
+        display: grid;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        border: 1px solid #ffdc9f38;
+        padding: 13px 20px;
+        border-radius: 12px;
+        background: var(--color-graphite);
+        font: 14px/1.7 var(--font-mono);
+        text-align: left;
+    }
+
+    .dl-commands + .dl-advance {
+        margin-top: 8px;
+    }
+
+    .dl-mac {
+        background: radial-gradient(ellipse at top right, #613925, transparent 60%), #18131a;
+    }
+
+    .dl-mac .dl-action {
+        margin-top: 18px;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .dl-page:target :is(.dl-guide-body, .dl-options) {
+            animation: dl-enter 420ms var(--ease-out-strong);
+        }
+        @keyframes dl-enter {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+        }
+    }
+
+    @container (max-width: 670px) {
+        .dl-page {
+            padding-inline: 5cqw;
+        }
+        .dl-system {
+            gap: 16px;
+        }
+        .dl-system .dl-action {
+            font-size: 14px;
+            gap: 6px;
+        }
+        .dl-progress {
+            width: 100%;
+        }
+        .dl-action {
+            padding-inline: 16px;
+        }
+    }
+
+    @container (max-width: 560px) {
+        .dl-page {
+            min-height: 650px;
+        }
+        .dl-stage > .dl-threads {
+            height: 495px;
+            top: 10px;
+        }
+        .dl-direct {
+            background:
+                radial-gradient(ellipse at 75% 22%, #8f5426, #382321 27%, transparent 58%), #120f14;
+        }
+        .dl-direct .dl-threads {
+            height: 49%;
+            mask-image: linear-gradient(180deg, transparent 8%, black 49%, transparent 100%);
+        }
+        .dl-hero {
+            display: flex;
+            flex-direction: column-reverse;
+            justify-content: center;
+            text-align: center;
+            padding-block: 8px 26px;
+            gap: 26px;
+        }
+        .dl-hero .heading {
+            font-size: clamp(30px, 10.6cqw, 48px);
+        }
+        .dl-hero p {
+            margin: 16px auto 22px;
+        }
+        .dl-tile {
+            width: clamp(126px, 40cqw, 182px);
+            translate: -7px;
+        }
+        .dl-object::before {
+            top: 94%;
+        }
+        .dl-spec,
+        .dl-needs {
+            font-size: 13px;
+            justify-content: center;
+        }
+        .dl-links .dl-link {
+            gap: 5px;
+            font-size: clamp(12px, 3.8cqw, 14px);
+        }
+        .dl-systems {
+            grid-template-columns: 1fr;
+            max-width: 390px;
+            margin-bottom: 20px;
+        }
+        .dl-picker .dl-threads {
+            mask-image: linear-gradient(0deg, #0003, transparent 44%);
+        }
+        .dl-system {
+            gap: 10px;
+            padding: 16px 18px;
+        }
+        .dl-action {
+            min-height: 46px;
+        }
+        .dl-options {
+            padding-block: 8px 30px;
+        }
+        .dl-key {
+            font-size: 13px;
+        }
+        .dl-progress i {
+            margin: 0 8px 26px;
+        }
+        .dl-progress a {
+            flex-direction: column;
+            padding: 0;
+            font-size: 13px;
+        }
+        .dl-guide-body p {
+            font-size: 15px;
+        }
+        .dl-commands pre {
+            padding-inline: 14px;
+            font-size: 12px;
+        }
+    }
+}

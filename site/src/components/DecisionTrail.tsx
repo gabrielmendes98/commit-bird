@@ -1,3 +1,4 @@
+import { checkoutTicket } from "@/content/workspaces";
 import { t } from "@/lib/i18n";
 import { GoldEngraving } from "./GoldEngraving";
 import { Icon } from "./Icon";
@@ -45,7 +46,7 @@ export function DecisionTrail() {
                         group="decision"
                         value={decision.topic}
                         label={t(`site.trail.${decision.topic}`)}
-                        initial={decision.topic === "rollout"}
+                        initial={decision.topic === "alerts"}
                     >
                         <ol>
                             {steps.map(({ shot, icon }) => {
@@ -79,6 +80,13 @@ export function DecisionTrail() {
                                 );
                             })}
                         </ol>
+                        {decision.topic === "alerts" && (
+                            <a className="trail-ticket" href="#workspaces" data-follow-ticket>
+                                <Icon name="ticket" />
+                                {t("site.trail.ticket", { number: checkoutTicket.number })}
+                                <Icon name="out" />
+                            </a>
+                        )}
                     </ProductChoice>
                 ))}
             </div>

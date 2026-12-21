@@ -10,7 +10,7 @@ const STAYS = [
 ];
 
 /** Who the app can be set to use, and for what. */
-const PROVIDERS = ["openai", "groq", "cursor"];
+const PROVIDERS = ["openai", "groq", "codex", "cursor"];
 
 /** Each thing that leaves this PC, and what comes back for it. */
 const GOES = ["audio", "question", "screenshot", "notes"];
@@ -27,10 +27,7 @@ export function WhatGoesWhere() {
             <div className="wrap">
                 <div className="where-head">
                     <SectionHeading id="where-title" text={t("site.where.title")} />
-                    <div>
-                        <p className="flow-note">{t("site.where.body")}</p>
-                        <p className="mt-4 max-w-[48ch] text-muted">{t("site.where.github")}</p>
-                    </div>
+                    <p className="flow-note">{t("site.where.body")}</p>
                 </div>
                 <div className="flow">
                     <div className="flow-stays">
@@ -79,6 +76,17 @@ export function WhatGoesWhere() {
                             ))}
                         </dl>
                     </div>
+                </div>
+                <div id="permissions" className="privacy-questions">
+                    {["audio", "accounts", "github"].map((topic) => (
+                        <details key={topic}>
+                            <summary>
+                                {t(`site.where.${topic}.title`)}
+                                <Icon name="plus" />
+                            </summary>
+                            <p>{t(`site.where.${topic}.body`)}</p>
+                        </details>
+                    ))}
                 </div>
             </div>
         </section>

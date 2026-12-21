@@ -74,7 +74,7 @@ function Diff({ pair = false }: { pair?: boolean }) {
                 {pair ? (
                     <>
                         <span data-steps="finding">{copy("committed")}</span>
-                        <span data-steps="fixed passed draft">{copy("fixed")}</span>
+                        <span data-steps="fixed passed">{copy("fixed")}</span>
                     </>
                 ) : (
                     <>
@@ -180,11 +180,6 @@ function Findings() {
                         {copy(key)}
                     </p>
                 ))}
-                <div data-steps="draft">
-                    <strong>{copy("draft")}</strong>
-                    <p>{copy("draftTitle")}</p>
-                    <small>{copy("draftDetail")}</small>
-                </div>
             </div>
             <div className="cd-checks" data-steps="finding fixed passed">
                 <div>
@@ -243,7 +238,6 @@ function PairReview() {
                     </span>
                     <span data-steps="fixed">{copy("again")}</span>
                     <span data-steps="passed">{copy("preview")}</span>
-                    <span data-steps="draft">{copy("replay")}</span>
                     <Icon name="out" />
                 </button>
                 <button type="button" data-action="swap" aria-label={copy("swap")}>
@@ -252,6 +246,104 @@ function PairReview() {
                 </button>
             </div>
             <small>{copy("accounts")}</small>
+        </div>
+    );
+}
+
+function PullRequest() {
+    return (
+        <div className="cd-pull" hidden>
+            <div className="pr-frame">
+                <div className="pr-label">
+                    <Kite />
+                    {copy("draftDetail")}
+                </div>
+                <h2>
+                    <span data-steps="draft">
+                        {copy("prPreview")} <em>{copy("prAccent")}</em>
+                    </span>
+                    <span data-steps="opened">
+                        {copy("prOpened")} <em>{copy("prOpenedAccent")}</em>
+                    </span>
+                </h2>
+                <div className="pr-card">
+                    <div className="pr-meta">
+                        <span>
+                            <Icon name="branch" />
+                            {copy("prRepository")}
+                        </span>
+                        <strong data-steps="draft">{copy("prLabel")}</strong>
+                        <strong data-steps="opened">{copy("prNumber")}</strong>
+                    </div>
+                    <h3>{copy("draftTitle")}</h3>
+                    <div className="pr-branch" role="group" aria-label={copy("prCompare")}>
+                        <code>checkout-alerts</code>
+                        <Icon name="out" />
+                        <code>main</code>
+                    </div>
+                    <div className="pr-summary">
+                        <div>
+                            <Icon name="ticket" />
+                            {copy("tracked")}
+                        </div>
+                        <div>
+                            <Icon name="code" />
+                            {copy("prChanges")}
+                        </div>
+                    </div>
+                    <div className="pr-body">
+                        <div className="cd-listing">
+                            <div className="cd-diff">
+                                <div className="cd-file">
+                                    <Icon name="code" />
+                                    src/checkout.ts
+                                </div>
+                                <div className="cd-minus">
+                                    <span>−</span>
+                                    <code>{"if (fails > 5) alertOps()"}</code>
+                                </div>
+                                <div className="cd-plus">
+                                    <span>+</span>
+                                    <code>{"if (fails === 3) alertOps()"}</code>
+                                </div>
+                            </div>
+                        </div>
+                        <div className="pr-review">
+                            <strong>
+                                <Icon name="check" />
+                                {copy("prCheck")}
+                            </strong>
+                            <ByAuthor>
+                                {(author, reviewer) => (
+                                    <>
+                                        {copy(author)} → {copy(reviewer)}
+                                    </>
+                                )}
+                            </ByAuthor>
+                            <strong>
+                                <Icon name="check" />
+                                {copy("prTest")}
+                            </strong>
+                            <span>{copy("prTestDetail")}</span>
+                        </div>
+                    </div>
+                </div>
+                <p className="pr-status">
+                    <span data-steps="draft">{copy("prInfo")}</span>
+                    <span data-steps="opened">{copy("prReady")}</span>
+                </p>
+                <div className="pr-actions">
+                    <button type="button" data-action="return">
+                        <Icon name="back" />
+                        {copy("prReview")}
+                    </button>
+                    <button type="button" data-action="next" className="cd-go">
+                        <span data-steps="draft">{copy("prCreate")}</span>
+                        <span data-steps="opened">{copy("replay")}</span>
+                        <Icon name="out" />
+                    </button>
+                </div>
+            </div>
         </div>
     );
 }
@@ -267,6 +359,7 @@ export function CodeDemo() {
                     <Studio />
                 </div>
                 <PairReview />
+                <PullRequest />
                 <svg aria-hidden="true" className="cd-trail">
                     <path pathLength="1" />
                 </svg>

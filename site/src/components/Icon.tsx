@@ -3,6 +3,7 @@
  * loads no icon set (README.md › No outside requests).
  */
 const PATHS = {
+    download: <path d="M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4" />,
     branch: (
         <>
             <circle cx="6" cy="18" r="3" />
