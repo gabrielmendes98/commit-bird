@@ -338,7 +338,7 @@ pub fn projects(view: &mut WorkspaceView, state: &AppState, window: &mut Window,
         kit::button(id, "New project").primary().probe("newProject").on_click(move |_, window, cx| e.update(cx, |v, cx| new_project(v, window, cx)))
     };
     if w.projects.is_empty() {
-        let text = "Open a local folder in Code or use the board to track work with tickets.";
+        let text = "Choose a local folder to start coding, or connect a GitHub repository. Tickets are optional.";
         let height = crate::ui::shell::body_height(window, state);
         return Frame::new(page_header(Page::Projects), kit::empty_page(icons::PROJECTS, "Create your first project", text, vec![create("first-project").icon(icons::ADD)]).min_h(height));
     }
@@ -542,15 +542,20 @@ fn local_folders<'a>(project: &'a Project, w: &WorkbenchState) -> Vec<&'a Reposi
         w.repository_status(r) != Some(Readiness::NotOnThisPc)).collect()
 }
 
-fn project_actions(view: &WorkspaceView, project: &Project, folders: &[&Repository], entity: &Entity<WorkspaceView>) -> Div {
+pub(super) fn board_launcher(view: &WorkspaceView, project: &Project, w: &WorkbenchState) -> Option<kit::Button> {
+    let folders = local_folders(project, w);
+    (!folders.is_empty()).then(|| open_code(view, project, &folders))
+}
+
+fn open_code(view: &WorkspaceView, project: &Project, folders: &[&Repository]) -> kit::Button {
     let project_id = project.id.clone();
     let target = |r: &Repository| WorkbenchAction::Code(CodeAction::OpenProject {
         project: project_id.clone(), repository: r.id.clone(),
     });
     let open = kit::button("project-code", "Open in Code").primary().icon(icons::CODE).probe("projectCode");
-    let open = match folders {
+    match folders {
         [] => open.disabled(true).tip(kit::Tip::new("Choose a local folder to open Code.")),
-        [one] => open.on_click(act(&view.store, target(one))),
+        [one] => open.tip(kit::Tip::new("Start Codex, Claude Code, or a terminal without a ticket")).on_click(act(&view.store, target(one))),
         _ => {
             let store = view.store.clone();
             let choices: Vec<_> = folders.iter().map(|r| {
@@ -572,9 +577,15 @@ fn project_actions(view: &WorkspaceView, project: &Project, folders: &[&Reposito
                 rows
             })
         }
-    };
+    }
+}
+
+fn project_actions(view: &WorkspaceView, project: &Project, folders: &[&Repository], entity: &Entity<WorkspaceView>) -> Div {
+    let open = open_code(view, project, folders);
+    let project_id = project.id.clone();
     let store = view.store.clone();
     let board = kit::button("project-board", "View board").icon(icons::BOARD).quiet().probe("projectBoard")
+        .tip(kit::Tip::new("Show tickets for this project"))
         .on_click(move |_, _, cx| {
             send(&store, WorkbenchAction::SetFilter(Filter::Project(project_id.clone())), cx);
             Store::dispatch(&store, Action::OpenPage(Page::Board), cx);
@@ -722,7 +733,7 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
                         .child(kit::small(repositories::read_line(project).unwrap_or_default()).flex_1().min_w_0().cut())
                         .children(repositories::refresh_button(state, project, store)),
                 )
-                .when(project.repositories.is_empty(), |d| d.child(kit::help("No repositories yet. Add the ones that belong to this project.").py(px(8.))))
+                .when(project.repositories.is_empty(), |d| d.child(kit::help("Add a local folder to start coding or link a GitHub repository.").py(px(8.))))
                 .children(project.repositories.iter().map(|r| repository_row(project, r, w.repository_status(r), store)))
                 .children(repositories::errors(state)),
         )

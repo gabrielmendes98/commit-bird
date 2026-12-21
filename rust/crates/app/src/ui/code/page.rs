@@ -79,9 +79,9 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
             Frame::new(header.tool(check), setup::setup(view, state, ticket, plan, cx)).foot(Some(setup::foot(view, c, plan))).full_width()
         }
         _ => {
-            let board = kit::button("code-board", "Open Board").icon(icons::BOARD).primary().probe("codeOpenBoard").on_click(view.act(Action::OpenPage(Page::Board)));
-            let projects = kit::button("code-projects", "Open Projects").raised().icon(icons::PROJECTS).probe("codeProjects").on_click(view.act(Action::OpenPage(Page::Projects)));
-            let text = "Open a local folder from Projects, or choose a ticket on the Board to work in a separate checkout.";
+            let board = kit::button("code-board", "Open Board").icon(icons::BOARD).raised().probe("codeOpenBoard").on_click(view.act(Action::OpenPage(Page::Board)));
+            let projects = kit::button("code-projects", "Open Projects").primary().icon(icons::PROJECTS).probe("codeProjects").on_click(view.act(Action::OpenPage(Page::Projects)));
+            let text = "Start Codex, Claude Code, or a terminal from Projects. Choose a ticket on the Board for a separate checkout.";
             let height = crate::ui::shell::body_height(window, state);
             Frame::new(header, kit::empty_page(icons::CODE, "Start coding", text, vec![projects, board]).min_h(height))
         }

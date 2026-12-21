@@ -248,7 +248,9 @@ fn project_launcher(view: &WorkspaceView, c: &CodeState, session: &str) -> Div {
         let (store, id) = (view.store.clone(), session.to_owned());
         let installed = c.clis.iter().any(|cli| cli.kind == kind && cli.path.is_some());
         let tool = kit::button(SharedString::from(format!("start-{}", kind.id())), format!("Start {}", kind.label()))
-            .icon(icons::AGENT).disabled(!installed).probe(format!("projectStart-{}", kind.id()))
+            .icon(icons::AGENT)
+            .blocked((!installed).then(|| format!("{} was not found. Check the installation in Settings → Code and reviews.", kind.label())))
+            .probe(format!("projectStart-{}", kind.id()))
             .on_click(move |_, _, cx| {
                 send(&store, CodeAction::SetCli(kind), cx);
                 send(&store, CodeAction::OpenCli { session: id.clone(), plan_only: false }, cx);
@@ -257,7 +259,7 @@ fn project_launcher(view: &WorkspaceView, c: &CodeState, session: &str) -> Div {
             tool.primary()
         } else { tool.raised() });
     }
-    let shell = kit::button("code-open-shell", "New terminal").icon(icons::CODE).probe("codeOpenShell")
+    let shell = kit::button("code-open-shell", "New terminal").icon(icons::CODE).tip(kit::Tip::new("Open your shell in this folder")).probe("codeOpenShell")
         .on_click(view.act(code(CodeAction::OpenShell(session.to_owned()))));
     let folder = c.folder(session).map(|f| f.folder.display().to_string()).unwrap_or_default();
     div().flex_1().min_h_0().flex().flex_col().items_center().justify_center().gap(px(16.))

@@ -326,11 +326,11 @@ pub fn board(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx
     let foot = if selection.is_some() { t::UNSAVED + t::FLOAT } else { px(0.) };
     let height = crate::ui::shell::body_height(window, state) - foot;
     let body = div().min_h(height).flex().flex_col().children(messages(view, state));
-    if w.tickets.is_empty() {
+    let tickets = TicketStatus::ALL.map(|status| w.column(status));
+    if w.tickets.is_empty() || (matches!(w.filter, Filter::Project(_)) && tickets.iter().all(Vec::is_empty)) {
         return Frame::new(header, body.child(empty_board(view, state))).people(column_of_people);
     }
     let room = columns_room(people, window);
-    let tickets = TicketStatus::ALL.map(|status| w.column(status));
     let mut keyboard = None;
     for (at, tickets) in tickets.iter().enumerate() {
         if let Some(n) = tickets.iter().position(|ticket| card::has_keyboard(ticket, window, cx)) {
@@ -488,6 +488,13 @@ fn empty_board(view: &WorkspaceView, state: &AppState) -> Div {
         let store = view.store.clone();
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| Store::dispatch(&store, Action::OpenPage(page), cx)
     };
+    if let Filter::Project(id) = &w.filter && let Some(project) = w.project(id)
+        && let Some(launch) = crate::ui::projects::board_launcher(view, project, w)
+    {
+        let meetings = kit::button("board-open-history", "Saved meetings").icon(icons::SAVED).raised().on_click(go(Page::History));
+        return kit::empty_page(icons::BOARD, format!("{} board", one_line(&project.name)),
+            "Start coding without a ticket. To track work here, choose New ticket or draft tickets from a saved meeting.", vec![launch, meetings]);
+    }
     let (text, second) = if on_github(w) {
         (
             "Choose Create tickets in a saved meeting, or refresh to see tickets shared on GitHub.",
@@ -495,7 +502,7 @@ fn empty_board(view: &WorkspaceView, state: &AppState) -> Div {
         )
     } else {
         (
-            "Open a saved meeting and choose Create tickets. The drafts wait here until you approve them.",
+            "Open Projects to start coding or create a ticket. You can also draft tickets from a saved meeting.",
             kit::button("board-open-projects", "Open Projects").icon(icons::PROJECTS).on_click(go(Page::Projects)),
         )
     };
@@ -504,7 +511,7 @@ fn empty_board(view: &WorkspaceView, state: &AppState) -> Div {
         return kit::empty_page(icons::BOARD, format!("{} board", one_line(&project.name)),
             "Use New ticket to track work here, or draft tickets from a saved meeting.", vec![open, second]);
     }
-    kit::empty_page(icons::BOARD, "Turn a meeting into tickets", text, vec![open, second])
+    kit::empty_page(icons::BOARD, "No tickets yet", text, vec![open, second])
 }
 
 /// The bar at the foot while drafts are selected: what Publish would take.
