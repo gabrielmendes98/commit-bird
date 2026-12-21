@@ -18,6 +18,7 @@ const en: Record<string, string> = {
     "site.nav.skip": "Skip to content",
     "site.nav.what": "What you get",
     "site.nav.meeting": "One meeting",
+    "site.nav.outcomes": "Outcomes",
     "site.nav.setup": "Set up",
     "site.nav.where": "What goes where",
     "site.action.source": "Get the app",
@@ -89,6 +90,84 @@ const en: Record<string, string> = {
     "site.overlay.stopped": "Recording stopped. Your copilot is ready when you are.",
 
     "site.what.title": "What you get",
+    "site.product.examples": "Example meetings in the Windows app",
+    "site.product.try": "Try moving, dimming or hiding the overlay",
+    "site.product.workspace": "Explore saved meetings, transcripts and modes",
+    "site.product.gallery": "Windows app gallery",
+    "site.product.glance": "Glance",
+    "site.product.live": "Meeting",
+    "site.product.briefing": "Briefing",
+    "site.product.followup": "Follow-up",
+    "site.product.board": "Action board",
+    "site.product.transcript": "Transcript",
+    "site.gallery.zoom": "Enlarge the selected screenshot detail",
+    "site.gallery.glance.lead": "Answers above",
+    "site.gallery.glance.accent": "your call.",
+    "site.gallery.glance.alt":
+        "The floating Glance overlay shows a live answer, with Shorten, Save and a field for a follow-up question.",
+    "site.gallery.glance.context": "Can we still ship on Friday?",
+    "site.gallery.glance.detail":
+        "Let’s keep Friday as the target. Priya will test the payment fix on Thursday. If retries no longer cause duplicate charges, we can ship.",
+    "site.gallery.live.lead": "Ask about",
+    "site.gallery.live.accent": "the conversation.",
+    "site.gallery.live.alt":
+        "The meeting window shows two questions and answers about launching the new checkout.",
+    "site.gallery.live.context": "What did we decide about the rollout?",
+    "site.gallery.live.detail":
+        "Start with 10% of customers on Thursday. Maya will watch checkout errors and report back on Friday.",
+    "site.gallery.briefing.lead": "Revisit",
+    "site.gallery.briefing.accent": "the decisions.",
+    "site.gallery.briefing.alt":
+        "The saved checkout review has a summary, decisions with timestamps and three tasks with owners.",
+    "site.gallery.briefing.context": "Decisions",
+    "site.gallery.briefing.detail":
+        "Keep the first rollout to 10% of customers. Roll back if checkout errors exceed 1%.",
+    "site.gallery.followup.lead": "Leave with",
+    "site.gallery.followup.accent": "a draft.",
+    "site.gallery.followup.alt":
+        "The follow-up view shows the selected action items alongside a draft email.",
+    "site.gallery.followup.context": "Checkout rollout and next steps",
+    "site.gallery.followup.detail":
+        "We’ll roll out the new checkout to 10% of customers on Thursday. If errors go above 1%, we’ll roll back.",
+    "site.features.lead": "After",
+    "site.features.accent": "the call.",
+    "site.features.briefing.body": "See what the team decided and what still needs doing.",
+    "site.features.briefing.alt":
+        "A 10% rollout and a 1% error limit, followed by a checklist for support, alerts and reporting.",
+    "site.features.board.body":
+        "Check each task, its owner and its due date before drafting tickets.",
+    "site.features.board.alt":
+        "Three selected tasks cover the rollout plan, error alerts and the checkout error report.",
+    "site.features.owners":
+        "You own the plan for December 16, Leo owns alerts for December 17 and Maya owns the report for December 18.",
+    "site.features.followup.body": "Review the draft, shorten it or copy it into your email.",
+    "site.features.followup.alt":
+        "The checkout rollout email lists the launch conditions, owners and deadlines, with Shorten and Copy email controls.",
+    "site.trail.lead": "Follow",
+    "site.trail.accent": "one decision.",
+    "site.trail.email": "Email draft",
+    "site.trail.rollout": "Rollout",
+    "site.trail.rollout.transcript.source": "Maya · 04:18",
+    "site.trail.rollout.transcript":
+        "Let’s start on Thursday with just ten percent of customers. We can decide on Friday if we’re ready to expand.",
+    "site.trail.rollout.briefing.source": "Decisions · 04:18",
+    "site.trail.rollout.briefing": "Keep the first rollout to 10% of customers.",
+    "site.trail.rollout.followup":
+        "We’ll roll out the new checkout to 10% of customers on Thursday.",
+    "site.trail.rollback": "Rollback",
+    "site.trail.rollback.transcript.source": "Leo · 09:42",
+    "site.trail.rollback.transcript":
+        "If more than one percent of checkouts fail, we’ll switch everyone back to the previous version.",
+    "site.trail.rollback.briefing.source": "Decisions · 09:42",
+    "site.trail.rollback.briefing": "Roll back if checkout errors exceed 1%.",
+    "site.trail.rollback.followup": "If errors go above 1%, we’ll roll back.",
+    "site.trail.alerts": "Alerts",
+    "site.trail.alerts.transcript.source": "Leo · 17:35",
+    "site.trail.alerts.transcript":
+        "I’ll have the checkout alerts running before we go live on Thursday.",
+    "site.trail.alerts.briefing.source": "Leo · Thu, Dec 17",
+    "site.trail.alerts.briefing": "Set up checkout error alerts.",
+    "site.trail.alerts.followup": "Leo will set up checkout alerts by Thursday.",
     "site.what.overlay.title": "An overlay that stays out of your way",
     "site.what.overlay.body":
         "It sits on top of your call, your slides or your editor. Move it, dim it or hide it without reaching for the mouse.",

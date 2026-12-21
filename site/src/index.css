@@ -5,6 +5,7 @@
 /* The app's own overlay stylesheet, scoped under .mc-overlay (scripts/overlay-css.mjs). */
 @import "./generated/overlay.css";
 @import "./cinema.css";
+@import "./product.css";
 
 /* Champagne on deep plum. The Kite master and the app's status colours keep their own inks. */
 @theme {

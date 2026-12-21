@@ -15,7 +15,7 @@
 One column of sections, each inside a 1200 px wide column. Gold accents on deep plum frame the Dark theme of the Windows app.
 
 ```
-┌ ▣ Meeting Copilot        What you get · One meeting · Set up · …  GitHub ┐
+┌ ▣ Meeting Copilot    What you get · One meeting · Outcomes · …    GitHub ┐
 │ HERO                                                                     │
 │  Headline in two lines                                                   │
 │  One sentence                          [main button]  See one meeting ↓  │
@@ -24,15 +24,17 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 │               Ctrl + Enter → Kite → answer                              │
 │               Playback controls                                         │
 ├ WHAT YOU GET                                                             │
-│  The overlay: move, dim, hide it     │  a page of notes with it on top   │
-│  Every meeting │ A live transcript │ A mode for each kind of meeting     │
-│  the window of the app, on the page of the chosen one                    │
+│  Gallery     Glance · Meeting · Briefing · Follow-up                     │
+│              Try moving, dimming or hiding the overlay                   │
+│  Close-up    Briefing · Action board · Follow-up                         │
+│              Explore saved meetings, transcripts and modes               │
 ├ GOLD THREAD  Question, gold waveform and answer                         │
 ├ ONE MEETING, START TO FINISH  (stays on screen while the page scrolls)   │
 │  ●────────●──────────────●──────────────────────────────●  the clock     │
 │  07:42, the keys, what happens       │  the call, and the overlay over it │
 │  (or, without motion, four columns under the ruler)                      │
 ├ BRIEFING     The launch question and its two follow-ups                  │
+├ OUTCOMES     Follow one decision from transcript to draft email          │
 ├ SET UP IN THREE STEPS                                                    │
 ├ WHAT GOES WHERE: your computer  ⇄  the provider you choose               │
 ├ CLOSING BAND: headline + [main button]      │  still Kite illustration   │
@@ -44,7 +46,7 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 ### Header
 
 - The app icon and name, linking to the top of the page.
-- Links to the four sections (from 1024 px) and the GitHub link, which is brighter because it leaves the page. No button: the hero has it.
+- From 1024 px, the header links to five sections and GitHub. On smaller screens it keeps the brand and GitHub link.
 - A "Skip to content" link is the first tab stop.
 
 ### Hero
@@ -56,7 +58,11 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 
 ### What you get
 
-Four things, each shown by the thing itself. The overlay comes first, in a panel of its own. The other three are a tour of the app.
+**Gallery** starts with the Glance overlay. Select Meeting, Briefing or Follow-up to see the corresponding window. Click the screenshot or press Space on its zoom control to focus on a detail. The zoom setting carries across the four views. Phones show the same excerpt as readable text when zoomed.
+
+**Close-up** opens on a draft email. Briefing brings the decisions and next steps into focus. Action board shows tasks with their owners and due dates. On phones the three choices sit above the selected detail.
+
+Both examples use [Windows captures](../README.md#screenshots-of-the-app) and native radio buttons. Expand the row below each example to try the overlay controls or explore the workspace.
 
 | Item                                                                  | Shown by                                                                                                                                                                                                         |
 | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,7 +72,7 @@ Four things, each shown by the thing itself. The overlay comes first, in a panel
 | The built-in modes, your own modes, and your documents                | The Modes page of the app. The count comes from `modes.json`.                                                                                                                                                    |
 
 - **The page of notes is words, not bars:** it and the overlay's answer are from the mock's meeting (launch on March 14, iOS blocked, look again on Monday), with a small chart. The overlay starts clear of every word at every width (the gate checks it). From 1280 px its last row ends beside the overlay, so Left and Middle move it over that row and dimming shows what it does.
-- **The choices beside the overlay are radio buttons, not a script.** The stylesheet moves, dims or hides the overlay from which one is checked (`:has()`), so the page still ships no JavaScript. They are keyboard reachable, each group is one tab stop, and the change is instant with reduced motion. In a browser without `:has()` they do nothing and the overlay stays as drawn. Under 1024 px the overlay comes before the choices, so both are in view.
+- **The overlay controls use radio buttons.** The stylesheet moves, dims or hides the overlay based on the checked option (`:has()`). Each group takes one tab stop. Reduced motion makes the change instant. Browsers without `:has()` show the initial overlay. Under 1024 px the overlay comes before the choices, so both are in view.
 - On screens at least 1280 px wide, three tabs share one frame. Each has a title and sentence. A gold line marks the active tab. The tour opens on Saved meetings. The tabs are native radio buttons with arrow-key navigation and work without JavaScript.
 - Below 1280 px, the three examples stack. Each shows a [pane from the same Windows capture](../README.md#screenshots-of-the-app) at its native scale. Pan horizontally to see the rest on a narrow screen.
 
@@ -97,6 +103,10 @@ The page's signature. The overlay shows a session clock; this section tells one 
 ### Briefing
 
 After the timeline reaches 42:10, the closing illustration revisits the launch question. A saved briefing takes the place of the answer and identifies Elena and Daniel’s follow-ups. The sheet stacks below the speaker on narrow displays.
+
+### Outcomes
+
+The **Decision trail** follows a separate checkout review. Choose Rollout, Rollback or Alerts to see the corresponding words in the transcript, the saved decision or task, and the matching sentence in the follow-up email. The gold highlight moves to the selected sentence. On smaller screens the excerpts reflow as text.
 
 ### Set up in three steps
 

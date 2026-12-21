@@ -2,6 +2,7 @@ import { GoldThread, Briefing } from "@/components/Cinema";
 import { ClosingBand } from "@/components/ClosingBand";
 import { Hero } from "@/components/Hero";
 import { MeetingClock } from "@/components/MeetingClock";
+import { DecisionTrail } from "@/components/DecisionTrail";
 import { SetupSteps } from "@/components/SetupSteps";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -23,6 +24,7 @@ export function LandingPage() {
                 <GoldThread />
                 <MeetingClock />
                 <Briefing />
+                <DecisionTrail />
                 <SetupSteps />
                 <WhatGoesWhere />
                 <ClosingBand />

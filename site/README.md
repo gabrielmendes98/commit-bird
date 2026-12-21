@@ -107,7 +107,20 @@ A claim on the site must be true of the app as it is today.
 
 ## Screenshots of the app
 
-The three [product stills](public/shots/) use the Dark theme and fictional data from the `rust-app` branch. Run these commands in that branch’s `rust/` directory on Windows. Copy the resulting PNGs into `site/public/shots/` on the landing page branch. The site build never opens the desktop app.
+The [product stills](public/shots/) use the Dark theme and fictional data from the `rust-app` branch. The site build never opens the desktop app.
+
+The [gallery and close-ups](src/components/ProductTour.tsx) and [decision trail](src/components/DecisionTrail.tsx) share six captures. [ProductStill](src/components/ProductStill.tsx) frames each image using its original pixel coordinates. When replacing a capture, check the crop, text alternatives, mobile excerpts and email highlights together.
+
+| PNG stem           | Windows example                       | Size       |
+| ------------------ | ------------------------------------- | ---------- |
+| product-glance     | Glance overlay                        | 546 × 317  |
+| product-live       | Conversation                          | 940 × 620  |
+| product-briefing   | Checkout review recap                 | 1024 × 662 |
+| product-board      | Checkout review action board          | 1024 × 662 |
+| product-followup   | Checkout review email                 | 1024 × 662 |
+| product-transcript | Checkout review transcript highlights | 1024 × 662 |
+
+To refresh the three workspace tour images, run these commands in the `rust-app` branch’s `rust/` directory on Windows. Copy the resulting PNGs into `site/public/shots/` on the landing page branch.
 
 ```powershell
 cargo build --locked -p meeting-copilot
