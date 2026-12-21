@@ -643,9 +643,13 @@ fn the_findings_go_round_and_the_person_decides_after_three_rounds() {
         assert_eq!((pair.step, pair.sent, pair.findings, pair.author), (PairStep::Found, round - 1, 2, Some(CliKind::Claude)));
         lab.w.write_findings(&mut lab.s, &session.id, &review).unwrap();
         assert!(std::fs::read_to_string(session.folder.join("FINDINGS.md")).unwrap().contains("File: api/a.txt, line 1"));
+        assert_eq!(now(&lab).unwrap().step, PairStep::Found, "writing the file alone is not delivery");
+        assert_eq!(now(&lab).unwrap().sent, round - 1);
+        lab.w.mark_sent(&mut lab.s, &session.id, &review.id).unwrap();
         assert_eq!(now(&lab).unwrap().step, PairStep::Sent);
         // Sending again is the same round.
         lab.w.write_findings(&mut lab.s, &session.id, &review).unwrap();
+        lab.w.mark_sent(&mut lab.s, &session.id, &review.id).unwrap();
         assert_eq!(now(&lab).unwrap().sent, round);
         // The commit of the fix is seen with the next read of the folder.
         lab.commit(&folder, "a.txt", &format!("fix {round}\n"));

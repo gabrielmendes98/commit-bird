@@ -1393,7 +1393,7 @@ impl Store {
                 }
                 Ok(())
             }
-            CodeAction::OpenShell(session) => self.open_terminal(&session, None, Task::Open, cx),
+            CodeAction::OpenShell(session) => self.open_terminal(&session, None, Task::Open, None, cx),
             CodeAction::OpenCli { session, plan_only } => self.open_cli(&session, plan_only, cx),
             CodeAction::SelectTab(id) => {
                 self.state.workbench.code.select(&id);
@@ -1612,7 +1612,7 @@ impl Store {
         if let Some(session) = done.session {
             // During Meeting focus the folders are there and nothing opens.
             if !self.state.focus_active()
-                && let Err(error) = self.open_terminal(&session.id, done.cli, if plan_only { Task::Plan } else { Task::Work }, cx)
+                && let Err(error) = self.open_terminal(&session.id, done.cli, if plan_only { Task::Plan } else { Task::Work }, None, cx)
             {
                 self.workbench_message(Message::error(error), cx);
             }

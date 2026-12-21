@@ -536,13 +536,15 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         for overlay_layout in [OverlayLayout::CueStrip, OverlayLayout::Sidecar, OverlayLayout::Glance] {
-            let settings = WorkbenchSettings { overlay_layout, meeting_layout: MeetingLayout::SpeakerFocus, ..Default::default() };
+            let settings = WorkbenchSettings { pair_programming: Some(true), overlay_layout, meeting_layout: MeetingLayout::SpeakerFocus, ..Default::default() };
             settings.save(dir.path(), &Env::new()).unwrap();
             let saved = WorkbenchSettings::load(dir.path()).unwrap();
             assert_eq!(saved.overlay_layout, overlay_layout);
             assert_eq!(saved.meeting_layout, MeetingLayout::SpeakerFocus);
-            let mut form = WorkbenchSettings::default();
+            assert!(saved.pairs());
+            let mut form = WorkbenchSettings { pair_programming: Some(true), ..Default::default() };
             form.keep_live_layouts(&saved);
+            assert!(form.pairs());
             assert_eq!(form.overlay_layout, overlay_layout);
             assert_eq!(form.meeting_layout, MeetingLayout::SpeakerFocus);
         }

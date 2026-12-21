@@ -127,7 +127,7 @@ fn to_send(w: &WorkbenchState, session: &CodeSession) -> Result<(Review, CliKind
 }
 
 impl WorkbenchServices {
-    /// Writes `FINDINGS.md` and remembers that this review went back.
+    /// Records the file hash immediately so a retry can update it safely.
     pub(super) fn write_findings(&mut self, state: &mut WorkbenchState, session: &str, review: &Review) -> Result<(), String> {
         let found = self.open_session(session)?;
         let ticket = state.all_tickets.iter().find(|t| t.id == found.ticket_id).ok_or(SESSION_GONE)?;
@@ -135,10 +135,14 @@ impl WorkbenchServices {
         let folder = |tree: &SessionTree| tree.path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
         let folders: Vec<(String, String)> = tree_names(&trees).into_iter().zip(&trees).map(|(name, tree)| (name, folder(tree))).collect();
         let hash = write_findings_file(&found, &findings_file(review, found.ticket_number, &folders))?;
+        self.change_session(state, session, |s| s.findings_hash = Some(hash))
+    }
+
+    /// Only after a successful terminal launch or an explicit copy.
+    pub(super) fn mark_sent(&mut self, state: &mut WorkbenchState, session: &str, review: &str) -> Result<(), String> {
         self.change_session(state, session, |s| {
-            s.findings_hash = Some(hash);
-            if !s.pair_sent.contains(&review.id) {
-                s.pair_sent.push(review.id.clone());
+            if !s.pair_sent.iter().any(|id| id == review) {
+                s.pair_sent.push(review.to_owned());
                 let over = s.pair_sent.len().saturating_sub(PAIR_ROUNDS);
                 s.pair_sent.drain(..over);
             }
@@ -167,7 +171,7 @@ impl Store {
         for tab in open {
             self.close_tab(tab, true, cx)?;
         }
-        self.open_terminal(session, Some(author), Task::Fix, cx)
+        self.open_terminal(session, Some(author), Task::Fix, Some(review.id), cx)
     }
 
     /// The same for a CLI that stays open: the person pastes the sentence there.
@@ -180,7 +184,9 @@ impl Store {
         if let Some(tab) = open_clis(&self.state.workbench.code, session, author).first() {
             self.state.workbench.code.select(tab);
         }
-        self.copy_text(Some(FIX.into()), &format!("Message copied. Paste it into {} when it waits for you.", author.label()), cx)
+        self.copy_text(Some(FIX.into()), &format!("Message copied. Paste it into {} when it waits for you.", author.label()), cx)?;
+        let Some(w) = self.workbench.as_mut() else { return Err(SESSION_GONE.into()) };
+        w.mark_sent(&mut self.state.workbench, session, &review.id)
     }
 
     /// The person wants more rounds.

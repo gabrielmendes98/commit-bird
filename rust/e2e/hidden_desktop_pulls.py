@@ -994,6 +994,10 @@ def main():
         make_ticket(8, "personal", projects["personal"]["id"], ids["personal"][:1])
         make_session(8, "personal", ids["personal"][:1])
         commit(8, "api", "login8.txt", "fixed\n", "Repair the sign-in form")
+        for number, author in ((9, "codex"), (10, None), (11, "claude")):
+            make_ticket(number, "personal", projects["personal"]["id"], ids["personal"][:1])
+            make_session(number, "personal", ids["personal"][:1], author)
+            commit(number, "api", f"login{number}.txt", "fixed\n", "Repair the sign-in form")
         folder = os.path.dirname(tree(8, "api"))
         findings = os.path.join(folder, "FINDINGS.md")
         start()
@@ -1058,7 +1062,62 @@ def main():
         cmd("pair-go-on 8")
         ok_if("Meeting focus holds all of it", lambda s: len(stored_session(8)["pairSent"]) == 1, wait(lambda s: s["heldMessages"], 5))
         do("leave-focus", lambda s: not s["focusActive"])
+        # Reverse the roles. Exercise cancellation and failure before the first successful review.
+        do("code-choose 9", lambda s: s["code"]["ticket"] == 9 and "pairReview" in s["probes"])
+        cli_steps(claude, {"wait_ms": 60000})
+        click("pairReview")
+        s = wait(lambda s: s["pulls"]["reviewRun"] and "pairCancel" in s["probes"], 20)
+        ok_if("Claude reviews the work of Codex", lambda s: s["pulls"]["reviewRun"]["reviewer"] == "claude", s)
+        s = press("pairCancel", lambda s: "pairReview" in s["probes"] and not s["pulls"]["reviewRun"])
+        ok_if("cancel from Code leaves no findings", lambda s: pair(s)["sent"] == 0 and "pairSend" not in s["probes"], s)
+        cli_steps(claude, {"answer": "not review JSON"})
+        s = press("pairReview", lambda s: "review" in s["pulls"]["errors"] and "pairReview" in s["probes"], 40)
+        ok_if("an invalid answer explains the failure and offers a retry", lambda s: "was not reviewed" in pair(s)["words"][1], s, pair(s))
+
+        needs_fix = {"review": {"verdict": "needs_changes", "summary": "Check the name.", "findings": [
+            {"repository": "{repository}", "path": "{path}", "line": 1, "severity": "high", "title": "An empty name", "detail": "Nothing checks it."}]}}
+        cli_steps(claude, needs_fix)
+        for turn in range(1, 4):
+            s = press("pairReview", lambda s: pair(s)["step"] == "Found", 40)
+            ok_if(f"round {turn} goes to Codex", lambda s: pair(s)["author"] == "codex" and pair(s)["sent"] == turn - 1, s, pair(s))
+            count = len(starts(codex))
+            cli_steps(codex, {"commit": {"in": "*", "file": "login9.txt", "text": f"fix {turn}\n", "message": "Check the name"}})
+            s = press("pairSend", lambda s: len(starts(codex)) > count and pair(s)["step"] == "Ask { again: true }", 40)
+            check("a fresh Codex gets the findings once", len(starts(codex)) == count + 1 and "FINDINGS.md" in starts(codex)[-1]["args"][-1] and len(stored_session(9)["pairSent"]) == turn, pair(s))
+        s = press("pairReview", lambda s: "pairGoOn" in s["probes"], 40)
+        ok_if("after three rounds the decision stays with the person", lambda s: pair(s)["words"][0] == "3 rounds are done" and "pairSend" not in s["probes"], s)
+        s = press("pairGoOn", lambda s: "pairSend" in s["probes"])
+        ok_if("Go on makes a new round possible", lambda s: pair(s)["sent"] == 0, s)
+
+        do("code-choose 10", lambda s: s["code"]["ticket"] == 10 and "pairReview" in s["probes"])
+        for tool in (claude, codex):
+            cli_steps(tool, needs_fix)
+        s = press("pairReview", lambda s: pair(s)["step"] == "Found", 40)
+        ok_if("no author is guessed", lambda s: pair(s)["author"] is None, s, pair(s))
+        cmd("pair-send 10")
+        wait(lambda s: "does not say which tool" in notice(s), 5)
+        check("without an author Send cannot write findings", not os.path.exists(os.path.join(os.path.dirname(tree(10, "api")), "FINDINGS.md")), pair(s))
         check("pair programming wrote nothing to GitHub and pushed nothing", writes(n) == [] and len(pushed()) == p, writes(n))
+        stop()
+
+        # Only the explicit create pushes. A review must read the PR even with newer local commits.
+        start()
+        do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        do("page pulls", lambda s: s["page"] == "Pulls")
+        do("pull-create 11", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        do("pull-confirm", lambda s: steps(s) == {"api": "done"}, 40)
+        do("pull-close-create")
+        stop()
+        commit(11, "api", "login11.txt", "local only\n", "Newer change")
+        start()
+        do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        do("code-choose 11", lambda s: s["code"]["ticket"] == 11 and "pairReview" in s["probes"])
+        s = wait(lambda s: "newest commits" in pair(s)["words"][1], 15)
+        ok_if("an open PR warns about the newer local commit", lambda s: "pull request" in pair(s)["words"][1], s)
+        cli_steps(codex, needs_fix)
+        n, p = len(gh_log()), len(pushed())
+        s = press("pairReview", lambda s: pair(s)["step"] == "Found", 40)
+        check("the PR is read without pushing the local changes", any("/pulls/" in c["path"] for c in calls(n)) and not writes(n) and len(pushed()) == p, pair(s))
         stop()
 
         # ================= the whole run
