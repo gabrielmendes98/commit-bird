@@ -19,6 +19,7 @@ pub struct CodeForm {
     pub shell: SelectBox,
     pub code_cli: SelectBox,
     pub review_cli: SelectBox,
+    pub pair: bool,
 }
 
 /// The choices of a select: none chosen, what there is, and the stored one when it is not among
@@ -55,6 +56,7 @@ impl CodeForm {
             shell: fields::new_select(shells(&state.workbench.code, s.shell.as_deref()), s.shell.as_deref().unwrap_or_default(), window, cx),
             code_cli: fields::new_select(clis("The first one found", s.code_cli.as_deref()), s.code_cli.as_deref().unwrap_or_default(), window, cx),
             review_cli: fields::new_select(clis("The one that did not write the code", s.review_cli.as_deref()), s.review_cli.as_deref().unwrap_or_default(), window, cx),
+            pair: s.pairs(),
         }
     }
 
@@ -64,6 +66,7 @@ impl CodeForm {
         form.sessions_folder = changed(fields::input_value(&self.folder, cx).trim().to_string(), folder.as_deref()).map(PathBuf::from);
         form.shell = changed(fields::select_value(&self.shell, cx), stored.shell.as_deref());
         form.code_cli = changed(fields::select_value(&self.code_cli, cx), stored.code_cli.as_deref());
+        form.pair_programming = (self.pair != stored.pairs()).then_some(self.pair);
         form.review_cli = changed(fields::select_value(&self.review_cli, cx), stored.review_cli.as_deref());
     }
 
@@ -122,7 +125,11 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState) -> Div {
             super::rows()
                 .child(kit::settings_row("Shell", "What a new terminal runs.").control(kit::select(&f.shell).probe("shellSelect")).width(super::CONTROL))
                 .child(kit::settings_row("CLI for new sessions", "Writes the plan and the code. You can change it for each session.").control(kit::select(&f.code_cli).probe("codeCliSelect")).width(super::CONTROL))
-                .child(kit::settings_row("CLI for reviews", "A CLI never reviews its own code. When this one wrote it, the other one reads it.").control(kit::select(&f.review_cli).probe("reviewCliSelect")).width(super::CONTROL).last()),
+                .child(kit::settings_row("CLI for reviews", "A CLI never reviews its own code. When this one wrote it, the other one reads it.").control(kit::select(&f.review_cli).probe("reviewCliSelect")).width(super::CONTROL).last())
+                .child(
+                    kit::settings_row("Pair programming", "On the Code page, one CLI reviews what the other one wrote, and you send the findings back with one press. It uses the plans of both.")
+                        .control(kit::switch("pair-programming", f.pair).probe("pairProgramming").on_change(view.edit(|f, on| f.code.pair = on))),
+                ),
         )
         .child(super::part("CLIs on this PC").child(tools(view, state, &CliKind::ALL)))
 }

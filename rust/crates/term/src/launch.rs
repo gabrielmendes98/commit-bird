@@ -164,7 +164,7 @@ mod tests {
     fn no_path_is_ever_part_of_a_line() {
         for id in ["powershell", "pwsh", "cmd", "git-bash"] {
             for name in ["claude.exe", "claude.cmd"] {
-                for task in [Task::Plan, Task::Work, Task::Open] {
+                for task in [Task::Plan, Task::Work, Task::Fix, Task::Open] {
                     let run = Run { cli: Path::new(ODD).join(name), kind: Cli::ClaudeCode, task };
                     let launch = launch(&shell(id), Path::new(ODD), false, Some(&run)).unwrap();
                     for part in ["claude", "日本", "it's"] {

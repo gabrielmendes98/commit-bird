@@ -82,6 +82,10 @@ pub struct WorkbenchSettings {
     /// The CLI that new code sessions start: `claude` or `codex`. Missing means the first found.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code_cli: Option<String>,
+    /// Pair programming: on the Code page one CLI reviews what the other one wrote, and the
+    /// findings can go back to it. Missing means off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pair_programming: Option<bool>,
     /// The CLI preferred for reviews. The author of the code never reviews it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review_cli: Option<String>,
@@ -199,6 +203,7 @@ impl Default for WorkbenchSettings {
             sessions_folder: None,
             shell: None,
             code_cli: None,
+            pair_programming: None,
             review_cli: None,
             auto_tickets: BTreeMap::new(),
             agent: None,
@@ -344,6 +349,11 @@ impl WorkbenchSettings {
         self.overlay_layout = stored.overlay_layout;
     }
 
+    /// Whether pair programming is on.
+    pub fn pairs(&self) -> bool {
+        self.pair_programming == Some(true)
+    }
+
     /// Checks the settings against the main settings `env` and returns them as they
     /// are stored: the shortcut must parse and must not be the shortcut of another
     /// action (an empty one switches Meeting focus off); folders are full paths, at
@@ -419,6 +429,7 @@ impl WorkbenchSettings {
             sessions_folder,
             shell: checked_shell(&self.shell)?,
             code_cli: checked_cli(&self.code_cli)?,
+            pair_programming: self.pair_programming,
             review_cli: checked_cli(&self.review_cli)?,
             auto_tickets: known_auto_tickets(&self.auto_tickets),
             agent: self.agent.as_ref().map(AgentSettings::checked).transpose()?.filter(|a| *a != AgentSettings::default()),

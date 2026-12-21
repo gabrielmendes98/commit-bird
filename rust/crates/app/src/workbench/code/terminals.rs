@@ -555,12 +555,12 @@ impl Store {
             Some(kind) => format!("{} was not found. Install it, or start the other tool from the + menu.", kind.label()),
             None => "Claude Code and Codex were not found. Install one, then check again, or open a terminal without it.".to_string(),
         })?;
-        self.open_terminal(session, Some(kind), plan_only, cx)
+        self.open_terminal(session, Some(kind), if plan_only { Task::Plan } else { Task::Work }, cx)
     }
 
     /// Opens a tab in the folder of a session and starts a shell in it, with a CLI when `cli`
     /// says so.
-    pub(super) fn open_terminal(&mut self, session: &str, cli: Option<CliKind>, plan_only: bool, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn open_terminal(&mut self, session: &str, cli: Option<CliKind>, task: Task, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(w) = self.workbench.as_ref() else { return Ok(()) };
         let place = w.place();
         let (folder, shell) = w.terminal_folder(&self.state.workbench.code, session)?;
@@ -590,7 +590,7 @@ impl Store {
         if code.direct.as_deref().is_none_or(|current| current == session) {
             code.select(&id);
         }
-        let task = if code.folder(session).is_some() { Task::Open } else if plan_only { Task::Plan } else { Task::Work };
+        let task = if code.folder(session).is_some() { Task::Open } else { task };
         self.launch(id, Launch { folder, shell, cli: cli.map(|kind| (kind, task)), place }, true, cx);
         Ok(())
     }

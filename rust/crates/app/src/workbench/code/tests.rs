@@ -3,9 +3,11 @@
 use core::prelude::v1::test;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-use copilot_core::workbench::reviews::reviewer_for;
-use copilot_core::workbench::new_id;
+use copilot_core::workbench::reviews::{Finding, Review, Severity, Verdict, reviewer_for};
+use copilot_core::workbench::sessions::PAIR_ROUNDS;
+use copilot_core::workbench::{PullRef, PullState, new_id};
 
+use super::pair::*;
 use super::terminals::*;
 use super::*;
 
@@ -595,6 +597,124 @@ fn both_clis_in_a_session_leave_no_reviewer() {
     assert!(reviewer_for(author(&lab).as_deref(), &installed).is_err_and(|e| e == "Claude Code and Codex worked on this code, so none of them can review it."));
 }
 
+// ---------- pair programming ----------
+
+/// A review by Codex of what is committed now.
+fn review_of(lab: &Lab, session: &CodeSession, verdict: Verdict, findings: usize) -> Review {
+    let tree = &session.worktrees[0];
+    let finding = Finding { repository: tree.name.clone(), path: "a.txt".into(), line: Some(1), severity: Severity::High, title: "No test".into(), detail: String::new() };
+    Review {
+        id: new_id(),
+        ticket_id: session.ticket_id.clone(),
+        reviewer: "codex".into(),
+        author: Some("Claude Code".into()),
+        heads: vec![(tree.name.clone(), lab.git(&tree.path, &["rev-parse", "HEAD"]))],
+        verdict,
+        summary: String::new(),
+        findings: vec![finding; findings],
+        created_at: 1,
+        posted: Vec::new(),
+    }
+}
+
+#[test]
+fn the_findings_go_round_and_the_person_decides_after_three_rounds() {
+    let (mut lab, session) = Lab::started(&["api"]);
+    let folder = session.worktrees[0].path.clone();
+    let mut at = 0;
+    let mut keep = |lab: &mut Lab, review: &Review| {
+        at += 1;
+        lab.w.reviews.add(Review { created_at: at, ..review.clone() }).unwrap();
+        lab.w.publish(&mut lab.s);
+    };
+    let now = |lab: &Lab| pair_of(&lab.s, lab.s.code.session(&session.id).unwrap());
+    assert_eq!(now(&lab), None, "it is off at first");
+    lab.w.settings.pair_programming = Some(true);
+    lab.w.publish(&mut lab.s);
+    lab.commit(&folder, "a.txt", "two\n");
+    std::fs::write(folder.join("open.txt"), "x").unwrap();
+    lab.read(&session.id);
+    let pair = now(&lab).unwrap();
+    assert_eq!((pair.step, pair.open_files, pair.unpushed), (PairStep::Ask { again: false }, 1, false));
+    for round in 1..=PAIR_ROUNDS {
+        let review = review_of(&lab, &session, Verdict::NeedsChanges, 2);
+        keep(&mut lab, &review);
+        let pair = now(&lab).unwrap();
+        assert_eq!((pair.step, pair.sent, pair.findings, pair.author), (PairStep::Found, round - 1, 2, Some(CliKind::Claude)));
+        lab.w.write_findings(&mut lab.s, &session.id, &review).unwrap();
+        assert!(std::fs::read_to_string(session.folder.join("FINDINGS.md")).unwrap().contains("File: api/a.txt, line 1"));
+        assert_eq!(now(&lab).unwrap().step, PairStep::Sent);
+        // Sending again is the same round.
+        lab.w.write_findings(&mut lab.s, &session.id, &review).unwrap();
+        assert_eq!(now(&lab).unwrap().sent, round);
+        // The commit of the fix is seen with the next read of the folder.
+        lab.commit(&folder, "a.txt", &format!("fix {round}\n"));
+        lab.read(&session.id);
+        assert_eq!(now(&lab).unwrap().step, PairStep::Ask { again: true });
+    }
+    let last = review_of(&lab, &session, Verdict::NeedsChanges, 1);
+    keep(&mut lab, &last);
+    assert_eq!(now(&lab).unwrap().step, PairStep::Enough);
+    // What was sent is in the file of the session, so a restart does not start over.
+    assert_eq!(lab.w.sessions.get(&session.id).unwrap().pair_sent.len(), PAIR_ROUNDS);
+    lab.w.change_session(&mut lab.s, &session.id, |s| s.pair_sent.clear()).unwrap();
+    assert_eq!(now(&lab).unwrap().step, PairStep::Found);
+    // A clean review ends it, and the rounds before it do not count any more.
+    let clean = review_of(&lab, &session, Verdict::Ready, 0);
+    keep(&mut lab, &clean);
+    let pair = now(&lab).unwrap();
+    assert_eq!((pair.step, pair.sent), (PairStep::Ready, 0));
+}
+
+#[test]
+fn nobody_gets_the_findings_unless_the_review_names_one_other_cli() {
+    let (mut lab, session) = Lab::started(&["api"]);
+    lab.s.settings.pair_programming = Some(true);
+    lab.read(&session.id);
+    for (author, gets) in [(Some("Claude Code"), Some(CliKind::Claude)), (Some("Codex"), None), (Some("Claude Code, Codex"), None), (Some("my tool"), None), (None, None)] {
+        let review = Review { author: author.map(str::to_string), ..review_of(&lab, &session, Verdict::NeedsChanges, 1) };
+        lab.s.pulls.reviews = Arc::new(vec![review]);
+        assert_eq!(pair_of(&lab.s, &session).unwrap().author, gets, "{author:?}");
+    }
+}
+
+#[test]
+fn a_review_of_a_pull_request_is_compared_with_the_pull_request() {
+    let (mut lab, mut session) = Lab::started(&["api"]);
+    lab.s.settings.pair_programming = Some(true);
+    let review = review_of(&lab, &session, Verdict::NeedsChanges, 1);
+    let head = review.heads[0].1.clone();
+    lab.s.pulls.reviews = Arc::new(vec![review]);
+    session.worktrees[0].pull = Some(PullRef { repository: "acme/api".into(), number: 7, url_path: "acme/api/pull/7".into(), draft: false, state: PullState::Open, head_sha: head, checked_at: 1 });
+    lab.commit(&session.worktrees[0].path.clone(), "a.txt", "two\n");
+    lab.read(&session.id);
+    // The fix is not there yet: another review would read the same again.
+    let pair = pair_of(&lab.s, &session).unwrap();
+    assert_eq!((pair.step, pair.unpushed), (PairStep::Found, true));
+    session.worktrees[0].pull.as_mut().unwrap().head_sha = lab.git(&session.worktrees[0].path, &["rev-parse", "HEAD"]);
+    let pair = pair_of(&lab.s, &session).unwrap();
+    assert_eq!((pair.step, pair.unpushed), (PairStep::Ask { again: true }, false));
+}
+
+#[test]
+fn only_an_open_cli_of_the_author_is_asked_about() {
+    let cli = |id: &str, kind, program| Tab { kind: TabKind::Cli(kind), ..tab(id, "s1", program) };
+    let code = CodeState {
+        tabs: vec![
+            cli("works", CliKind::Claude, true),
+            cli("at the prompt", CliKind::Claude, false),
+            Tab { running: false, ..cli("ended", CliKind::Claude, true) },
+            cli("the reviewer", CliKind::Codex, true),
+            tab("a shell", "s1", false),
+            Tab { program: true, ..tab("a shell with a program", "s1", false) },
+            Tab { session: "s2".into(), ..cli("another session", CliKind::Claude, true) },
+            Tab { starting: true, ..cli("starts", CliKind::Claude, false) },
+        ],
+        ..Default::default()
+    };
+    assert_eq!(open_clis(&code, "s1", CliKind::Claude), ["works", "starts"]);
+}
+
 // ---------- closing ----------
 
 #[test]
@@ -756,6 +876,8 @@ fn session(id: &str, ticket: &str, number: u64) -> CodeSession {
         shell: None,
         closed: false,
         ticket_file_hash: None,
+        pair_sent: Vec::new(),
+        findings_hash: None,
     }
 }
 

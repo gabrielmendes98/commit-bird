@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use copilot_core::workbench::sessions::{
-    CodeSession, PlannedBase, PlannedTree, Problem, SessionPlan, SessionStore, SessionTree, TICKET_FILE, is_free, numbered, same_path, ticket_file_is_ours,
+    CodeSession, PlannedBase, PlannedTree, Problem, SessionPlan, SessionStore, SessionTree, FINDINGS_FILE, TICKET_FILE, findings_file_is_ours, is_free, numbered, same_path, ticket_file_is_ours,
     write_ticket_file,
 };
 
@@ -438,6 +438,9 @@ pub fn close_session(git: &Git, store: &mut SessionStore, id: &str, seen: &[Tree
     if kept.is_empty() {
         if ticket_file_is_ours(&session) {
             let _ = fs::remove_file(session.folder.join(TICKET_FILE));
+        }
+        if findings_file_is_ours(&session) {
+            let _ = fs::remove_file(session.folder.join(FINDINGS_FILE));
         }
         // Only an empty folder goes: files someone put there stay.
         let _ = fs::remove_dir(&session.folder);

@@ -194,7 +194,7 @@ impl WorkspaceView {
         let f = &self.settings;
         let workbench = f.workbench_input(state, cx);
         let stored = &state.workbench;
-        let code = [workbench.shell.is_some(), workbench.code_cli.is_some(), workbench.review_cli.is_some(), workbench.sessions_folder.is_some()].contains(&true);
+        let code = [workbench.shell.is_some(), workbench.code_cli.is_some(), workbench.review_cli.is_some(), workbench.pair_programming.is_some(), workbench.sessions_folder.is_some()].contains(&true);
         f.appearance != stored.settings.appearance.unwrap_or_default()
             || code || workbench.rooms.is_some() || !f.rooms.typed_keys(cx).is_empty() || workbench.agent.is_some() ||!f.agent.typed_key(cx).0.trim().is_empty() || workbench.focus_hotkey != stored.focus_hotkey || workbench.repo_folders != stored.repo_folders || f.input(cx) != f.filled
     }

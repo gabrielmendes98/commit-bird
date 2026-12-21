@@ -1164,6 +1164,9 @@ fn a_form_without_the_sessions_folder_keeps_the_stored_one() {
     assert_eq!(with_stored(form(Some(other.clone())), &stored).sessions_folder, Some(other));
     let chosen = WorkbenchSettings { shell: Some("cmd".into()), code_cli: Some("codex".into()), review_cli: Some("claude".into()), ..form(None) };
     assert_eq!(with_stored(form(None), &chosen), chosen);
+    // Off is a choice too, and a form that does not know it keeps what is stored.
+    let pairs = |on: Option<bool>| WorkbenchSettings { pair_programming: on, ..form(None) };
+    assert!(!WorkbenchSettings::default().pairs() && with_stored(form(None), &pairs(Some(true))).pairs() && !with_stored(pairs(Some(false)), &pairs(Some(true))).pairs());
     // An empty path clears it when the settings are checked.
     assert_eq!(with_stored(form(Some(PathBuf::new())), &stored).validate(&Env::new()).unwrap().sessions_folder, None);
 }

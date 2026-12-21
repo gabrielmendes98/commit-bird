@@ -64,6 +64,8 @@ pub struct PullsView {
     list_at: Point<Pixels>,
     create: Option<create::Fields>,
     post: Entity<TextareaState>,
+    /// The last press on "Read" of the Code page that was followed.
+    read_review: u64,
     /// The time of a running review is being counted.
     ticking: bool,
     _post: Subscription,
@@ -144,7 +146,7 @@ impl PullsView {
                 send(&this.store, PullAction::SetPostText(text), cx);
             }
         });
-        Self { store, opened: None, part: Part::default(), files: FilesView::default(), folded: false, jump: None, list_at: Point::default(), create: None, post, ticking: false, _post: typed }
+        Self { store, opened: None, part: Part::default(), files: FilesView::default(), folded: false, jump: None, list_at: Point::default(), create: None, post, read_review: 0, ticking: false, _post: typed }
     }
 
     /// Takes over what changed in the state. `at` is where the page is scrolled to, while it is the
@@ -185,6 +187,9 @@ impl PullsView {
                 let most = s.details.as_ref().and_then(|view| view.diff.files.iter().max_by_key(|f| f.additions + f.deletions));
                 self.jump = self.opened.clone().zip(most).map(|(here, file)| (here, file.path.clone(), None));
             }
+        }
+        if self.opened.is_some() && self.read_review != s.read_review {
+            (self.read_review, self.part) = (s.read_review, Part::Review);
         }
         let diff = match &self.opened {
             Some(Opened::Pull(..)) => s.details.as_ref().map(|view| view.diff.clone()),

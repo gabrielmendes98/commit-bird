@@ -108,6 +108,7 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, id: &str, wind
         .flex_col()
         .gap(px(8.))
         .children(session.and_then(|s| moved(view, c, &s.ticket_id)))
+        .children(session.and_then(|s| super::pair::bar(view, state, s)))
         .when(!tabs.is_empty(), |d| d.child(strip(view, c, id, &tabs)))
         .child(body)
         .children(active.filter(|t| !t.running && !t.starting).map(|t| ended(view, t)))
