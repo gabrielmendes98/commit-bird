@@ -2,25 +2,18 @@ import { env } from "./env";
 
 const REPOSITORY = "https://github.com/gabrielmendes98/meeting-copilot";
 
-/*
- * The page's one job. There is no release yet, so today the button leads to the
- * first set-up step, which has the build steps of each system. With
- * VITE_DOWNLOAD_URL set it becomes the download.
- * The label always says what the click does (README.md › Links).
- */
-interface PrimaryLink {
-    kind: "source" | "download";
-    href: string;
-    labelKey: string;
-}
+export const primaryLink = { href: "#download", labelKey: "site.action.get" } as const;
 
-export const primaryLink: PrimaryLink = env.downloadUrl
-    ? { kind: "download", href: env.downloadUrl, labelKey: "site.action.download" }
-    : {
-          kind: "source",
-          href: "#setup",
-          labelKey: "site.action.source",
-      };
+// Keep the file, the button label and the second step of the guide in sync.
+export const windowsDownload = {
+    href: env.downloadUrl ?? `${REPOSITORY}/archive/refs/heads/rust-app.zip`,
+    kind: !env.downloadUrl
+        ? "source"
+        : /\.zip$/i.test(new URL(env.downloadUrl, REPOSITORY).pathname)
+          ? "portable"
+          : "installer",
+    labelKey: env.downloadUrl ? "site.action.download" : "site.download.source",
+} as const;
 
 /** Where the build steps of each system are. The two apps live on two branches. */
 export const buildLinks = {
@@ -39,9 +32,7 @@ interface FooterLink {
 }
 
 export const footerLinks: readonly FooterLink[] = [
-    ...(primaryLink.kind === "download"
-        ? [{ labelKey: primaryLink.labelKey, href: primaryLink.href }]
-        : []),
+    primaryLink,
     { labelKey: "site.action.build.windows", href: buildLinks.windows },
     { labelKey: "site.action.build.mac", href: buildLinks.mac },
     { labelKey: "site.action.github", href: links.repository },

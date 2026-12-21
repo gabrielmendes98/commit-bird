@@ -63,6 +63,18 @@ The [Windows Code example](src/components/CodeDemo.tsx) at `#code` starts in a l
 
 The [controller](src/code-demo.ts) changes the displayed example in memory. It never connects to a CLI, an account, a repository or a backend. With JavaScript disabled, the initial diff and both starting points remain visible. With reduced motion, all actions are immediate.
 
+### Downloads
+
+**Get the app** opens [the Windows download panel](src/components/Download.tsx) at `#download`. **Other platforms** opens `#platforms` with a separate macOS build guide. Each screen has a fragment link, so the picker, instructions and browser Back work with JavaScript disabled. With JavaScript enabled, a normal download click also opens `#install` while the browser handles the file. The browser does not tell the page whether a visitor saved or ran the app.
+
+| Build setting          | Windows button and guide                                                     |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| No `VITE_DOWNLOAD_URL` | Download the public `rust-app` source ZIP, then extract and build with Rust. |
+| URL ending in `.zip`   | Download a portable build and extract it before running the app.             |
+| Installer URL          | Download the installer and follow the setup prompts.                         |
+
+Set `VITE_DOWNLOAD_URL` before building to an HTTPS URL or a root-relative file path. Host the file separately or place it at the matching path under `public/`. For a different origin, the server must return a downloadable attachment. Check both download buttons, **Download again** and the first launch step against the real file before publishing.
+
 ### Facts come from the Rust source
 
 `scripts/check-facts.mjs` runs at the start of every build. It fails when:
@@ -110,11 +122,11 @@ A claim on the site must be true of the app as it is today.
 
 `src/lib/links.ts` holds every destination. A link without a destination is not rendered, so the page has no dead links.
 
-| Link           | Destination                                                                                                                                                                                                                      |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main button    | Today: the first set-up step, labelled "Get the app", which links to the build steps of each system. With `VITE_DOWNLOAD_URL` set, the release file, labelled "Download for Windows". The label always says what the click does. |
-| GitHub         | The repository.                                                                                                                                                                                                                  |
-| Privacy, Terms | Not rendered until the pages exist.                                                                                                                                                                                              |
+| Link           | Destination                                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Main button    | The download panel at `#download`. The [Windows link and its guide](#downloads) depend on the configured release file. |
+| GitHub         | The repository.                                                                                                        |
+| Privacy, Terms | Not rendered until the pages exist.                                                                                    |
 
 ## Screenshots of the app
 

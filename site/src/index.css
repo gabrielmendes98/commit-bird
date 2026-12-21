@@ -8,6 +8,7 @@
 @import "./product.css";
 @import "./workspaces.css";
 @import "./code-demo.css";
+@import "./download.css";
 
 /* Champagne on deep plum. The Kite master and the app's status colours keep their own inks. */
 @theme {
@@ -1308,8 +1309,16 @@
     }
 
     .step-file {
+        display: grid;
+        justify-items: center;
+        gap: 12px;
         font-family: var(--font-mono);
         font-size: 14px;
+    }
+
+    .step-file .icon {
+        color: var(--color-sand);
+        font-size: 40px;
     }
 
     /* The AI agent card of Settings: its words, in the colours of the app. */

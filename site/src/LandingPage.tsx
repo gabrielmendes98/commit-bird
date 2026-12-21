@@ -4,6 +4,7 @@ import { CodeDemo } from "@/components/CodeDemo";
 import { Hero } from "@/components/Hero";
 import { MeetingClock } from "@/components/MeetingClock";
 import { DecisionTrail } from "@/components/DecisionTrail";
+import { Download } from "@/components/Download";
 import { SetupSteps } from "@/components/SetupSteps";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -29,6 +30,7 @@ export function LandingPage() {
                 <DecisionTrail />
                 <WorkspaceSwitcher />
                 <CodeDemo />
+                <Download />
                 <SetupSteps />
                 <WhatGoesWhere />
                 <ClosingBand />

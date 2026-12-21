@@ -37,6 +37,7 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 ├ OUTCOMES     Follow one decision from transcript to draft email          │
 ├ WORKSPACES   Switch between teams and add a GitHub organization          │
 ├ CODE         Open a project or a board ticket and try a pair review      │
+├ DOWNLOAD     Windows · Other platforms · Guided setup                    │
 ├ SET UP YOUR FIRST MEETING                                                │
 ├ WHAT GOES WHERE: your computer  ⇄  the provider you choose               │
 ├ CLOSING BAND: headline + [main button]      │  still Kite illustration   │
@@ -120,11 +121,17 @@ The [Switcher example](github-workspaces.md) follows the checkout alert task int
 
 **Pair review** opens the ticket example, even when entered from the local folder. The other tool spots a repeated alert in the committed change. A visitor can swap roles, send the finding back, review the fix and preview a draft pull request. Each action is simulated. Replay, keyboard navigation and reduced motion never require a sign-in.
 
+### Download
+
+**Get the app** opens the dark panel with the gold Kite tile. The primary action downloads the [Windows file](../README.md#downloads). **Other platforms** switches to the champagne panel with Windows and macOS side by side, stacked on a phone. **View build steps** shows the Mac instructions and links to the main branch.
+
+The [setup guide](../src/components/Download.tsx) opens when a visitor requests the Windows file. Its middle step matches the file type. The first launch step links to Spotlight and the meeting setup section. Visitors can open the guide directly or retry the download.
+
 ### Set up your first meeting
 
 A real sequence, so it is numbered: get the app, paste your API key, start a session. Each step shows the thing itself in a frame of one height, with the number of the step before its title, one or two sentences, and one last line under a rule (where the steps are, where the key is kept, the keys that ask) that is level with its neighbours:
 
-1. a terminal window with the commands that build and start the app on each system (`build.json`, checked against `rust/README.md` and `README.md`), and a link to each system's build steps; when a download exists, the name of the file instead;
+1. a terminal window with the build commands from `build.json` or, when a release is configured, its package type. Both versions link to Windows and macOS instructions.
 2. the AI agent card of the Settings page of the app, drawn with the app's own heading, labels, choice and placeholder (`key-field.json`, checked against `workspace.rs`);
 3. the keys that start a session, as key caps, and the overlay as it looks from then on.
 

@@ -1,29 +1,15 @@
 import { Fragment, type ReactNode } from "react";
-import build from "@/content/build.json";
 import keyField from "@/content/key-field.json";
 import { t } from "@/lib/i18n";
 import { shortcutLabel } from "@/lib/keys";
-import { buildLinks, primaryLink } from "@/lib/links";
+import { primaryLink, windowsDownload } from "@/lib/links";
+import { BuildCommands } from "./BuildCommands";
 import { Icon } from "./Icon";
 import { KeyCombo } from "./KeyCap";
 import { OverlayDemo } from "./OverlayDemo";
 import { SectionHeading } from "./SectionHeading";
 
 const SYSTEMS = ["windows", "mac"] as const;
-
-/** A command. It may wrap between words, never inside one: "--release" stays whole. */
-function Command({ line }: { line: string }) {
-    return (
-        <code>
-            {line.split(" ").map((word, index) => (
-                <Fragment key={word}>
-                    {index > 0 && " "}
-                    <span className="term-word">{word}</span>
-                </Fragment>
-            ))}
-        </code>
-    );
-}
 
 /** What a step ends with: one line, level with the last line of its neighbours. */
 function Foot({ label, children }: { label: string; children: ReactNode }) {
@@ -43,6 +29,7 @@ function Foot({ label, children }: { label: string; children: ReactNode }) {
  * session.
  */
 export function SetupSteps() {
+    const source = windowsDownload.kind === "source";
     return (
         <section id="setup" aria-labelledby="setup-title" className="section border-t border-rule">
             <div className="wrap">
@@ -50,7 +37,7 @@ export function SetupSteps() {
                 <ol className="steps">
                     <li className="step">
                         <div className="step-art">
-                            {primaryLink.kind === "source" ? (
+                            {source ? (
                                 <div className="term-window">
                                     <p className="term-bar" aria-hidden="true">
                                         {t("site.setup.get.shell")}
@@ -66,34 +53,30 @@ export function SetupSteps() {
                                                 <span className="term-os">
                                                     {t(`site.action.${system}`)}
                                                 </span>
-                                                {build[system].map((line) => (
-                                                    <Command key={line} line={line} />
-                                                ))}
+                                                <BuildCommands system={system} />
                                             </Fragment>
                                         ))}
                                     </pre>
                                 </div>
                             ) : (
-                                <p className="step-file">{t("site.setup.get.file")}</p>
+                                <p className="step-file">
+                                    <Icon name="download" />
+                                    {t(`site.download.format.${windowsDownload.kind}`)}
+                                </p>
                             )}
                         </div>
                         <h3 className="step-title">{t("site.setup.get.title")}</h3>
-                        <p className="step-body">{t(`site.setup.get.${primaryLink.kind}`)}</p>
-                        <Foot label={t(`site.setup.get.foot.${primaryLink.kind}`)}>
+                        <p className="step-body">
+                            {t(source ? "site.setup.get.source" : "site.setup.get.download")}
+                        </p>
+                        <Foot label={t("site.setup.get.foot")}>
                             <span className="foot-links">
-                                {primaryLink.kind === "download" && (
-                                    <a href={primaryLink.href} className="text-link">
-                                        {t(primaryLink.labelKey)}
-                                    </a>
-                                )}
-                                {SYSTEMS.filter(
-                                    (system) => primaryLink.kind === "source" || system === "mac",
-                                ).map((system) => (
-                                    <a key={system} href={buildLinks[system]} className="text-link">
-                                        {t(`site.action.${system}`)}{" "}
-                                        <span aria-hidden="true">→</span>
-                                    </a>
-                                ))}
+                                <a href={primaryLink.href} className="text-link">
+                                    {t("site.action.windows")} <span aria-hidden="true">→</span>
+                                </a>
+                                <a href="#mac-setup" className="text-link">
+                                    {t("site.action.mac")} <span aria-hidden="true">→</span>
+                                </a>
                             </span>
                         </Foot>
                     </li>
