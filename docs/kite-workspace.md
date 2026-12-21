@@ -13,7 +13,9 @@ Open a page name to see the 1280 × 800 capture. These screenshots use synthetic
 | [Context library](kite-workspace/context-library.png) | `P06` | Notes and documents share one column. Unsupported files keep their error alongside the file name. |
 | [Modes](kite-workspace/modes.png) | `P07` | The editor identifies the current mode with its own icon. The “In use” badge distinguishes the active mode from one being previewed. |
 | [Board](kite-workspace/board.png) | `S20` | Column counts align on the right so titles and counts can be scanned separately. The four columns keep their own scroll positions. |
-| [Projects](kite-workspace/projects.png) | `S23` | The expanded project shows how many repositories are ready. Pending checks show “Checking” until the result arrives. |
+| [Projects](kite-workspace/projects.png) | `S23` | Open a folder in Code, create a ticket or view the project board. Add a repository starts collapsed when a local folder is ready. |
+| [Start coding](kite-workspace/code-empty.png) | `CODE-EMPTY` | Open Projects for direct access to Codex, Claude Code and a shell. Tickets provide an optional separate checkout. |
+| [Pair review](kite-workspace/pair-review.png) | `S41P` | The review bar shows two findings from Codex for Claude Code. The author terminal is shown in its startup state. |
 | [Code](kite-workspace/code.png) | `S40` | Ticket setup places the AI tool and shell above a preview of the repositories and branches. |
 | [Pull requests](kite-workspace/pull-requests.png) | `S42` | Failed checks and requested changes appear first under “Needs attention”. The grouping follows the active filter. |
 | [Settings](kite-workspace/settings.png) | `SET:desktop` | Desktop previews the rail, messages, composer and Kite icon for all three themes. Save settings to apply the choice. |
@@ -22,7 +24,7 @@ Open a page name to see the 1280 × 800 capture. These screenshots use synthetic
 
 | [Listening for speech](kite-workspace/listening.png) | [Compact Saved meetings in White](kite-workspace/compact-history.png) | [Empty Board](kite-workspace/no-board.png) |
 | --- | --- | --- |
-| ![Transcript waiting for the first words](kite-workspace/listening.png) | ![Saved meetings in one column](kite-workspace/compact-history.png) | ![Board with actions for creating the first ticket](kite-workspace/no-board.png) |
+| ![Transcript waiting for the first words](kite-workspace/listening.png) | ![Saved meetings in one column](kite-workspace/compact-history.png) | ![Empty board linking to saved meetings and projects](kite-workspace/no-board.png) |
 
 The empty Transcript uses the same Kite and waveform as Meeting. The waveform moves to the footer once speech arrives. An idle session links to Meeting, a missing transcription key links to Settings, and a paused session points to the sidebar. Clip recording explains when transcription starts. Reduced motion keeps the bars still.
 
