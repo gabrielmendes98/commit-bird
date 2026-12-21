@@ -6,6 +6,9 @@ OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\Meeting Copilot"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
+!ifdef SIGN_SCRIPT
+    !uninstfinalize '"${NODE}" "${SIGN_SCRIPT}" "%1"' = 0
+!endif
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Meeting Copilot"
 VIAddVersionKey "FileDescription" "Meeting Copilot Setup"

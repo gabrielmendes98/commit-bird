@@ -1,0 +1,46 @@
+# Windows releases for Meeting Copilot
+
+Build the integrated `rust-app` commit on Windows x64. Use the Rust MSVC toolchain, Windows SDK signing tools, Node and the root npm dependencies. The separate voice room helper is outside this package.
+
+## Sign the package
+
+Use a trusted Windows code-signing certificate backed by its private key in the Personal store. Set `MEETING_COPILOT_CERT_SHA1` to its 40-character thumbprint in the build shell. The default store is `CurrentUser`. For the machine store also set `MEETING_COPILOT_CERT_STORE=LocalMachine`. Keep keys, passwords and binaries out of the repository.
+
+```powershell
+npm ci --ignore-scripts
+node scripts/package-windows.cjs --sign
+```
+
+The packager signs a copy of the desktop executable, the NSIS uninstaller before embedding it, and the final setup. It uses SHA-256 and RFC 3161 timestamps. Each [SignTool](https://learn.microsoft.com/windows/win32/seccrypto/using-signtool-to-sign-a-file) check must succeed. The output goes to `rust/target/release/signed/MeetingCopilot-<version>-Setup.exe`. Stop on any build error, even if an older file exists there.
+
+## Check the exact file on a fresh Windows desktop
+
+Copy the signed setup and [the test script](../scripts/test-windows-installer.ps1) to a clean, disposable Windows machine. Use the public thumbprint of the signing certificate. The test computer needs no private key. Substitute the current version.
+
+```powershell
+./test-windows-installer.ps1 -Installer ./MeetingCopilot-0.1.0-Setup.exe -Thumbprint $env:MEETING_COPILOT_CERT_SHA1
+```
+
+The test refuses to replace an existing installation. It checks the signer and timestamp on all three executables, installs under the current account, verifies the Start menu and Windows uninstall entry, renders onboarding with sample data and removes the app. Keep the resulting `.exe.tested.json` file for the download check. A successful test leaves no installed copy.
+
+For a **local unsigned preview** omit `--sign` when packaging, use the setup directly under `rust/target/release/` and pass `-UnsignedPreview` to the test. This mode cannot produce a release report.
+
+### Hosted test option
+
+The [Windows installer workflow](../.github/workflows/windows-installer.yml) runs on a push to `codex/verify-windows`. A push shares that commit and its history with the repository. It also supports manual dispatch when available on the default branch.
+
+- With the repository variable `MEETING_COPILOT_CERT_SHA1`, it downloads the matching signed candidate from the project's GitHub release for the Rust version. The runner must be able to read that asset. It uploads the test report on success. Use a release candidate accessible to the runner or test locally on a clean VM before making the stable release public.
+- Without the variable, it builds an unsigned preview on one runner and tests on a second, fresh runner. The unsigned artifact is retained for one day. This checks packaging and leaves the official download unchanged.
+
+## Connect the public release
+
+Publish the exact tested installer in the project's [GitHub Releases](https://github.com/gabrielmendes98/meeting-copilot/releases) under a stable tag such as `v0.1.0`. Protect published assets from replacement. Keep the version, tag and filename consistent. Confirm permission to use [OpenAI's marks](https://openai.com/brand/) in promotional materials before publishing the page.
+
+Run the following commands from the landing page checkout on Windows with the matching publisher thumbprint set and no `VITE_DOWNLOAD_*` overrides.
+
+```powershell
+./scripts/connect-windows-release.ps1 -Report ./MeetingCopilot-0.1.0-Setup.exe.tested.json
+npm --prefix site run build
+```
+
+The connector checks the public GitHub asset URL, version, size and SHA-256 digest, then downloads it and checks the digest, Windows signature, publisher and timestamp. It only updates [the site's release metadata](../site/src/content/windows-release.json) after all checks pass. Review that file, check the direct download, platform picker, retry link and release notes, then commit the metadata on `landing-page` and merge into `rust-app`. Until the first release is verified the default download is the source archive.
