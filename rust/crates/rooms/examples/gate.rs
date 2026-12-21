@@ -272,8 +272,13 @@ impl Gate {
             let by = if of == "ben" { &ana } else { &ben };
             by.wait(30, &format!("7 seconds of {of}"), |seen| (seen.sounds.get(of)?.1.len() >= wanted).then_some(()))?;
         }
+        // A late subscriber starts hearing the talker after the microphone has already
+        // started. Own audio and remote audio also arrive in independent batches.
+        // Keep the same received window, but collect enough reference audio to align
+        // its last frames even when the sender's final batch is still in flight.
+        let reference = wanted + SOUND_RATE as usize;
         for (who, of) in [(&ana, "ana"), (&ben, "ben"), (&caro, "caro")] {
-            who.wait(30, &format!("7 seconds of {of}'s own sound"), |seen| (seen.sounds.get(of)?.1.len() >= wanted).then_some(()))?;
+            who.wait(30, &format!("reference audio from {of}"), |seen| (seen.sounds.get(of)?.1.len() >= reference).then_some(()))?;
         }
         ben.event(5, "who speaks", |e| matches!(e, Event::Speaking { identities } if identities.iter().any(|i| i == "ana")))?;
 

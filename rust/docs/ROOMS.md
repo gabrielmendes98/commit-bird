@@ -102,8 +102,7 @@ them again. Microphones and speakers are WAV files with made-up voices, the serv
 
 What the numbers do not say:
 
-- Why the third person was below 0.9 in three runs was not found. Two runs were compared second by second,
-  a good one and a low one. After two seconds each second is 0.94 to 1.00 like the original in both.
+- A follow-up found that the sender and receiver deliver batches independently. In a recorded 0.864 run, four one-second windows aligned at about 2.32 s, but the full reference ended 20 ms too soon to try that alignment. The gate now collects another second of sender audio while comparing the original five seconds of received audio. The 0.90 threshold and 0.30 separation requirement are unchanged. Three local reruns passed 30 checks each, with third-speaker scores of 0.999, 0.983 and 0.992. This corrects the measurement. It does not change audio processing in the helper.
 - A stream begins softly, also in the good run: the first second of the third person arrives 26 dB quieter
   than it was sent. The first word of somebody who just came can be lost.
 - Nothing here used a real microphone, real speakers or a network between two PCs. That is for a person.
