@@ -284,7 +284,7 @@ A row is laid out once (`grid.rs`) and found again when it moved. Frames and blo
 - The line above "Create pull request" says how many commits go in and how many files are not committed. Without commits the button is off and the line says why.
 - Nothing on the page moves by itself while a terminal is open: no spinner, no running clock, no text field. Each would build the whole window again.
 - A tab keeps its view while it lives. The view of a tab that comes to the page gets the keyboard after that picture was made, not during it: a focus that moves while a picture is made is not told to the view.
-- Tabs follow the title of a program at most twice a second. A program that changes its title all the time builds the page that often, and cmd does so for every line of a `for` loop (19 builds in ten seconds). Output without a new title builds nothing.
+- Terminal tabs keep a fixed width of 196 px and pin the close button to the right. Hover to read a truncated title. Tabs follow the title of a program at most twice a second. A program that changes its title all the time builds the page that often, and cmd does so for every line of a `for` loop (19 builds in ten seconds). Output without a new title builds nothing.
 - `e2e/hidden_desktop_code.py` presses the buttons, and counts the builds during ten seconds of output in two tabs.
 
 ### The move to IN PROGRESS

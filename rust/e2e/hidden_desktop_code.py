@@ -762,6 +762,18 @@ def main():
         check("... build the workspace 0 times and the sidebar 0 times", built["workspace"] == 0 and built["shell"] == 0, (built, b["code"]["storeNotified"] - a["code"]["storeNotified"], [t["title"] for t in tabs(a) + tabs(b)]))
         check("... while the terminal is drawn", built["terminal"] > 30, built)
         wait(lambda s: not any(t["program"] for t in tabs(s)[1:]), 20)
+        # Title updates must not displace the next terminal or either close button.
+        places = []
+        for title in ("x", "a much longer title than the tab has room for"):
+            cmd(f"terminal-text 2 title {title}")
+            wait(lambda s: tabs(s)[1]["title"] == title)
+            time.sleep(0.6)
+            s = state()
+            places.append([s["probes"][name] for name in ("codeTab2", "codeTab2-close", "codeTab3", "codeTab3-close", "codeAdd")])
+            check(f"the second tab has the title {title[:6]}", tabs(s)[1]["title"] == title, tabs(s)[1]["title"])
+        check("title changes keep tabs, close targets and Add in place", places[0] == places[1], places)
+        for tab, button in (places[0][:2], places[0][2:4]):
+            check("close stays at the right edge", tab[2] == 196 and 0 <= tab[0] + tab[2] - button[0] - button[2] <= 5, (tab, button))
         # A loop of cmd gives its window a new title with every line. Tabs follow twice a second.
         cmd("terminal-text 2 for /l %i in (1,1,9000000) do @title %i")
         wait(lambda s: tabs(s)[1]["title"].split()[-1].isdigit())
