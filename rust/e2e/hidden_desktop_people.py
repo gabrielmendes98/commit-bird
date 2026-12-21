@@ -1011,9 +1011,17 @@ def main():
         click("shortcut:" + CHAT)
         check("before the window goes it records", recording() == (CHAT, True) and free(), recording())
         user32.PostMessageW(window(), 0x0010, 0, 0)
-        s = wait(lambda s: not s["shortcutsOff"], 5)
-        check("a closed window ends it, without a picture that is drawn", recording() == (None, False) and window() is None, (recording(), window()))
-        works("... and the shortcuts are on")
+        # Closing an idle workspace now quits the app. The old state file is a
+        # snapshot from before exit and cannot tell us whether shortcuts work.
+        exited = kernel32.WaitForSingleObject(wt.HANDLE(pi.hProcess), 8000) == 0
+        check("closing while recording exits and releases the shortcut", exited and window() is None and free(), exited)
+        if not exited:
+            raise RuntimeError("the workspace did not close")
+        kernel32.CloseHandle(wt.HANDLE(pi.hProcess))
+        kernel32.CloseHandle(wt.HANDLE(pi.hThread))
+        start()
+        check("a new process starts outside shortcut recording", recording() == (None, False), recording())
+        works("... and the shortcuts are on again")
         do("page settings", lambda s: s["page"] == "Settings")
         wait(lambda s: window())
         # ---- a session

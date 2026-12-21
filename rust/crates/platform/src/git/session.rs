@@ -785,6 +785,9 @@ mod tests {
         desk.lab.run(&loose, &["branch", "-q", "-D", "x"]);
         let broken = desk.lab.root.join("broken");
         std::fs::create_dir_all(broken.join(".git")).unwrap();
+        // Pass the folder picker’s HEAD check, but leave the object database missing.
+        // This exercises Git's own validation after the initial repository check.
+        std::fs::write(broken.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         for (name, path) in [("empty", empty), ("loose", loose), ("broken", broken)] {
             desk.add(name, path);
         }
