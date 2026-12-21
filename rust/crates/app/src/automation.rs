@@ -417,6 +417,7 @@ fn code_json(store: &Store, notified: u64) -> serde_json::Value {
     };
     serde_json::json!({
         "ticket": c.ticket.as_deref().and_then(number),
+        "projectFolder": c.current_folder().map(|f| &f.folder),
         "setup": c.setup.as_ref().map(|s| serde_json::json!({
             "ticket": number(&s.ticket),
             "phase": format!("{:?}", s.phase),
@@ -657,6 +658,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "allProjects": w.all_projects.iter().map(|p| serde_json::json!({"name": p.name, "workspace": p.workspace})).collect::<Vec<_>>(),
         "meetingWorkspaces": &*w.meeting_workspaces,
         "listeningWorkspace": w.listening_destination().id,
+        "boardProject": match &w.filter { crate::workbench::Filter::Project(id) => w.project(id).map(|p| &p.name), _ => None },
         "github": github_json(w),
         "shared": shared_json(w),
         "people": people_json(w),

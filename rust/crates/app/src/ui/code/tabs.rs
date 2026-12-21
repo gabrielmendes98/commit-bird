@@ -12,7 +12,7 @@ use super::setup;
 use super::terminal::{TerminalEvent, TerminalView};
 use crate::controller::Store;
 use crate::model::AppState;
-use crate::theme as t;
+use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, MenuEntry, Status, Tip, Tone, icons, menu_row, menu_separator};
 use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
@@ -87,14 +87,18 @@ fn key_of_tabs(key: TabKey, tab: &str, store: &Entity<Store>, cx: &mut App) {
 }
 
 /// What fills the page: what happened to the ticket, the tabs, the terminal, how it ended.
-pub(super) fn session(view: &mut WorkspaceView, state: &AppState, session: &CodeSession, window: &mut Window, cx: &mut Context<WorkspaceView>) -> Div {
+pub(super) fn session(view: &mut WorkspaceView, state: &AppState, id: &str, window: &mut Window, cx: &mut Context<WorkspaceView>) -> Div {
     let c = &state.workbench.code;
     let store = view.store.clone();
     let terminal = view.code.views.follow(&store, c, window, cx);
-    let tabs = c.tabs_of(&session.id);
-    let active = c.active.as_deref().and_then(|id| c.tab(id)).filter(|t| t.session == session.id);
+    let session = c.session(id);
+    let tabs = c.tabs_of(id);
+    let active = c.active.as_deref().and_then(|id| c.tab(id)).filter(|t| t.session == id);
     let body = match (active, terminal) {
-        _ if tabs.is_empty() => nothing_open(view, state, session).into_any_element(),
+        _ if tabs.is_empty() => match session {
+            Some(ticket) => nothing_open(view, state, ticket),
+            None => project_launcher(view, c, id),
+        }.into_any_element(),
         (Some(_), Some(terminal)) => surface().relative().p(px(8.)).child(super::slot(terminal.into(), cx)).child(probe("codeTerminal")).into_any_element(),
         (tab, _) => surface().children(tab.filter(|t| t.starting || t.running).map(|t| super::terminal::waiting(&t.name))).into_any_element(),
     };
@@ -103,8 +107,8 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, session: &Code
         .flex()
         .flex_col()
         .gap(px(8.))
-        .children(moved(view, c, &session.ticket_id))
-        .when(!tabs.is_empty(), |d| d.child(strip(view, c, session, &tabs)))
+        .children(session.and_then(|s| moved(view, c, &s.ticket_id)))
+        .when(!tabs.is_empty(), |d| d.child(strip(view, c, id, &tabs)))
         .child(body)
         .children(active.filter(|t| !t.running && !t.starting).map(|t| ended(view, t)))
 }
@@ -125,7 +129,7 @@ fn moved(view: &WorkspaceView, c: &CodeState, ticket: &str) -> Option<kit::Banne
     })
 }
 
-fn strip(view: &WorkspaceView, c: &CodeState, session: &CodeSession, tabs: &[&Tab]) -> Div {
+fn strip(view: &WorkspaceView, c: &CodeState, session: &str, tabs: &[&Tab]) -> Div {
     let store = &view.store;
     let tab = |(n, tab): (usize, &&Tab)| {
         let (status, says) = match tab {
@@ -181,8 +185,11 @@ fn short(title: &str) -> String {
 }
 
 /// What can be opened in a session, and with which shell.
-fn add_menu(view: &WorkspaceView, c: &CodeState, session: &CodeSession) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static + use<> {
-    let (store, id, shell) = (view.store.clone(), session.id.clone(), session.shell.clone());
+fn add_menu(view: &WorkspaceView, c: &CodeState, session: &str) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static + use<> {
+    let (store, id) = (view.store.clone(), session.to_owned());
+    let tracked = c.session(session);
+    let shell = tracked.and_then(|s| s.shell.clone()).or_else(|| c.folder(session).and_then(|f| f.shell.clone()));
+    let plans = tracked.is_some();
     let (clis, shells) = (c.clis.clone(), c.shells.clone());
     move |_, _| {
         let act = |action: CodeAction| {
@@ -202,7 +209,7 @@ fn add_menu(view: &WorkspaceView, c: &CodeState, session: &CodeSession) -> impl 
             let why = (!there(kind)).then_some("It is not installed on this PC.");
             rows.push(menu_row(format!("Start {}", kind.label())).icon(icons::AGENT).blocked(why).probe(format!("menuOpen-{}", kind.id())).on_pick(tool(kind, false)).into());
         }
-        for kind in CliKind::ALL.into_iter().filter(|kind| there(*kind)) {
+        for kind in CliKind::ALL.into_iter().filter(|kind| plans && there(*kind)) {
             rows.push(menu_row(format!("Plan with {}", kind.label())).icon(icons::EDIT).probe(format!("menuOpenPlan-{}", kind.id())).on_pick(tool(kind, true)).into());
         }
         if shells.len() > 1 {
@@ -231,6 +238,31 @@ pub(super) fn session_menu(view: &WorkspaceView, session: &CodeSession) -> impl 
             menu_row("Close session").icon(icons::DELETE).danger().probe("menuCloseSession").on_pick(act(CodeAction::AskClose(id.clone()))).into(),
         ]
     }
+}
+
+/// Starting a tool here sends no task. The path is visible before anything starts.
+fn project_launcher(view: &WorkspaceView, c: &CodeState, session: &str) -> Div {
+    let mut buttons = div().flex().flex_wrap().justify_center().gap(px(8.));
+    for kind in [CliKind::Codex, CliKind::Claude] {
+        let (store, id) = (view.store.clone(), session.to_owned());
+        let installed = c.clis.iter().any(|cli| cli.kind == kind && cli.path.is_some());
+        let tool = kit::button(SharedString::from(format!("start-{}", kind.id())), format!("Start {}", kind.label()))
+            .icon(icons::AGENT).disabled(!installed).probe(format!("projectStart-{}", kind.id()))
+            .on_click(move |_, _, cx| {
+                send(&store, CodeAction::SetCli(kind), cx);
+                send(&store, CodeAction::OpenCli { session: id.clone(), plan_only: false }, cx);
+            });
+        buttons = buttons.child(if Some(kind) == c.cli.or_else(|| c.clis.iter().find(|cli| cli.path.is_some()).map(|cli| cli.kind)) {
+            tool.primary()
+        } else { tool.raised() });
+    }
+    let shell = kit::button("code-open-shell", "New terminal").icon(icons::CODE).probe("codeOpenShell")
+        .on_click(view.act(code(CodeAction::OpenShell(session.to_owned()))));
+    let folder = c.folder(session).map(|f| f.folder.display().to_string()).unwrap_or_default();
+    div().flex_1().min_h_0().flex().flex_col().items_center().justify_center().gap(px(16.))
+        .child(kit::empty_state(icons::CODE, "Work in this folder", "Changes go directly into the local folder. No ticket or new branch is created.")
+            .child(kit::small(folder).cut().max_w_full()).child(buttons.child(shell)))
+        .children(setup::missing(view, c, None))
 }
 
 fn nothing_open(view: &WorkspaceView, state: &AppState, session: &CodeSession) -> Div {

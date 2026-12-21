@@ -320,17 +320,43 @@ fn install_folders(cli: Cli, env: Lookup) -> Vec<PathBuf> {
     folders.into_iter().flatten().filter(|folder| folder.is_absolute()).collect()
 }
 
-/// The Codex that comes with its desktop app on Windows: `codex.exe` in
-/// `%LOCALAPPDATA%\OpenAI\Codex\bin\<build>`, which is not in PATH. Every build has its own
-/// folder, and one of an older build can stay behind: the newest program comes first. Looks at
-/// the folders right below `bin` and no deeper.
+/// Windows desktop installations keep a CLI per build. Search only the known
+/// layout, after PATH and standalone installers. Never start the GUI executable.
 fn desktop_app_folders(cli: Cli, env: Lookup) -> Vec<PathBuf> {
-    if !cfg!(windows) || cli != Cli::Codex {
+    if !cfg!(windows) {
         return Vec::new();
     }
-    let bin = env("LOCALAPPDATA").map(|base| PathBuf::from(base).join("OpenAI").join("Codex").join("bin")).filter(|bin| bin.is_absolute());
-    let builds = bin.and_then(|bin| std::fs::read_dir(bin).ok()).into_iter().flatten().flatten().map(|entry| entry.path());
-    let mut found: Vec<_> = builds.filter_map(|folder| Some((std::fs::metadata(folder.join("codex.exe")).ok()?.modified().ok()?, folder))).collect();
+    let (var, relative, exe) = match cli {
+        Cli::Codex => ("LOCALAPPDATA", "OpenAI/Codex/bin", "codex.exe"),
+        Cli::ClaudeCode => ("APPDATA", "Claude/claude-code", "claude.exe"),
+    };
+    let Some(root) = env(var).map(PathBuf::from).filter(|dir| dir.is_absolute()) else { return Vec::new() };
+    let subdirs = |path: PathBuf| {
+        std::fs::read_dir(path).into_iter().flatten().flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|entry| entry.path())
+    };
+    let mut found = Vec::new();
+    let mut consider = |folder: PathBuf| {
+        if let Ok(file) = std::fs::metadata(folder.join(exe))
+            && file.is_file() && let Ok(time) = file.modified()
+        {
+            found.push((time, folder));
+        }
+    };
+    for version in subdirs(root.join(relative)) {
+        if cli == Cli::Codex {
+            consider(version);
+        } else if version.file_name().and_then(|n| n.to_str()).is_some_and(|s| {
+            s.split('.').count() == 3 && s.split('.').all(|part| part.parse::<u32>().is_ok())
+        }) {
+            for build in subdirs(version) {
+                if build.file_name().and_then(|n| n.to_str()).is_some_and(|s| s.bytes().all(|c| c.is_ascii_hexdigit())) {
+                    consider(build);
+                }
+            }
+        }
+    }
     found.sort();
     found.into_iter().rev().map(|(_, folder)| folder).collect()
 }
@@ -482,7 +508,7 @@ mod tests {
         let env = |name: &str| match name {
             "PATH" => Some(path.clone()),
             "PATHEXT" => Some(".COM;.EXE;.BAT;.CMD;.JS;.PS1".into()),
-            "USERPROFILE" | "LOCALAPPDATA" => Some(home.clone().into_os_string()),
+            "USERPROFILE" | "LOCALAPPDATA" | "APPDATA" => Some(home.clone().into_os_string()),
             _ => None,
         };
         assert_eq!(find(Cli::ClaudeCode, &env), None);
@@ -492,6 +518,12 @@ mod tests {
         write(npm.join("claude.ps1"));
         std::fs::create_dir_all(npm.join("claude.exe")).unwrap();
         assert_eq!(find(Cli::ClaudeCode, &env), None);
+        let claude = home.join("Claude").join("claude-code");
+        write(home.join("Claude").join("Claude.exe"));
+        write(claude.join("downloads").join("temp").join("claude.exe"));
+        assert_eq!(find(Cli::ClaudeCode, &env), None);
+        let bundled = write(claude.join("2.1.353").join("f5626b3f7bde").join("claude.exe"));
+        assert_eq!(find(Cli::ClaudeCode, &env), Some(bundled));
         let native = write(home.join(".local").join("bin").join("claude.exe"));
         assert_eq!(find(Cli::ClaudeCode, &env), Some(native));
         let shim = write(npm.join("claude.cmd"));

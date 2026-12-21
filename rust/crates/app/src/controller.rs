@@ -159,6 +159,7 @@ pub enum StoreEvent {
     WorkbenchChanged,
     /// A project was created.
     ProjectCreated(String),
+    TicketCreated(String),
     /// Meeting focus started and closed the WORK page that was open.
     WorkPageClosed,
     Quit,

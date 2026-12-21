@@ -1,11 +1,11 @@
 # Workbench: from meeting to pull request
 
-Status: all seven steps of the plan are built and tested against the fakes, and none was run against the real GitHub or a real CLI. Here: step 1 (Meeting focus, projects, local ticket board), step 2 (GitHub workspaces: part A library, part B in the app), step 3 (the shared board through GitHub Issues, the first writes to GitHub) and step 4 (the people of a workspace and invitations). The Code panel is in `CODE_PANEL.md`, pull requests and reviews in `PULL_REQUESTS.md`, the look in `UI.md`. Plan: issues 1 to 8 of the repository.
+The automated workbench suites use local stand-ins for GitHub and both CLIs. This document covers step 1 (Meeting focus, projects, local ticket board), step 2 (GitHub workspaces: part A library, part B in the app), step 3 (the shared board through GitHub Issues, the first writes to GitHub) and step 4 (the people of a workspace and invitations). The Code panel is in `CODE_PANEL.md`, pull requests and reviews in `PULL_REQUESTS.md`, the look in `UI.md`. Plan: issues 1 to 8 of the repository.
 
 Rules for every part:
 - The live meeting assistant is the core. Workbench code never sets `AppState::busy`, never calls `Store::send_state`, and never runs on the shared tokio runtime of `Services` (it has its own).
 - Workbench data lives in its own files under the data folder. The meeting format and the settings tables of the original app do not change.
-- Tickets are local drafts until a person publishes them (step 3). The checkouts of the person are never changed: work happens in worktrees of their own (`CODE_PANEL.md`). Since step 2, part B the app reads from GitHub through the `gh` login of the person; since step 3 it writes issues and labels of the board repository, and since step 4 it sends and cancels invitations to an organization or a repository. Each write comes right after an action of the person, and there is no other one (see "Step 3" and "Step 4").
+- Tickets are local drafts until a person publishes them (step 3). Ticket sessions work in separate Git worktrees. Direct project terminals edit the local folder selected by the user. See [Code sessions](CODE_PANEL.md). Since step 2, part B the app reads from GitHub through the `gh` login of the person; since step 3 it writes issues and labels of the board repository, and since step 4 it sends and cancels invitations to an organization or a repository. Each write comes right after an action of the person, and there is no other one (see "Step 3" and "Step 4").
 
 ### Creating a project
 
@@ -14,7 +14,13 @@ Open **Projects → New project** and choose one source. Only the selected sourc
 - **Local folder** is selected in Personal. Choose a folder on this PC or paste its full path. The project and its local board take the folder name. A GitHub remote in that checkout does not connect the board to GitHub.
 - **GitHub** takes a repository link. For `https://github.com/example/checkout`, the project and board both show **checkout**. The saved address still includes the owner so issue operations target the right repository. Creating the project downloads nothing and publishes nothing. Attach the matching local checkout to work on code.
 
-A folder without Git shows **No Git repository**. Its board and reference files remain available. After initializing Git, click **Check again** to refresh the status. **Ready** means the app found a local Git checkout. Code checks for commits and a usable base branch before starting a session. Missing folders and GitHub projects without a local checkout show **Not on this PC**.
+The expanded project card has three actions.
+
+- **Open in Code** opens the local folder chooser or goes straight to the launcher for a single local folder. Codex, Claude Code and a shell can work without a ticket.
+- **New ticket** saves a local, unapproved To do card with a required title and optional description. It opens the ticket for review. A single repository is selected automatically. For several repositories, choose the ones to change in the ticket editor.
+- **View board** filters the board by project. The filtered board also includes **New ticket**. Select **All projects** to clear the filter.
+
+**Add a repository** starts collapsed when the project already has a local folder. Expand it to add another source. A folder without Git shows **No Git repository**. Its direct terminals, board and reference files remain available. After initializing Git, click **Check again** to refresh the status. **Ready** means the app found a local Git checkout. Ticket sessions check for commits and a usable base branch before creating worktrees. Missing folders and GitHub projects without a local checkout show **Not on this PC**.
 
 Use **Start without a repository** for an empty project. You can rename a project, add repositories or use **Change board** later.
 

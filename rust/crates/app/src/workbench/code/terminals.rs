@@ -381,6 +381,7 @@ impl<T: Terminal> Terminals<T> {
         rang.retain(|id| !ended.contains(id) && code.tab(id).is_some());
         let name = |ids: &BTreeSet<String>| {
             let tab = code.tab(ids.first()?)?;
+            if code.folder(&tab.session).is_some() { return Some(tab.name.clone()); }
             let number = code.sessions.iter().find(|s| s.id == tab.session)?.ticket_number;
             Some(format!("{} for ticket {number}", tab.name))
         };
@@ -486,6 +487,9 @@ impl Launch {
         let shell = shells.swap_remove(at);
         // Git Bash starts a second process of itself.
         let (name, own) = (shell.name.clone(), if shell.id == "git-bash" { 2 } else { 1 });
+        if !self.folder.is_dir() {
+            return Err("This folder is no longer available. Check the path in Projects.".into());
+        }
         let mut start = Start::new(shell, self.folder);
         if let Some((kind, task)) = self.cli {
             let cli = copilot_term::find_cli(term_cli(kind)).ok_or_else(|| format!("{} was not found. Install it, or open a terminal without it.", kind.label()))?;
@@ -558,8 +562,9 @@ impl Store {
     /// says so.
     pub(super) fn open_terminal(&mut self, session: &str, cli: Option<CliKind>, plan_only: bool, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(w) = self.workbench.as_ref() else { return Ok(()) };
-        let (found, place) = (w.open_session(session)?, w.place());
-        let wanted = found.shell.or_else(|| w.settings.shell.clone());
+        let place = w.place();
+        let (folder, shell) = w.terminal_folder(&self.state.workbench.code, session)?;
+        let wanted = shell.or_else(|| w.settings.shell.clone());
         let code = &mut self.state.workbench.code;
         let shell = pick_shell(wanted.as_deref(), &code.shells).or(wanted);
         let name = match cli {
@@ -581,9 +586,12 @@ impl Store {
         };
         let id = tab.id.clone();
         code.tabs.push(tab);
-        code.select(&id);
-        let task = if plan_only { Task::Plan } else { Task::Work };
-        self.launch(id, Launch { folder: found.folder, shell, cli: cli.map(|kind| (kind, task)), place }, true, cx);
+        // A ticket may finish creating in the background while a project is in front.
+        if code.direct.as_deref().is_none_or(|current| current == session) {
+            code.select(&id);
+        }
+        let task = if code.folder(session).is_some() { Task::Open } else if plan_only { Task::Plan } else { Task::Work };
+        self.launch(id, Launch { folder, shell, cli: cli.map(|kind| (kind, task)), place }, true, cx);
         Ok(())
     }
 
@@ -594,8 +602,9 @@ impl Store {
         if tab.running {
             return Err("This terminal is still running.".into());
         }
-        let (found, place) = (w.open_session(&tab.session)?, w.place());
-        let shell = pick_shell(found.shell.as_deref().or(w.settings.shell.as_deref()), &code.shells);
+        let place = w.place();
+        let (folder, wanted) = w.terminal_folder(code, &tab.session)?;
+        let shell = pick_shell(wanted.as_deref().or(w.settings.shell.as_deref()), &code.shells);
         // The first message was sent already. The person goes on from what is there.
         let cli = match tab.kind {
             TabKind::Cli(kind) => Some((kind, Task::Open)),
@@ -605,7 +614,7 @@ impl Store {
             (tab.starting, tab.running, tab.program, tab.exit, tab.started_at) = (true, true, cli.is_some(), None, now_ms());
             tab.title.clone_from(&tab.name);
         }
-        self.launch(id.into(), Launch { folder: found.folder, shell, cli, place }, false, cx);
+        self.launch(id.into(), Launch { folder, shell, cli, place }, false, cx);
         Ok(())
     }
 
@@ -732,6 +741,7 @@ impl Store {
         let authors = self.terminals.authors(&self.state.workbench.code, WORKED_AFTER);
         let noted = !authors.is_empty();
         for (session, kind) in authors {
+            if self.state.workbench.code.folder(&session).is_some() { continue; }
             if let Some(w) = self.workbench.as_mut()
                 && let Err(error) = w.remember_author(&mut self.state.workbench, &session, kind)
             {

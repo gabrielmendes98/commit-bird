@@ -4,8 +4,10 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use copilot_core::text::{js_len, js_trim};
+use copilot_core::workbench::tickets::{DESCRIPTION_MAX, TITLE_MAX};
 use copilot_core::workbench::{FoundRepository, Project, Readiness, Repository, WorkbenchSettings};
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -18,7 +20,8 @@ use crate::ui::kit::{self, MenuEntry, Tone, icons};
 use crate::ui::repositories;
 use crate::ui::shell::{Frame, page_header};
 use crate::ui::workspace::WorkspaceView;
-use crate::workbench::{ProjectSource, WorkbenchAction, WorkbenchState, board_address, one_line};
+use crate::workbench::code::CodeAction;
+use crate::workbench::{Filter, ProjectSource, WorkbenchAction, WorkbenchState, board_address, one_line};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
@@ -52,6 +55,10 @@ pub struct ProjectsView {
     folder: Entity<InputState>,
     remote: Entity<InputState>,
     add_origin: Option<Origin>,
+    add_expanded: Option<bool>,
+    ticket_project: Option<String>,
+    ticket_title: Entity<InputState>,
+    ticket_description: Entity<TextareaState>,
     editing_board: bool,
     picker: u64,
     address: Entity<InputState>,
@@ -77,6 +84,10 @@ impl ProjectsView {
             folder: fields::new_input("", "Choose a folder or paste its path", false, window, cx),
             remote: fields::new_input("", "https://github.com/example/checkout", false, window, cx),
             add_origin: None,
+            add_expanded: None,
+            ticket_project: None,
+            ticket_title: fields::new_input("", "What needs doing?", false, window, cx),
+            ticket_description: fields::new_textarea("", "Add details or acceptance criteria", window, cx),
             editing_board: false,
             picker: 0,
             address: fields::new_input("", "Paste a GitHub repository link", false, window, cx),
@@ -99,6 +110,11 @@ impl ProjectsView {
         };
         vec![
             redraw(&self.name, window, cx),
+            redraw(&self.ticket_title, window, cx),
+            cx.subscribe_in(&self.ticket_description, window, |_, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) { cx.notify(); }
+            }),
+            fields::on_enter(&self.ticket_title, window, cx, |v, _, cx| create_ticket(v, cx)),
             redraw(&self.folder, window, cx),
             redraw(&self.remote, window, cx),
             fields::on_enter(&self.folder, window, cx, |this, _, cx| save_name(this, cx)),
@@ -135,6 +151,7 @@ fn current(v: &WorkspaceView, cx: &App) -> Option<Project> {
 
 fn open(v: &mut WorkspaceView, next: Open, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     v.projects.open = next;
+    v.projects.add_expanded = None;
     v.projects.add_origin = None;
     v.projects.editing_board = false;
     v.projects.finding = false;
@@ -174,6 +191,7 @@ pub fn reload(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<Works
     let w = v.store.read(cx).state.workbench.clone();
     if v.projects.workspace != w.active_workspace {
         v.projects.workspace = w.active_workspace;
+        if v.projects.ticket_project.is_some() { ticket_created(v, window, cx); }
         v.projects.naming = None;
         open(v, Open::First, window, cx);
         return;
@@ -320,7 +338,7 @@ pub fn projects(view: &mut WorkspaceView, state: &AppState, window: &mut Window,
         kit::button(id, "New project").primary().probe("newProject").on_click(move |_, window, cx| e.update(cx, |v, cx| new_project(v, window, cx)))
     };
     if w.projects.is_empty() {
-        let text = "Group repositories by project. Each ticket can change some and use others for reference.";
+        let text = "Open a local folder in Code or use the board to track work with tickets.";
         let height = crate::ui::shell::body_height(window, state);
         return Frame::new(page_header(Page::Projects), kit::empty_page(icons::PROJECTS, "Create your first project", text, vec![create("first-project").icon(icons::ADD)]).min_h(height));
     }
@@ -517,12 +535,125 @@ fn repository_row(project: &Project, r: &Repository, ready: Option<Readiness>, s
         )
 }
 
+/// A local folder can be used directly with or without Git. A GitHub address alone
+/// has no working directory, so keep the folder picker visible for it.
+fn local_folders<'a>(project: &'a Project, w: &WorkbenchState) -> Vec<&'a Repository> {
+    project.repositories.iter().filter(|r| r.path.is_some() &&
+        w.repository_status(r) != Some(Readiness::NotOnThisPc)).collect()
+}
+
+fn project_actions(view: &WorkspaceView, project: &Project, folders: &[&Repository], entity: &Entity<WorkspaceView>) -> Div {
+    let project_id = project.id.clone();
+    let target = |r: &Repository| WorkbenchAction::Code(CodeAction::OpenProject {
+        project: project_id.clone(), repository: r.id.clone(),
+    });
+    let open = kit::button("project-code", "Open in Code").primary().icon(icons::CODE).probe("projectCode");
+    let open = match folders {
+        [] => open.disabled(true).tip(kit::Tip::new("Choose a local folder to open Code.")),
+        [one] => open.on_click(act(&view.store, target(one))),
+        _ => {
+            let store = view.store.clone();
+            let choices: Vec<_> = folders.iter().map(|r| {
+                // Two clones can have the same name. Show their paths to distinguish them.
+                let label = if folders.iter().any(|other| other.id != r.id && other.name == r.name) {
+                    r.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| r.name.clone())
+                } else {
+                    r.name.clone()
+                };
+                (one_line(&label), target(r))
+            }).collect();
+            open.menu(move |_, _| {
+                let mut rows = vec![MenuEntry::Heading("Choose a folder".into())];
+                for (n, (name, action)) in choices.iter().enumerate() {
+                    let (store, action) = (store.clone(), action.clone());
+                    rows.push(kit::menu_row(name.clone()).icon(icons::PROJECTS).probe(format!("codeFolder{n}"))
+                        .on_pick(move |_, cx| send(&store, action.clone(), cx)).into());
+                }
+                rows
+            })
+        }
+    };
+    let store = view.store.clone();
+    let board = kit::button("project-board", "View board").icon(icons::BOARD).quiet().probe("projectBoard")
+        .on_click(move |_, _, cx| {
+            send(&store, WorkbenchAction::SetFilter(Filter::Project(project_id.clone())), cx);
+            Store::dispatch(&store, Action::OpenPage(Page::Board), cx);
+        });
+    div().flex().flex_col().gap(px(8.))
+        .child(div().flex().items_center().flex_wrap().gap(px(8.))
+            .child(open).child(new_ticket_button(entity, &project.id)).child(board))
+        .when(folders.is_empty(), |d| d.child(kit::help("Choose a local folder to open Code. You can use the board now.")))
+}
+
+pub(super) fn new_ticket_button(entity: &Entity<WorkspaceView>, project: &str) -> kit::Button {
+    let (entity, project) = (entity.clone(), project.to_owned());
+    kit::button("new-project-ticket", "New ticket").raised().icon(icons::ADD).probe("projectNewTicket")
+        .on_click(move |_, window, cx| {
+            entity.update(cx, |v, cx| {
+                v.projects.ticket_project = Some(project.clone());
+                cx.notify();
+            });
+            let view = entity.clone();
+            kit::open_dialog("new-project-ticket", window, cx, move |_, cx| {
+                let v = view.read(cx);
+                let p = &v.projects;
+                let name = p.ticket_project.as_deref().and_then(|id| v.store.read(cx).state.workbench.project(id))
+                    .map(|project| one_line(&project.name)).unwrap_or_default();
+                let (save, close) = (view.clone(), view.clone());
+                let title = fields::input_value(&p.ticket_title, cx);
+                let details = fields::textarea_value(&p.ticket_description, cx);
+                let title_error = (js_len(&title) > TITLE_MAX).then(|| format!("Use up to {TITLE_MAX} characters."));
+                let details_error = (js_len(&details) > DESCRIPTION_MAX).then(|| format!("Use up to {DESCRIPTION_MAX} characters."));
+                let disabled = js_trim(&title).is_empty() || title_error.is_some() || details_error.is_some();
+                kit::dialog("New ticket")
+                    .body(div().flex().flex_col().gap(px(14.))
+                        .child(kit::help(format!("To do · {name} · Local draft")).cut())
+                        .child(kit::text_field(&p.ticket_title).label("Title").error(title_error).probe("newTicketTitle"))
+                        .child(kit::text_area(&p.ticket_description, 96.).label("Description (optional)").error(details_error).in_dialog().probe("newTicketDetails")))
+                    .focus_first(p.ticket_title.read(cx).focus_handle(cx))
+                    .on_close(move |window, cx| close.update(cx, |v, cx| clear_ticket(v, window, cx)))
+                    .action(kit::button("create-ticket", "Create ticket").primary().probe("createTicket")
+                        .disabled(disabled)
+                        .on_click(move |_, _, cx| save.update(cx, create_ticket)))
+            });
+        })
+}
+
+fn create_ticket(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
+    let Some(project) = v.projects.ticket_project.clone() else { return };
+    let title = fields::input_value(&v.projects.ticket_title, cx);
+    let description = fields::textarea_value(&v.projects.ticket_description, cx);
+    if js_trim(&title).is_empty() || js_len(&title) > TITLE_MAX || js_len(&description) > DESCRIPTION_MAX { return; }
+    send(&v.store, WorkbenchAction::NewTicket { project, title, description }, cx);
+}
+
+fn clear_ticket(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    v.projects.ticket_project = None;
+    v.projects.ticket_title.update(cx, |i, cx| i.set_value("", window, cx));
+    v.projects.ticket_description.update(cx, |i, cx| i.set_value("", window, cx));
+    cx.notify();
+}
+
+pub fn ticket_created(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    clear_ticket(v, window, cx);
+    kit::close_dialog("new-project-ticket", window, cx);
+}
+
 /// What is in an open card.
 fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entity: &Entity<WorkspaceView>, cx: &App) -> Div {
     let w = &state.workbench;
     let (store, p) = (&view.store, &view.projects);
     let (e_address, e_board, e_find) = (entity.clone(), entity.clone(), entity.clone());
     let typed = !fields::input_value(&p.address, cx).trim().is_empty();
+    let folders = local_folders(project, w);
+    let expanded = p.add_expanded.unwrap_or_else(|| typed || p.add_origin.is_some() || folders.is_empty());
+    let expand = entity.clone();
+    let toggle = kit::button("toggle-add-repository", "Add a repository").quiet()
+        .icon(if expanded { icons::DOWN } else { icons::RIGHT }).probe("toggleAddRepository")
+        .on_click(move |_, _, cx| expand.update(cx, |v, cx| {
+            v.projects.add_expanded = Some(!expanded);
+            cx.notify();
+        }));
     let with_button = |field: kit::TextField, button: Option<kit::Button>| div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(field)).children(button.map(|b| b.large()));
     let find = {
         let store = store.clone();
@@ -577,7 +708,8 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
         .p(px(16.))
         .flex()
         .flex_col()
-        .gap(px(24.))
+        .gap(px(16.))
+        .child(project_actions(view, project, &folders, entity))
         .child(
             div()
                 .child(
@@ -599,8 +731,8 @@ fn project_body(view: &WorkspaceView, project: &Project, state: &AppState, entit
                 .flex()
                 .flex_col()
                 .gap(px(12.))
-                .child(kit::labelled("Add a repository", ways))
-                .child(kit::help("Nothing is downloaded, and nothing is changed on GitHub or in a folder.")),
+                .child(div().flex().child(toggle))
+                .when(expanded, |d| d.child(ways).child(kit::help("Nothing is downloaded, and nothing is changed on GitHub or in a folder."))),
         )
         .child(
             div()

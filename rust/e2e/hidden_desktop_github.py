@@ -429,6 +429,9 @@ def main():
         wait(lambda s: gh(s)["repositories"] is None, 4)
         # The same by mouse: the dialog, a tick, the button with the number, and Remove in the menu of the row.
         cmd("page projects")
+        s = wait(lambda s: "toggleAddRepository" in s["probes"], 4)
+        check("a local checkout folds the repository form", "addFromGithub" not in s["probes"])
+        click(*middle("toggleAddRepository"))
         wait(lambda s: "addFromGithub" in s["probes"], 4)
         click(*middle("addFromGithub"))
         s = wait(lambda s: "tickacme/web" in s["probes"], 10)

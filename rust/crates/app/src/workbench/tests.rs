@@ -527,6 +527,26 @@ fn one_source_creates_a_complete_personal_project_or_nothing() {
 }
 
 #[test]
+fn optional_project_tickets_only_go_to_the_selected_workspace() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &[]);
+    let project = s.projects[0].id.clone();
+    let card = w.new_ticket(&mut s, &project, "Fix tabs", "Keep focus").unwrap();
+    assert_eq!(s.filter, Filter::Project(project.clone()));
+    assert_eq!(card.repositories[0].repository_id, s.projects[0].repositories[0].id);
+    assert!(card.meeting_id.is_none() && !card.approved());
+    w.perform(&mut s, &env(), &WorkbenchAction::AddAddress { project: project.clone(), address: "acme/docs".into() }).unwrap();
+    let another = w.new_ticket(&mut s, &project, "Pick folders later", "").unwrap();
+    assert!(another.repositories.is_empty());
+    let team = add_org(&mut w, &mut s, "acme", "alice");
+    select(&mut w, &mut s, &team);
+    assert!(w.new_ticket(&mut s, &project, "Wrong workspace", "").is_err());
+    assert_eq!(s.all_tickets.len(), 2);
+    assert!(s.tickets.is_empty());
+}
+
+#[test]
 fn only_repository_links_are_valid_project_sources() {
     for address in ["https://github.com/Acme/API.git", "git@github.com:Acme/API.git", "github.com/Acme/API/", "Acme/API"] {
         assert_eq!(ProjectSource::github(address), Some(ProjectSource::Github("Acme/API".into())));
