@@ -500,7 +500,7 @@ const en: Record<string, string> = {
     "site.footer.consent":
         "Before you start listening, tell everyone on the call and ask for permission.",
     "site.footer.examples":
-        "The meetings, workspaces and code changes on this page are fictional examples. The pictures show the Windows app.",
+        "The meetings, workspaces and code changes on this page are fictional examples. The pictures show the Windows app. Codex and the OpenAI logo are trademarks of OpenAI.",
     "site.footer.permissions": "Audio and accounts",
     "site.footer.terms": "Terms",
 };
