@@ -723,6 +723,15 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.overlay = OverlayState { status: Status::Error, text: "Add your API keys in Meeting Copilot → Settings to get started.".into(), label: None };
             ShotWindow::Overlay { transcript_open: false }
         }
+        "CUE-READY" => {
+            s.workbench.settings.overlay_layout = copilot_core::workbench::settings::OverlayLayout::CueStrip;
+            s.overlay = OverlayState {
+                status: Status::Idle,
+                text: "Recording stopped. Your copilot is ready when you are.".into(),
+                label: None,
+            };
+            ShotWindow::Overlay { transcript_open: false }
+        }
         "GLANCE" | "CUE-STRIP" | "SIDECAR" | "OVERLAY-MORE" => {
             use copilot_core::workbench::settings::OverlayLayout;
             let layout = match id {
@@ -738,7 +747,8 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.conversation = vec![Turn { question: question.into(), answer: answer.into() }];
             if layout == OverlayLayout::Sidecar {
                 let said = [("Priya", "The fix is in staging. I can test payment retries on Thursday."), ("Maya", question)];
-                s.workbench.agent.run = Some(crate::agents::AgentView::example(copilot_ai::meeting_agent::AgentStatus::InMeeting, &said));
+                let people = [("Priya", "Priya"), ("Maya", "Maya")];
+                s.workbench.room.call = Some(crate::rooms::RoomView::example("Checkout", &people, "Maya", Some("Priya"), &said));
             } else {
                 s.listening = true;
                 s.session_started_at = Some(Instant::now() - Duration::from_secs(756));
