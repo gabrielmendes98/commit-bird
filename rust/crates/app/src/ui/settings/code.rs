@@ -38,7 +38,7 @@ fn shells(code: &CodeState, stored: Option<&str>) -> Vec<Opt> {
 }
 
 fn clis(none: &str, stored: Option<&str>) -> Vec<Opt> {
-    options(none, CliKind::ALL.into_iter().map(|kind| Opt::new(kind.id(), kind.label())).collect(), stored)
+    options(none, CliKind::ALL.into_iter().map(|kind| Opt::new(kind.id(), kind.label()).icon(kind)).collect(), stored)
 }
 
 /// What goes into the form for a stored value: the value when it changed, else nothing, which
@@ -97,7 +97,7 @@ fn cli_row(kind: CliKind, state: &AppState) -> Div {
         None => ("Looking for it on this PC.".into(), None),
     };
     let missing = found.is_some_and(|c| c.path.is_none());
-    let row = kit::person_row(kit::avatar(kind.label(), 32.).icon(icons::CODE), kind.label(), says).children(tag);
+    let row = kit::person_row(kit::avatar(kind.label(), 32.).icon(kind), kind.label(), says).children(tag);
     let command = missing.then(|| div().pb(px(16.)).pl(px(44.)).child(kit::code_line(SharedString::from(format!("copy-{}", kind.id())), install_command(kind))));
     kit::listed(div().child(row).children(command))
 }

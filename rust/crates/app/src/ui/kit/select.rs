@@ -11,11 +11,17 @@ use crate::ui::probe::probe;
 pub struct Opt {
     pub value: SharedString,
     pub label: SharedString,
+    icon: Option<icons::Mark>,
 }
 
 impl Opt {
     pub fn new(value: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self { value: value.into(), label: label.into() }
+        Self { value: value.into(), label: label.into(), icon: None }
+    }
+
+    pub fn icon(mut self, mark: impl Into<icons::Mark>) -> Self {
+        self.icon = Some(mark.into());
+        self
     }
 }
 
@@ -114,7 +120,7 @@ impl RenderOnce for Select {
         let ringed = !self.disabled && rings(&focus, self.look, window);
         let open = super::menu_is_open(&id, cx);
         let state = self.state.read(cx);
-        let chosen = state.value.as_ref().and_then(|v| state.options.iter().find(|o| o.value == *v)).map(|o| o.label.clone());
+        let chosen = state.value.as_ref().and_then(|v| state.options.iter().find(|o| o.value == *v));
         let empty = chosen.is_none();
         let el = field_box(open, false, self.disabled)
             .id(id.clone())
@@ -126,7 +132,8 @@ impl RenderOnce for Select {
             .gap(px(8.))
             .when(empty, |d| d.text_color(t::placeholder()));
         let mut el = states(el, !self.disabled, self.look, |s| s.bg(t::hover()), |s| s.bg(t::hover_strong()))
-            .child(div().flex_1().min_w_0().cut().in_middle().child(chosen.unwrap_or(self.placeholder)))
+            .when_some(chosen.and_then(|o| o.icon), |d, mark| d.child(mark.element(16.)))
+            .child(div().flex_1().min_w_0().cut().in_middle().child(chosen.map(|o| o.label.clone()).unwrap_or(self.placeholder)))
             .child(icon(icons::DOWN, 16.).flex_none().text_color(t::help()))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, false)))
             .when_some(self.probe, |d, name| d.child(probe(name)));
@@ -141,9 +148,10 @@ impl RenderOnce for Select {
                     .enumerate()
                     .map(|(n, option)| {
                         let (state, value) = (state.clone(), option.value.clone());
+                        let row = menu_row(option.label.clone());
+                        let row = if let Some(mark) = option.icon { row.icon(mark) } else { row };
                         MenuEntry::from(
-                            menu_row(option.label.clone())
-                                .checked(chosen.as_ref() == Some(&option.value))
+                            row.checked(chosen.as_ref() == Some(&option.value))
                                 .probe(format!("selectOption{n}"))
                                 .on_pick(move |_, cx| state.update(cx, |s, cx| s.pick(value.clone(), cx))),
                         )

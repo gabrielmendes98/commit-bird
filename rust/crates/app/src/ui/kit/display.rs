@@ -170,7 +170,7 @@ pub struct Avatar {
     size: f32,
     status: Option<(Status, Rgba)>,
     waits: Option<Rgba>,
-    icon: Option<IconName>,
+    icon: Option<icons::Mark>,
     github: bool,
 }
 
@@ -191,8 +191,8 @@ impl Avatar {
         self
     }
     /// A drawn sign on the neutral circle in place of initials, for what is not a person.
-    pub fn icon(mut self, name: IconName) -> Self {
-        self.icon = Some(name);
+    pub fn icon(mut self, name: impl Into<icons::Mark>) -> Self {
+        self.icon = Some(name.into());
         self
     }
 }
@@ -210,7 +210,7 @@ impl RenderOnce for Avatar {
             .items_center()
             .justify_center()
             .map(|d| match (self.icon, picture) {
-                (Some(name), _) => d.bg(t::secondary_raised()).text_color(t::text()).child(icon(name, (size * 0.5625).round())),
+                (Some(mark), _) => d.bg(t::secondary_raised()).text_color(t::text()).child(mark.element((size * 0.5625).round())),
                 (_, Some(photo)) => d.child(img(photo).size(px(size)).rounded_full()),
                 _ => d
                     .bg(t::picture(&self.name))

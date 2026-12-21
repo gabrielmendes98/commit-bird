@@ -78,3 +78,16 @@ pub fn window_icon_png() -> &'static [u8] {
 pub fn tray_icon_png() -> &'static [u8] {
     kite_bytes!(appearance(), "kite-16@2x.png")
 }
+
+/// Unmodified Codex Windows app icons, shared with the site. See brand/providers.
+pub fn codex_mark(black: bool) -> Arc<Image> {
+    static ICONS: [OnceLock<Arc<Image>>; 2] = [const { OnceLock::new() }; 2];
+    ICONS[black as usize].get_or_init(|| {
+        let bytes: &[u8] = if black {
+            include_bytes!("../../../../brand/providers/codex-black.png")
+        } else {
+            include_bytes!("../../../../brand/providers/codex-white.png")
+        };
+        Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))
+    }).clone()
+}

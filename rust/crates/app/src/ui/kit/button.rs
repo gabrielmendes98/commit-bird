@@ -52,7 +52,7 @@ pub struct Button {
     full: bool,
     raised: bool,
     on: bool,
-    icon: Option<IconName>,
+    icon: Option<super::icons::Mark>,
     shortcut: Option<String>,
     working: bool,
     disabled: bool,
@@ -114,8 +114,8 @@ impl Button {
         self.on = on;
         self
     }
-    pub fn icon(mut self, name: IconName) -> Self {
-        self.icon = Some(name);
+    pub fn icon(mut self, name: impl Into<super::icons::Mark>) -> Self {
+        self.icon = Some(name.into());
         self
     }
     /// Written on the button, after the word. Takes the stored form ("CommandOrControl+K") too.
@@ -220,7 +220,10 @@ impl RenderOnce for Button {
             .when(self.disabled && self.kind != Kind::Primary, |d| d.opacity(0.5));
         let mut el = states(el, enabled, self.look, hover, pressed)
             .when(self.working, |d| d.child(spinner(16.)))
-            .when_some(self.icon.filter(|_| !self.working), |d, name| d.child(icon(name, 16.)))
+            .when_some(self.icon.filter(|_| !self.working), |d, mark| {
+                let ink = if self.kind == Kind::Primary { t::on_brand() } else if filled { t::on_fill() } else { t::text() };
+                d.child(mark.with_ink(16., ink))
+            })
             .child(div().in_middle().child(self.label))
             .when_some(self.shortcut, |d, keys| d.child(div().type_small().when(!filled, |d| d.opacity(0.7)).child(keys)))
             .when(self.menu.is_some(), |d| d.child(icon(super::icons::DOWN, 16.)))

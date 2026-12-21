@@ -126,7 +126,7 @@ impl WorkspaceView {
             displays.push(Opt::new(saved_display.clone(), "Disconnected display"));
         }
         let mut form = SettingsForm {
-            provider: fields::new_select(vec![Opt::new("openai", "OpenAI"), Opt::new("codex", "Codex CLI · Your own sign-in"), Opt::new("cursor", "Cursor")], &provider, window, cx),
+            provider: fields::new_select(vec![Opt::new("openai", "OpenAI"), Opt::new("codex", "Codex CLI · Your own sign-in").icon(crate::ui::kit::icons::Mark::Codex), Opt::new("cursor", "Cursor")], &provider, window, cx),
             model: fields::new_select(model_options(&provider), if known { &model } else { "__custom__" }, window, cx),
             custom_model: fields::new_input(if known { "" } else { &model }, "Enter a model ID supported by the provider", false, window, cx),
             agent_key: fields::new_input("", key_prompt(state.has_agent_key), true, window, cx),

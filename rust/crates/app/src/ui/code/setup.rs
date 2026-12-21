@@ -162,11 +162,12 @@ fn chooser(field: kit::Pick) -> Div {
 /// The AI tools; one that is not installed says so.
 fn cli_field(view: &WorkspaceView, c: &CodeState, id: &'static str, label: String, chosen: Option<CliKind>) -> kit::Pick {
     let (store, clis) = (view.store.clone(), c.clis.clone());
-    kit::pick(id, label).menu(move |_, _| {
+    kit::pick(id, label).when_some(chosen, |field, kind| field.icon(kind)).menu(move |_, _| {
         let row = |kind: CliKind| -> MenuEntry {
             let store = store.clone();
             let there = clis.iter().any(|c| c.kind == kind && c.path.is_some());
             menu_row(kind.label())
+                .icon(kind)
                 .checked(chosen == Some(kind))
                 .blocked((!there).then_some("It is not installed on this PC."))
                 .probe(format!("menu-{}", kind.id()))

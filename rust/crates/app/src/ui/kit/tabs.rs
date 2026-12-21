@@ -1,9 +1,8 @@
 //! Tabs: a few open things side by side, one of them on the page.
-use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{Status, Tip, focus_of, icon, icon_button, icons, probed, ring, rings, states, status_dot, with_tip};
+use super::{Status, Tip, focus_of, icon_button, icons, probed, ring, rings, states, status_dot, with_tip};
 use crate::theme::{self as t, TypeStyles as _};
 
 type Act = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
@@ -20,7 +19,7 @@ pub fn tab(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Tab {
 pub struct Tab {
     id: ElementId,
     label: SharedString,
-    icon: Option<IconName>,
+    icon: Option<icons::Mark>,
     status: Option<Status>,
     selected: bool,
     unread: bool,
@@ -31,8 +30,8 @@ pub struct Tab {
 }
 
 impl Tab {
-    pub fn icon(mut self, name: IconName) -> Self {
-        self.icon = Some(name);
+    pub fn icon(mut self, name: impl Into<icons::Mark>) -> Self {
+        self.icon = Some(name.into());
         self
     }
     /// A dot on the icon: something runs in there, or it ended.
@@ -97,7 +96,7 @@ impl RenderOnce for Tab {
             if self.selected { (|s| s.bg(t::selected()), |s| s.bg(t::selected())) } else { (|s| s.bg(t::hover()).text_color(t::text()), |s| s.bg(t::hover_strong()).text_color(t::strong())) };
         let mut el = states(el, true, super::Look::Rest, hover, pressed)
             .track_focus(&focus)
-            .when_some(self.icon, |d, name| d.child(div().relative().flex_none().size(px(16.)).child(icon(name, 16.)).children(self.status.map(|status| dot_on_icon(status, selected)))))
+            .when_some(self.icon, |d, mark| d.child(div().relative().flex_none().size(px(16.)).child(mark.element(16.)).children(self.status.map(|status| dot_on_icon(status, selected)))))
             .child(div().map(|d| if fixed { d.flex_1() } else { d.flex_initial() }).cut().in_middle().child(self.label))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, true)));
         if let Some(press) = self.press {

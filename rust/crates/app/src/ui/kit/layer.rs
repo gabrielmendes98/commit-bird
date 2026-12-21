@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::assets::IconName;
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -319,7 +318,7 @@ pub fn menu_separator() -> MenuEntry {
 #[derive(Clone)]
 pub struct MenuRow {
     label: SharedString,
-    icon: Option<IconName>,
+    icon: Option<icons::Mark>,
     hint: Option<SharedString>,
     danger: bool,
     checked: bool,
@@ -331,8 +330,8 @@ pub struct MenuRow {
 
 impl MenuRow {
     /// At the right end.
-    pub fn icon(mut self, name: IconName) -> Self {
-        self.icon = Some(name);
+    pub fn icon(mut self, name: impl Into<icons::Mark>) -> Self {
+        self.icon = Some(name.into());
         self
     }
     /// Muted, at the right end: a shortcut or a value.
@@ -595,7 +594,7 @@ fn menu_row_el(n: usize, row: MenuRow, here: bool) -> AnyElement {
         .child(div().flex_1().min_w_0().cut().in_middle().child(row.label))
         .when_some(row.hint, |d, hint| d.child(super::small(hint)))
         .when(row.checked, |d| d.child(icon(icons::CHECK, 16.).flex_none()))
-        .when_some(row.icon.filter(|_| !row.checked), |d, name| d.child(icon(name, 16.).flex_none()))
+        .when_some(row.icon.filter(|_| !row.checked), |d, mark| d.child(mark.element(16.)))
         .when_some(row.probe, |d, name| d.child(probe(name)));
     match row.reason {
         Some(reason) => with_tip(el, ("menu-row", n), Tip::new(reason).side(Side::Right)).into_any_element(),

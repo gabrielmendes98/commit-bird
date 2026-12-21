@@ -141,6 +141,30 @@ pub fn icon(name: IconName, size: f32) -> gpui_kit::component::Icon {
     gpui_kit::component::Icon::new(name).size(px(size))
 }
 
+/// Provider artwork keeps its own colours. Ordinary icons inherit the surrounding text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mark {
+    Icon(IconName),
+    Codex,
+}
+
+impl From<IconName> for Mark {
+    fn from(name: IconName) -> Self { Self::Icon(name) }
+}
+
+impl Mark {
+    pub fn element(self, size: f32) -> AnyElement {
+        self.with_ink(size, crate::theme::text())
+    }
+
+    pub fn with_ink(self, size: f32, ink: Rgba) -> AnyElement {
+        match self {
+            Self::Icon(name) => icon(name, size).flex_none().into_any_element(),
+            Self::Codex => img(crate::assets::codex_mark(Hsla::from(ink).l < 0.5)).size(px(size)).flex_none().into_any_element(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -10,6 +10,7 @@ use crate::controller::{Action, Store};
 use crate::model::AppState;
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, Tone, icons};
+use crate::ui::code::tool_mark;
 use crate::workbench::pulls::{PullSpot, PullWork};
 use crate::workbench::code::CodeAction;
 use crate::workbench::{PullAction, PullsState, WorkbenchAction, WorkbenchState, now_ms, one_line};
@@ -17,7 +18,7 @@ use crate::workbench::{PullAction, PullsState, WorkbenchAction, WorkbenchState, 
 /// Who reviews this ticket, or why nobody can.
 fn reviewer(s: &PullsState, about: &Subject) -> Result<&'static str, String> {
     match s.reviewer.get(&about.ticket) {
-        Some(Ok(cli)) => Ok(cli_label(cli)),
+        Some(Ok(cli)) => Ok(cli),
         Some(Err(reason)) => Err(reason.clone()),
         None if about.ticket.is_empty() => Err("The ticket of this pull request is not on this PC.".into()),
         None => Err("Looking for Claude Code and Codex.".into()),
@@ -37,14 +38,15 @@ fn start(view: &Entity<PullsView>, store: &Entity<Store>, s: &PullsState, about:
     let who = reviewer(s, about);
     let again = s.reviews.iter().any(|r| r.ticket_id == about.ticket);
     let label = match &who {
-        Ok(name) if again => format!("Review again with {name}"),
-        Ok(name) => format!("Review with {name}"),
+        Ok(cli) if again => format!("Review again with {}", cli_label(cli)),
+        Ok(cli) => format!("Review with {}", cli_label(cli)),
         Err(_) => "Auto-review".to_string(),
     };
     let busy = s.review_run.is_some() || s.work.contains(&PullWork::Review);
+    let mark = tool_mark(who.as_ref().ok().copied());
     let blocked = who.err().or_else(|| busy.then(|| "Another review runs. Wait for it, or cancel it.".to_string()));
     let (view, store, ticket) = (view.clone(), store.clone(), about.ticket.clone());
-    kit::button(id, label).icon(icons::AGENT).blocked(blocked).on_click(move |_, _, cx| {
+    kit::button(id, label).icon(mark).blocked(blocked).on_click(move |_, _, cx| {
         view.update(cx, |p, cx| {
             p.part = Part::Review;
             cx.notify();
@@ -62,14 +64,13 @@ pub(super) fn body(view: &Entity<PullsView>, store: &Entity<Store>, w: &Workbenc
     let body = div().flex().flex_col().gap(px(16.)).children(post);
     if reviews.is_empty() && run.is_none() {
         let sentence = match reviewer(s, about) {
-            Ok(name) => format!("{name} reads the changes in a folder of its own and says what it finds. It changes nothing, and nothing is posted before you say so."),
+            Ok(cli) => format!("{} reads the changes in a folder of its own and says what it finds. It changes nothing, and nothing is posted before you say so.", cli_label(cli)),
             Err(reason) => reason,
         };
         return body.child(kit::empty_state(icons::AGENT, "Not reviewed yet", sentence).child(start(view, store, s, about, "review-first").primary().probe("reviewFirst")));
     }
     let running = run.map(|run| {
         let seconds = now_ms().saturating_sub(run.started_at) / 1000;
-        let name = cli_label(run.reviewer);
         let words = if run.cancelling { "Stopping the review".to_string() } else { format!("Reading the changes of ticket #{}", about.number) };
         let card = kit::barred(Tone::Info)
             .gap(px(12.))
@@ -84,13 +85,14 @@ pub(super) fn body(view: &Entity<PullsView>, store: &Entity<Store>, w: &Workbenc
             )
             .child(kit::help("It works in a folder of its own. You can keep working meanwhile."))
             .child(div().flex().child(kit::button("review-stop", "Cancel review").raised().working(run.cancelling).probe("reviewStop").on_click(act(store, PullAction::CancelReview))));
-        message(("review-run", 0usize), name).body(beside(card))
+        message(("review-run", 0usize), run.reviewer).body(beside(card))
     });
     body.child(div().mx(px(-16.)).flex().flex_col().gap(px(20.)).children(running).children(reviews.into_iter().enumerate().map(|(n, review)| entry(view, store, w, about, n, review))))
 }
 
-fn message(id: impl Into<ElementId>, name: &'static str) -> kit::Message {
-    kit::message(id, name).picture(kit::avatar(name, 40.).icon(icons::AGENT)).tag("AI")
+fn message(id: impl Into<ElementId>, cli: &str) -> kit::Message {
+    let name = cli_label(cli);
+    kit::message(id, name).picture(kit::avatar(name, 40.).icon(tool_mark(Some(cli)))).tag("AI")
 }
 
 /// A card under the name of who says it.
@@ -149,7 +151,7 @@ fn entry(view: &Entity<PullsView>, store: &Entity<Store>, w: &WorkbenchState, ab
         .when(!review.summary.trim().is_empty(), |d| d.child(plain(&review.summary).mt(px(8.)).type_body().text_color(t::text())))
         .child(found)
         .child(actions(store, w, about, review, stale, posted.is_some()));
-    message(("review", n), cli_label(&review.reviewer)).time(basis(review, several)).body(beside(card)).probe(format!("review{n}"))
+    message(("review", n), &review.reviewer).time(basis(review, several)).body(beside(card)).probe(format!("review{n}"))
 }
 
 /// When it was, which commit it is about, and who wrote that.

@@ -143,7 +143,7 @@ fn strip(view: &WorkspaceView, c: &CodeState, session: &str, tabs: &[&Tab]) -> D
         };
         let (open, close) = ((store.clone(), tab.id.clone()), (store.clone(), tab.id.clone()));
         kit::tab(SharedString::from(format!("terminal-{}", tab.id)), short(&tab.title))
-            .icon(if matches!(tab.kind, TabKind::Cli(_)) { icons::AGENT } else { icons::CODE })
+            .icon(match tab.kind { TabKind::Cli(kind) => icons::Mark::from(kind), TabKind::Shell => icons::CODE.into() })
             .status(status)
             .selected(c.active.as_ref() == Some(&tab.id))
             .unread(tab.bell)
@@ -208,10 +208,10 @@ fn add_menu(view: &WorkspaceView, c: &CodeState, session: &str) -> impl Fn(&mut 
         let mut rows: Vec<MenuEntry> = vec![menu_row("New terminal").icon(icons::CODE).hint("Ctrl+Shift+T").probe("menuNewTerminal").on_pick(act(CodeAction::OpenShell(id.clone()))).into()];
         for kind in CliKind::ALL {
             let why = (!there(kind)).then_some("It is not installed on this PC.");
-            rows.push(menu_row(format!("Start {}", kind.label())).icon(icons::AGENT).blocked(why).probe(format!("menuOpen-{}", kind.id())).on_pick(tool(kind, false)).into());
+            rows.push(menu_row(format!("Start {}", kind.label())).icon(kind).blocked(why).probe(format!("menuOpen-{}", kind.id())).on_pick(tool(kind, false)).into());
         }
         for kind in CliKind::ALL.into_iter().filter(|kind| plans && there(*kind)) {
-            rows.push(menu_row(format!("Plan with {}", kind.label())).icon(icons::EDIT).probe(format!("menuOpenPlan-{}", kind.id())).on_pick(tool(kind, true)).into());
+            rows.push(menu_row(format!("Plan with {}", kind.label())).icon(kind).probe(format!("menuOpenPlan-{}", kind.id())).on_pick(tool(kind, true)).into());
         }
         if shells.len() > 1 {
             rows.push(menu_separator());
@@ -248,7 +248,7 @@ fn project_launcher(view: &WorkspaceView, c: &CodeState, session: &str) -> Div {
         let (store, id) = (view.store.clone(), session.to_owned());
         let installed = c.clis.iter().any(|cli| cli.kind == kind && cli.path.is_some());
         let tool = kit::button(SharedString::from(format!("start-{}", kind.id())), format!("Start {}", kind.label()))
-            .icon(icons::AGENT)
+            .icon(kind)
             .blocked((!installed).then(|| format!("{} was not found. Check the installation in Settings → Code and reviews.", kind.label())))
             .probe(format!("projectStart-{}", kind.id()))
             .on_click(move |_, _, cx| {
@@ -276,7 +276,7 @@ fn nothing_open(view: &WorkspaceView, state: &AppState, session: &CodeSession) -
     // The button names its tool, so another one than the wanted one is no surprise.
     let tool = c.cli.or(author).or(saved).filter(there).or_else(|| CliKind::ALL.into_iter().find(there)).map(|kind| {
         let (store, id) = (view.store.clone(), session.id.clone());
-        kit::button("code-open-cli", format!("Start {}", kind.label())).probe("codeOpenCli").on_click(move |_, _, cx| {
+        kit::button("code-open-cli", format!("Start {}", kind.label())).icon(kind).probe("codeOpenCli").on_click(move |_, _, cx| {
             // The tool that the button names, also when another one was used last.
             send(&store, CodeAction::SetCli(kind), cx);
             send(&store, CodeAction::OpenCli { session: id.clone(), plan_only: false }, cx);

@@ -1,4 +1,29 @@
 //! The Code page.
+use crate::ui::kit::icons;
+use crate::workbench::code::CliKind;
+
+impl From<CliKind> for icons::Mark {
+    fn from(kind: CliKind) -> Self {
+        match kind {
+            CliKind::Codex => Self::Codex,
+            CliKind::Claude => icons::AGENT.into(),
+        }
+    }
+}
+
+pub(super) fn tool_mark(id: Option<&str>) -> icons::Mark {
+    id.and_then(CliKind::named).map_or_else(|| icons::AGENT.into(), Into::into)
+}
+
+#[test]
+fn codex_uses_its_own_mark() {
+    assert_eq!(tool_mark(Some("codex")), icons::Mark::Codex);
+    assert_eq!(tool_mark(Some("Codex CLI")), icons::Mark::Codex);
+    assert_ne!(tool_mark(Some("claude")), icons::Mark::Codex);
+    assert_ne!(tool_mark(None), icons::Mark::Codex);
+    assert_ne!(icons::Mark::from(icons::CODE), icons::Mark::Codex);
+}
+
 pub mod bench;
 mod boxes;
 mod changes;

@@ -70,7 +70,8 @@ pub(super) fn bar(view: &WorkspaceView, state: &AppState, session: &CodeSession)
     let busy = w.pulls.review_run.is_some() || w.pulls.work.contains(&PullWork::Review);
     let review = |label: String| {
         let blocked = pair.reviewer.clone().and_then(Result::err).or_else(|| busy.then(|| "Another review runs. Wait for it, or cancel it.".to_string()));
-        kit::button("pair-review", label).blocked(blocked).probe("pairReview").on_click(view.act(pull(PullAction::StartReview(ticket.clone()))))
+        let mark = super::tool_mark(pair.reviewer.as_ref().and_then(|result| result.as_ref().ok().copied()));
+        kit::button("pair-review", label).icon(mark).blocked(blocked).probe("pairReview").on_click(view.act(pull(PullAction::StartReview(ticket.clone()))))
     };
     let read = || {
         let (store, ticket) = (view.store.clone(), ticket.clone());
@@ -81,7 +82,8 @@ pub(super) fn bar(view: &WorkspaceView, state: &AppState, session: &CodeSession)
     };
     let send = |label: String| {
         let blocked = pair.author.is_none().then(|| "The review does not say which tool wrote this code.".to_string());
-        kit::button("pair-send", label).blocked(blocked).probe("pairSend").on_click(view.act(code(CodeAction::PairSend { session: id.clone(), close: false })))
+        let mark = super::tool_mark(pair.author.map(CliKind::id));
+        kit::button("pair-send", label).icon(mark).blocked(blocked).probe("pairSend").on_click(view.act(code(CodeAction::PairSend { session: id.clone(), close: false })))
     };
     let by = match &pair.reviewer {
         Some(Ok(id)) => format!(" with {}", cli_label(id)),

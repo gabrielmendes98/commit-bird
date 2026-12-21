@@ -27,13 +27,14 @@ pub fn side_fact(name: impl IntoElement, value: impl IntoElement) -> Div {
 /// A field like [`super::select`], 32 high, whose choices are the rows of a menu. For a choice
 /// that acts at once or that can be refused.
 pub fn pick(id: impl Into<ElementId>, value: impl Into<SharedString>) -> Pick {
-    Pick { id: id.into(), value: value.into(), disabled: false, tip: None, probe: None, menu: None }
+    Pick { id: id.into(), value: value.into(), icon: None, disabled: false, tip: None, probe: None, menu: None }
 }
 
 #[derive(IntoElement)]
 pub struct Pick {
     id: ElementId,
     value: SharedString,
+    icon: Option<icons::Mark>,
     disabled: bool,
     tip: Option<Tip>,
     probe: Option<String>,
@@ -41,6 +42,10 @@ pub struct Pick {
 }
 
 impl Pick {
+    pub fn icon(mut self, mark: impl Into<icons::Mark>) -> Self {
+        self.icon = Some(mark.into());
+        self
+    }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -66,6 +71,7 @@ impl RenderOnce for Pick {
         let ringed = !self.disabled && rings(&focus, Look::Rest, window);
         let el = field_box(super::menu_is_open(&self.id, cx), false, self.disabled).id(self.id.clone()).h(t::BUTTON).pl(px(10.)).pr(px(8.)).flex().items_center().gap(px(8.));
         let mut el = states(el, !self.disabled, Look::Rest, |s| s.bg(t::hover()), |s| s.bg(t::hover_strong()))
+            .when_some(self.icon, |d, mark| d.child(mark.element(16.)))
             .child(div().flex_1().min_w_0().cut().in_middle().child(self.value))
             .child(icon(icons::DOWN, 16.).flex_none().text_color(t::help()))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, false)))

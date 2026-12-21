@@ -14,10 +14,10 @@ pub(in crate::ui) fn resume(cx: &Context<WorkspaceView>) -> kit::Button {
     button("resumeSetup", "Meeting setup", Event::Overview, cx).icon(icons::SETTINGS)
 }
 
-pub(super) fn symbol(icon: IconName, chosen: bool) -> Div {
+pub(super) fn symbol(icon: impl Into<icons::Mark>, chosen: bool) -> Div {
     div().size(px(36.)).flex_none().rounded(t::RADIUS_8).flex().items_center().justify_center()
         .bg(if chosen { t::mention() } else { t::hover() }).text_color(if chosen { t::brand() } else { t::text() })
-        .child(kit::icon(icon, 20.))
+        .child(icon.into().element(20.))
 }
 
 pub(super) fn wordmark(width: f32) -> impl IntoElement {
@@ -44,7 +44,7 @@ fn side(step: Step, cx: &Context<WorkspaceView>) -> Div {
         .child(button("setupTrySample", "Try a sample meeting", Event::TrySample, cx).quiet().icon(icons::PLAY))
 }
 
-fn choice(id: &'static str, title: &'static str, text: &'static str, icon: IconName, selected: bool, event: Event, cx: &Context<WorkspaceView>) -> Stateful<Div> {
+fn choice(id: &'static str, title: &'static str, text: &'static str, icon: impl Into<icons::Mark>, selected: bool, event: Event, cx: &Context<WorkspaceView>) -> Stateful<Div> {
     div().id(id).relative().flex_none().flex().items_center().gap(px(14.)).p(px(14.))
         .rounded(t::RADIUS_12).border_1().border_color(if selected { t::brand() } else { t::border() })
         .bg(if selected { t::mention() } else { t::card() })
@@ -80,7 +80,7 @@ fn assistant(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) -> D
         None => "Checking this PC for Codex…",
     };
     col().gap(px(11.)).child(heading("Choose your assistant", "Your assistant answers questions and writes meeting notes."))
-        .child(choice("setupCodex", "Codex CLI", desc, icons::CODE, codex, Event::ChooseCodex(true), cx))
+        .child(choice("setupCodex", "Codex CLI", desc, icons::Mark::Codex, codex, Event::ChooseCodex(true), cx))
         .child(choice("setupOpenAI", "OpenAI API", "Connect with your own OpenAI key.", icons::LOCK, !codex, Event::ChooseCodex(false), cx))
         .when(!codex, |d| d.child(key(o, state, Assistant, "OpenAI API key", "setupAgentKey")))
         .when(codex && o.codex == Some(false), |d| d.child(button("checkCodex", "Check again", Event::Detect, cx).icon(icons::REFRESH)))
