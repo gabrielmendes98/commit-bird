@@ -16,7 +16,7 @@ npm run build      # writes dist/
 npm run preview    # serves dist/ on http://localhost:5181
 ```
 
-Other scripts: `npm run typecheck`, `npm run format:check`, `npm run check-facts`.
+Other scripts include `npm run typecheck`, `npm run format:check`, `npm run check-facts` and `npm run test:downloads`.
 
 The build needs no env file. `.env.example` lists the optional release settings.
 
@@ -69,13 +69,14 @@ The [controller](src/code-demo.ts) changes the displayed example in memory. It n
 
 **Get the app** opens [the Windows download panel](src/components/Download.tsx) at `#download`. **Other platforms** opens `#platforms` with a separate macOS build guide. Each screen has a fragment link, so the picker, instructions and browser Back work with JavaScript disabled. With JavaScript enabled, a normal download click also opens `#install` while the browser handles the file. The browser does not tell the page whether a visitor saved or ran the app.
 
-| Build setting          | Windows button and guide                                                     |
-| ---------------------- | ---------------------------------------------------------------------------- |
-| No `VITE_DOWNLOAD_URL` | Download the public `rust-app` source ZIP, then extract and build with Rust. |
-| URL ending in `.zip`   | Download a portable build and extract it before running the app.             |
-| Installer URL          | Download the installer and follow the setup prompts.                         |
+| Build setting           | Windows button and guide                                                     |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| Verified GitHub release | Download the tested setup file and see the version, size and release notes.  |
+| No release or override  | Download the public `rust-app` source ZIP, then extract and build with Rust. |
+| URL ending in `.zip`    | Download a portable build and extract it before running the app.             |
+| Installer URL           | Download the installer and follow the setup prompts.                         |
 
-Set `VITE_DOWNLOAD_URL` before building to an HTTPS URL or a root-relative file path. Host the file separately or place it at the matching path under `public/`. For a different origin, the server must return a downloadable attachment. Check both download buttons, **Download again** and the first launch step against the real file before publishing.
+For a preview, set `VITE_DOWNLOAD_URL` before building to an HTTPS URL or a root-relative file path. This overrides the pinned release and clears its metadata. Host the file separately or place it at the matching path under `public/`. For a different origin, the server must return a downloadable attachment. Check both download buttons, **Download again** and the first launch step against the real file before publishing.
 
 #### Windows installer
 
@@ -98,7 +99,7 @@ if ($LASTEXITCODE -eq 0) {
 }
 ```
 
-Use a fresh shell for a normal build. For a signed public release, set the URL and metadata for that asset and omit `VITE_DOWNLOAD_PREVIEW`. The source-only build never shows package metadata.
+Use a fresh shell for a normal build. Follow the [Windows release guide](../docs/windows-release.md) to sign, test and pin a public release. The site derives all three download URLs and release notes from [the verified version](src/content/windows-release.json). A normal build and a visit to the page require no GitHub API calls.
 
 ### Facts come from the Rust source
 

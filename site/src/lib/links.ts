@@ -1,6 +1,4 @@
-import { env } from "./env";
-
-const REPOSITORY = "https://github.com/gabrielmendes98/meeting-copilot";
+import { env, repository as REPOSITORY } from "./env";
 
 export const primaryLink = { href: "#download", labelKey: "site.action.get" } as const;
 
@@ -23,6 +21,7 @@ export const buildLinks = {
 
 export const links = {
     repository: REPOSITORY,
+    releases: env.releasesUrl,
 } as const;
 
 interface FooterLink {

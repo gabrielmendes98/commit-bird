@@ -11,6 +11,7 @@
         "preview": "vite preview",
         "typecheck": "node scripts/overlay-css.mjs && tsc --noEmit",
         "check-facts": "node scripts/check-facts.mjs",
+        "test:downloads": "node scripts/overlay-css.mjs && node scripts/test-downloads.mjs",
         "format": "prettier --write .",
         "format:check": "prettier --check ."
     },

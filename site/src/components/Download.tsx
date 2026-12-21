@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { BuildCommands } from "./BuildCommands";
 import { env } from "@/lib/env";
 import { t } from "@/lib/i18n";
-import { buildLinks, primaryLink, windowsDownload } from "@/lib/links";
+import { buildLinks, links, primaryLink, windowsDownload } from "@/lib/links";
 import { DownloadThreads, DownloadTile, DownloadsFolder } from "./DownloadArt";
 import { Icon } from "./Icon";
 import { Kite } from "./Kite";
@@ -16,6 +16,7 @@ const details =
               env.version && t("site.download.version", { version: env.version }),
               env.megabytes && t("site.download.size", { size: env.megabytes }),
               env.preview && t("site.download.unsigned"),
+              env.official && t("site.download.signed"),
           ]
               .filter(Boolean)
               .join(" · ");
@@ -69,6 +70,10 @@ function DirectDownload() {
                     </div>
                     {kind === "source" && <div className="dl-needs">{requirement}</div>}
                     {details && <div className="dl-needs">{details}</div>}
+                    <a className="dl-link" href={links.releases} target="_blank" rel="noopener">
+                        {t(env.official ? "site.download.notes" : "site.download.releases")}
+                        <Icon name="out" />
+                    </a>
                 </div>
                 <DownloadTile />
             </div>
