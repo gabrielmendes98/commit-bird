@@ -3,6 +3,30 @@
  * loads no icon set (README.md › No outside requests).
  */
 const PATHS = {
+    waveform: <path d="M3 10v4m4.5-7v10M12 3v18m4.5-14v10m4.5-7v4" />,
+    workspace: (
+        <>
+            <rect x="2.5" y="4" width="19" height="16" rx="3" />
+            <path d="M9 4v16m-6-11h6" />
+        </>
+    ),
+    document: (
+        <path d="M5 4a2 2 0 0 1 2-2h7l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2ZM14 3v5h5M9 12h6m-6 4h4" />
+    ),
+    tasks: <path d="m3 6 2 2 4-4m3 3h9M3 13l2 2 4-4m3 3h9m-9 6h9" />,
+    email: (
+        <>
+            <rect x="2" y="5" width="20" height="14" rx="3" />
+            <path d="m3 7 9 6 9-6" />
+        </>
+    ),
+    zoom: (
+        <>
+            <circle cx="10" cy="10" r="6.8" />
+            <path d="m15 15 6 6m-14-11h6" />
+            <path d="M10 7v6" />
+        </>
+    ),
     saved: (
         <>
             <rect x="3" y="3" width="18" height="18" rx="4" />

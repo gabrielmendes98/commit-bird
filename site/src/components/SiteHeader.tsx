@@ -6,6 +6,7 @@ import { BrandMark } from "./BrandMark";
 const SECTIONS = [
     { labelKey: "site.nav.what", href: "#what" },
     { labelKey: "site.nav.meeting", href: "#meeting" },
+    { labelKey: "site.nav.outcomes", href: "#outcomes" },
     { labelKey: "site.nav.setup", href: "#setup" },
     { labelKey: "site.nav.where", href: "#where" },
 ];

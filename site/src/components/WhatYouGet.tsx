@@ -2,7 +2,9 @@ import modes from "@/content/modes.json";
 import { t } from "@/lib/i18n";
 import { shortcutKeys, type ShortcutName } from "@/lib/keys";
 import { KeyCap } from "./KeyCap";
+import { Icon } from "./Icon";
 import { OverlayDemo } from "./OverlayDemo";
+import { ProductGallery, FeatureCloseup } from "./ProductTour";
 import { SectionHeading } from "./SectionHeading";
 
 /*
@@ -134,115 +136,132 @@ function Shot({ name, alt }: { name: string; alt: string }) {
     );
 }
 
-/*
- * What the app gives you, each shown by the thing itself (docs/landing.md › What
- * you get): an overlay the reader can move, dim and hide, and three pages of
- * the app at their real size.
- */
 export function WhatYouGet() {
     return (
-        <section id="what" aria-labelledby="what-title" className="section">
+        <section id="what" aria-labelledby="what-title" className="products">
             <div className="wrap">
-                <SectionHeading id="what-title" text={t("site.what.title")} />
-
-                <article className="feature">
-                    <div className="feature-text">
-                        <h3 className="tile-title">{t("site.what.overlay.title")}</h3>
-                        <p className="tile-body">{t("site.what.overlay.body")}</p>
-                        <p className="try-hint">{t("site.what.demo.hint")}</p>
-                        {TRIES.map((group) => (
-                            <fieldset key={group.name} className="try">
-                                <legend>{t(group.labelKey)}</legend>
-                                <KeyChoice shortcuts={KEYS[group.name] ?? []} />
-                                <div className="seg">
-                                    {group.choices.map((choice) => (
-                                        <label key={choice.id}>
-                                            <input
-                                                type="radio"
-                                                name={`demo-${group.name}`}
-                                                id={choice.id}
-                                                defaultChecked={START.has(choice.id)}
-                                            />
-                                            <span>{t(choice.labelKey)}</span>
-                                        </label>
-                                    ))}
-                                </div>
-                            </fieldset>
-                        ))}
-                    </div>
-                    <div className="sheet">
-                        {/* Something to see through to: the notes the answer is drawn from. */}
-                        <div className="sheet-doc" aria-hidden="true">
-                            <p className="doc-title">{t("site.what.doc.title")}</p>
-                            <p className="doc-sub">{t("site.what.doc.sub")}</p>
-                            <dl>
-                                {DOC_ROWS.map((row) => (
-                                    <div key={row}>
-                                        <dt>{t(`site.what.doc.${row}`)}</dt>
-                                        <dd>{t(`site.what.doc.${row}.value`)}</dd>
-                                    </div>
-                                ))}
-                                <div className="doc-plan">
-                                    <dt>{t("site.what.doc.plan")}</dt>
-                                    <dd>
-                                        {DOC_PLAN.map((row) => (
-                                            <span key={row.id} data-tone={row.tone}>
-                                                {t(`site.what.doc.plan.${row.id}`)}
-                                                <i />
-                                                {t(`site.what.doc.plan.${row.tone}`)}
-                                            </span>
-                                        ))}
-                                    </dd>
-                                </div>
-                                <div>
-                                    <dt>{t("site.what.doc.owner")}</dt>
-                                    <dd>{t("site.what.doc.owner.value")}</dd>
-                                </div>
-                            </dl>
-                        </div>
-                        <OverlayDemo
-                            className="demo-overlay"
-                            variant="compact"
-                            status="answer"
-                            label={t("site.overlay.label.ask")}
-                            markdown={t("site.what.overlay.sample")}
-                            caption={t("site.what.overlay.caption")}
-                        />
-                    </div>
-                </article>
-
-                {/*
-                 * Three more things. On a wide screen they are tabs over the window
-                 * of the app: choosing one (a radio button, no script) turns the window
-                 * to that page. On a narrower screen each has its still under it.
-                 */}
-                <div className="tour" role="group" aria-label={t("site.what.tour")}>
-                    {TOUR.map((item, index) => (
-                        <input
-                            key={item.id}
-                            className="tour-pick"
-                            type="radio"
-                            name="tour"
-                            id={`tour-${item.id}`}
-                            defaultChecked={index === 0}
-                            aria-label={t(item.titleKey)}
-                        />
-                    ))}
-                    {TOUR.map((item) => (
-                        <div key={item.id} className="show" data-item={item.id}>
-                            <div className="show-text">
-                                <h3 className="tile-title">
-                                    <label htmlFor={`tour-${item.id}`}>{t(item.titleKey)}</label>
-                                </h3>
-                                <p className="tile-body">
-                                    {t(item.bodyKey, { count: modes.length })}
-                                </p>
-                            </div>
-                            <Shot name={item.id} alt={t(item.altKey)} />
-                        </div>
-                    ))}
-                </div>
+                <header className="product-intro">
+                    <SectionHeading id="what-title" text={t("site.what.title")} />
+                    <p>{t("site.product.examples")}</p>
+                </header>
+                <ProductGallery />
+                <details className="tour-more">
+                    <summary>
+                        <Icon name="waveform" />
+                        {t("site.product.try")}
+                        <Icon name="down" />
+                    </summary>
+                    <OverlayPlayground />
+                </details>
+                <FeatureCloseup />
+                <details className="tour-more">
+                    <summary>
+                        <Icon name="workspace" />
+                        {t("site.product.workspace")}
+                        <Icon name="down" />
+                    </summary>
+                    <WorkspaceTour />
+                </details>
             </div>
         </section>
+    );
+}
+
+function OverlayPlayground() {
+    return (
+        <article className="feature">
+            <div className="feature-text">
+                <h3 className="tile-title">{t("site.what.overlay.title")}</h3>
+                <p className="tile-body">{t("site.what.overlay.body")}</p>
+                <p className="try-hint">{t("site.what.demo.hint")}</p>
+                {TRIES.map((group) => (
+                    <fieldset key={group.name} className="try">
+                        <legend>{t(group.labelKey)}</legend>
+                        <KeyChoice shortcuts={KEYS[group.name] ?? []} />
+                        <div className="seg">
+                            {group.choices.map((choice) => (
+                                <label key={choice.id}>
+                                    <input
+                                        type="radio"
+                                        name={`demo-${group.name}`}
+                                        id={choice.id}
+                                        defaultChecked={START.has(choice.id)}
+                                    />
+                                    <span>{t(choice.labelKey)}</span>
+                                </label>
+                            ))}
+                        </div>
+                    </fieldset>
+                ))}
+            </div>
+            <div className="sheet">
+                {/* Something to see through to: the notes the answer is drawn from. */}
+                <div className="sheet-doc" aria-hidden="true">
+                    <p className="doc-title">{t("site.what.doc.title")}</p>
+                    <p className="doc-sub">{t("site.what.doc.sub")}</p>
+                    <dl>
+                        {DOC_ROWS.map((row) => (
+                            <div key={row}>
+                                <dt>{t(`site.what.doc.${row}`)}</dt>
+                                <dd>{t(`site.what.doc.${row}.value`)}</dd>
+                            </div>
+                        ))}
+                        <div className="doc-plan">
+                            <dt>{t("site.what.doc.plan")}</dt>
+                            <dd>
+                                {DOC_PLAN.map((row) => (
+                                    <span key={row.id} data-tone={row.tone}>
+                                        {t(`site.what.doc.plan.${row.id}`)}
+                                        <i />
+                                        {t(`site.what.doc.plan.${row.tone}`)}
+                                    </span>
+                                ))}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt>{t("site.what.doc.owner")}</dt>
+                            <dd>{t("site.what.doc.owner.value")}</dd>
+                        </div>
+                    </dl>
+                </div>
+                <OverlayDemo
+                    className="demo-overlay"
+                    variant="compact"
+                    status="answer"
+                    label={t("site.overlay.label.ask")}
+                    markdown={t("site.what.overlay.sample")}
+                    caption={t("site.what.overlay.caption")}
+                />
+            </div>
+        </article>
+    );
+}
+
+function WorkspaceTour() {
+    return (
+        <div className="tour" role="group" aria-label={t("site.what.tour")}>
+            {TOUR.map((item, index) => (
+                <input
+                    key={item.id}
+                    className="tour-pick"
+                    type="radio"
+                    name="tour"
+                    id={`tour-${item.id}`}
+                    defaultChecked={index === 0}
+                    aria-label={t(item.titleKey)}
+                />
+            ))}
+            {TOUR.map((item) => (
+                <div key={item.id} className="show" data-item={item.id}>
+                    <div className="show-text">
+                        <h3 className="tile-title">
+                            <label htmlFor={`tour-${item.id}`}>{t(item.titleKey)}</label>
+                        </h3>
+                        <p className="tile-body">{t(item.bodyKey, { count: modes.length })}</p>
+                    </div>
+                    <Shot name={item.id} alt={t(item.altKey)} />
+                </div>
+            ))}
+        </div>
     );
 }

@@ -53,6 +53,7 @@ export const footerLinks: readonly FooterLink[] = [
 export const pageLinks: readonly { labelKey: string; href: string }[] = [
     { labelKey: "site.what.title", href: "#what" },
     { labelKey: "site.meeting.title", href: "#meeting" },
+    { labelKey: "site.nav.outcomes", href: "#outcomes" },
     { labelKey: "site.setup.title", href: "#setup" },
     { labelKey: "site.where.title", href: "#where" },
 ];
