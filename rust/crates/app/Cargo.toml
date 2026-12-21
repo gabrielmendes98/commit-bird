@@ -7,6 +7,10 @@ edition.workspace = true
 name = "meeting-copilot"
 path = "src/main.rs"
 
+[features]
+# Unattended meeting bots are paused in normal desktop builds.
+meeting-agent = []
+
 [dependencies]
 copilot-core.workspace = true
 copilot-ai.workspace = true

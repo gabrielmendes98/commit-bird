@@ -16,7 +16,7 @@ The large text is designed for reading aloud. The arrows page through a complete
 
 ## Sidecar
 
-The narrow window opens with the transcript above the answer. A voice room or meeting agent can supply speaker names. Unattributed speech appears as **Meeting audio**. For longer meetings, the overlay shows the latest 24 segments and links to the full transcript.
+The narrow window opens with the transcript above the answer. A voice room can supply speaker names. Unattributed speech appears as **Meeting audio**. For longer meetings, the overlay shows the latest 24 segments and links to the full transcript.
 
 ![Sidecar showing a question from Maya and the suggested reply](kite-overlay/sidecar.png)
 

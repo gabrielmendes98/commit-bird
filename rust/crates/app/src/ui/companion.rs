@@ -50,7 +50,7 @@ pub fn show(cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             point(px(mx as f32), px(my as f32)),
-            size(px(356.), px(384.)),
+            size(px(356.), px(if crate::agents::CAN_SEND_AGENT { 384. } else { 332. })),
         ))),
         titlebar: None,
         kind: WindowKind::PopUp,
@@ -353,10 +353,8 @@ impl Render for Companion {
                         .on_click(move |_, _, cx| Store::dispatch(&end, Action::EndSession, cx)),
                 ))
             }));
-        if active {
-            body.child(row().child(edit).child(expand))
-        } else {
-            body.child(row().child(edit).child(expand))
+        body.child(row().child(edit).child(expand))
+            .when(crate::agents::CAN_SEND_AGENT && !active, |d| d
                 .child(kit::divider())
                 .child(
                     row().child(kit::help("Can’t attend?")).child(measured(
@@ -368,7 +366,7 @@ impl Render for Companion {
                             .on_click(|_, window, cx| open(Destination::Agent, window, cx)),
                     )),
                 )
-        }
+            )
     }
 }
 

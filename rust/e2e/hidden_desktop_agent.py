@@ -1,4 +1,5 @@
-"""Runs the app on a hidden Windows desktop and sends agents to made-up meetings: the dialog, the
+"""Check that normal builds cannot send agents, even when a key is available.
+With --features meeting-agent, test agents in made-up meetings on a hidden desktop: the dialog, the
 line that says where the agent is, what it heard, its end in every form, the way back after the app
 was closed, and that the copy at the service is deleted. Both services are the mock's.
 
@@ -30,7 +31,25 @@ def main():
         return len(a.wait(lambda s: s["meetings"])["meetings"])
     try:
         # ---- without a key, and without the mock's address
-        a.start()
+        s = a.start()
+        if not agent(s)["available"]:
+            # Simulate an upgrade with a service key. A stale send action must do nothing.
+            a.kill()
+            a.env.update(COPILOT_AGENT_BASE_URL=a.base, MEETING_AGENT_API_KEY=KEY)
+            a.start()
+            a.page("meeting")
+            s = a.wait(lambda s: "quickCheck" in s["probes"])
+            check("start screen keeps local listening and hides meeting agents",
+                  {"capture", "quickCheck", "meetingPrep"} <= s["probes"].keys() and "sendAgent" not in s["probes"])
+            a.cmd("agent-send " + MEET % "good")
+            a.page("settings")
+            s = a.wait(lambda s: "settings:agent" in s["probes"])
+            check("AI assistant settings remain available without meeting agent setup",
+                  "settings:agent" in s["probes"] and "settings:meeting-agent" not in s["probes"])
+            check("a configured provider cannot start a meeting agent",
+                  agent(s)["hasKey"] and not agent(s)["form"] and not agent(s)["sending"]
+                  and not agent(s)["run"] and not runs(), agent(s))
+            return
         s = a.page("meeting")
         check("the Meeting page offers to send an agent", "sendAgent" in a.wait(lambda s: "sendAgent" in s["probes"])["probes"])
         a.click("sendAgent")

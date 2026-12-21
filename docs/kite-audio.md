@@ -1,6 +1,6 @@
 # Audio readiness and recovery
 
-**Start listening** uses the audio devices on this PC. **Quick check** and **Device check** are optional. Opening either panel lists devices. Only **Test audio** or **Start listening** starts capture. For an unattended meeting, explicitly choose **Send a meeting agent** and complete the provider and consent steps.
+**Start listening** uses the audio devices on this PC. **Quick check** and **Device check** are optional. Opening either panel lists devices. Only **Test audio** or **Start listening** starts capture. Listening uses your selected microphone, system audio, or both. No bot joins the call.
 
 ## Quick check
 

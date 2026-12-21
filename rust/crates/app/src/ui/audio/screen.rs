@@ -432,7 +432,7 @@ pub(in crate::ui) fn prep(v: &WorkspaceView, s: &AppState, window: &Window, cx: 
                     .child(div().type_display().text_color(t::strong()).child("Device check")))
                 .child(kit::help("System audio captures all sound on the selected output. Let everyone know before listening.")),
         )
-        .when(!s.session_open() && s.workbench.agent.active().is_none(), |d| d.child(
+        .when(crate::agents::CAN_SEND_AGENT && !s.session_open() && s.workbench.agent.active().is_none(), |d| d.child(
             row().bg(t::chrome()).p(px(4.)).rounded(t::RADIUS_8)
                 .child(div().flex_1().child(kit::button("local-listener", "Background listener").full().icon(icons::LISTEN).quiet().on(true)))
                 .child(div().flex_1().child(kit::button("prep-agent", "Meeting agent").full().icon(icons::AGENT).quiet().probe("prepAgent")

@@ -56,7 +56,14 @@ pub enum Section {
 }
 
 const GROUPS: &[(&str, &[Section])] = &[
-    ("Copilot", &[Section::Agent, Section::Transcription, Section::MeetingAgent, Section::Rooms, Section::Meeting]),
+    ("Copilot", &[
+        Section::Agent,
+        Section::Transcription,
+        #[cfg(feature = "meeting-agent")]
+        Section::MeetingAgent,
+        Section::Rooms,
+        Section::Meeting,
+    ]),
     ("App", &[Section::Shortcuts, Section::OverlayShortcuts, Section::Stealth, Section::Desktop]),
     ("Workspaces", &[Section::Github, Section::People, Section::Code]),
 ];
@@ -382,11 +389,18 @@ mod tests {
     #[test]
     fn every_section_is_in_the_navigation_once_and_the_search_finds_its_settings() {
         let ids: std::collections::BTreeSet<_> = sections().map(|s| s.about().0).collect();
-        assert_eq!((sections().count(), ids.len()), (12, 12));
+        let count = if crate::agents::CAN_SEND_AGENT { 12 } else { 11 };
+        assert_eq!((sections().count(), ids.len()), (count, count));
         let found = |query: &str| sections().filter(|s| s.found(query)).map(Section::name).collect::<Vec<_>>();
-        assert_eq!(found("").len(), 12);
+        assert_eq!(found("").len(), count);
         assert_eq!(found("Opacity"), ["Meeting and overlay", "Overlay shortcuts"]);
-        assert_eq!(found("api key"), ["AI agent", "Transcription", "Meeting agent", "Rooms"]);
+        if crate::agents::CAN_SEND_AGENT {
+            assert_eq!(found("api key"), ["AI agent", "Transcription", "Meeting agent", "Rooms"]);
+        } else {
+            assert_eq!(found("api key"), ["AI agent", "Transcription", "Rooms"]);
+            assert_eq!(Section::named("meeting-agent"), None);
+            assert!(found("Skribby").is_empty());
+        }
         assert_eq!(found("livekit"), ["Rooms"]);
         assert_eq!(found("codex"), ["AI agent", "Code and reviews"]);
         assert_eq!(found("theme"), ["Desktop"]);

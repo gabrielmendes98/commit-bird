@@ -21,6 +21,10 @@ use crate::meetings::Ended;
 use crate::model::Page;
 use crate::workbench::{Message, WorkbenchState, quoted};
 
+/// Only internal builds can start unattended meetings. Old runs can still be
+/// recovered or deleted without enabling new invitations.
+pub(crate) const CAN_SEND_AGENT: bool = cfg!(feature = "meeting-agent");
+
 /// The end of the name of every agent.
 const APP: &str = "Meeting Copilot";
 pub const CONSENT: &str = "Transcribing a meeting can need the consent of the people in it. Tell them before you start.";
@@ -200,6 +204,9 @@ fn service_at(isolated: bool, given: Option<&str>, settings: &AgentSettings) -> 
 
 impl Store {
     pub(crate) fn agent_action(&mut self, action: AgentAction, cx: &mut Context<Self>) {
+        if !CAN_SEND_AGENT && matches!(action, AgentAction::OpenForm | AgentAction::Send { .. }) {
+            return;
+        }
         let agent = &mut self.state.workbench.agent;
         match action {
             AgentAction::OpenForm => {
