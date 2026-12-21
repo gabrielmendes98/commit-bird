@@ -22,9 +22,11 @@ The narrow window opens with the transcript above the answer. A voice room can s
 
 ## Shared controls
 
-Drag the top handle to move the window. Collapse it to keep the audio controls nearby. Switching layouts keeps the same session, reply and unsent draft.
+Drag the top handle to move the window. Use **−** to collapse it and keep audio controls nearby. Click **×** in the upper right to hide the entire overlay, even when collapsed. You can also press **Esc** while the overlay has focus. Listening continues, and the current answer and unsent draft are preserved. Reopen it with the floating widget button in the main window or **Ctrl+\\** by default.
 
 **Shorten** and **Restore** change the answer shown in both windows. **Copy** and **Save** use the displayed version. In Cue strip, open **…** for the additional answer controls.
+
+![Cue strip after recording stops, with the close button in the top right](kite-overlay/cue-ready.png)
 
 ![The overlay menu with Glance selected and two other layouts available](kite-overlay/menu.png)
 
@@ -34,7 +36,7 @@ These are native Windows renders with sample meeting data in the Dark theme. Fro
 
 ```powershell
 $env:COPILOT_SHOT_THEME = 'dark'
-foreach ($id in 'GLANCE', 'CUE-STRIP', 'SIDECAR', 'OVERLAY-MORE') {
+foreach ($id in 'GLANCE', 'CUE-STRIP', 'CUE-READY', 'SIDECAR', 'OVERLAY-MORE') {
     .\target\debug\meeting-copilot.exe --shot $id --out "$id.png" | Out-Host
 }
 ```

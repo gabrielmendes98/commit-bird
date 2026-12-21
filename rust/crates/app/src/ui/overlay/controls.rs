@@ -81,6 +81,15 @@ impl OverlayView {
             }))
     }
 
+    fn close_overlay(&self, cx: &Context<Self>) -> Stateful<Div> {
+        icon("closeOverlay", icons::CLOSE, "Close overlay (Esc)")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.mode_menu_open = false;
+                this.more_open = false;
+                this.act(Action::DismissOverlay, cx);
+            }))
+    }
+
     fn collapse(&self, cx: &Context<Self>) -> Stateful<Div> {
         icon("collapseOverlay", icons::COLLAPSE, "Collapse").on_click(cx.listener(|this, _, window, cx| {
             this.collapsed = true;
@@ -128,7 +137,9 @@ impl OverlayView {
 
     pub(super) fn header(&self, state: &AppState, mini: bool, cx: &Context<Self>) -> Div {
         let bird = img(crate::assets::kite_bird()).size(px(27.));
-        div().relative().flex_none().flex().items_center().h(px(54.)).gap(px(9.)).px(px(12.))
+        let narrow = mini || self.layout == OverlayLayout::Sidecar;
+        div().relative().flex_none().flex().items_center().h(px(54.))
+            .gap(px(if narrow { 5. } else { 9. })).px(px(if narrow { 9. } else { 12. }))
             .bg(t::input()).border_b_1().border_color(t::divider()).child(overlay_probe("header"))
             .child(if state.stealth {
                 bird.into_any_element()
@@ -137,16 +148,18 @@ impl OverlayView {
                     .on_click(self.send(Action::OpenPage(Page::Settings))).into_any_element()
             })
             .child(div().flex_none().w(px(1.)).h(px(18.)).bg(t::border()))
-            .child(self.live(state, mini))
+            .child(self.live(state, mini || (narrow && state.listening)))
             .child(div().flex_1().relative().h(px(24.)).child(overlay_probe("headerGap")))
             .when(!state.stealth && !mini, |d| {
                 d.when(self.layout == OverlayLayout::Glance && !state.session_open(), |d| d.child(mode_button(state, cx)))
                     .child(div().flex().items_center().gap(px(2.)).child(self.transcript_switch(cx)).child(self.more(cx)).child(self.collapse(cx)))
             })
-            .when(mini, |d| d.child(tool("expandOverlay", icons::WIDGET, "Expand").text_color(t::brand()).on_click(cx.listener(|this, _, _, cx| {
-                this.collapsed = false;
-                cx.notify();
-            }))))
+            .when(mini, |d| d.child(button("expandOverlay").px(px(7.)).text_color(t::brand())
+                .child("Expand").on_click(cx.listener(|this, _, _, cx| {
+                    this.collapsed = false;
+                    cx.notify();
+                }))))
+            .when(!state.stealth, |d| d.child(self.close_overlay(cx)))
             .when(!state.stealth, |d| d.child(div().absolute().top_0().left_0().right_0().flex().justify_center().child(grip(cx))))
     }
 
@@ -240,6 +253,7 @@ impl OverlayView {
         div().flex_none().relative().h(px(48.)).flex().justify_center().items_end()
             .child(img(crate::assets::kite_bird()).size(px(30.)))
             .child(div().absolute().top_0().child(grip(cx)))
+            .child(div().absolute().top(px(8.)).right(px(10.)).child(self.close_overlay(cx)))
     }
 
     pub(super) fn drawer(&self, state: &AppState, max: f32, cx: &Context<Self>) -> Stateful<Div> {

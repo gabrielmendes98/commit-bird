@@ -79,7 +79,8 @@ def main():
         sys.exit(f"cannot create the hidden desktop: {ctypes.get_last_error()}")
     port = free_port()
     mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port), MOCK_DELAY_MS="5"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
+    env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, COPILOT_TEST_AUDIO="synthetic",
+               AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
                STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
     block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
     si = STARTUPINFOW()
@@ -219,6 +220,23 @@ def main():
         s = wait(lambda s: not s["overlayShown"], 3)
         check(f"Esc hides the overlay {label}", not s["overlayShown"], (s["overlayRect"], s["overlayShown"]))
 
+    def close_and_reopen(label, h):
+        before = state()
+        buttons = before["overlayProbes"]
+        x, y, width, height = buttons["closeOverlay"]
+        _, _, w, _ = before["overlayRect"]
+        check(label + " has a full-size close button at the top right",
+              width >= 30 and height >= 30 and w * .75 < x and x + width <= w and y < height, (w, buttons))
+        click(h, *spot("closeOverlay"))
+        hidden = wait(lambda s: not s["overlayShown"] and not s["overlayVisible"], 3)
+        check(label + " closes the whole popup", not hidden["overlayShown"] and not hidden["overlayVisible"])
+        restored, _ = show()
+        after = state()
+        check(label + " reopens with the same content and session",
+              restored == h and after["overlayShown"] and all(before[k] == after[k] for k in
+              ("session", "listening", "overlayLayout", "overlayCue", "displayedReply")))
+        return after
+
     def conversation_after(n):
         wait(lambda s: not s["busy"] and len(s["conversation"]) > n, 10)
         time.sleep(0.5)
@@ -274,6 +292,7 @@ def main():
             original, wide = s["latestReply"], settled()
             click(h, *spot("composer"))
             type_text(h, "a draft across layouts")
+            close_and_reopen("Glance with a draft", h)
             click(h, *spot("saveOverlay"))
             s = wait(lambda s: s["savedAnswerCount"] == 1)
             check("Save bookmarks the visible answer", s["savedAnswerCount"] == 1, s["savedAnswerCount"])
@@ -281,12 +300,14 @@ def main():
             s = state()
             check("Sidecar shows transcript and the same answer", "overlayTranscript" in s["overlayProbes"] and
                   s["displayedReply"] == original and "unsaveOverlay" in s["overlayProbes"] and side[2] < wide[2], (side, wide))
+            close_and_reopen("Sidecar", h)
             click(h, *spot("toggleTranscript"))
             wait(lambda s: "overlayTranscript" not in s["overlayProbes"])
             check("the transcript can be tucked away", "overlayTranscript" not in state()["overlayProbes"], sorted(state()["overlayProbes"]))
             click(h, *spot("collapseOverlay"))
             tiny = settled()
             check("collapse reduces the popup", tiny[3] < side[3] and "expandOverlay" in state()["overlayProbes"], (tiny, side))
+            close_and_reopen("Collapsed overlay", h)
             click(h, *spot("expandOverlay"))
             settled()
             with open(os.path.join(data, "workbench-settings.json"), encoding="utf8") as f:
@@ -300,6 +321,7 @@ def main():
             s = wait(lambda s: s["overlayCue"] == 2)
             check("Next cue advances the text", s["overlayCue"] == 2, s["overlayCue"])
             settled()
+            close_and_reopen("Cue strip on a later cue", h)
             click(h, *spot("overlayMore"))
             wait(lambda s: "overlayGlance" in s["overlayProbes"])
             settled()
@@ -570,6 +592,20 @@ def main():
             check("a screenshot question reports an unreadable context document", s["status"] == "Error" and s["overlayText"] == expected, (s["status"], s["overlayText"]))
             check("... asks nothing, and the app is usable afterwards", len(s["conversation"]) == n and not s["busy"], (s["conversation"], s["busy"]))
             check("... and the overlay is back on screen", s["overlayShown"], s["overlayShown"])
+        if not baseline and state().get("syntheticInputs"):
+            new_chat()
+            cmd("capture")
+            s = wait(lambda s: s["listening"])
+            check("synthetic audio is running", s["listening"] and s["session"])
+            h, _ = show()
+            s = close_and_reopen("While listening", h)
+            check("closing leaves capture running", s["listening"] and s["session"])
+            layout("overlayCueStrip", "cueStrip")
+            cmd("end")
+            s = wait(lambda s: not s["session"] and not s["busy"], 12)
+            h, _ = show()
+            check("the stopped recording is in Cue strip", not s["session"] and "cueAsk" in state()["overlayProbes"])
+            close_and_reopen("Cue strip after recording stops", h)
         cmd("quit")
     finally:
         time.sleep(1.5)
