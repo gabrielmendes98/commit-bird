@@ -1,0 +1,30 @@
+import { ClosingBand } from "@/components/ClosingBand";
+import { Hero } from "@/components/Hero";
+import { MeetingClock } from "@/components/MeetingClock";
+import { SetupSteps } from "@/components/SetupSteps";
+import { SiteFooter } from "@/components/SiteFooter";
+import { SiteHeader } from "@/components/SiteHeader";
+import { WhatGoesWhere } from "@/components/WhatGoesWhere";
+import { WhatYouGet } from "@/components/WhatYouGet";
+import { t } from "@/lib/i18n";
+
+/* The whole page (docs/landing.md). Rendered to HTML at build time. */
+export function LandingPage() {
+    return (
+        <div id="top">
+            <a href="#content" className="skip">
+                {t("site.nav.skip")}
+            </a>
+            <SiteHeader />
+            <main id="content">
+                <Hero />
+                <WhatYouGet />
+                <MeetingClock />
+                <SetupSteps />
+                <WhatGoesWhere />
+                <ClosingBand />
+            </main>
+            <SiteFooter />
+        </div>
+    );
+}

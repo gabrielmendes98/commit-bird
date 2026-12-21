@@ -1,0 +1,13 @@
+[
+    { "title": "General", "group": null },
+    { "title": "Interview", "group": "Looking for work" },
+    { "title": "Behavioral Interview", "group": "Looking for work" },
+    { "title": "Coding Interview", "group": "Looking for work" },
+    { "title": "System Design", "group": "Looking for work" },
+    { "title": "Case Interview", "group": "Looking for work" },
+    { "title": "Recruiter Screen", "group": "Looking for work" },
+    { "title": "Sales", "group": null },
+    { "title": "Recruiting", "group": null },
+    { "title": "Team Meet", "group": null },
+    { "title": "Lecture", "group": null }
+]

@@ -1,0 +1,6 @@
+{
+    "card": "AI agent",
+    "provider": { "label": "Provider", "value": "OpenAI" },
+    "label": "API key",
+    "placeholder": "Enter your API key"
+}

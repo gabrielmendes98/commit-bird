@@ -1,0 +1,3925 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque/wdth.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+@import "@fontsource/instrument-serif/latin-400-italic.css";
+/* The app's own overlay stylesheet, scoped under .mc-overlay (scripts/overlay-css.mjs). */
+@import "./generated/overlay.css";
+
+/* Champagne on deep plum. The Kite master and the app's status colours keep their own inks. */
+@theme {
+    --color-graphite: #110f13;
+    --color-stage: #18151a;
+    --color-panel: #211e23;
+    --color-rule: #3c3536;
+    --color-ink: #faf5ed;
+    --color-muted: #b7afaa;
+    --color-sand: #f7ca7e;
+    --color-signal: #efbf70;
+    --color-signal-bright: #ffdda0;
+    --color-night: #0d0b0e;
+
+    --font-accent: "Instrument Serif", Georgia, serif;
+    --font-display: "Bricolage Grotesque Variable", "Segoe UI", system-ui, sans-serif;
+    --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "JetBrains Mono Variable", Consolas, ui-monospace, monospace;
+
+    /* A strong ease-out: quick to start, long to settle. The built-in one is too weak. */
+    --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@layer base {
+    html {
+        background: var(--color-graphite);
+        color: var(--color-ink);
+        color-scheme: dark;
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        scroll-behavior: smooth;
+    }
+
+    body {
+        font-size: 16px;
+        line-height: 1.6;
+    }
+
+    p {
+        text-wrap: pretty;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--color-signal-bright);
+        outline-offset: 3px;
+        border-radius: 4px;
+    }
+
+    ::selection {
+        background: var(--color-signal-bright);
+        color: var(--color-night);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        html {
+            scroll-behavior: auto;
+        }
+    }
+}
+
+@layer components {
+    /* ------------------------------------------------------------ layout */
+    .wrap {
+        width: 100%;
+        max-width: 1264px;
+        margin-inline: auto;
+        padding-inline: 20px;
+    }
+
+    .section {
+        padding-block: 64px;
+    }
+
+    .skip {
+        position: absolute;
+        top: -64px;
+        left: 12px;
+        z-index: 50;
+        padding: 10px 14px;
+        border-radius: 8px;
+        background: var(--color-ink);
+        color: var(--color-night);
+        font-weight: 600;
+    }
+
+    .skip:focus {
+        top: 12px;
+    }
+
+    /* -------------------------------------------------------------- type */
+    .heading {
+        font-family: var(--font-display);
+        font-weight: 530;
+        font-stretch: 95%;
+        line-height: 0.98;
+        letter-spacing: -0.04em;
+        text-wrap: balance;
+    }
+
+    .text-link {
+        position: relative;
+        text-decoration: underline;
+        text-decoration-color: #6d6662;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 5px;
+        transition: text-decoration-color 150ms ease;
+    }
+
+    .link-icon {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+    }
+
+    .link-icon .icon {
+        font-size: 1em;
+    }
+
+    /* A link is one line of text; this gives a finger more to land on. */
+    .text-link::after {
+        content: "";
+        position: absolute;
+        inset: -12px -8px;
+    }
+
+    /* A tap leaves :hover stuck on a touch screen, so only a real pointer gets it. */
+    @media (hover: hover) and (pointer: fine) {
+        .text-link:hover {
+            text-decoration-color: var(--color-signal-bright);
+        }
+    }
+
+    /* ----------------------------------------------------------- buttons */
+    .btn {
+        color: #251609;
+        background-color: var(--color-signal);
+        background-image: linear-gradient(110deg, #ffefc790, transparent 50%, #ffd789a6 92%);
+        box-shadow:
+            inset 0 1px 0 #fff0c8,
+            inset 0 -1px 0 #a27135,
+            0 3px 18px #eea64014;
+        transition:
+            background-color 150ms ease,
+            transform 160ms var(--ease-out-strong);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .btn:hover {
+            background-color: var(--color-signal-bright);
+        }
+    }
+
+    /* The press is felt at once: the button gives a little under the pointer. */
+    .btn:active {
+        transform: scale(0.97);
+    }
+
+    /* -------------------------------------------------------------- keys */
+    .key {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #51494a;
+        border-bottom-width: 3px;
+        border-radius: 8px;
+        background: linear-gradient(180deg, #353237, #242127);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07);
+        color: var(--color-ink);
+        font-family: var(--font-mono);
+        font-weight: 500;
+        line-height: 1;
+        white-space: nowrap;
+    }
+
+    .key-sm {
+        min-width: 26px;
+        height: 26px;
+        padding-inline: 7px;
+        border-bottom-width: 2px;
+        border-radius: 6px;
+        font-size: 12px;
+    }
+
+    .key-md {
+        min-width: 36px;
+        height: 36px;
+        padding-inline: 10px;
+        font-size: 14px;
+    }
+
+    .key-lg {
+        min-width: 52px;
+        height: 52px;
+        padding-inline: 14px;
+        border-radius: 10px;
+        font-size: 18px;
+    }
+
+    .combo {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .combo-plus {
+        color: var(--color-muted);
+        font-family: var(--font-mono);
+        font-size: 12px;
+    }
+
+    .keys-list {
+        display: grid;
+        max-width: 460px;
+        margin-top: 28px;
+    }
+
+    .keys-list > div {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 16px;
+        padding-block: 11px;
+        border-top: 1px solid var(--color-rule);
+    }
+
+    .keys-list dt {
+        color: var(--color-muted);
+        font-size: 14px;
+        white-space: nowrap;
+    }
+
+    /* -------------------------------------------------------------- header */
+    .site-header {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 68px;
+    }
+
+    .site-header::after {
+        content: "";
+        position: absolute;
+        inset: auto 20px 0;
+        height: 1px;
+        background: linear-gradient(90deg, #eabe762e, #eabe7614, #eabe762e);
+    }
+
+    .site-nav {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+    }
+
+    /* A quiet link to a section of the page. */
+    .nav-link {
+        position: relative;
+        color: #bcb4af;
+        font-size: 14px;
+        line-height: 1.3;
+        transition: color 150ms ease;
+    }
+
+    .nav-link::after {
+        content: "";
+        position: absolute;
+        inset: -12px -8px;
+    }
+
+    .nav-out {
+        color: var(--color-signal);
+        font-weight: 600;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .nav-link:hover {
+            color: var(--color-ink);
+        }
+
+        .nav-out:hover {
+            color: var(--color-signal-bright);
+        }
+    }
+
+    /* ---------------------------------------------------------------- hero */
+    .hero {
+        overflow: clip;
+        padding-block: 28px 96px;
+        background: radial-gradient(ellipse 55% 370px at 83% 155px, #633b2629, transparent);
+    }
+
+    .hero-top {
+        position: relative;
+        isolation: isolate;
+        display: grid;
+        gap: 22px;
+    }
+
+    .hero-title {
+        font-size: clamp(34px, 10.7vw, 60px);
+    }
+
+    .hero-title span {
+        display: block;
+    }
+
+    .hero-title span:last-child {
+        width: fit-content;
+        color: var(--color-sand);
+        font: italic 400 1.13em/1.04 var(--font-accent);
+        letter-spacing: -0.025em;
+    }
+
+    .sound-wave {
+        position: absolute;
+        z-index: -1;
+        pointer-events: none;
+    }
+
+    .hero-top .sound-wave {
+        top: -8px;
+        left: 74%;
+        width: 66%;
+        height: clamp(84px, 24vw, 146px);
+        opacity: 0.8;
+    }
+
+    /* Under the headline: what it is, and beside that what to do. */
+    .hero-row {
+        display: grid;
+        gap: 26px;
+    }
+
+    .hero-lede {
+        max-width: 31em;
+        text-wrap: balance;
+        color: #d2c9bf;
+        font-size: 18px;
+        line-height: 1.55;
+    }
+
+    .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 16px clamp(16px, 4vw, 28px);
+    }
+
+    /* What you need to run it, as one quiet line. */
+    .facts {
+        display: flex;
+        flex-wrap: wrap;
+        margin-top: 18px;
+        color: #b5afac;
+        font-size: 13px;
+        line-height: 1.5;
+    }
+
+    .facts li:not(:last-child)::after {
+        content: "·";
+        margin-inline: 8px;
+        color: #8a837e;
+    }
+
+    @media (max-width: 374px) {
+        .hero-actions .btn {
+            padding-inline: 12px;
+            font-size: 14px;
+        }
+
+        .hero-actions .link-icon {
+            font-size: 14px;
+        }
+
+        .facts {
+            font-size: 12px;
+        }
+
+        .facts li:not(:last-child)::after {
+            margin-inline: 3px;
+        }
+
+        .call-bar .call-win {
+            display: none;
+        }
+    }
+
+    /* How the question was put: on the edge of the window, above what it brings up. */
+    .hero-keys {
+        position: relative;
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        justify-content: space-between;
+        width: max-content;
+        max-width: calc(100% - 30px);
+        margin: -27px auto 14px;
+        padding: 8px 9px 8px 16px;
+        border: 1px solid #514748;
+        border-radius: 14px;
+        background: #272429;
+        box-shadow: 0 10px 24px rgb(0 0 0 / 0.4);
+        color: #e6dfdb;
+        font-size: 14px;
+        line-height: 1.2;
+    }
+
+    .hero-keys .key {
+        min-width: 36px;
+        height: 36px;
+        padding-inline: 10px;
+        border-radius: 8px;
+        font-size: 14px;
+    }
+
+    .hero-flight {
+        position: absolute;
+        width: 0;
+        visibility: hidden;
+    }
+
+    .hero-keys small {
+        display: none;
+    }
+
+    /* The screen of the meeting sequence: a frame that holds windows. */
+    .screen {
+        position: relative;
+        padding: 12px;
+        border: 1px solid #39343b;
+        border-radius: 26px;
+        background: var(--color-night);
+        box-shadow:
+            inset 0 1px 0 rgb(255 255 255 / 0.05),
+            0 30px 80px rgb(0 0 0 / 0.4);
+    }
+
+    /*
+     * The hero's picture: the window of the call, and lying over its lower edge the
+     * overlay. A window above a window, as on a desktop. Top to bottom it reads: what
+     * is shared, what is asked, what the app answers. --under is how far the overlay
+     * overlaps.
+     */
+    .hero-stage {
+        --under: 30px;
+        --flight-at: 1300ms;
+        --flight-time: 720ms;
+        --answer-at: 1720ms;
+        position: relative;
+        margin-top: 44px;
+    }
+
+    /* Here the window is as tall as what is in it. */
+    .hero-stage .stage {
+        border-color: #efbf7052;
+        box-shadow:
+            inset 0 1px 0 #ffe2a726,
+            0 14px 48px #0005;
+    }
+
+    .hero-stage .call {
+        position: relative;
+        padding-bottom: 42px;
+    }
+
+    .hero-overlay {
+        position: relative;
+        z-index: 2;
+        width: calc(100% - 30px);
+        max-width: 840px;
+        margin: 0 auto;
+        animation: overlay-in 380ms var(--ease-out-strong) 780ms both;
+    }
+
+    /* A window on the screen: lighter than it, a lit top edge, a shadow under it. */
+    .stage {
+        position: relative;
+        overflow: hidden;
+        border: 1px solid #514748;
+        border-radius: 15px;
+        background: #17161a;
+        box-shadow:
+            inset 0 1px 0 rgb(255 255 255 / 0.08),
+            0 18px 40px rgb(0 0 0 / 0.45);
+        isolation: isolate;
+    }
+
+    /* ------------------------------------------------------ the drawn call */
+    .call {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        gap: 12px;
+        padding: 0 14px 16px;
+    }
+
+    /* The title bar of the call's window: what it is, how long, and its buttons. */
+    .call-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 42px;
+        margin-inline: -14px;
+        padding-inline: 16px 12px;
+        border-bottom: 1px solid var(--color-rule);
+        background: #272429;
+        color: #b5afac;
+        font-size: 12px;
+        line-height: 1.2;
+    }
+
+    .call-title,
+    .call-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .call-title {
+        color: #b5afac;
+    }
+
+    .call-title .icon {
+        font-size: 15px;
+    }
+
+    .call-time {
+        font-variant-numeric: tabular-nums;
+    }
+
+    .call-time::after {
+        content: "·";
+        margin-left: 8px;
+    }
+
+    .call-win {
+        display: flex;
+        gap: 14px;
+        margin-left: 14px;
+        font-size: 13px;
+    }
+
+    /* Tiles, a shared slide when there is one, and the captions over them. */
+    .call-body {
+        position: relative;
+        display: grid;
+        gap: 10px;
+        min-height: 0;
+    }
+
+    /* Room under the tiles for the captions, so they cover nobody's name. */
+    .call-body:has(.call-caption) {
+        padding-bottom: 52px;
+    }
+
+    .call-slide {
+        display: none;
+    }
+
+    .call-tiles {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: minmax(0, 1fr);
+        gap: 10px;
+        min-height: 0;
+    }
+
+    .call-tile {
+        position: relative;
+        display: grid;
+        place-items: center;
+        border: 1px solid #39343b;
+        border-radius: 12px;
+        background: #232126;
+    }
+
+    /* Whoever is talking: an edge in the sand their name has in the captions. */
+    .call-tile[data-speaking] {
+        border-color: var(--color-sand);
+        box-shadow: inset 0 0 0 0.5px var(--color-sand);
+    }
+
+    .call-tile[data-speaking] .call-name {
+        color: var(--color-sand);
+    }
+
+    .call-avatar {
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        /* Room under the face for the name. */
+        margin-bottom: 18px;
+        border-radius: 50%;
+        background: #353237;
+        color: #aaa49f;
+        font-family: var(--font-display);
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 1;
+    }
+
+    /* Each person has a tint of their own, all as quiet as the window. */
+    .call-avatar[data-tone="0"] {
+        background: #54433d;
+        color: #e3c8bd;
+    }
+
+    .call-avatar[data-tone="1"] {
+        background: #43503f;
+        color: #cbd9c4;
+    }
+
+    .call-avatar[data-tone="2"] {
+        background: #4f4637;
+        color: #e0d1b3;
+    }
+
+    .call-avatar[data-tone="3"] {
+        background: #3d4a55;
+        color: #c3d3e0;
+    }
+
+    .call-avatar[data-tone="4"] {
+        background: #4c4258;
+        color: #d8cce6;
+    }
+
+    .call-avatar[data-tone="5"] {
+        background: #3b4f4e;
+        color: #c2dad8;
+    }
+
+    .call-name {
+        position: absolute;
+        bottom: 8px;
+        left: 9px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 7px 3px 5px;
+        border-radius: 6px;
+        background: rgb(20 19 19 / 0.6);
+        color: #b5afac;
+        font-size: 11.5px;
+        line-height: 1.2;
+    }
+
+    .icon {
+        width: 1em;
+        height: 1em;
+        flex: none;
+    }
+
+    .call-name .icon {
+        font-size: 12px;
+    }
+
+    /* The captions of the call: a pill under the tiles, who is speaking in sand. */
+    .call-caption {
+        position: absolute;
+        bottom: 4px;
+        left: 50%;
+        width: max-content;
+        max-width: 100%;
+        padding: 8px 15px;
+        border: 1px solid #574736;
+        border-radius: 12px;
+        background: #2d2622;
+        color: var(--color-ink);
+        font-size: 13px;
+        line-height: 1.35;
+        text-align: center;
+        translate: -50% 0;
+        animation: caption-in 300ms var(--ease-out-strong) 400ms both;
+    }
+
+    .call-caption b {
+        margin-right: 9px;
+        color: var(--color-sand);
+        font-weight: 600;
+    }
+
+    .call-controls {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+    }
+
+    .call-controls span {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: #343037;
+        color: #c6c0bc;
+        font-size: 17px;
+    }
+
+    /* Leaving is the one control with a colour. */
+    .call-controls .call-leave {
+        width: 58px;
+        border-radius: 18px;
+        background: #a5483c;
+        color: #fff2ee;
+    }
+
+    /* ---- someone is sharing a slide: it takes the room, the tiles become a list */
+    .call[data-layout="presenting"] .call-body {
+        align-content: start;
+    }
+
+    .call[data-layout="presenting"] .call-slide {
+        display: block;
+        padding: 14px 16px 5px;
+        border: 1px solid #504a4e;
+        border-radius: 12px;
+        background: #2e2c31;
+    }
+
+    .call[data-layout="presenting"] .call-tiles {
+        grid-auto-rows: 40px;
+        gap: 8px;
+    }
+
+    .call[data-layout="presenting"] .call-tile {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding-inline: 8px 12px;
+    }
+
+    /* Beside a slide there is room for four: the presenter and you step out. */
+    .call[data-layout="presenting"] .call-tile:nth-child(3),
+    .call[data-layout="presenting"] .call-tile:nth-child(6) {
+        display: none;
+    }
+
+    .call[data-layout="presenting"] .call-tile[data-speaking] {
+        order: -1;
+    }
+
+    .call[data-layout="presenting"] .call-avatar {
+        width: 26px;
+        height: 26px;
+        margin: 0;
+        font-size: 13px;
+    }
+
+    .call[data-layout="presenting"] .call-name {
+        position: static;
+        padding: 0;
+        background: none;
+        font-size: 13px;
+    }
+
+    .slide-mock,
+    .call-more {
+        display: none;
+    }
+
+    .slide-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 2px 16px;
+        color: #b5afac;
+        font-size: 12px;
+        line-height: 1.3;
+    }
+
+    .slide-title {
+        color: var(--color-ink);
+        font-family: var(--font-display);
+        font-size: 21px;
+        font-stretch: 92%;
+        font-weight: 620;
+        letter-spacing: -0.02em;
+    }
+
+    .call-slide ul {
+        margin-top: 10px;
+    }
+
+    .call-slide li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding-block: 8px;
+        border-top: 1px solid #464249;
+        color: #f0e9e5;
+        font-size: 14px;
+        line-height: 1.3;
+    }
+
+    .call-slide li span:last-child {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 8px;
+        color: #b5afac;
+        font-size: 13px;
+    }
+
+    /* The state of each line, in the colours the app uses for ready and listening. */
+    .call-slide li span:last-child::before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #6d6662;
+    }
+
+    .call-slide li[data-tone="in"] span:last-child::before {
+        background: #eeedeb;
+    }
+
+    .call-slide li[data-tone="doing"] span:last-child::before {
+        border: 2px solid #d6d0cc;
+        background: none;
+    }
+
+    /* ------------------------------------------------------ what you get */
+    /* The overlay comes first, in the widest and darkest panel of the section. */
+    .feature {
+        display: grid;
+        margin-top: 48px;
+        padding: 26px;
+        border: 1px solid var(--color-rule);
+        border-radius: 22px;
+        background: var(--color-stage);
+    }
+
+    /* On a phone the panel around it would only take its width. */
+    @media (max-width: 767px) {
+        .feature {
+            padding: 0;
+            border: 0;
+            background: none;
+        }
+    }
+
+    /* On one column the overlay comes before the choices, so both are in view. */
+    .feature-text {
+        display: contents;
+    }
+
+    .feature .sheet {
+        order: 1;
+        margin-top: 26px;
+    }
+
+    .feature :is(.try-hint, .try) {
+        order: 2;
+    }
+
+    /* ---- try it: three choices, each beside the keys that do it in the app */
+    .try-hint {
+        margin-top: 26px;
+        color: #c6c0bc;
+        font-size: 14px;
+        line-height: 1.4;
+    }
+
+    .try {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 10px 16px;
+        max-width: 460px;
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--color-rule);
+    }
+
+    /* A legend cannot be a grid item, so the keys float up beside it. */
+    .try legend {
+        float: left;
+        padding: 0;
+        color: var(--color-muted);
+        font-size: 14px;
+        line-height: 26px;
+    }
+
+    .try > .combo {
+        grid-column: 2;
+        justify-self: end;
+    }
+
+    .seg {
+        display: grid;
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+        grid-column: 1 / -1;
+        padding: 3px;
+        border: 1px solid var(--color-rule);
+        border-radius: 11px;
+        background: var(--color-night);
+    }
+
+    .seg label {
+        position: relative;
+        display: grid;
+        place-items: center;
+        height: 36px;
+        border-radius: 8px;
+        color: var(--color-muted);
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+        transition:
+            background-color 150ms ease,
+            color 150ms ease;
+    }
+
+    /* The radio button itself covers its label, unseen: the label is the button. */
+    .seg input {
+        position: absolute;
+        inset: 0;
+        margin: 0;
+        opacity: 0;
+        cursor: pointer;
+    }
+
+    /* What is chosen: a raised key with the accent along its foot. */
+    .seg label:has(input:checked) {
+        background: #353237;
+        box-shadow:
+            inset 0 1px 0 rgb(255 255 255 / 0.09),
+            inset 0 -2px 0 var(--color-signal-bright);
+        color: var(--color-ink);
+        font-weight: 600;
+    }
+
+    /* A finger gets a taller target. */
+    @media (pointer: coarse) {
+        .seg label {
+            height: 44px;
+        }
+    }
+
+    .seg label:has(input:focus-visible) {
+        outline: 2px solid var(--color-signal-bright);
+        outline-offset: 2px;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .seg label:hover {
+            color: var(--color-ink);
+        }
+    }
+
+    /* The tour stacks its three views until there is room for the tab strip. */
+    .show {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 28px;
+        padding-block: 44px;
+        border-top: 1px solid var(--color-rule);
+    }
+
+    .tour {
+        margin-top: 56px;
+    }
+
+    /* The choice of what to look at only exists where the tour does. */
+    .tour-pick {
+        display: none;
+    }
+
+    .show-frame {
+        overflow: hidden;
+        border: 1px solid #46403d;
+        border-radius: 14px;
+        box-shadow: 0 18px 40px rgb(0 0 0 / 0.3);
+    }
+
+    /* Expose the useful pane of each 1280×800 capture at native scale.
+     * Shorter lines stay readable, and a narrow phone can pan to the rest. */
+    @media (max-width: 1279px) {
+        .show-frame {
+            justify-self: start;
+            max-width: 100%;
+            overflow-x: auto;
+            scrollbar-width: thin;
+            scrollbar-color: #967447 var(--color-panel);
+        }
+
+        .show-shot {
+            width: 953px;
+            max-width: none;
+            height: 354px;
+            object-fit: none;
+            object-position: -327px -32px;
+        }
+
+        [data-item="transcript"] .show-shot {
+            height: 260px;
+            object-position: -327px -540px;
+        }
+
+        [data-item="modes"] .show-shot {
+            width: 704px;
+            height: 560px;
+            object-position: -576px -81px;
+        }
+    }
+
+    .tile-title {
+        font-family: var(--font-display);
+        font-size: 24px;
+        font-weight: 620;
+        font-stretch: 92%;
+        line-height: 1.12;
+        letter-spacing: -0.022em;
+        text-wrap: balance;
+    }
+
+    .tile-body {
+        max-width: 46ch;
+        margin-top: 12px;
+        color: var(--color-muted);
+        font-size: 16px;
+        line-height: 1.6;
+    }
+
+    /* One cell: the page of notes fills it and the overlay lies over its lower part. */
+    .sheet {
+        display: grid;
+        overflow: hidden;
+        border-radius: 14px;
+        box-shadow: 0 18px 40px rgb(0 0 0 / 0.35);
+    }
+
+    .sheet > * {
+        grid-area: 1 / 1;
+    }
+
+    /* The one overlay the choices act on. --w is its share of the sheet. */
+    .demo-overlay {
+        --w: 0.84;
+        --edge: 8px;
+        position: relative;
+        align-self: end;
+        width: calc(100% * var(--w));
+        margin: 0 auto 18px;
+        transition:
+            translate 280ms var(--ease-out-strong),
+            opacity 180ms ease,
+            visibility 180ms;
+    }
+
+    .demo-overlay .card::before,
+    .demo-overlay .card > * {
+        transition: opacity 200ms ease;
+    }
+
+    /* Half of what it leaves free, in its own widths: flush to either side. */
+    .feature:has(#demo-left:checked) .demo-overlay {
+        translate: calc((1 - var(--w)) / var(--w) * -50% + var(--edge)) 0;
+    }
+
+    .feature:has(#demo-right:checked) .demo-overlay {
+        translate: calc((1 - var(--w)) / var(--w) * 50% - var(--edge)) 0;
+    }
+
+    /* As overlay.js sets them: the text stays readable until the background is half gone. */
+    .feature:has(#demo-60:checked) .demo-overlay .card {
+        --background-opacity: 0.6 !important;
+    }
+
+    .feature:has(#demo-30:checked) .demo-overlay .card {
+        --background-opacity: 0.3 !important;
+        --text-opacity: 0.6 !important;
+    }
+
+    .feature:has(#demo-hidden:checked) .demo-overlay {
+        visibility: hidden;
+        opacity: 0;
+    }
+
+    /* The page of notes under the overlay: real words, so dimming it shows them. */
+    .sheet-doc {
+        display: flex;
+        flex-direction: column;
+        padding: 20px 18px 138px;
+        border: 1px solid #51494a;
+        border-radius: 14px;
+        background: #272429;
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+    }
+
+    .doc-title {
+        font-family: var(--font-display);
+        font-size: 24px;
+        font-stretch: 92%;
+        font-weight: 620;
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+    }
+
+    .doc-sub {
+        margin-top: 6px;
+        color: #b5afac;
+        font-size: 13px;
+        line-height: 1.3;
+    }
+
+    .sheet-doc dl {
+        margin-top: 18px;
+    }
+
+    .sheet-doc dl div {
+        display: grid;
+        grid-template-columns: 84px minmax(0, 1fr);
+        gap: 12px;
+        padding-block: 10px;
+        border-top: 1px solid var(--color-rule);
+        font-size: 14px;
+        line-height: 1.35;
+    }
+
+    .sheet-doc dt {
+        color: #b5afac;
+    }
+
+    .sheet-doc dd {
+        color: #eae4e0;
+    }
+
+    /* One row is a small chart. On a phone it takes the width. */
+    @media (max-width: 767px) {
+        .sheet-doc .doc-plan {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    .doc-plan dd {
+        display: grid;
+        align-content: start;
+        gap: 14px;
+        padding-top: 2px;
+    }
+
+    .doc-plan span {
+        display: grid;
+        grid-template-columns: 54px minmax(0, 1fr) 54px;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+        line-height: 1.2;
+    }
+
+    .doc-plan i {
+        position: relative;
+        height: 8px;
+        overflow: hidden;
+        border-radius: 4px;
+        background: #46403d;
+    }
+
+    .doc-plan i::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 4px;
+        background: #8f8985;
+    }
+
+    .doc-plan [data-tone="blocked"] i::after {
+        right: 46%;
+        background: var(--color-ink);
+    }
+
+    /* ------------------------------------------------- the meeting clock */
+    .meeting-head {
+        display: grid;
+        gap: 20px 2.4%;
+    }
+
+    .meeting-note {
+        max-width: 560px;
+        color: #b5afac;
+        font-size: 17px;
+        line-height: 1.55;
+    }
+
+    .clock {
+        display: none;
+    }
+
+    /* Only the scroll-driven layout has a running clock and a scene (end of file). */
+    .clock-fill,
+    .clock-head,
+    .clock-big,
+    .clock-between,
+    .scene,
+    .scene-base {
+        display: none;
+    }
+
+    /*
+     * A stop's two halves. In the static layout they are not boxes: their
+     * children line up in the stop's own grid.
+     */
+    .stop-text,
+    .stop-shows {
+        display: contents;
+    }
+
+    .clock-ruler {
+        position: relative;
+        height: 40px;
+        border-bottom: 1px solid #5a5450;
+        /* One tick a minute: the meeting is 42 minutes and 10 seconds long. */
+        background-image: linear-gradient(90deg, #5a5450 0 1px, transparent 1px);
+        background-position: left bottom;
+        background-repeat: repeat-x;
+        background-size: calc(100% / 42.1667) 7px;
+    }
+
+    .clock-ten {
+        position: absolute;
+        bottom: 18px;
+        color: var(--color-muted);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        line-height: 1;
+        transform: translateX(-50%);
+    }
+
+    .clock-ten::after {
+        content: "";
+        position: absolute;
+        bottom: -18px;
+        left: 50%;
+        width: 1px;
+        height: 14px;
+        background: #5a5450;
+    }
+
+    .clock-mark {
+        position: absolute;
+        bottom: -6px;
+        width: 11px;
+        height: 11px;
+        margin-left: -5.5px;
+        border-radius: 50%;
+        background: var(--color-ink);
+        box-shadow: 0 0 0 4px var(--color-graphite);
+    }
+
+    .clock-leaders {
+        display: block;
+        width: 100%;
+        height: 48px;
+        overflow: visible;
+    }
+
+    .clock-leaders path {
+        fill: none;
+        stroke: #5a5450;
+        stroke-width: 1;
+    }
+
+    /* One rail runs through the stops, from the first dot to the end of the last. */
+    .stops {
+        display: grid;
+        gap: 0 32px;
+        margin-top: 44px;
+    }
+
+    .stop {
+        position: relative;
+        margin-left: 5px;
+        padding: 0 0 48px 24px;
+        border-left: 1px solid #5a5450;
+    }
+
+    .stop:last-child {
+        padding-bottom: 0;
+    }
+
+    .stop::before {
+        content: "";
+        position: absolute;
+        top: 9px;
+        left: -6px;
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: var(--color-ink);
+    }
+
+    .stop-time {
+        margin-bottom: 16px;
+        font-family: var(--font-mono);
+        font-size: 30px;
+        font-variant-numeric: tabular-nums;
+        font-weight: 500;
+        line-height: 1;
+        letter-spacing: -0.03em;
+    }
+
+    .stop-title {
+        margin-top: 20px;
+        font-family: var(--font-display);
+        font-size: 20px;
+        font-weight: 620;
+        font-stretch: 92%;
+        line-height: 1.2;
+        letter-spacing: -0.018em;
+        text-wrap: balance;
+    }
+
+    .stop-body {
+        margin-top: 8px;
+        color: var(--color-muted);
+        font-size: 15px;
+        line-height: 1.55;
+    }
+
+    /* The row the meeting leaves in History, in the app's own colours. */
+    /* What a stop draws on or leaves behind, above what the overlay shows. */
+    .stop-from {
+        margin-top: 22px;
+        color: #d6d0cc;
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.3;
+    }
+
+    .art {
+        display: grid;
+        align-content: center;
+        min-height: 92px;
+        margin: 8px 0 12px;
+        padding: 12px 16px;
+        border: 1px solid var(--color-rule);
+        border-radius: 14px;
+        background: #1a1818;
+        font-size: 14px;
+        line-height: 1.4;
+    }
+
+    .art-said {
+        padding: 9px 13px;
+        border: 1px solid #574736;
+        border-radius: 11px;
+        background: #2d2622;
+        font-size: 13.5px;
+        text-wrap: balance;
+    }
+
+    .art-said b {
+        margin-right: 8px;
+        color: var(--color-sand);
+        font-weight: 600;
+    }
+
+    .art-chart {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 14px;
+        padding: 9px 11px;
+        border: 1.5px solid var(--color-signal-bright);
+        border-radius: 2px;
+        background: color-mix(in srgb, var(--color-signal) 10%, transparent);
+        font-size: 11px;
+        line-height: 1.2;
+    }
+
+    .art-chart p {
+        max-width: 64px;
+        color: #c6c0bc;
+    }
+
+    .art-chart b {
+        display: block;
+        color: var(--color-ink);
+        font-family: var(--font-display);
+        font-size: 24px;
+        font-stretch: 88%;
+        line-height: 1.05;
+    }
+
+    .art-chart ol {
+        display: grid;
+        gap: 5px;
+    }
+
+    .art-chart li {
+        display: grid;
+        grid-template-columns: 46px minmax(0, 1fr);
+        align-items: center;
+        gap: 7px;
+        color: #d6d0cc;
+        line-height: 1;
+    }
+
+    .art-row {
+        display: grid;
+        gap: 3px;
+        padding: 10px 13px;
+        border: 1px solid var(--color-rule);
+        border-radius: 9px;
+        background: #211f1e;
+        color: #a39483;
+        font-size: 12px;
+    }
+
+    .art-row b {
+        color: var(--color-ink);
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    /* ------------------------------------------------------------- steps */
+    .steps {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 44px;
+        margin-top: 48px;
+        counter-reset: step;
+    }
+
+    .step {
+        position: relative;
+        display: grid;
+        grid-template-rows: auto auto 1fr auto;
+        min-width: 0;
+        counter-increment: step;
+    }
+
+    /* The last line of a step (a link, a place, a key) is level with its neighbours. */
+    .step-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        align-self: end;
+        gap: 16px;
+        min-height: 53px;
+        margin-top: 20px;
+        padding-top: 1px;
+        border-top: 1px solid var(--color-rule);
+        font-size: 14px;
+        line-height: 1.3;
+    }
+
+    .step-foot dt {
+        color: var(--color-muted);
+    }
+
+    .step-foot dd {
+        color: #e6dfdb;
+        text-align: right;
+    }
+
+    /* The thing itself, in a frame of one height so the three line up. */
+    .step-art {
+        position: relative;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        min-height: 204px;
+        margin-bottom: 24px;
+        padding: 20px;
+        border: 1px solid var(--color-rule);
+        border-radius: 16px;
+        background: var(--color-night);
+    }
+
+    /* A terminal, as a window: the two commands that build the app, as you would type them. */
+    .term-window {
+        width: 100%;
+        overflow: hidden;
+        border: 1px solid var(--color-rule);
+        border-radius: 12px;
+        background: #1b1a19;
+    }
+
+    .term-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 34px;
+        padding-inline: 14px;
+        border-bottom: 1px solid var(--color-rule);
+        background: #242127;
+        color: #b5afac;
+        font-size: 12px;
+        line-height: 1;
+    }
+
+    .term {
+        display: grid;
+        gap: 7px;
+        padding: 14px 14px 16px;
+        overflow: hidden;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        line-height: 1.4;
+        white-space: pre-wrap;
+    }
+
+    .term-word {
+        white-space: nowrap;
+    }
+
+    /* Which system the lines under it are for. */
+    .term-os {
+        color: #b5afac;
+        font-family: var(--font-sans, system-ui, sans-serif);
+        font-size: 12px;
+        line-height: 1.2;
+    }
+
+    .term-os:not(:first-child) {
+        margin-top: 8px;
+    }
+
+    .foot-links {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 4px 22px;
+    }
+
+    .term code {
+        padding-left: 2ch;
+        text-indent: -2ch;
+    }
+
+    .term code::before {
+        content: "> ";
+        color: #7d7773;
+    }
+
+    .step-file {
+        font-family: var(--font-mono);
+        font-size: 14px;
+    }
+
+    /* The AI agent card of Settings: its words, in the colours of the app. */
+    .field-card {
+        display: grid;
+        grid-template-columns: 86px minmax(0, 1fr);
+        gap: 12px 8px;
+        width: 100%;
+        padding: 15px 16px 17px;
+        border: 1px solid var(--color-rule);
+        border-radius: 12px;
+        background: #242127;
+    }
+
+    .field-card > span:not(.field-title) {
+        display: grid;
+        gap: 8px;
+    }
+
+    .field-title {
+        grid-column: 1 / -1;
+        color: #eee7e1;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.2;
+    }
+
+    .field-label {
+        color: #eee7e1;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.2;
+    }
+
+    .field-input {
+        display: flex;
+        align-items: center;
+        height: 38px;
+        overflow: hidden;
+        padding-inline: 9px;
+        border: 1px solid #504841;
+        border-radius: 9px;
+        background: #37322e;
+        color: #a5988d;
+        font-size: 12.5px;
+        line-height: 1;
+        white-space: nowrap;
+    }
+
+    /* A choice, with the mark the app gives its selects. */
+    .field-value {
+        justify-content: space-between;
+        color: #eee7e1;
+    }
+
+    .field-value::after {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border: solid #a5988d;
+        border-width: 0 1.5px 1.5px 0;
+        rotate: 45deg;
+        translate: 0 -2px;
+    }
+
+    .step-keys {
+        align-content: center;
+        gap: 18px;
+    }
+
+    /* The overlay, as it looks from then on. */
+    .step-overlay {
+        width: 100%;
+        max-width: 330px;
+    }
+
+    .step-title {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-family: var(--font-display);
+        font-size: 24px;
+        font-weight: 620;
+        font-stretch: 92%;
+        line-height: 1.15;
+        letter-spacing: -0.022em;
+    }
+
+    /* The number of the step, as a disc before its title. */
+    .step-title::before {
+        content: counter(step);
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border: 1px solid #efbf70a6;
+        border-radius: 50%;
+        color: var(--color-signal-bright);
+        font-size: 15px;
+        font-weight: 650;
+        letter-spacing: 0;
+    }
+
+    .step-body {
+        max-width: 40ch;
+        margin-top: 10px;
+        color: var(--color-muted);
+        font-size: 16px;
+        line-height: 1.6;
+    }
+
+    /* --------------------------------------------------- what goes where */
+    /*
+     * Two boxes: this PC, which holds what stays and, under a rule, what leaves; and
+     * the provider. On a phone what comes back is a second line under each thing that
+     * leaves.
+     */
+    .where-head {
+        display: grid;
+        gap: 18px 2.4%;
+    }
+
+    .flow-note {
+        max-width: 32ch;
+        color: var(--color-ink);
+        font-family: var(--font-display);
+        font-size: 21px;
+        font-stretch: 94%;
+        font-weight: 520;
+        line-height: 1.28;
+        letter-spacing: -0.012em;
+        text-wrap: pretty;
+    }
+
+    .flow {
+        display: grid;
+        margin-top: 32px;
+    }
+
+    .flow-stays,
+    .flow-goes,
+    .flow-provider {
+        padding: 24px 24px 12px;
+        border: 1px solid #46403d;
+        background: var(--color-stage);
+    }
+
+    .flow-stays {
+        border-radius: 20px 20px 0 0;
+        border-bottom: 0;
+    }
+
+    .flow-goes {
+        border-radius: 0 0 20px 20px;
+    }
+
+    .flow-provider {
+        margin-top: 20px;
+        border-color: color-mix(in srgb, var(--color-signal) 50%, transparent);
+        border-radius: 20px;
+        background: color-mix(in srgb, var(--color-signal) 7%, transparent);
+    }
+
+    .flow-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.3;
+    }
+
+    .flow-title .icon {
+        font-size: 20px;
+    }
+
+    .flow :is(.flow-goes, .flow-provider) .flow-title {
+        color: var(--color-signal-bright);
+    }
+
+    .flow-back-title {
+        display: none;
+    }
+
+    .flow ul {
+        margin-top: 10px;
+    }
+
+    .flow li {
+        padding-block: 13px;
+        border-top: 1px solid #33302e;
+        font-size: 17px;
+        line-height: 1.4;
+    }
+
+    .flow li:first-child {
+        border-top: 0;
+    }
+
+    .flow-provider dl {
+        margin-top: 10px;
+    }
+
+    .flow-provider dl div {
+        padding-block: 14px;
+    }
+
+    .flow-provider dl div + div {
+        border-top: 1px solid color-mix(in srgb, var(--color-signal) 22%, transparent);
+    }
+
+    .flow-provider dt {
+        font-family: var(--font-display);
+        font-size: 24px;
+        font-stretch: 92%;
+        font-weight: 620;
+        line-height: 1.15;
+        letter-spacing: -0.022em;
+    }
+
+    .flow-provider dd {
+        margin-top: 5px;
+        color: #c6c0bc;
+        font-size: 16px;
+        line-height: 1.4;
+    }
+
+    .flow-back {
+        display: block;
+        margin-top: 4px;
+        color: #b5afac;
+        font-size: 15px;
+    }
+
+    .flow-back::before {
+        content: "→ ";
+        color: var(--color-signal-bright);
+    }
+
+    /* --------------------------------------------------------- the band */
+    .band {
+        overflow: clip;
+        border-block: 1px solid #edbf752e;
+        background: radial-gradient(ellipse at 76% 80%, #3f1841, transparent 75%), #1c111e;
+    }
+
+    .band-inner {
+        display: grid;
+        gap: 32px;
+        padding-block: 64px;
+    }
+
+    .band-title {
+        max-width: 8em;
+        font-size: 52px;
+    }
+
+    .band-go {
+        margin-top: 32px;
+    }
+
+    .band-note {
+        margin-top: 20px;
+    }
+
+    .band-note kbd {
+        color: var(--color-signal-bright);
+        font-size: 0.93em;
+    }
+
+    .band-note small {
+        display: block;
+        margin-top: 4px;
+        color: #cec0ce;
+        font-size: 14px;
+    }
+
+    .band-art {
+        position: relative;
+        isolation: isolate;
+        display: grid;
+        place-items: center;
+    }
+
+    .band-art .sound-wave {
+        top: 12%;
+        width: 180%;
+        height: 90%;
+        opacity: 0.55;
+        mask-image: radial-gradient(ellipse 32% 63% at 50% 50%, transparent 43%, #000 82%);
+    }
+
+    .band-art .kite {
+        width: min(42vw, 225px);
+        height: auto;
+    }
+
+    /* ------------------------------------------------------------ footer */
+    .footer {
+        padding-block: 56px 48px;
+    }
+
+    .footer-top {
+        display: grid;
+        gap: 36px 48px;
+    }
+
+    .footer-brand p {
+        max-width: 30ch;
+        margin-top: 14px;
+        color: var(--color-muted);
+        font-size: 15px;
+        line-height: 1.5;
+    }
+
+    .footer-cols {
+        display: grid;
+        gap: 32px 20px;
+    }
+
+    .footer-col h2 {
+        color: var(--color-muted);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.3;
+    }
+
+    .footer-col ul {
+        display: grid;
+        gap: 12px;
+        margin-top: 16px;
+        font-size: 15px;
+        line-height: 1.3;
+    }
+
+    /* What is not a link is quieter than what is. */
+    .footer-col li {
+        color: var(--color-muted);
+    }
+
+    .foot-link {
+        position: relative;
+        color: #d6d0cc;
+        transition: color 150ms ease;
+    }
+
+    .foot-link::after {
+        content: "";
+        position: absolute;
+        inset: -7px -8px;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .foot-link:hover {
+            color: var(--color-ink);
+            text-decoration: underline;
+            text-decoration-color: var(--color-signal-bright);
+            text-underline-offset: 5px;
+        }
+    }
+
+    .footer-notes {
+        display: grid;
+        gap: 10px 24px;
+        margin-top: 48px;
+        padding-top: 22px;
+        border-top: 1px solid var(--color-rule);
+        color: #b5afac;
+        font-size: 14px;
+        line-height: 1.55;
+    }
+
+    .footer-notes p {
+        max-width: 62ch;
+        text-wrap: pretty;
+    }
+
+    /* ------------------------------------------------------------ motion */
+    /* Each part says when it arrives (--d), so the first screen builds in order. */
+    .enter {
+        animation: rise 480ms var(--ease-out-strong) var(--d, 0ms) both;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .enter,
+        .hero-overlay,
+        .call-caption {
+            animation: none;
+        }
+
+        .demo-overlay,
+        .demo-overlay .card::before,
+        .demo-overlay .card > *,
+        .seg label {
+            transition: none;
+        }
+
+        .btn {
+            transition: background-color 150ms ease;
+        }
+
+        .btn:active {
+            transform: none;
+        }
+    }
+
+    /* ------------------------------------------------------ wider screens */
+    /* A tablet: still one rail, with the words of a stop beside what the overlay shows. */
+    @media (min-width: 640px) and (max-width: 959px) {
+        .stop {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+            align-items: center;
+            column-gap: 36px;
+        }
+
+        .stop-text,
+        .stop-shows {
+            display: block;
+        }
+    }
+
+    @media (min-width: 768px) {
+        .wrap {
+            padding-inline: 32px;
+        }
+
+        .section {
+            padding-block: 128px;
+        }
+
+        .hero {
+            padding-block: 36px 128px;
+        }
+
+        .site-header::after {
+            inset-inline: 32px;
+        }
+
+        .hero-title {
+            font-size: clamp(48px, 6.8vw, 66px);
+        }
+
+        .hero-top .sound-wave {
+            top: 5.8vw;
+            left: 57%;
+            width: 54%;
+            height: 11vw;
+            opacity: 0.85;
+        }
+
+        .hero-stage {
+            margin-top: 56px;
+        }
+
+        .hero-overlay {
+            width: calc(100% - 40px);
+        }
+
+        .call[data-layout="presenting"] .call-body {
+            grid-template-columns: minmax(0, 1fr) 190px;
+        }
+
+        .call[data-layout="presenting"] .call-tiles {
+            grid-template-rows: repeat(4, minmax(0, 1fr)) auto;
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .call-more {
+            display: block;
+            padding: 1px 4px 0;
+            color: #b5afac;
+            font-size: 12px;
+            line-height: 1.2;
+            order: 1;
+        }
+
+        .call {
+            padding: 0 16px 18px;
+        }
+
+        .call-bar {
+            margin-inline: -16px;
+            font-size: 13px;
+        }
+
+        .call[data-layout="grid"] .call-tiles {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
+        .call[data-layout="grid"] .call-avatar {
+            width: 64px;
+            height: 64px;
+            margin-bottom: 0;
+            font-size: 24px;
+        }
+
+        .call-caption {
+            font-size: 15px;
+        }
+
+        .facts {
+            font-size: 14px;
+        }
+
+        .facts li:not(:last-child)::after {
+            margin-inline: 10px;
+        }
+
+        .feature {
+            margin-top: 64px;
+        }
+
+        .tile-title {
+            font-size: 26px;
+        }
+
+        .feature {
+            padding: 36px;
+        }
+
+        .sheet-doc {
+            padding: 28px 30px 112px;
+        }
+
+        .sheet-doc dl div {
+            grid-template-columns: 112px minmax(0, 1fr);
+            gap: 16px;
+            font-size: 15px;
+        }
+
+        .demo-overlay {
+            --w: 0.56;
+            --edge: 22px;
+            margin-bottom: 24px;
+        }
+
+        /* One step to a row: the thing on the left, its words beside it. */
+        .step {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            grid-template-rows: auto 1fr auto;
+            column-gap: 32px;
+        }
+
+        .step-art {
+            grid-row: 1 / -1;
+            height: auto;
+            min-height: 190px;
+            margin: 0;
+        }
+
+        .term {
+            font-size: 12.5px;
+        }
+
+        /*
+         * The provider stands across the gap from this PC. Both have two halves on one
+         * row pitch: what each is, and under a rule what crosses, two lines for each
+         * thing, out and back.
+         */
+        .flow {
+            --gap: 72px;
+            --pad: 28px;
+            grid-template-columns: minmax(0, 13fr) var(--gap) minmax(0, 10fr);
+            margin-top: 52px;
+        }
+
+        .flow-stays,
+        .flow-provider {
+            grid-row: 1;
+            padding: 28px var(--pad) 18px;
+        }
+
+        .flow-stays {
+            grid-column: 1;
+        }
+
+        .flow-provider {
+            display: grid;
+            grid-template-rows: auto minmax(0, 1fr);
+            grid-column: 3;
+            margin: 0;
+            border-bottom: 0;
+            border-radius: 20px 20px 0 0;
+        }
+
+        .flow li,
+        .flow-back {
+            font-size: 16px;
+        }
+
+        .flow-stays li {
+            display: flex;
+            align-items: center;
+            min-height: 56px;
+            padding-block: 6px;
+        }
+
+        /* Two, so they are twice as tall as a row, and pair with none. */
+        .flow-provider dl {
+            display: grid;
+            grid-auto-rows: minmax(0, 1fr);
+        }
+
+        .flow-provider dl div {
+            align-content: center;
+            padding-block: 6px;
+        }
+
+        .flow-goes {
+            display: grid;
+            grid-row: 2;
+            grid-column: 1 / -1;
+            grid-template-columns: subgrid;
+            padding: 0;
+            border: 0;
+            background: none;
+        }
+
+        /* The lower halves of the two boxes, behind the rows. */
+        .flow-goes::before,
+        .flow-goes::after {
+            content: "";
+            grid-row: 1 / span 2;
+            border: 1px solid #46403d;
+            border-radius: 0 0 20px 20px;
+            background: var(--color-stage);
+        }
+
+        .flow-goes::before {
+            grid-column: 1;
+        }
+
+        .flow-goes::after {
+            grid-column: 3;
+            border-color: color-mix(in srgb, var(--color-signal) 50%, transparent);
+            background: color-mix(in srgb, var(--color-signal) 7%, transparent);
+        }
+
+        .flow-goes .flow-title {
+            z-index: 1;
+            grid-row: 1;
+            grid-column: 1;
+            padding: 24px calc(var(--pad) + 1px) 0;
+        }
+
+        .flow-goes .flow-back-title {
+            display: flex;
+            grid-column: 3;
+        }
+
+        .flow-goes ul {
+            z-index: 1;
+            display: grid;
+            grid-row: 2;
+            grid-column: 1 / -1;
+            grid-template-columns: subgrid;
+            padding-bottom: 18px;
+        }
+
+        .flow-goes li {
+            display: grid;
+            grid-column: 1 / -1;
+            grid-template-columns: subgrid;
+            align-items: center;
+            padding-block: 0;
+            border-top: 0;
+        }
+
+        .flow-what,
+        .flow-back {
+            display: flex;
+            align-items: center;
+            align-self: stretch;
+            min-height: 56px;
+            margin: 0 calc(var(--pad) + 1px);
+            padding-block: 6px;
+            border-top: 1px solid #33302e;
+        }
+
+        .flow-goes li:first-child > span {
+            border-top-color: transparent;
+        }
+
+        .flow-back {
+            position: relative;
+            grid-column: 3;
+            border-top-color: color-mix(in srgb, var(--color-signal) 22%, transparent);
+            color: var(--color-ink);
+            font-size: inherit;
+        }
+
+        .flow-back::before {
+            content: none;
+        }
+
+        /* Between the two titles, once: out, and under it back, drawn like the hero's line. */
+        .flow-goes .flow-back-title::before,
+        .flow-goes .flow-back-title::after {
+            content: "";
+            position: absolute;
+            left: calc(var(--gap) * -1 + 14px);
+            width: calc(var(--gap) - 28px);
+            height: 12px;
+        }
+
+        .flow-goes .flow-back-title {
+            position: relative;
+        }
+
+        .flow-goes .flow-back-title::before {
+            top: 20px;
+            background:
+                linear-gradient(var(--color-signal-bright), var(--color-signal-bright)) 0 50% /
+                    calc(100% - 8px) 2px no-repeat,
+                conic-gradient(
+                        from 240deg at 100% 50%,
+                        var(--color-signal-bright) 60deg,
+                        transparent 0
+                    )
+                    100% 50% / 10px 12px no-repeat;
+        }
+
+        .flow-goes .flow-back-title::after {
+            top: 38px;
+            background:
+                linear-gradient(#c6c0bc, #c6c0bc) 100% 50% / calc(100% - 8px) 2px no-repeat,
+                conic-gradient(from 60deg at 0 50%, #c6c0bc 60deg, transparent 0) 0 50% / 10px 12px
+                    no-repeat;
+        }
+
+        .footer-cols {
+            grid-template-columns: 1.2fr 1fr 1fr;
+        }
+
+        .band-inner {
+            grid-template-columns: 1.1fr 1fr;
+            align-items: center;
+            padding-block: 104px;
+        }
+
+        .band-title {
+            font-size: 64px;
+        }
+
+        .band-art .kite {
+            width: min(22vw, 280px);
+        }
+
+        .band-art .sound-wave {
+            width: 148%;
+        }
+    }
+
+    /* From here the overlay tile sets its text beside the sheet (WhatYouGet). */
+    @media (min-width: 1024px) {
+        .hero {
+            padding-top: 24px;
+        }
+
+        .site-header {
+            height: 72px;
+        }
+
+        .hero-top {
+            gap: 24px;
+        }
+
+        .hero-title {
+            font-size: clamp(52px, 4.85vw, 68px);
+        }
+
+        .hero-top .sound-wave {
+            top: -8px;
+            left: 43%;
+            width: 72%;
+            height: clamp(142px, 12vw, 174px);
+        }
+
+        .hero-title span {
+            white-space: nowrap;
+        }
+
+        .hero-row {
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: start;
+            column-gap: 56px;
+        }
+
+        /*
+         * The whole picture in the first screen where the screen is tall enough:
+         * the slide is as tall as what is left under the top block and the overlay.
+         */
+        .hero-stage {
+            --call-h: clamp(168px, 100vh - 740px, 268px);
+            margin-top: 26px;
+        }
+
+        .call[data-layout="presenting"] .call-body {
+            position: static;
+            grid-template-columns: minmax(0, 1fr) 232px;
+            grid-template-rows: var(--call-h);
+            padding-bottom: 0;
+        }
+
+        .call[data-layout="presenting"] .call-slide {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 236px;
+            gap: 32px;
+            padding: 14px 14px 14px 22px;
+        }
+
+        /* The slide is short here, so a line that wraps would run off it: the form gives way. */
+        @media (max-width: 1279px) {
+            .call[data-layout="presenting"] .call-slide {
+                grid-template-columns: minmax(0, 1fr) 188px;
+                gap: 22px;
+            }
+        }
+
+        /* The rows share the height of the slide, whatever it is. */
+        .slide-text {
+            display: grid;
+            grid-template-rows: auto minmax(0, 1fr);
+            padding-block: 4px;
+        }
+
+        .call-slide ul {
+            display: grid;
+            grid-auto-rows: minmax(0, 1fr);
+        }
+
+        .call-slide li {
+            padding-block: 0;
+        }
+
+        /* The form the slide is about, as a small screen of its own. */
+        .slide-mock {
+            display: grid;
+            grid-template-rows: auto;
+            grid-auto-rows: minmax(0, 1fr);
+            align-content: center;
+            gap: 7px;
+            padding: 11px 14px 13px;
+            border: 1px solid #595357;
+            border-radius: 9px;
+            background: #3d3940;
+            color: #f0e9e5;
+            font-size: 12px;
+            line-height: 1.2;
+        }
+
+        .slide-mock p {
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .mock-field,
+        .mock-button {
+            max-height: 40px;
+        }
+
+        .mock-field {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-inline: 10px;
+            border: 1px solid #595357;
+            border-radius: 6px;
+            background: #27242a;
+            color: #d6d0cc;
+        }
+
+        .mock-field em {
+            color: #f0e9e5;
+            font-style: normal;
+            font-weight: 600;
+        }
+
+        .mock-button {
+            display: grid;
+            place-items: center;
+            border-radius: 6px;
+            background: #c6c0bc;
+            color: #1d1b1b;
+            font-weight: 600;
+        }
+
+        .call-slide li {
+            font-size: 15px;
+        }
+
+        .call-slide li span:last-child {
+            font-size: 14px;
+        }
+
+        .call[data-layout="presenting"] .call-name {
+            gap: 7px;
+        }
+
+        /* The captions sit in the row of the controls, to their left. */
+        .call[data-layout="presenting"] .call-caption {
+            bottom: 41px;
+            left: 16px;
+            max-width: 38%;
+            font-size: 13px;
+            translate: none;
+        }
+
+        .feature {
+            grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+            gap: 56px;
+            padding: 40px 38px;
+        }
+
+        .feature-text {
+            display: block;
+        }
+
+        .feature .sheet {
+            margin-top: 0;
+        }
+
+        /* From 1280 px the last row ends beside the overlay, which Left and Middle move over it. */
+        .sheet-doc dl div {
+            padding-block: 20px;
+        }
+
+        .sheet-doc {
+            padding-bottom: 150px;
+        }
+
+        .tile-title {
+            font-size: 28px;
+        }
+
+        .footer-top,
+        .footer-notes {
+            --right: 476px;
+        }
+
+        .footer-notes {
+            grid-template-columns: minmax(0, 1fr) var(--right);
+            gap: 0;
+        }
+
+        .where-head {
+            grid-template-columns: minmax(0, 13fr) 112px minmax(0, 10fr);
+            align-items: start;
+            gap: 0;
+        }
+
+        .flow-note {
+            grid-column: 3;
+        }
+
+        .flow-note {
+            padding-top: 7px;
+            font-size: clamp(18px, 1.53vw, 22px);
+        }
+
+        .flow li {
+            font-size: 17px;
+        }
+
+        .footer-top {
+            grid-template-columns: minmax(0, 1fr) var(--right);
+        }
+
+        .flow {
+            --gap: 112px;
+            --pad: 36px;
+        }
+
+        .band-title {
+            max-width: 8em;
+            font-size: clamp(72px, 6.4vw, 92px);
+            line-height: 0.94;
+        }
+
+        /* The three share their rows, so every part is level with its neighbours. */
+        .steps {
+            grid-template-rows: auto auto auto auto;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0 40px;
+        }
+
+        .step {
+            grid-row: span 4;
+            grid-template-rows: subgrid;
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        /* Three columns are narrow here: the two fields stand one over the other. */
+        @media (max-width: 1279px) {
+            .field-card {
+                grid-template-columns: minmax(0, 1fr);
+                gap: 9px;
+            }
+
+            .field-input {
+                height: 32px;
+            }
+        }
+
+        .step-art {
+            grid-row: 1;
+            height: auto;
+            min-height: 208px;
+            margin-bottom: 24px;
+        }
+
+        .term {
+            font-size: 12px;
+        }
+    }
+
+    /* From here a still fits beside its words at its real size. */
+    @media (min-width: 1280px) {
+        .sheet-doc {
+            padding-bottom: 92px;
+        }
+
+        .term {
+            font-size: 12.5px;
+        }
+
+        .hero-stage {
+            --under: 40px;
+            --answer-at: calc(var(--flight-at) + var(--flight-time) - 60ms);
+            --call-h: clamp(168px, 100vh - 742px, 268px);
+            display: grid;
+            grid-template-columns: 1fr 840px 17px;
+        }
+
+        .hero-stage .stage {
+            grid-column: 1 / -1;
+        }
+
+        .hero-overlay {
+            width: 100%;
+            margin: calc(var(--under) * -1) 0 0;
+        }
+
+        /* The captions stand in the row of the controls, and the overlay under both. */
+        .hero-stage .call {
+            padding-bottom: calc(var(--under) + 12px);
+        }
+
+        .call[data-layout="presenting"] .call-caption {
+            bottom: calc(var(--under) + 11px);
+            left: 16px;
+            max-width: 38%;
+            font-size: 15px;
+        }
+
+        .hero-keys {
+            /* Anchor the bird to the first line even if more answer lines wrap. */
+            align-self: start;
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr);
+            gap: 0 6px;
+            width: auto;
+            max-width: none;
+            margin: 21px 12px 0 0;
+            padding: 0;
+            border: 0;
+            background: none;
+            box-shadow: none;
+            font-size: 15px;
+        }
+
+        .hero-keys .key {
+            min-width: 52px;
+            height: 54px;
+            padding-inline: 16px;
+            border-bottom-width: 5px;
+            border-radius: 12px;
+            font-size: 20px;
+        }
+
+        /* Under the keys, so that they stand level with the answer they bring up. */
+        .hero-keys > span:first-child {
+            position: absolute;
+            top: calc(100% + 16px);
+            left: 1px;
+            color: var(--color-ink);
+            font-family: var(--font-display);
+            font-size: 23px;
+            font-stretch: 94%;
+            font-weight: 600;
+            letter-spacing: -0.015em;
+        }
+
+        /* The same keys on the other system. */
+        .hero-keys small {
+            display: block;
+            margin-top: 7px;
+            color: #b5afac;
+            font-family: system-ui, sans-serif;
+            font-size: 14px;
+            font-stretch: 100%;
+            font-weight: 400;
+            letter-spacing: 0;
+            white-space: nowrap;
+        }
+
+        .footer-top,
+        .footer-notes {
+            --right: 600px;
+        }
+
+        /* The remaining width after the bird is the length of its flight. */
+        .hero-flight {
+            --kite-size: 50px;
+            position: relative;
+            visibility: visible;
+            display: flex;
+            width: auto;
+            justify-content: flex-end;
+            align-self: start;
+            /* Keep the beak at the first line as the wings grow around it. */
+            margin: calc(2px - var(--kite-size) * 0.44) 0 0 var(--kite-size);
+            transform-origin: 100% 45%;
+            pointer-events: none;
+        }
+
+        .hero-flight .kite {
+            flex: none;
+            width: var(--kite-size);
+            height: auto;
+        }
+    }
+
+    /* Keep both the shortcut and answer in view on a short laptop display. */
+    @media (min-width: 1280px) and (max-height: 780px) {
+        .site-header {
+            height: 60px;
+        }
+
+        .hero {
+            padding-top: 16px;
+        }
+
+        .hero-title {
+            font-size: 54px;
+        }
+
+        .hero-top .sound-wave {
+            height: 140px;
+        }
+
+        .hero-top {
+            gap: 18px;
+        }
+
+        .facts {
+            margin-top: 10px;
+        }
+
+        .hero-stage {
+            margin-top: 18px;
+        }
+    }
+
+    /* Keep one timeline when resizing. On stacked layouts the flight is hidden. */
+    @media (prefers-reduced-motion: no-preference) {
+        .hero-top .sound-wave path {
+            /* All lines start at (0, 154). Anchor that end beside the headline. */
+            transform-origin: 0 154px;
+            animation: gold-ripple 3600ms ease-in-out infinite alternate;
+        }
+
+        @supports (animation-timeline: view()) {
+            .band-art .sound-wave {
+                animation: wave-rise linear both;
+                animation-timeline: view();
+                animation-range: entry 0% cover 50%;
+            }
+        }
+
+        .hero-keys {
+            animation: caption-in 300ms var(--ease-out-strong) 860ms both;
+        }
+
+        .hero-keys .key {
+            animation: key-down 260ms var(--ease-out-strong) 1220ms both;
+        }
+
+        .hero-flight {
+            animation: kite-bank var(--flight-time) linear var(--flight-at) both;
+        }
+
+        .hero-flight :is(.kite-near, .kite-far) {
+            transform-box: fill-box;
+            animation: near-wing calc(var(--flight-time) * 0.8) ease-in-out var(--flight-at) both;
+        }
+
+        .hero-flight .kite-near {
+            transform-origin: 100% 61%;
+        }
+
+        .hero-flight .kite-far {
+            transform-origin: 40% 96%;
+            animation-name: far-wing;
+        }
+    }
+
+    @media (min-width: 1280px) {
+        /*
+         * The tour: three tabs over the window of the app. The radio buttons come
+         * before the rows, so a checked one can reach its row with a sibling selector.
+         */
+        .tour {
+            position: relative;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            overflow: hidden;
+            margin-top: 28px;
+            border: 1px solid var(--color-rule);
+            border-radius: 22px;
+            background: var(--color-stage);
+        }
+
+        .tour-pick {
+            position: absolute;
+            top: 0;
+            left: 0;
+            display: block;
+            width: 1px;
+            height: 1px;
+            margin: 0;
+            opacity: 0;
+        }
+
+        .tour .show {
+            display: contents;
+        }
+
+        .tour .show-text {
+            position: relative;
+            grid-row: 1;
+            padding: 32px 30px 30px 38px;
+            border-bottom: 1px solid var(--color-rule);
+            background: #201d22;
+            transition: background-color 180ms ease;
+        }
+
+        .tour .show + .show .show-text {
+            border-left: 1px solid var(--color-rule);
+        }
+
+        .tour .tile-title {
+            color: var(--color-ink);
+            font-size: 22px;
+        }
+
+        .tour .tile-body {
+            font-size: 15px;
+        }
+
+        /* The chosen one has the accent along its top. */
+        .tour .show-text::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            right: 38px;
+            left: 38px;
+            height: 3px;
+            border-radius: 0 0 3px 3px;
+            background: var(--color-signal);
+            opacity: 0;
+            transition: opacity 180ms ease;
+        }
+
+        #tour-history:checked ~ [data-item="history"] .show-text::before,
+        #tour-transcript:checked ~ [data-item="transcript"] .show-text::before,
+        #tour-modes:checked ~ [data-item="modes"] .show-text::before {
+            opacity: 1;
+        }
+
+        /* The whole tab chooses, not only its title. */
+        .tour .show-text label {
+            cursor: pointer;
+        }
+
+        .tour .show-text label::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+        }
+
+        /* All three windows lie in one place; the chosen one is the one you see. */
+        .tour .show-frame {
+            visibility: hidden;
+            grid-row: 2;
+            grid-column: 1 / -1;
+            justify-self: center;
+            width: 1122px;
+            height: 452px;
+            margin-top: 34px;
+            border-bottom: 0;
+            border-radius: 14px 14px 0 0;
+            opacity: 0;
+            transition:
+                opacity 180ms ease,
+                visibility 180ms;
+        }
+
+        .tour .show-shot {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: top;
+        }
+
+        [data-item="transcript"] .show-shot {
+            object-position: bottom;
+        }
+
+        #tour-history:checked ~ [data-item="history"] .show-frame,
+        #tour-transcript:checked ~ [data-item="transcript"] .show-frame,
+        #tour-modes:checked ~ [data-item="modes"] .show-frame {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        #tour-history:checked ~ [data-item="history"] .show-text,
+        #tour-transcript:checked ~ [data-item="transcript"] .show-text,
+        #tour-modes:checked ~ [data-item="modes"] .show-text {
+            border-bottom-color: transparent;
+            background: var(--color-stage);
+        }
+
+        #tour-history:focus-visible ~ [data-item="history"] .show-text,
+        #tour-transcript:focus-visible ~ [data-item="transcript"] .show-text,
+        #tour-modes:focus-visible ~ [data-item="modes"] .show-text {
+            outline: 2px solid var(--color-signal-bright);
+            outline-offset: -4px;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            .tour .show-text:hover {
+                background: #29252b;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .tour .show-frame,
+            .tour .show-text,
+            .tour .show-text::before {
+                transition: none;
+            }
+        }
+    }
+
+    /* The clock line needs four columns' worth of room. */
+    @media (min-width: 960px) {
+        .clock {
+            display: block;
+            margin-top: 72px;
+        }
+
+        /* Each stop's parts share rows, so the four overlays line up. */
+        .stops {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-rows: repeat(7, auto);
+            gap: 0 2.4%;
+            margin-top: 0;
+        }
+
+        /* The note starts on the third column. */
+        .meeting-head {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            align-items: end;
+        }
+
+        .stop {
+            display: grid;
+            grid-row: span 7;
+            grid-template-rows: subgrid;
+            align-content: start;
+            justify-items: start;
+            margin-left: 0;
+            padding: 20px 0 0;
+            border-left: 0;
+        }
+
+        /* One state of one thing: only the edge says which. */
+        .stop .mc-overlay .card {
+            box-shadow:
+                0 1px 0 rgb(255 255 255 / 0.05) inset,
+                0 4px 12px rgb(0 0 0 / 0.22);
+        }
+
+        .stop .mc-overlay,
+        .stop .art {
+            justify-self: stretch;
+        }
+
+        /* The four overlays share a row, so they share its height too. */
+        .stop .mc-overlay {
+            display: grid;
+        }
+
+        .stop .mc-overlay .card {
+            height: 100%;
+        }
+
+        .stop::before {
+            content: none;
+        }
+    }
+}
+
+@keyframes rise {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+}
+
+@keyframes word-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes overlay-in {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+}
+
+@keyframes caption-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+}
+
+/* Each strand slows at its own turning point and reverses without a jump. */
+@keyframes gold-ripple {
+    from {
+        transform: scale(0.992, 0.975) skewY(0.16deg);
+    }
+    to {
+        transform: scale(1.008, 1.025) skewY(-0.16deg);
+    }
+}
+
+@keyframes wave-rise {
+    from {
+        transform: translateY(4%) scaleY(0.94);
+    }
+    to {
+        transform: none;
+    }
+}
+
+/* Bank once over the gap. Horizontal progress eases out as the bird levels
+ * at the answer. The beak is the pivot, so the wing tips clear the caption. */
+@keyframes kite-bank {
+    0% {
+        opacity: 0;
+        transform: translate(-100%, 24px) scale(0.94);
+    }
+    10% {
+        transform: translate(-81%, 2px) rotate(-15deg);
+    }
+    16% {
+        opacity: 1;
+        transform: translate(-71%, -6px) rotate(-15deg);
+    }
+    25% {
+        transform: translate(-56%, -14px) rotate(-6deg);
+    }
+    34% {
+        transform: translate(-44%, -17px) rotate(6deg);
+    }
+    40% {
+        transform: translate(-36%, -17px) rotate(12deg);
+    }
+    50% {
+        transform: translate(-25%, -15px) rotate(16deg);
+    }
+    62.5% {
+        transform: translate(-14%, -10px) rotate(12deg);
+    }
+    75% {
+        transform: translate(-6%, -5px) rotate(6deg);
+    }
+    87.5% {
+        transform: translate(-1.5%, -1px) rotate(1.5deg);
+    }
+    100% {
+        opacity: 1;
+        transform: translate(0, 0);
+    }
+}
+
+@keyframes near-wing {
+    45% {
+        transform: rotate(-11deg) scaleY(0.81);
+    }
+}
+
+@keyframes far-wing {
+    50% {
+        transform: rotate(3deg) scaleY(0.75);
+    }
+}
+
+/* A key cap pressed and let go. */
+@keyframes key-down {
+    31% {
+        transform: translateY(3px) scale(0.955);
+    }
+}
+
+/* The corresponding shortcut on the overlay travels a shorter distance. */
+@keyframes key-press {
+    31% {
+        transform: translateY(1px) scale(0.955);
+    }
+}
+
+/*
+ * The overlay on the page. These rules are not in a layer, so they sit with the
+ * app's own (generated) rules and come after them.
+ */
+.mc-overlay {
+    display: block;
+    /* The Windows app's typeface (theme.rs); the stylesheet names the Mac's first. */
+    font-family:
+        "Segoe UI",
+        system-ui,
+        -apple-system,
+        sans-serif;
+    font-size: 16px;
+    line-height: normal;
+    text-align: start;
+}
+
+.mc-overlay .shortcut-item kbd,
+.mc-overlay .overlay-composer input {
+    font-family: inherit;
+}
+
+/* A narrow overlay shows its whole placeholder, a little smaller. */
+@media (max-width: 767px) {
+    .mc-overlay .overlay-composer input {
+        font-size: 14px;
+        text-overflow: ellipsis;
+    }
+}
+
+/* On the page the overlay is as tall as what it says. */
+.mc-overlay .card {
+    max-height: none;
+    margin: 0;
+}
+
+.mc-overlay .text {
+    overflow: visible;
+}
+
+/* Tailwind's reset removes list markers; the overlay's Markdown has them. */
+.mc-overlay .markdown ul {
+    list-style: disc;
+}
+
+.mc-overlay .markdown ol {
+    list-style: decimal;
+}
+
+.mc-overlay .overlay-more {
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: #ffffff09;
+    color: #c6c1bd;
+}
+
+/*
+ * In the app the dot of a recording or thinking pill pulses for as long as that
+ * lasts. On the page that would never stop, so the dot holds still: only the
+ * hero's answer and the entrance move (docs/landing.md › Behaviour).
+ */
+.mc-overlay .pill::before {
+    animation: none !important;
+}
+
+/* The compact overlay keeps its status and what it says. */
+.mc-overlay[data-variant="compact"] .drag-handle,
+.mc-overlay[data-variant="compact"] .shortcuts,
+.mc-overlay[data-variant="compact"] .overlay-composer,
+.mc-overlay[data-variant="compact"] .overlay-toolbar {
+    display: none;
+}
+
+/* The real overlay is 840 px wide; a phone keeps its status, answer and composer. */
+@media (max-width: 767px) {
+    .mc-overlay .drag-handle,
+    .mc-overlay .shortcuts,
+    .mc-overlay .overlay-toolbar {
+        display: none;
+    }
+}
+
+/* Narrower than the overlay's own 840 px its key row would wrap, so it goes. */
+@media (max-width: 899px) {
+    .mc-overlay .shortcuts {
+        display: none;
+    }
+}
+
+/*
+ * The hero's answer comes in word by word, once. The words are in the page from
+ * the start: the animation only holds each one back, so without it (or with
+ * reduced motion, which the app's own stylesheet handles) the answer is whole.
+ */
+.mc-overlay .stream .w {
+    animation: word-in 260ms var(--ease-out-strong) both;
+    animation-delay: calc(var(--answer-at) + var(--i) * 26ms);
+}
+
+/* Until then it was listening, as it is all through a session. */
+.mc-overlay .before {
+    display: none;
+}
+
+.mc-overlay .pill-slot {
+    position: relative;
+    display: inline-flex;
+}
+
+.mc-overlay .pill-before {
+    display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .hero-overlay .pill-slot .pill:first-child {
+        animation: word-in 150ms var(--ease-out-strong) var(--answer-at) both;
+    }
+
+    .mc-overlay .card:has(.before) {
+        position: relative;
+    }
+
+    .mc-overlay .card .pill.pill-before {
+        position: absolute;
+        top: 0;
+        left: 0;
+        display: inline-flex;
+        background: #673838;
+        color: #ffd4d4;
+        white-space: nowrap;
+        animation: until-then 125ms var(--ease-out-strong) calc(var(--answer-at) - 125ms) both;
+    }
+
+    .mc-overlay .before {
+        position: absolute;
+        z-index: 1;
+        top: 50px;
+        left: 18px;
+        display: block;
+        color: #d2ceca;
+        font-size: 14px;
+        line-height: 1.6;
+        opacity: 0;
+        animation: until-then 125ms var(--ease-out-strong) calc(var(--answer-at) - 125ms) both;
+    }
+}
+
+@keyframes until-then {
+    0% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+/*
+ * The hero in order: the call is there, the overlay arrives, someone asks, the
+ * keys go down, and the answer comes in. About two and a half seconds, once.
+ */
+.mc-overlay .shortcut-item[data-pressed] kbd {
+    animation: key-press 260ms var(--ease-out-strong) 1220ms both;
+}
+
+/* The overlay floats over whatever is on screen, and says so with a shadow. */
+.hero-overlay .card {
+    box-shadow:
+        0 1px 0 rgb(255 255 255 / 0.06) inset,
+        0 30px 70px rgb(0 0 0 / 0.55),
+        0 6px 18px rgb(0 0 0 / 0.35);
+}
+
+/* ------------------------------------------------------------------------
+ * One meeting, start to finish: the scene and the scroll-driven layout
+ * (docs/landing.md › One meeting, start to finish).
+ * ---------------------------------------------------------------------- */
+
+/* The session clock in seconds. Registered, so a scroll timeline can run it. */
+@property --clock-t {
+    syntax: "<integer>";
+    inherits: true;
+    initial-value: 0;
+}
+
+/* The scene: what is on the screen behind the overlay. Scenery only. */
+.scene-layer {
+    position: absolute;
+    z-index: 2;
+}
+
+/* The captions of the call in the scene: one pill, one line at a time. */
+.scene .call-body {
+    padding-bottom: 46px;
+}
+
+/* The controls of the call stay clear of the overlay that lies over its lower edge. */
+.scene .call {
+    padding-bottom: 50px;
+}
+
+.scene-line {
+    position: absolute;
+    z-index: 2;
+    bottom: 100px;
+    left: 50%;
+    width: max-content;
+    max-width: calc(100% - 56px);
+    padding: 9px 15px;
+    border: 1px solid #514748;
+    border-radius: 12px;
+    background: #2d2622;
+    box-shadow: 0 8px 22px rgb(0 0 0 / 0.4);
+    color: var(--color-ink);
+    font-size: 15px;
+    line-height: 1.35;
+    text-align: center;
+    translate: -50% 0;
+}
+
+.scene-line b {
+    margin-right: 9px;
+    color: var(--color-sand);
+    font-weight: 600;
+}
+
+.scene-share {
+    inset: 54px 16px 98px;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
+    background: #17161a;
+}
+
+.share-by {
+    padding-inline: 4px;
+    color: var(--color-muted);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.scene-share {
+    container-type: size;
+}
+
+.share-slide {
+    position: relative;
+    display: grid;
+    min-height: 0;
+    grid-template-columns: minmax(0, 0.78fr) minmax(0, 1fr);
+    align-content: center;
+    gap: 18px 36px;
+    padding: 24px 32px;
+    border: 1px solid #504a4e;
+    border-radius: 12px;
+    background: #2e2c31;
+}
+
+.share-title {
+    grid-column: 1 / -1;
+    color: #d6d0cc;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.share-big {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 72px;
+    font-stretch: 88%;
+    font-weight: 640;
+    line-height: 1;
+    letter-spacing: -0.03em;
+}
+
+.share-note {
+    display: block;
+    margin-top: 8px;
+    color: var(--color-muted);
+    font-size: 14px;
+    line-height: 1.3;
+}
+
+.share-weeks {
+    display: flex;
+    align-items: flex-end;
+    gap: 7px;
+    height: 56px;
+    margin-top: 18px;
+    border-bottom: 1px solid #504a4e;
+}
+
+.share-weeks span {
+    flex: 1;
+    height: 62%;
+    border-radius: 3px 3px 0 0;
+    background: #595357;
+}
+
+/* Flat is not identical: the weeks differ by a hair, as real figures do. */
+.share-weeks span:nth-child(2),
+.share-weeks span:nth-child(5) {
+    height: 66%;
+}
+
+.share-weeks span:nth-child(4) {
+    height: 58%;
+}
+
+.share-funnel {
+    display: grid;
+    align-content: center;
+    gap: 14px;
+    padding: 18px 20px;
+}
+
+.share-funnel li {
+    display: grid;
+    grid-template-columns: 70px minmax(0, 1fr) 40px;
+    align-items: center;
+    gap: 12px;
+    color: #c6c0bc;
+    font-size: 14px;
+    line-height: 1.2;
+}
+
+.share-bar {
+    height: 18px;
+    border-radius: 4px;
+    background: #2f2b29;
+}
+
+.share-bar span {
+    display: block;
+    height: 100%;
+    border-radius: 4px;
+    background: #8f8985;
+}
+
+/* The same chart, small, in the static layout. */
+.art-chart .share-bar,
+.art-chart .share-bar span {
+    height: 8px;
+    border-radius: 3px;
+}
+
+.art-chart li:last-child .share-bar span {
+    background: var(--color-sand);
+}
+
+/* The step the answer is about, brighter than the rest. */
+.share-funnel li:last-child .share-bar span {
+    background: var(--color-sand);
+}
+
+.share-value {
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+/* The box you drag around the chart. It has no size until the scroll draws it. */
+.scene-select {
+    position: absolute;
+    top: 7%;
+    left: 2.6%;
+    border: 1.5px solid var(--color-signal-bright);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--color-signal) 10%, transparent);
+}
+
+/* The pointer that draws it, at its far corner until the box is done. */
+.scene-select::after {
+    content: "";
+    position: absolute;
+    right: -11px;
+    bottom: -11px;
+    width: 21px;
+    height: 21px;
+    background:
+        linear-gradient(var(--color-ink), var(--color-ink)) 50% 50% / 100% 1.5px no-repeat,
+        linear-gradient(var(--color-ink), var(--color-ink)) 50% 50% / 1.5px 100% no-repeat;
+}
+
+@container (max-height: 100px) {
+    .call .call-tile .call-avatar {
+        width: 40px;
+        height: 40px;
+        margin-bottom: 16px;
+        font-size: 16px;
+    }
+}
+
+/* A short screen: the slide keeps its figure and its bars, and drops the weeks. */
+@container (max-height: 270px) {
+    .share-slide {
+        gap: 6px 28px;
+        padding: 12px 24px;
+    }
+
+    .share-weeks {
+        display: none;
+    }
+
+    .share-big {
+        font-size: 56px;
+    }
+
+    .share-funnel {
+        gap: 9px;
+        padding: 6px 12px;
+    }
+}
+
+@container (max-height: 180px) {
+    .share-title {
+        display: none;
+    }
+
+    .share-funnel {
+        gap: 6px;
+    }
+
+    .share-bar {
+        height: 13px;
+    }
+}
+
+/*
+ * At the end of the session, Saved meetings appears above the call.
+ * The first card holds the meeting that just ended.
+ */
+.scene-history {
+    inset: 8px 16px 104px;
+    display: grid;
+    align-content: center;
+}
+
+.history-window {
+    position: relative;
+    /* The saved meetings pane starts at (327, 32) in the 1280×800 capture. */
+    aspect-ratio: 953 / 354;
+    width: min(100%, (var(--scene-h, 620px) - 120px) * 953 / 354);
+    margin-inline: auto;
+    overflow: hidden;
+    border: 1px solid #504a4e;
+    border-radius: 14px;
+    box-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
+}
+
+.history-window img {
+    position: absolute;
+    left: calc(-327 / 953 * 100%);
+    top: calc(-32 / 354 * 100%);
+    width: calc(1280 / 953 * 100%);
+    max-width: none;
+    height: auto;
+}
+
+.scene-saved {
+    position: absolute;
+    top: calc(169 / 354 * 100%);
+    left: calc(16 / 953 * 100%);
+    width: calc(299 / 953 * 100%);
+    height: calc(169 / 354 * 100%);
+    border: 1.5px solid var(--color-signal-bright);
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--color-signal) 12%, transparent);
+}
+
+/*
+ * The scroll-driven layout. The section is several screens tall and its frame
+ * stays on screen (sticky) while the page scrolls through it; the progress of
+ * the section through the screen is the timeline everything below runs on. Where
+ * each part falls on it is written by MeetingClock (the style element in the
+ * section).
+ *
+ * It needs a wide, tall screen and a reader who allows motion. Otherwise the
+ * static layout above stands, complete.
+ */
+@supports (animation-timeline: view()) {
+    @media (min-width: 1024px) and (min-height: 760px) and (prefers-reduced-motion: no-preference) {
+        .meeting {
+            height: 330vh;
+            padding-block: 0;
+            view-timeline: --meeting block;
+        }
+
+        /* The clock is run here, so the ruler and the large clock share it. */
+        .meeting-pin {
+            position: sticky;
+            top: 0;
+            display: grid;
+            align-content: center;
+            height: 100vh;
+            animation: clock-run linear both;
+            animation-timeline: --meeting;
+            animation-range: contain 0% contain 100%;
+        }
+
+        .meeting-pin .heading {
+            font-size: 44px;
+        }
+
+        /* ---- the clock: a playhead runs along the ruler, the marks fill as it passes */
+        .meeting-pin .clock {
+            margin-top: 14px;
+        }
+
+        .meeting-pin .clock-ruler {
+            height: 46px;
+        }
+
+        .meeting-pin .clock-leaders {
+            display: none;
+        }
+
+        .meeting-pin .clock-fill {
+            position: absolute;
+            right: 0;
+            bottom: -1.5px;
+            left: 0;
+            display: block;
+            height: 2px;
+            background: var(--color-signal);
+            transform-origin: left center;
+            scale: calc(var(--clock-t) / var(--clock-end)) 1;
+        }
+
+        .meeting-pin .clock-mark {
+            border: 2px solid #8a837e;
+            background: var(--color-graphite);
+            animation: mark-on linear both;
+            animation-timeline: --meeting;
+        }
+
+        .meeting-pin .clock-mark[data-mark="0"] {
+            border-color: var(--color-ink);
+            background: var(--color-ink);
+            animation: none;
+        }
+
+        .meeting-pin .clock-head {
+            position: absolute;
+            bottom: -7.5px;
+            left: calc(var(--clock-t) / var(--clock-end) * 100%);
+            display: block;
+            width: 15px;
+            height: 15px;
+            margin-left: -7.5px;
+            border-radius: 50%;
+            background: var(--color-ink);
+            box-shadow:
+                0 0 0 4px var(--color-graphite),
+                0 0 0 5px #8a837e;
+        }
+
+        /* The clock, large: it holds at each stop and runs between them. */
+        .meeting-pin .clock-big {
+            position: absolute;
+            top: var(--text-top);
+            left: 0;
+            z-index: 1;
+            display: block;
+            font-family: var(--font-mono);
+            font-size: 76px;
+            color: var(--color-signal-bright);
+            font-variant-numeric: tabular-nums;
+            font-weight: 500;
+            line-height: 1;
+            letter-spacing: -0.04em;
+        }
+
+        .meeting-pin .clock-between {
+            position: absolute;
+            top: calc(var(--text-top) + 104px);
+            left: 0;
+            z-index: 1;
+            display: block;
+            max-width: 22ch;
+            color: #bcb4af;
+            font-size: 18px;
+            line-height: 1.5;
+            animation: between linear both;
+            animation-timeline: --meeting;
+        }
+
+        /* Its digits, counted from the seconds the scroll has reached. */
+        .meeting-pin .clock-big::after {
+            content: counter(mm, decimal-leading-zero) ":" counter(ss, decimal-leading-zero);
+            counter-reset: mm calc(round(down, var(--clock-t) / 60, 1)) ss mod(var(--clock-t), 60);
+        }
+
+        /* ---- the body: the words of the stop on the left, the call on the right */
+        .meeting-body {
+            --scene-h: min(700px, 100vh - 296px);
+            --text-top: calc(var(--scene-h) / 2 - 172px);
+            position: relative;
+            display: grid;
+            grid-template-columns: minmax(0, 0.44fr) minmax(0, 1fr);
+            column-gap: 56px;
+            margin-top: 40px;
+        }
+
+        .meeting-pin .scene {
+            position: relative;
+            display: block;
+            grid-area: 1 / 2;
+            overflow: hidden;
+            isolation: isolate;
+            height: var(--scene-h);
+        }
+
+        /* The window of the call leaves a band of the screen free under it. */
+        .meeting-pin .call-tile {
+            container-type: size;
+        }
+
+        .meeting-pin .scene-window {
+            position: absolute;
+            inset: 12px 12px 100px;
+        }
+
+        /* The four stops share one place and take turns in it. */
+        .meeting-pin .stops {
+            position: relative;
+            z-index: 1;
+            display: grid;
+            grid-area: 1 / 1 / 2 / 3;
+            grid-template-rows: none;
+            grid-template-columns: subgrid;
+            gap: 0 56px;
+            margin: 0;
+        }
+
+        .meeting-pin .stop {
+            display: grid;
+            grid-area: 1 / 1 / 2 / 3;
+            /* One row as tall as the scene, so the overlay can sit at its foot. */
+            grid-template-rows: minmax(0, 1fr);
+            grid-template-columns: subgrid;
+            align-content: stretch;
+            padding: 0;
+            border: 0;
+        }
+
+        /*
+         * Which keyframes and where on the scroll: MeetingClock writes both.
+         * Longhands, because a nameless shorthand is minified to "none".
+         */
+        .meeting-pin .stop-text,
+        .meeting-pin .stop-shows {
+            animation-timing-function: linear;
+            animation-fill-mode: both;
+            animation-timeline: --meeting;
+        }
+
+        .meeting-pin .stop::before {
+            content: none;
+        }
+
+        .meeting-pin .stop-text {
+            display: block;
+            grid-column: 1;
+            align-self: start;
+            padding-top: calc(var(--text-top) + 104px);
+        }
+
+        /* The large clock shows the time; a screen reader still has each stop's own. */
+        .meeting-pin .stop-time {
+            position: absolute;
+            overflow: hidden;
+            width: 1px;
+            height: 1px;
+            margin: 0;
+            clip-path: inset(50%);
+        }
+
+        .meeting-pin .stop-title {
+            margin-top: 26px;
+            font-size: 34px;
+            line-height: 1.1;
+        }
+
+        .meeting-pin .stop-body {
+            max-width: 30ch;
+            margin-top: 14px;
+            color: #bcb4af;
+            font-size: 18px;
+        }
+
+        /* The overlay is a window of its own: it lies over the lower edge of the call. */
+        .meeting-pin .stop-shows,
+        .meeting-pin .scene-base {
+            display: block;
+            grid-column: 2;
+            align-self: end;
+            justify-self: stretch;
+            margin-bottom: 18px;
+            padding-inline: 40px;
+        }
+
+        /* Between two answers the same overlay is there, listening. */
+        .meeting-pin .scene-base {
+            z-index: 1;
+            grid-row: 1;
+            animation: listens linear both;
+            animation-timeline: --meeting;
+        }
+
+        .meeting-pin .scrub .w {
+            animation: word-in linear both;
+            animation-timeline: --meeting;
+        }
+
+        .meeting-pin .stop:not([data-at="0"]) .stop-text .key {
+            animation: key-down linear both;
+            animation-timeline: --meeting;
+        }
+
+        .meeting-pin .meeting-body .mc-overlay {
+            max-width: 480px;
+            margin: 0 auto;
+        }
+
+        .meeting-pin .meeting-body .mc-overlay .card {
+            box-shadow:
+                0 1px 0 rgb(255 255 255 / 0.05) inset,
+                0 18px 40px rgb(0 0 0 / 0.45);
+        }
+
+        /* ---- the layers of the scene come and go with their stop */
+        .meeting-pin .scene-layer {
+            animation-timing-function: linear;
+            animation-fill-mode: both;
+            animation-timeline: --meeting;
+        }
+
+        /* The scene shows what each stop draws on, large. */
+        .meeting-pin :is(.stop-from, .art) {
+            display: none;
+        }
+
+        .meeting-pin .scene-select,
+        .meeting-pin .scene-select::after {
+            animation: select-draw linear both;
+            animation-timeline: --meeting;
+        }
+
+        .meeting-pin .scene-select::after {
+            animation-name: select-cross;
+        }
+
+        .meeting-pin .scene-saved {
+            animation: shows-in linear both;
+            animation-timeline: --meeting;
+        }
+
+        /* What is said: its line shows, and the tile of who says it lights up. */
+        .meeting-pin .scene-line {
+            animation: line-pass linear both;
+            animation-timeline: --meeting;
+        }
+
+        .meeting-pin .call-tile[data-talk] {
+            animation: talk linear both;
+            animation-timeline: --meeting;
+        }
+
+        .meeting-pin [data-dim] {
+            animation: scene-dim linear both;
+            animation-timeline: --meeting;
+        }
+    }
+}
+
+@keyframes shows-in {
+    from {
+        opacity: 0;
+        translate: 0 10px;
+    }
+}
+
+@keyframes line-pass {
+    0%,
+    100% {
+        opacity: 0;
+        translate: -50% 6px;
+    }
+
+    12%,
+    88% {
+        opacity: 1;
+        translate: -50% 0;
+    }
+}
+
+@keyframes talk {
+    10%,
+    90% {
+        border-color: var(--color-sand);
+        box-shadow: inset 0 0 0 0.5px var(--color-sand);
+    }
+}
+
+@keyframes select-draw {
+    from {
+        width: 0;
+        height: 0;
+    }
+
+    to {
+        width: 94.8%;
+        height: 86%;
+    }
+}
+
+/* The window of the call steps back behind the History window. */
+@keyframes scene-dim {
+    to {
+        opacity: 0.42;
+    }
+}
+
+@keyframes select-cross {
+    0%,
+    88% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+@keyframes mark-on {
+    to {
+        border-color: var(--color-signal);
+        background: var(--color-signal);
+    }
+}

@@ -191,6 +191,8 @@ docs/            ARCHITECTURE.md, PARITY.md, MEETINGS.md, ROOMS.md, WORKBENCH.md
 e2e/             checks that drive the built app on a hidden Windows desktop
 ```
 
+The landing page that presents this app is in [`../site`](../site/README.md). Its build reads the shortcut defaults, mode names and button labels from these crates and fails when the page says something else.
+
 ## Tests
 
 ```powershell

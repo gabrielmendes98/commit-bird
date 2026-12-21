@@ -1,0 +1,14 @@
+{
+    "HOTKEY": "CommandOrControl+Shift+\\",
+    "SCREEN_ASSIST_HOTKEY": "CommandOrControl+Enter",
+    "IMPROVE_SOLUTION_HOTKEY": "Alt+Shift+I",
+    "SCREENSHOT_HOTKEY": "Alt+Shift+Space",
+    "FULL_SCREENSHOT_HOTKEY": "Alt+Ctrl+Space",
+    "OVERLAY_TOGGLE_HOTKEY": "CommandOrControl+\\",
+    "OVERLAY_LEFT_HOTKEY": "CommandOrControl+Left",
+    "OVERLAY_RIGHT_HOTKEY": "CommandOrControl+Right",
+    "OVERLAY_UP_HOTKEY": "CommandOrControl+Up",
+    "OVERLAY_DOWN_HOTKEY": "CommandOrControl+Down",
+    "OVERLAY_OPACITY_DOWN_HOTKEY": "Alt+Shift+-",
+    "OVERLAY_OPACITY_UP_HOTKEY": "Alt+Shift+="
+}

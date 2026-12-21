@@ -1,0 +1,4 @@
+# The site's text files are LF on every machine. Without this, a Windows checkout
+# with core.autocrlf rewrites them as CRLF and `npm run format:check` fails.
+* text=auto eol=lf
+*.png binary

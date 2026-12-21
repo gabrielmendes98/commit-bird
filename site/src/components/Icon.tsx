@@ -1,0 +1,73 @@
+/*
+ * The few line icons the drawn call window needs. Drawn here, in code: the page
+ * loads no icon set (README.md › No outside requests).
+ */
+const PATHS = {
+    mic: (
+        <>
+            <rect x="9" y="3" width="6" height="11" rx="3" />
+            <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+        </>
+    ),
+    "mic-off": (
+        <>
+            <rect x="9" y="3" width="6" height="11" rx="3" />
+            <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16" />
+        </>
+    ),
+    camera: (
+        <>
+            <rect x="3" y="6.5" width="12" height="11" rx="2.5" />
+            <path d="M15 10.5l6-3v9l-6-3z" />
+        </>
+    ),
+    screen: (
+        <>
+            <rect x="3" y="4.5" width="18" height="12.5" rx="2" />
+            <path d="M8.5 20.5h7M12 13.5v-5M9.5 10.5L12 8l2.5 2.5" />
+        </>
+    ),
+    captions: (
+        <>
+            <rect x="3" y="5.5" width="18" height="13" rx="2.5" />
+            <path d="M7 11h4M13 11h4M7 14.5h7" />
+        </>
+    ),
+    pc: (
+        <>
+            <rect x="3" y="4.5" width="18" height="12.5" rx="2" />
+            <path d="M8.5 20.5h7M12 17v3.5" />
+        </>
+    ),
+    cloud: (
+        <path d="M7 18.5a4.5 4.5 0 0 1-.6-8.96 5.5 5.5 0 0 1 10.74 1.2A3.9 3.9 0 0 1 16.6 18.5z" />
+    ),
+    out: <path d="M4.5 12h14M13 6.5l5.5 5.5-5.5 5.5" />,
+    back: <path d="M19.5 12h-14M11 6.5L5.5 12l5.5 5.5" />,
+    down: <path d="M12 4.5v14M6.5 13l5.5 5.5 5.5-5.5" />,
+    "win-min": <path d="M5 12h14" />,
+    "win-max": <rect x="5.5" y="5.5" width="13" height="13" rx="1.5" />,
+    "win-close": <path d="M6 6l12 12M18 6L6 18" />,
+    leave: (
+        <path d="M3.5 14.6c5-4.6 12-4.6 17 0l-2.2 2.6-3.3-1.6v-2.3a9 9 0 0 0-6 0v2.3l-3.3 1.6z" />
+    ),
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name }: { name: IconName }) {
+    return (
+        <svg
+            className="icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+        >
+            {PATHS[name]}
+        </svg>
+    );
+}
