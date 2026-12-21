@@ -541,8 +541,44 @@ impl TicketStore {
                 "A meeting can have at most {DRAFTS_PER_MEETING_MAX} draft tickets."
             ));
         }
+        self.insert_drafts(Some(meeting), project, workspace, drafts)
+    }
+
+    /// A local To do card. No meeting, issue, or approval is implied.
+    pub fn add_manual(
+        &mut self,
+        workspace: &str,
+        project: &str,
+        title: &str,
+        description: &str,
+        repository: Option<&str>,
+    ) -> Result<Ticket, String> {
+        if workspace != PERSONAL_WORKSPACE && !is_id(workspace) {
+            return Err("The workspace is not valid.".into());
+        }
+        if !is_id(project) || repository.is_some_and(|id| !is_id(id)) {
+            return Err("Invalid project or repository identifier.".into());
+        }
+        let draft = DraftTicket {
+            title: bounded_text(Some(title), TITLE_MAX, "Title", false)?,
+            description: bounded_text(Some(description), DESCRIPTION_MAX, "Description", true)?,
+            repository_ids: repository.map(String::from).into_iter().collect(),
+            ..Default::default()
+        };
+        self.insert_drafts(None, Some(project), workspace, vec![draft])?
+            .pop()
+            .ok_or_else(|| "Could not create the ticket.".into())
+    }
+
+    fn insert_drafts(
+        &mut self,
+        meeting: Option<&MeetingRef>,
+        project: Option<&str>,
+        workspace: &str,
+        drafts: Vec<DraftTicket>,
+    ) -> Result<Vec<Ticket>, String> {
         let now = now_ms();
-        let meeting_title = clamp_text(&meeting.title, TITLE_MAX);
+        let meeting_title = meeting.map(|m| clamp_text(&m.title, TITLE_MAX));
         let mut number = self.next_number;
         let tickets: Vec<Ticket> = drafts
             .into_iter()
@@ -561,8 +597,8 @@ impl TicketStore {
                     workspace: workspace.to_string(),
                     project_id: project.map(str::to_string),
                     repositories: change_repositories(&draft.repository_ids),
-                    meeting_id: Some(meeting.id.clone()),
-                    meeting_title: meeting_title.clone(),
+                    meeting_id: meeting.map(|m| m.id.clone()),
+                    meeting_title: meeting_title.clone().unwrap_or_default(),
                     created_at: now,
                     updated_at: now,
                     revision: 1,
@@ -915,6 +951,28 @@ mod tests {
             repo: new_id(),
             other: new_id(),
         }
+    }
+
+    #[test]
+    fn manual_tickets_keep_the_project_and_have_no_meeting_or_approval() {
+        let mut f = fixture();
+        let workspace = new_id();
+        let project = new_id();
+        for title in ["   ", &"x".repeat(TITLE_MAX + 1)] {
+            assert!(f.store.add_manual(&workspace, &project, title, "", None).is_err());
+        }
+        let t = f.store.add_manual(&workspace, &project, "  Fix tabs  ", "Keep focus", Some(&f.repo)).unwrap();
+        assert_eq!((t.title.as_str(), t.description.as_str()), ("Fix tabs", "Keep focus"));
+        assert_eq!(t.status, TicketStatus::Todo);
+        assert_eq!(t.workspace, workspace);
+        assert_eq!(t.project_id.as_deref(), Some(project.as_str()));
+        assert_eq!(t.repositories, change_repositories(&[f.repo.clone()]));
+        assert!(t.meeting_id.is_none() && t.meeting_title.is_empty() && !t.approved() && !t.is_shared());
+        let mut reopened = TicketStore::new(f.dir.path());
+        reopened.load().unwrap();
+        assert_eq!(reopened.get(&t.id).unwrap(), t);
+        let other = reopened.add_manual(&workspace, &project, "Track only", "", None).unwrap();
+        assert!(other.repositories.is_empty() && other.number > t.number);
     }
 
     impl Fixture {

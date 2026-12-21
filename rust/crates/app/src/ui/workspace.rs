@@ -111,6 +111,12 @@ impl WorkspaceView {
                     people_ui::reload(this, window, cx);
                 }
                 StoreEvent::ProjectCreated(id) => projects::project_created(this, id, window, cx),
+                StoreEvent::TicketCreated(id) => {
+                    projects::ticket_created(this, window, cx);
+                    if !board::unsaved(this, cx) {
+                        board::open_ticket(this, id, window, cx);
+                    }
+                }
                 StoreEvent::WorkPageClosed => this.main_scroll.set_offset(point(px(0.), px(0.))),
                 StoreEvent::MeetingArchived(id) => {
                     let state = &this.store.read(cx).state;

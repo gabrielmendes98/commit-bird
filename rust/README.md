@@ -29,6 +29,12 @@ Configuration comes from a `.env` file in the working directory or next to the e
 | `AUTO_ANSWER` | `on` answers interview questions about 1.2 s after the speaker stops (System audio, in an interview template or a custom mode) |
 | `COPILOT_OPENAI_BASE_URL`, `COPILOT_GROQ_BASE_URL` | point the app at another endpoint, such as the mock below |
 
+### Working directly in a project
+
+Go to **Projects**, expand the project and select **Open in Code**. Choose a folder if there are several. **Start Codex**, **Start Claude Code** and **New terminal** work in that folder. Changes affect its current files and branch. No ticket, meeting or Git setup is required. A GitHub-only project needs a local folder first.
+
+Use **New ticket** for optional tracking, or **View board** to see the project's tickets. To isolate edits in a separate Git worktree, open an approved ticket in Code. See [Code sessions](docs/CODE_PANEL.md).
+
 ### Codex as the assistant
 
 **Settings → AI agent → Codex CLI** answers questions, screenshots, notes and tickets with the Codex you are signed in to, under its plan and without an API key. The default is still OpenAI. Leave the model on "Chosen by Codex", or name one your plan has (`AGENT_MODEL`; `cli-default` is the first).
@@ -202,6 +208,7 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 | `hidden_desktop_notes.py` | delayed AI summaries, saved edits, title changes and in-progress drafts |
 | `hidden_desktop_recap.py` | Briefing, action edits, local ticket selection, email drafts and reopening after restart |
 | `hidden_desktop_workbench.py` | Meeting focus, projects, tickets, the Board |
+| `hidden_desktop_direct.py` | direct project terminals with both CLI stand-ins, manual tickets and project filters |
 | `hidden_desktop_github.py`, `hidden_desktop_shared.py`, `hidden_desktop_people.py` | workspaces, the Board shared by two people, members and invitations |
 | `hidden_desktop_code.py`, `hidden_desktop_terminal.py`, `hidden_desktop_stage.py` | a whole code session, the terminal with real shells, how it is drawn |
 | `hidden_desktop_pulls.py` | pull requests and reviews. Its second argument is `copilot-fake-gh.exe` |

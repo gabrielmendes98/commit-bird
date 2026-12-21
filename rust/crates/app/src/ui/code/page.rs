@@ -32,6 +32,16 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
         return Frame::new(header, trial);
     }
     let c = &state.workbench.code;
+    if let Some(f) = c.current_folder().filter(|_| !state.focus_active()) {
+        let name = state.workbench.project(&f.project).map(|p| p.name.clone()).unwrap_or_default();
+        let copy = kit::icon_button("project-path", icons::COPY, "Copy folder").probe("projectCopyPath")
+            .on_click(view.act(code(CodeAction::CopySessionPath(f.id.clone()))));
+        let projects = kit::button("code-projects", "Projects").icon(icons::PROJECTS).quiet().probe("codeProjects")
+            .on_click(view.act(Action::OpenPage(Page::Projects)));
+        let header = Header::new(icons::CODE, name, f.folder.display().to_string()).tool(copy).tool(projects);
+        return Frame::new(header, div().h(window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(17.) - t::FLOAT)
+            .child(tabs::session(view, state, &f.id, window, cx))).full_width();
+    }
     let ticket = c.ticket.as_ref().and_then(|id| state.workbench.all_tickets.iter().find(|t| t.id == *id));
     if let (Some(ticket), Some(session)) = (ticket, c.current().filter(|_| !state.focus_active())) {
         let wide = window.viewport_size().width >= t::PEOPLE_FROM;
@@ -59,7 +69,7 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
             return Frame::new(header, body.child(div().h_full().mx(-t::PAGE_PAD).child(changes::column(view, state, session, false, cx)))).full_width();
         }
         let people = wide.then(|| changes::column(view, state, session, true, cx));
-        return Frame::new(header, body.child(tabs::session(view, state, session, window, cx))).people(people).full_width();
+        return Frame::new(header, body.child(tabs::session(view, state, &session.id, window, cx))).people(people).full_width();
     }
     view.code.views.leave();
     match (ticket, &c.setup) {
@@ -70,9 +80,10 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
         }
         _ => {
             let board = kit::button("code-board", "Open Board").icon(icons::BOARD).primary().probe("codeOpenBoard").on_click(view.act(Action::OpenPage(Page::Board)));
-            let text = "Choose an approved ticket on the Board to set up its repositories, AI tool and terminal.";
+            let projects = kit::button("code-projects", "Open Projects").raised().icon(icons::PROJECTS).probe("codeProjects").on_click(view.act(Action::OpenPage(Page::Projects)));
+            let text = "Open a local folder from Projects, or choose a ticket on the Board to work in a separate checkout.";
             let height = crate::ui::shell::body_height(window, state);
-            Frame::new(header, kit::empty_page(icons::CODE, "Start from a ticket", text, vec![board]).min_h(height))
+            Frame::new(header, kit::empty_page(icons::CODE, "Start coding", text, vec![projects, board]).min_h(height))
         }
     }
 }

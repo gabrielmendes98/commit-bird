@@ -26,6 +26,42 @@ impl Drop for Lab {
     }
 }
 
+#[test]
+fn direct_code_uses_the_chosen_folder_without_a_ticket_or_git() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join("Design files");
+    std::fs::create_dir(&folder).unwrap();
+    let mut w = WorkbenchServices::new(temp.path().join("data"));
+    let mut state = WorkbenchState::default();
+    let env = Env::new();
+    w.perform(&mut state, &env, &WorkbenchAction::CreateFrom(ProjectSource::Local(folder.clone()))).unwrap();
+    let p = state.projects[0].clone();
+    let repo = &p.repositories[0].id;
+    assert!(w.choose_project(&mut state, &p.id, &new_id()).is_err());
+    w.choose_project(&mut state, &p.id, repo).unwrap();
+    let id = state.code.direct.clone().unwrap();
+    assert_eq!(w.terminal_folder(&state.code, &id).unwrap().0, folder);
+    assert!(state.code.ticket.is_none() && state.code.current().is_none() && state.code.setup.is_none());
+    assert!(state.all_tickets.is_empty() && state.code.sessions.is_empty());
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+    w.perform(&mut state, &env, &WorkbenchAction::CreateFrom(ProjectSource::Github("acme/Remote".into()))).unwrap();
+    let remote = state.projects.iter().find(|x| x.id != p.id).unwrap().clone();
+    assert!(w.choose_project(&mut state, &remote.id, &remote.repositories[0].id).is_err());
+    assert!(w.choose_project(&mut state, &remote.id, repo).is_err());
+    state.code.tabs.push(Tab {
+        id: "tab".into(), session: id.clone(), name: "Codex".into(), title: "Codex".into(),
+        kind: TabKind::Cli(CliKind::Codex), starting: false, running: true, program: true,
+        exit: None, started_at: 1, bell: false,
+    });
+    assert!(w.perform(&mut state, &env, &WorkbenchAction::RemoveProject(p.id.clone())).is_err());
+    w.choose_project(&mut state, &p.id, repo).unwrap();
+    assert_eq!(state.code.active.as_deref(), Some("tab"));
+    state.code.remove_tab("tab");
+    w.perform(&mut state, &env, &WorkbenchAction::RemoveProject(p.id.clone())).unwrap();
+    assert!(w.terminal_folder(&state.code, &id).is_err());
+    assert!(state.code.direct.is_none() && folder.is_dir());
+}
+
 fn programs() -> Programs {
     Programs {
         clis: vec![CliInfo { kind: CliKind::Claude, path: Some("claude.exe".into()) }, CliInfo { kind: CliKind::Codex, path: Some("codex.exe".into()) }],

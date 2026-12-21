@@ -400,7 +400,10 @@ fn header(view: &WorkspaceView, state: &AppState, people: bool, cx: &mut Context
             })
         }));
     }
-    if w.tickets.is_empty() { header } else { header.tool(div().w(px(200.)).child(kit::select(&view.board.filter).compact().probe("boardFilter"))) }
+    if let Filter::Project(id) = &w.filter {
+        header = header.tool(crate::ui::projects::new_ticket_button(&cx.entity(), id));
+    }
+    if w.tickets.is_empty() && !matches!(w.filter, Filter::Project(_)) { header } else { header.tool(div().w(px(200.)).child(kit::select(&view.board.filter).compact().probe("boardFilter"))) }
 }
 
 /// When the oldest of the board repositories was read.
@@ -497,6 +500,10 @@ fn empty_board(view: &WorkspaceView, state: &AppState) -> Div {
         )
     };
     let open = kit::button("board-open-history", "Saved meetings").icon(icons::SAVED).primary().on_click(go(Page::History));
+    if let Filter::Project(id) = &w.filter && let Some(project) = w.project(id) {
+        return kit::empty_page(icons::BOARD, format!("{} board", one_line(&project.name)),
+            "Use New ticket to track work here, or draft tickets from a saved meeting.", vec![open, second]);
+    }
     kit::empty_page(icons::BOARD, "Turn a meeting into tickets", text, vec![open, second])
 }
 

@@ -40,6 +40,8 @@ pub enum CodeAction {
     /// Opens the Code page with this ticket: its open session, or the plan of one. Nothing is
     /// made.
     Choose(String),
+    /// Work directly in the selected local folder. No ticket, approval, or worktree.
+    OpenProject { project: String, repository: String },
     /// Approves the ticket and then does what `Choose` does.
     ApproveAndOpen(String),
     /// The shell for new terminals, by id. With a plan on the page it is the one of the new
@@ -314,11 +316,26 @@ pub enum TicketMove {
     Failed(String),
 }
 
+/// This folder belongs to the user. Keep it separate from managed worktrees:
+/// it must never enter ticket cleanup, branch management or push operations.
+#[derive(Clone, Debug)]
+pub struct ProjectFolder {
+    pub id: String,
+    pub workspace: String,
+    pub project: String,
+    pub repository: String,
+    pub folder: PathBuf,
+    pub shell: Option<String>,
+}
+
 /// What the Code page shows. Live terminals are not in here: the state is cloned.
 #[derive(Clone, Debug, Default)]
 pub struct CodeState {
     /// Every session on disk, of every workspace, closed ones too. Oldest first.
     pub sessions: Arc<Vec<CodeSession>>,
+    /// Direct sessions live for as long as their terminal tabs or launcher are open.
+    pub folders: Vec<ProjectFolder>,
+    pub direct: Option<String>,
     /// The ticket the page is about.
     pub ticket: Option<String>,
     pub setup: Option<Setup>,
@@ -346,6 +363,14 @@ pub struct CodeState {
 }
 
 impl CodeState {
+    pub fn folder(&self, id: &str) -> Option<&ProjectFolder> {
+        self.folders.iter().find(|f| f.id == id)
+    }
+
+    pub fn current_folder(&self) -> Option<&ProjectFolder> {
+        self.folder(self.direct.as_deref()?)
+    }
+
     /// A session that is not closed.
     pub fn session(&self, id: &str) -> Option<&CodeSession> {
         self.sessions.iter().find(|s| s.id == id && !s.closed)
@@ -384,6 +409,10 @@ impl CodeState {
         let Some(session) = self.tab(id).map(|t| t.session.clone()) else { return false };
         if let Some(ticket) = self.session(&session).map(|s| s.ticket_id.clone()) {
             self.ticket = Some(ticket);
+            self.direct = None;
+        } else if self.folder(&session).is_some() {
+            self.ticket = None;
+            self.direct = Some(session.clone());
         }
         self.last_tab.insert(session, id.to_string());
         self.active = Some(id.to_string());
@@ -790,6 +819,48 @@ impl WorkbenchServices {
         Some((ticket, project))
     }
 
+    /// A project folder is a terminal target even when it has no Git metadata.
+    fn choose_project(&mut self, state: &mut WorkbenchState, project: &str, repository: &str) -> Result<(), String> {
+        let p = self.projects.get(project)?;
+        if p.workspace != self.active_id() { return Err("Switch to the project's workspace first.".into()); }
+        let folder = p.repositories.iter().find(|r| r.id == repository).and_then(|r| r.path.clone())
+            .filter(|path| path.is_absolute()).ok_or("Choose a local folder in Projects first.")?;
+        if !state.code.setup.as_ref().is_some_and(|s| s.phase == Phase::Creating) {
+            self.drop_check(state);
+        }
+        let code = &mut state.code;
+        code.folders.retain(|f| code.tabs.iter().any(|t| t.session == f.id));
+        let id = match code.folders.iter().find(|f| f.project == project && f.repository == repository) {
+            Some(f) => f.id.clone(),
+            None => {
+                let id = copilot_core::workbench::new_id();
+                code.folders.push(ProjectFolder {
+                    id: id.clone(), workspace: p.workspace, project: p.id, repository: repository.into(),
+                    folder, shell: self.settings.shell.clone(),
+                });
+                id
+            }
+        };
+        code.ticket = None;
+        code.direct = Some(id.clone());
+        code.show_session(&id);
+        Ok(())
+    }
+
+    /// Recheck the target for every new tab and restart, including after a workspace switch.
+    fn terminal_folder(&self, code: &CodeState, id: &str) -> Result<(PathBuf, Option<String>), String> {
+        if let Some(f) = code.folder(id) {
+            let project = self.projects.get(&f.project)?;
+            if project.workspace != self.active_id() || project.workspace != f.workspace ||
+                !project.repositories.iter().any(|r| r.id == f.repository && r.path.as_ref() == Some(&f.folder)) {
+                return Err("This project folder changed. Reopen it from Projects.".into());
+            }
+            return Ok((f.folder.clone(), f.shell.clone()));
+        }
+        let session = self.open_session(id)?;
+        Ok((session.folder, session.shell))
+    }
+
     /// Puts a ticket on the page. `Some`: it has no session, so its plan is checked.
     pub(super) fn begin_choose(&mut self, state: &mut WorkbenchState, id: &str) -> Result<Option<CheckJob>, String> {
         let (ticket, _) = self.ticket_now(id).ok_or(TICKET_GONE)?;
@@ -799,6 +870,7 @@ impl WorkbenchServices {
             let number = self.tickets.get(other).map(|t| t.number).unwrap_or_default();
             return Err(format!("The folders of ticket {number} are being made. Start ticket {} after that, or cancel it.", ticket.number));
         }
+        state.code.direct = None;
         state.code.ticket = Some(id.to_string());
         state.code.active = None;
         if let Some(session) = session {
@@ -1212,9 +1284,15 @@ pub(super) fn prune(state: &mut WorkbenchState) {
     let sessions = Arc::clone(&code.sessions);
     let open = |id: &str| sessions.iter().any(|s| s.id == id && !s.closed);
     code.work.retain(|id, _| open(id));
-    code.last_tab.retain(|id, _| open(id));
+    code.folders.retain(|f| state.all_projects.iter().any(|p| p.id == f.project && p.workspace == f.workspace &&
+        p.repositories.iter().any(|r| r.id == f.repository && r.path.as_ref() == Some(&f.folder))));
+    code.last_tab.retain(|id, _| open(id) || code.folders.iter().any(|f| &f.id == id));
     let creating = code.setup.as_ref().is_some_and(|s| s.phase == Phase::Creating);
     let moved = std::mem::replace(&mut code.workspace, workspace.clone()) != workspace;
+    if code.direct.is_some() && (moved || code.current_folder().is_none()) {
+        code.direct = None;
+        code.active = None;
+    }
     if code.ticket.as_deref().is_some_and(|id| known(id).is_none()) || (moved && code.ticket.is_some()) {
         code.ticket = None;
         code.active = None;
@@ -1231,6 +1309,7 @@ impl Store {
         let waits = matches!(
             action,
             CodeAction::Choose(_)
+                | CodeAction::OpenProject { .. }
                 | CodeAction::ApproveAndOpen(_)
                 | CodeAction::Recheck
                 | CodeAction::FindPrograms
@@ -1252,6 +1331,15 @@ impl Store {
         }
         let result = match action {
             CodeAction::Choose(ticket) => self.choose_ticket(&ticket, cx),
+            CodeAction::OpenProject { project, repository } => {
+                if self.state.stealth { return; }
+                let Some(w) = self.workbench.as_mut() else { return };
+                w.choose_project(&mut self.state.workbench, &project, &repository).map(|()| {
+                    self.state.page = Page::Code;
+                    cx.emit(StoreEvent::OpenPage(Page::Code));
+                    self.find_programs(cx);
+                })
+            }
             CodeAction::ApproveAndOpen(ticket) => {
                 if self.state.workbench.all_tickets.iter().any(|t| t.id == ticket && !t.approved()) {
                     self.run_change(WorkbenchAction::ApproveTicket(ticket.clone()), cx);
@@ -1387,6 +1475,10 @@ impl Store {
         let code = &mut self.state.workbench.code;
         if !code.shells.iter().any(|s| s.id == id) {
             return Err("This shell was not found on this PC.".into());
+        }
+        if let Some(folder) = code.folders.iter_mut().find(|f| Some(&f.id) == code.direct.as_ref()) {
+            folder.shell = Some(id);
+            return Ok(());
         }
         if let Some(setup) = code.setup.as_mut() {
             if setup.phase != Phase::Creating {
@@ -1576,7 +1668,7 @@ impl Store {
     // ---------- the work of a session ----------
 
     pub(super) fn read_work(&mut self, session: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        if self.state.focus_active() {
+        if self.state.focus_active() || self.state.workbench.code.folder(session).is_some() {
             return Ok(());
         }
         let Some(w) = self.workbench.as_mut() else { return Ok(()) };
@@ -1697,7 +1789,7 @@ pub(super) fn focus_started(state: &mut WorkbenchState, services: Option<&mut Wo
 }
 
 fn session_path(code: &CodeState, session: &str) -> Option<String> {
-    code.session(session).map(|s| s.folder.to_string_lossy().into_owned())
+    code.folder(session).map(|f| &f.folder).or_else(|| code.session(session).map(|s| &s.folder)).map(|p| p.to_string_lossy().into_owned())
 }
 
 fn branch_name(code: &CodeState, session: &str, repository: &str) -> Option<String> {

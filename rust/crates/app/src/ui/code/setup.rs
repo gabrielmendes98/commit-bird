@@ -232,9 +232,9 @@ pub(super) fn foot(view: &WorkspaceView, c: &CodeState, setup: &Setup) -> Div {
 /// Any other is only a row of the choice that says that it is not there.
 pub(super) fn missing(view: &WorkspaceView, c: &CodeState, chosen: Option<CliKind>) -> Option<Div> {
     let all = c.clis.iter().all(|c| c.path.is_none());
-    let missing: Vec<CliKind> = c.clis.iter().filter(|c| c.path.is_none() && (all || chosen == Some(c.kind))).map(|c| c.kind).collect();
+    let missing: Vec<CliKind> = c.clis.iter().filter(|cli| cli.path.is_none() && (all || chosen == Some(cli.kind) || c.direct.is_some())).map(|c| c.kind).collect();
     (!missing.is_empty()).then(|| {
-        let again = kit::button("code-check-tools", "Check again").raised().probe("codeCheckTools").on_click(view.act(code(CodeAction::Recheck)));
+        let again = kit::button("code-check-tools", "Check again").raised().probe("codeCheckTools").on_click(view.act(code(if c.direct.is_some() { CodeAction::FindPrograms } else { CodeAction::Recheck })));
         let lines = missing.into_iter().map(|kind| {
             let text = format!("{} was not found. You can install it in a terminal.", kind.label());
             div().flex().flex_col().gap(px(4.)).child(kit::help(text)).child(kit::code_line(SharedString::from(format!("install-{}", kind.id())), install_line(kind)))

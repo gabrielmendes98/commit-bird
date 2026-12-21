@@ -1,8 +1,20 @@
 # Code panel
 
-## Sessions and git
+## Direct project terminals
 
-A code session is the place where one approved ticket is worked on: one folder with `TICKET.md` and one git worktree for every repository the ticket changes. The person's own checkouts are never switched, cleaned or changed.
+**Projects → Open in Code** works without a ticket. If there are multiple local repositories, choose a folder. Check its path before starting Codex, Claude Code or a shell. The terminal starts in the folder itself, including an ordinary folder without Git. Any edits there affect the local files and current checkout.
+
+Direct terminals use the same tabs, keyboard shortcuts, confirmation prompts and process cleanup as ticket sessions. The **+** menu opens another shell or CLI. Reopening a project folder brings its last selected tab forward. The sidebar shows its open terminals in the original workspace. After the last tab closes, the folder can be reopened from Projects.
+
+`ProjectFolder` lives in memory, separate from stored `CodeSession` worktrees. It uses `Task::Open` with the CLI's usual interactive permissions and no initial prompt. Opening a direct terminal never generates a ticket, creates a branch, writes `TICKET.md`, updates the board or performs worktree cleanup. Closing it leaves the folder and files in place.
+
+On Windows, CLI detection tries PATH and normal installer locations first. It also checks for bundled CLI executables in the Codex and Claude desktop installations. A missing tool leaves the shell and any installed tool available. After installing a CLI, choose **Check again**.
+
+For a reproducible Windows test, run `python e2e/hidden_desktop_direct.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe` from the Rust directory. Build `copilot-fake-cli.exe` alongside the mock first. The test uses disposable folders, real shells and local CLI stand-ins.
+
+## Ticket sessions and Git
+
+For work tracked by an approved ticket, Code creates a folder with `TICKET.md` and one Git worktree for every repository the ticket changes. The original checkouts stay on their existing branches.
 
 | Part | Where | What it does |
 |---|---|---|

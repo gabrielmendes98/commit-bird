@@ -61,6 +61,7 @@ pub enum WorkbenchAction {
     /// The project of the active workspace that gets draft tickets when a meeting ends.
     SetAutoTickets(Option<String>),
     CancelTickets,
+    NewTicket { project: String, title: String, description: String },
     EditTicket { id: String, edit: TicketEdit },
     ApproveTicket(String),
     MoveTicket { id: String, status: TicketStatus },
@@ -695,10 +696,34 @@ impl WorkbenchServices {
         Ok(())
     }
 
+    fn new_ticket(&mut self, state: &mut WorkbenchState, project: &str, title: &str, description: &str) -> Result<Ticket, String> {
+        if let Some(e) = &self.tickets_error { return Err(e.clone()); }
+        let project = self.projects.get(project)?;
+        if project.workspace != self.active_id() {
+            return Err("Switch back to the project's workspace to create this ticket.".into());
+        }
+        // With several repositories the ticket editor lets the person choose the ones to change.
+        let repository = match project.repositories.as_slice() { [one] => Some(one.id.as_str()), _ => None };
+        let ticket = self.tickets.add_manual(&project.workspace, &project.id, title, description, repository)?;
+        self.publish(state);
+        state.filter = Filter::Project(project.id);
+        Ok(ticket)
+    }
+
     /// Every change to tickets, projects and folders.
     fn perform(&mut self, state: &mut WorkbenchState, env: &Env, action: &WorkbenchAction) -> Result<Done, String> {
         if matches!(action, WorkbenchAction::RemoveWorkspace(id) if state.listening_workspace.as_ref() == Some(id)) {
             return Err("Finish the meeting in this workspace before removing it.".into());
+        }
+        if state.code.folders.iter().any(|f| {
+            let changes_folder = match action {
+                WorkbenchAction::RemoveProject(id) => f.project == *id,
+                WorkbenchAction::SetRepositoryFolder { repository, .. } | WorkbenchAction::RemoveRepository { repository, .. } => f.repository == *repository,
+                _ => false,
+            };
+            changes_folder && state.code.tabs.iter().any(|t| t.session == f.id)
+        }) {
+            return Err("Close this project's terminal tabs before changing its folder or removing it.".into());
         }
         let done = self.apply(env, action);
         self.publish(state);
@@ -1129,6 +1154,20 @@ impl Store {
                     let _ = toggle_focus(&mut self.state);
                 }
                 self.sync_focus(cx);
+            }
+            WorkbenchAction::NewTicket { project, title, description } => {
+                if self.state.focus_active() || self.state.stealth { return; }
+                let Some(w) = self.workbench.as_mut() else { return };
+                match w.new_ticket(&mut self.state.workbench, &project, &title, &description) {
+                    Ok(ticket) => {
+                        self.state.page = Page::Board;
+                        cx.emit(StoreEvent::WorkbenchChanged);
+                        cx.emit(StoreEvent::OpenPage(Page::Board));
+                        cx.emit(StoreEvent::TicketCreated(ticket.id));
+                        self.workbench_message(Message::info(format!("Ticket #{} added to To do.", ticket.number)), cx);
+                    }
+                    Err(e) => self.workbench_message(Message::error(e), cx),
+                }
             }
             WorkbenchAction::SetFilter(filter) => {
                 self.state.workbench.filter = filter;

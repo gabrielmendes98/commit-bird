@@ -63,6 +63,9 @@ def exercise(a, folder):
           repo["name"] == "Storefront" and not repo.get("path") and
           remote["boardRepository"] == repo["github"] == "Acme/Storefront", remote)
     status("Storefront", "NotOnThisPc")
+    click("projectCode")
+    check("a remote-only project keeps the folder controls open and cannot launch a terminal",
+          a.state()["page"] == "Projects" and "addSourceLocal" in a.probes() and not a.state()["code"]["tabs"])
     click("addSourceLocal")
     check("existing project shows only local controls", "repositoryAddress" not in a.probes() and "findRepositories" in a.probes())
     click("addSourceGithub")

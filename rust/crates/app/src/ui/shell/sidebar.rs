@@ -175,9 +175,28 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
         rows.extend(rooms);
     }
     let sessions = places::code_sessions(state);
-    if !sessions.is_empty() {
+    let w = &state.workbench;
+    let direct = w.code.folders.iter().filter(|f| f.workspace == w.active_workspace
+        && w.code.tabs.iter().any(|tab| tab.session == f.id)).collect::<Vec<_>>();
+    if !sessions.is_empty() || !direct.is_empty() {
         rows.push(space());
-        rows.push(kit::category("Code").child(kit::icon_button("new-session", icons::ADD, "New session").line("Choose a ticket on the Board.").size(20., 16.).probe("newSession").on_click(super::act(view, Action::OpenPage(Page::Board)))).into_any_element());
+        rows.push(kit::category("Code").child(kit::icon_button("new-session", icons::ADD, "New session").line("Open a project folder in Code.").size(20., 16.).probe("newSession").on_click(super::act(view, Action::OpenPage(Page::Projects)))).into_any_element());
+        for folder in direct {
+            let Some(project) = w.project(&folder.project) else { continue };
+            let tabs = w.code.tabs_of(&folder.id);
+            let title = project.repositories.iter().find(|r| r.id == folder.repository && project.repositories.len() > 1)
+                .map(|r| format!("{} · {}", project.name, r.name)).unwrap_or_else(|| project.name.clone());
+            let open = state.page == Page::Code && w.code.direct.as_ref() == Some(&folder.id);
+            let action = CodeAction::OpenProject { project: project.id.clone(), repository: folder.repository.clone() };
+            let store = view.store.clone();
+            rows.push(kit::row(SharedString::from(format!("code-{}", folder.id)), title)
+                .icon(icons::CODE).selected(open).unread(tabs.iter().any(|t| t.bell))
+                .when(tabs.iter().any(|t| t.program), |row| row.trailing(kit::status_dot(Status::Ready, 10., t::chrome())))
+                .tip(Tip::new(folder.folder.display().to_string()).line("Local folder").side(Side::Right))
+                .probe(format!("codeProject{}", project.name))
+                .on_press(move |_, cx| Store::dispatch(&store, Action::Workbench(WorkbenchAction::Code(action.clone())), cx))
+                .into_any_element());
+        }
         rows.extend(sessions.into_iter().map(|s| {
             let (store, ticket) = (view.store.clone(), s.ticket.clone());
             let dot = match &s {
