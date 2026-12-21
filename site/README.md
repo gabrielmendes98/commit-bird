@@ -53,6 +53,16 @@ The overlay shown on the page is drawn with the product's own stylesheet, not a 
 - It leaves out the Stealth key and the Protect button (see Copy).
 - On narrow screens it keeps its status, answer and composer and drops the key row and toolbar. The real overlay is 840 px wide and would be unreadable scaled down.
 
+### GitHub workspace example
+
+The [Switcher](docs/github-workspaces.md) at `#workspaces` uses only [fictional accounts and organizations](src/content/workspaces.ts) with local initials. Keep the demo independent of GitHub, the desktop app, user profiles and avatar caches. The account selector, Add, board switches and replay work offline after the page loads. Reloading clears the selection.
+
+### From conversation to code
+
+The [Windows Code example](src/components/CodeDemo.tsx) at `#code` starts in a local project. The second path follows the checkout ticket from Amber’s board into a Git worktree. Both paths let visitors select Claude Code or Codex. The optional pair review always shows the board ticket. Swap roles to reverse the reviewer and author, send the finding back, review again and preview the draft pull request.
+
+The [controller](src/code-demo.ts) changes the displayed example in memory. It never connects to a CLI, an account, a repository or a backend. With JavaScript disabled, the initial diff and both starting points remain visible. With reduced motion, all actions are immediate.
+
 ### Facts come from the Rust source
 
 `scripts/check-facts.mjs` runs at the start of every build. It fails when:
@@ -84,7 +94,8 @@ A claim on the site must be true of the app as it is today.
     - Questions about the conversation or the screen (a region or the whole screen), answered in an overlay that stays on top.
     - The built-in modes plus your own, with your documents (PDF, Word, PowerPoint, text).
     - Meetings saved to History on the computer with AI notes, search, and Markdown export.
-    - No account. Your own API key, kept in Windows Credential Manager, or encrypted on a Mac.
+    - No app account. Your own API key, kept in Windows Credential Manager, or encrypted on a Mac.
+    - The Windows app can start Claude Code or OpenAI Codex using the installed tool’s own sign-in. Tickets are optional for direct edits. Pair programming reviews committed changes in a ticket session. The tool names describe the coding workflow and are separate from meeting transcription.
 - **May not claim:**
     - That it is undetectable or invisible on a shared screen. The app's own text says that protection is best effort.
     - "Nothing leaves your PC." Audio, questions and screenshots go to the AI provider the user chooses, and the page says so.

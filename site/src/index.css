@@ -6,6 +6,8 @@
 @import "./generated/overlay.css";
 @import "./cinema.css";
 @import "./product.css";
+@import "./workspaces.css";
+@import "./code-demo.css";
 
 /* Champagne on deep plum. The Kite master and the app's status colours keep their own inks. */
 @theme {
