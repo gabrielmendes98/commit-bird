@@ -96,56 +96,40 @@ const TOUR: readonly {
     titleKey: string;
     bodyKey: string;
     altKey: string;
-    /** The height of the still, which is 828 px wide. */
-    height: number;
 }[] = [
     {
         id: "history",
         titleKey: "site.what.history.title",
         bodyKey: "site.what.history.body",
         altKey: "site.what.history.alt",
-        height: 418,
     },
     {
         id: "transcript",
         titleKey: "site.what.transcript.title",
         bodyKey: "site.what.transcript.body",
         altKey: "site.what.transcript.alt",
-        height: 198,
     },
     {
         id: "modes",
         titleKey: "site.what.modes.title",
         bodyKey: "site.what.modes.body",
         altKey: "site.what.modes.alt",
-        height: 508,
     },
 ];
 
-/**
- * A still of the app at its real size: its whole window where the page has room
- * for it, and on a narrower screen one whole component of it.
- */
-function Shot({ name, alt, height }: { name: string; alt: string; height: number }) {
+/** Narrow screens show the relevant pane of the same native window. */
+function Shot({ name, alt }: { name: string; alt: string }) {
     return (
         <div className="show-frame">
-            <picture>
-                <source
-                    media="(min-width: 1280px)"
-                    srcSet={`/shots/window-${name}.png`}
-                    width={1120}
-                    height={780}
-                />
-                <img
-                    className="show-shot"
-                    src={`/shots/${name}.png`}
-                    alt={alt}
-                    width={828}
-                    height={height}
-                    loading="lazy"
-                    decoding="async"
-                />
-            </picture>
+            <img
+                className="show-shot"
+                src={`/shots/window-${name}.png`}
+                alt={alt}
+                width={1280}
+                height={800}
+                loading="lazy"
+                decoding="async"
+            />
         </div>
     );
 }
@@ -254,7 +238,7 @@ export function WhatYouGet() {
                                     {t(item.bodyKey, { count: modes.length })}
                                 </p>
                             </div>
-                            <Shot name={item.id} alt={t(item.altKey)} height={item.height} />
+                            <Shot name={item.id} alt={t(item.altKey)} />
                         </div>
                     ))}
                 </div>

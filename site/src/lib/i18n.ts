@@ -33,8 +33,8 @@ const en: Record<string, string> = {
     "site.hero.press": "You press, it answers",
     "site.hero.press.mac": "Cmd + Enter on a Mac",
     "site.hero.body":
-        "Meeting Copilot listens to your call. Press a key to ask about what was said or what is on your screen, and the answer appears in a small overlay on top.",
-    "site.hero.secondary": "See one meeting, start to finish",
+        "Ask about what was said or what’s on your screen. Meeting Copilot answers in a small overlay above your call.",
+    "site.hero.secondary": "See it in a meeting",
     "site.hero.facts.systems": "Windows and macOS",
     "site.hero.facts.key": "Your own API key",
     "site.hero.facts.account": "No account",
@@ -121,17 +121,17 @@ const en: Record<string, string> = {
     "site.what.modes.body":
         "{count} built-in modes, or write your own instructions. Add the files it should know about: PDF, Word, PowerPoint or text.",
     "site.what.modes.alt":
-        "The app’s Modes page: the list of modes on the left, and the General mode’s name, instructions and files on the right.",
+        "The Release review mode has custom instructions and a launch plan attached.",
     "site.what.transcript.title": "A live transcript of the call",
     "site.what.transcript.body":
         "It hears what your computer plays, your microphone, or both, and writes it down as the meeting goes. Copy it whenever you like.",
     "site.what.transcript.alt":
-        "The Live transcript card of the app, with the first lines of a meeting and a Copy transcript button.",
+        "A live transcript shows the opening conversation and a timestamp beside each entry.",
     "site.what.history.title": "Every meeting, kept locally",
     "site.what.history.body":
         "When a session ends, the transcript is saved and notes are written from it. Search your meetings, ask about an old one, or copy one as Markdown.",
     "site.what.history.alt":
-        "The History page of the app: a search box above three saved sessions, each with its date and its length, and a New chat button.",
+        "Saved meetings shows a search field and a 42-minute product sync with its recap ready.",
 
     "site.meeting.title": "One meeting, start to finish",
     "site.meeting.body":
@@ -148,7 +148,7 @@ const en: Record<string, string> = {
     "site.meeting.screen.answer":
         "Conversion is **2.8%** and has been flat for six weeks. The biggest drop is at the payment step.",
     "site.meeting.end.title": "You end the session",
-    "site.meeting.end.body": "The transcript is saved to History, and notes are written from it.",
+    "site.meeting.end.body": "Find the transcript and notes under Saved meetings.",
     "site.meeting.between": "The session goes on, and it keeps listening.",
     "site.meeting.start.from": "Hears",
     "site.meeting.ask.from": "Draws on",
@@ -223,7 +223,7 @@ const en: Record<string, string> = {
     "site.where.back.notes": "Meeting notes",
 
     "site.closing.title": "Try it on your next call.",
-    "site.closing.keys": "starts a session, and ends it",
+    "site.closing.keys": "starts or ends a session.",
     "site.closing.mac": "On a Mac, press Cmd for Ctrl.",
 
     "site.footer.label": "Footer",

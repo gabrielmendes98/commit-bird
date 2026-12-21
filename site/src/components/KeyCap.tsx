@@ -7,7 +7,7 @@ const GLYPHS: Record<string, string> = { Left: "←", Right: "→", Up: "↑", D
 
 interface KeyCapProps {
     name: string;
-    size?: "sm" | "md" | "lg" | "xl";
+    size?: "sm" | "md" | "lg";
 }
 
 /** One key, drawn as a key. */
@@ -23,7 +23,7 @@ export function KeyCap({ name, size = "md" }: KeyCapProps) {
 interface KeyComboProps {
     /** One of the app's shortcuts, or the key names themselves. */
     shortcut: ShortcutName | readonly string[];
-    size?: "sm" | "md" | "lg" | "xl";
+    size?: "sm" | "md" | "lg";
     className?: string;
 }
 
