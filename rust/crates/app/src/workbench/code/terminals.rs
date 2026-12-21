@@ -462,6 +462,7 @@ fn term_cli(kind: CliKind) -> Cli {
 }
 
 struct Launch {
+    review: Option<String>,
     folder: PathBuf,
     /// The id of the shell the person chose; the first one when it is not there.
     shell: Option<String>,
@@ -470,6 +471,7 @@ struct Launch {
 }
 
 struct Launched {
+    review: Option<String>,
     terminal: Live,
     /// The name of the shell.
     shell: String,
@@ -509,7 +511,7 @@ impl Launch {
             });
         };
         let terminal = Live::start(start, events).map_err(|e| e.to_string())?;
-        Ok(Launched { terminal, shell: name, own })
+        Ok(Launched { terminal, shell: name, own, review: self.review })
     }
 }
 
@@ -555,12 +557,12 @@ impl Store {
             Some(kind) => format!("{} was not found. Install it, or start the other tool from the + menu.", kind.label()),
             None => "Claude Code and Codex were not found. Install one, then check again, or open a terminal without it.".to_string(),
         })?;
-        self.open_terminal(session, Some(kind), plan_only, cx)
+        self.open_terminal(session, Some(kind), if plan_only { Task::Plan } else { Task::Work }, None, cx)
     }
 
     /// Opens a tab in the folder of a session and starts a shell in it, with a CLI when `cli`
     /// says so.
-    pub(super) fn open_terminal(&mut self, session: &str, cli: Option<CliKind>, plan_only: bool, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn open_terminal(&mut self, session: &str, cli: Option<CliKind>, task: Task, review: Option<String>, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(w) = self.workbench.as_ref() else { return Ok(()) };
         let place = w.place();
         let (folder, shell) = w.terminal_folder(&self.state.workbench.code, session)?;
@@ -590,8 +592,8 @@ impl Store {
         if code.direct.as_deref().is_none_or(|current| current == session) {
             code.select(&id);
         }
-        let task = if code.folder(session).is_some() { Task::Open } else if plan_only { Task::Plan } else { Task::Work };
-        self.launch(id, Launch { folder, shell, cli: cli.map(|kind| (kind, task)), place }, true, cx);
+        let task = if code.folder(session).is_some() { Task::Open } else { task };
+        self.launch(id, Launch { review, folder, shell, cli: cli.map(|kind| (kind, task)), place }, true, cx);
         Ok(())
     }
 
@@ -614,7 +616,7 @@ impl Store {
             (tab.starting, tab.running, tab.program, tab.exit, tab.started_at) = (true, true, cli.is_some(), None, now_ms());
             tab.title.clone_from(&tab.name);
         }
-        self.launch(id.into(), Launch { folder, shell, cli, place }, false, cx);
+        self.launch(id.into(), Launch { review: None, folder, shell, cli, place }, false, cx);
         Ok(())
     }
 
@@ -635,7 +637,7 @@ impl Store {
     fn launched(&mut self, id: &str, run: u64, cli: bool, fresh: bool, result: Result<Launched, String>, cx: &mut Context<Self>) {
         let code = &mut self.state.workbench.code;
         match result {
-            Ok(Launched { terminal, shell, own }) => {
+            Ok(Launched { terminal, shell, own, review }) => {
                 let running = Terminal::is_running(&terminal);
                 // The tab was closed meanwhile.
                 if self.terminals.insert(id, run, terminal, own).is_err() {
@@ -650,6 +652,12 @@ impl Store {
                     tab.name = shell;
                 }
                 let session = tab.session.clone();
+                // A failed launch or a tab closed during startup must leave the review retryable.
+                if running && let Some(review) = review && let Some(w) = self.workbench.as_mut()
+                    && let Err(error) = w.mark_sent(&mut self.state.workbench, &session, &review)
+                {
+                    self.workbench_message(Message::error(format!("Terminal opened, but the review status could not be saved. {error}")), cx);
+                }
                 self.look_at_programs(cx);
                 let _ = self.read_work(&session, cx);
             }

@@ -21,7 +21,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::history::{iso_string, now_ms};
-use crate::paths::write_file_atomic;
+use crate::paths::{PreparedWrite, prepare_write, write_file_atomic};
 use crate::text::{js_cmp, js_len, js_trim};
 
 /// File types the library imports (`CONTEXT_EXTENSIONS`).
@@ -705,6 +705,22 @@ fn validate_size<'a>(texts: impl IntoIterator<Item = &'a str>, notes: &str) -> R
     Ok(())
 }
 
+/// Prepared off the UI thread. The single writer commits only if the library
+/// has not changed and the request has not been cancelled since preparation.
+pub struct PendingImport {
+    write: Option<PreparedWrite>,
+    files: Vec<ContextFile>,
+}
+
+impl PendingImport {
+    pub fn commit(self) -> Result<Vec<ContextFile>, String> {
+        if let Some(write) = self.write {
+            write.commit()?;
+        }
+        Ok(self.files)
+    }
+}
+
 /// The context library stored in one folder.
 #[derive(Clone, Debug)]
 pub struct ContextLibrary {
@@ -744,9 +760,11 @@ impl ContextLibrary {
 
     /// `listContextFiles`.
     pub fn list(&self) -> Result<Vec<ContextFile>, String> {
-        Ok(self
-            .read()?
-            .into_iter()
+        Ok(Self::metadata(self.read()?))
+    }
+
+    fn metadata(files: Vec<StoredFile>) -> Vec<ContextFile> {
+        files.into_iter()
             .map(|file| ContextFile {
                 available: !file.failed()
                     && (file.text.is_some() || Path::new(&file.path).exists()),
@@ -756,7 +774,7 @@ impl ContextLibrary {
                 added_at: file.added_at,
                 error: file.error,
             })
-            .collect())
+            .collect()
     }
 
     /// `getContextText`: the shared notes, `""` when never saved.
@@ -800,9 +818,14 @@ impl ContextLibrary {
     /// The second half of [`Self::add_paths`]: takes in a document that was read, at the end of the
     /// list. One that is already there, or is there meanwhile, is left out.
     pub fn add(&self, document: Document) -> Result<(), String> {
+        self.prepare_add(document)?.commit().map(|_| ())
+    }
+
+    /// Prepare the snapshot and the lightweight list for the window in one pass.
+    pub fn prepare_add(&self, document: Document) -> Result<PendingImport, String> {
         let mut files = self.read()?;
         if files.iter().any(|file| file.path == document.key) {
-            return Ok(());
+            return Ok(PendingImport { write: None, files: Self::metadata(files) });
         }
         let read = document.read.and_then(|(text, size)| {
             let texts = files
@@ -824,7 +847,9 @@ impl ContextLibrary {
             text,
             error,
         });
-        self.write(&files)
+        let bytes = serde_json::to_vec_pretty(&files).map_err(|error| error.to_string())?;
+        let write = prepare_write(&self.files_path(), &bytes)?;
+        Ok(PendingImport { write: Some(write), files: Self::metadata(files) })
     }
 
     /// `getAgentContext`: a snapshot of every usable document (only those in
@@ -890,6 +915,23 @@ impl ContextLibrary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cancelled_import_never_replaces_newer_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = ContextLibrary::new(dir.path());
+        library.add(Document::failed("first", "error")).unwrap();
+        let pending = library.prepare_add(Document::failed("second", "error")).unwrap();
+        let files = library.list().unwrap();
+        assert_eq!(files.len(), 1);
+        library.remove(&files[0].id).unwrap();
+        drop(pending);
+        assert!(library.list().unwrap().is_empty());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        let retried = library.prepare_add(Document::failed("second", "error")).unwrap().commit().unwrap();
+        assert_eq!(retried.len(), 1);
+        assert_eq!(retried, library.list().unwrap());
+    }
 
     #[test]
     fn posix_normalize_matches_node() {

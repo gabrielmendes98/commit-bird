@@ -59,7 +59,7 @@ def exercise(a, folder, log):
     click("projectBoard")
     s = wait(lambda s: s["page"] == "Board" and s["boardProject"] == folder.name)
     check("View board scopes even an empty board", not s["tickets"] and "projectNewTicket" in s["probes"])
-    a.page("projects")
+    check("an empty project board can launch Code directly", "projectCode" in s["probes"])
     click("projectCode")
     s = wait(lambda s: s["page"] == "Code" and len(s["code"]["clis"]) == 2)
     check("the launcher offers both tools and a shell before any ticket",
@@ -144,6 +144,7 @@ def exercise(a, folder, log):
     click("projectBoard")
     s = wait(lambda s: s["page"] == "Board" and s["boardProject"] == folder.name)
     check("other projects' tickets stay off the filtered board", not any(s["columns"]) and len(s["tickets"]) == 1)
+    check("the empty project keeps the launcher when another project has tickets", "projectCode" in s["probes"])
     click("projectNewTicket")
     click("newTicketTitle")
     a.type("Fix checkout")

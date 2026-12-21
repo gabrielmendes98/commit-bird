@@ -97,7 +97,7 @@ mod shells;
 mod snapshot;
 mod tree;
 
-pub use cli::{Cli, Run, Task, find_cli};
+pub use cli::{Cli, FIX, Run, Task, find_cli};
 pub use headless::{Cancel, HeadlessRun, RunError};
 pub use keys::{Key, Modifiers};
 pub use meeting::{MeetingError, MeetingRun, is_model_id};

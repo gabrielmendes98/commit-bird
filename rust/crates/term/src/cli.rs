@@ -55,6 +55,8 @@ pub enum Task {
     Plan,
     /// Do the ticket. The CLI asks before it edits and runs commands.
     Work,
+    /// Go through the `FINDINGS.md` of a review. Asks as with `Work`.
+    Fix,
     /// Only open the CLI, without a first message.
     Open,
 }
@@ -74,6 +76,10 @@ pub(crate) const PLAN: &str =
     "Read TICKET.md in this folder. Make a plan for it and show me the plan. Do not change any file yet.";
 pub(crate) const WORK: &str =
     "Read TICKET.md in this folder and do the work it describes. Follow the rules in that file.";
+/// Also what a person pastes into a CLI that is open already. The app never types it there: an open
+/// question of the CLI would take the letters for an answer.
+pub const FIX: &str = "Read TICKET.md and FINDINGS.md in this folder. FINDINGS.md is a review of the work in this folder. \
+     Check each point, fix what is right and commit it. Then say what you did not change and why.";
 pub(crate) const REVIEW: &str = "Read REVIEW.md in this folder and the files in the folder named diffs. \
      Do the review that REVIEW.md describes. Answer only with the JSON it asks for.";
 
@@ -86,11 +92,11 @@ pub(crate) fn terminal_args(kind: Cli, task: Task) -> Vec<&'static str> {
         // "File reads inside your working directories ... Everything else prompts." Named
         // here because a terminal session without the flag starts in the auto mode since
         // version 2.1.283, where a classifier answers instead of the person.
-        (Cli::ClaudeCode, Task::Work | Task::Open) => vec!["--permission-mode", "default"],
+        (Cli::ClaudeCode, Task::Work | Task::Fix | Task::Open) => vec!["--permission-mode", "default"],
         // "Select the sandbox policy for model-generated shell commands." and "Control when
         // Codex pauses for human approval before running a command."
         (Cli::Codex, Task::Plan) => vec!["--sandbox", "read-only", "--ask-for-approval", "on-request"],
-        (Cli::Codex, Task::Work | Task::Open) => {
+        (Cli::Codex, Task::Work | Task::Fix | Task::Open) => {
             vec!["--sandbox", "workspace-write", "--ask-for-approval", "on-request"]
         }
     };
@@ -99,6 +105,7 @@ pub(crate) fn terminal_args(kind: Cli, task: Task) -> Vec<&'static str> {
     match task {
         Task::Plan => args.push(PLAN),
         Task::Work => args.push(WORK),
+        Task::Fix => args.push(FIX),
         Task::Open => {}
     }
     args
@@ -366,7 +373,7 @@ mod tests {
     use super::*;
 
     const CLIS: [Cli; 2] = [Cli::ClaudeCode, Cli::Codex];
-    const TASKS: [Task; 3] = [Task::Plan, Task::Work, Task::Open];
+    const TASKS: [Task; 4] = [Task::Plan, Task::Work, Task::Fix, Task::Open];
     /// Words of the flags and values that switch the questions of a CLI off.
     const FORBIDDEN: [&str; 8] =
         ["dangerously", "bypass", "yolo", "full-auto", "never", "skip-permissions", "approve-for-me", "danger-full"];
@@ -377,10 +384,12 @@ mod tests {
         use Cli::{ClaudeCode, Codex};
         assert_eq!(terminal_args(ClaudeCode, Task::Plan), ["--permission-mode", "plan", PLAN]);
         assert_eq!(terminal_args(ClaudeCode, Task::Work), ["--permission-mode", "default", WORK]);
+        assert_eq!(terminal_args(ClaudeCode, Task::Fix), ["--permission-mode", "default", FIX]);
         assert_eq!(terminal_args(ClaudeCode, Task::Open), ["--permission-mode", "default"]);
         let codex = |sandbox| ["--sandbox", sandbox, "--ask-for-approval", "on-request"];
         assert_eq!(terminal_args(Codex, Task::Plan), [&codex("read-only")[..], &[PLAN]].concat());
         assert_eq!(terminal_args(Codex, Task::Work), [&codex("workspace-write")[..], &[WORK]].concat());
+        assert_eq!(terminal_args(Codex, Task::Fix), [&codex("workspace-write")[..], &[FIX]].concat());
         assert_eq!(terminal_args(Codex, Task::Open), codex("workspace-write"));
         let claude_review = "-p|MESSAGE|--output-format|json|--permission-mode|dontAsk|--tools|Read,Grep,Glob|\
              --disallowedTools|mcp__*|--strict-mcp-config|--setting-sources|user|--no-session-persistence";
@@ -483,7 +492,7 @@ mod tests {
 
     #[test]
     fn the_messages_survive_every_shell() {
-        for message in [PLAN, WORK, REVIEW] {
+        for message in [PLAN, WORK, FIX, REVIEW] {
             assert!(message.chars().all(|c| c.is_ascii_alphanumeric() || " .,".contains(c)), "{message}");
             assert!(!message.contains("  "));
         }

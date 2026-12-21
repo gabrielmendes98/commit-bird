@@ -22,6 +22,10 @@ use crate::text::js_len;
 pub const SESSIONS_DIR: &str = "sessions";
 /// The file with the ticket inside a session folder.
 pub const TICKET_FILE: &str = "TICKET.md";
+/// What the other CLI found, for the one that wrote the code. Beside `TICKET.md`.
+pub const FINDINGS_FILE: &str = "FINDINGS.md";
+/// So often the findings go back before the person decides again.
+pub const PAIR_ROUNDS: usize = 3;
 /// The path of a worktree folder stays under this. Windows tools stop at 260, and the files of
 /// the repository come after it.
 pub const TREE_PATH_MAX: usize = 200;
@@ -97,6 +101,13 @@ pub struct CodeSession {
     /// [`text_hash`] of `TICKET.md` as the app wrote it: a file that someone edited is kept.
     #[serde(default)]
     pub ticket_file_hash: Option<String>,
+    /// The reviews whose findings went back to the author, since the person last decided. At most
+    /// [`PAIR_ROUNDS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pair_sent: Vec<String>,
+    /// [`text_hash`] of `FINDINGS.md` as the app wrote it last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub findings_hash: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -123,6 +134,29 @@ pub fn write_ticket_file(folder: &Path, text: &str) -> Result<String, String> {
 pub fn ticket_file_is_ours(session: &CodeSession) -> bool {
     match read_text_file(&session.folder.join(TICKET_FILE)) {
         Ok(text) => session.ticket_file_hash.as_deref() == Some(text_hash(&text).as_str()),
+        Err(_) => false,
+    }
+}
+
+/// Writes `FINDINGS.md` into a session folder and returns its [`text_hash`]. One that somebody
+/// wrote in since, also the CLI itself, is kept under another name.
+pub fn write_findings_file(session: &CodeSession, text: &str) -> Result<String, String> {
+    let file = session.folder.join(FINDINGS_FILE);
+    if file.exists() && !findings_file_is_ours(session) {
+        let kept = (1..100).map(|n| session.folder.join(format!("FINDINGS-{n}.md"))).find(|name| !name.exists());
+        let moved = kept.is_some_and(|name| fs::rename(&file, name).is_ok());
+        if !moved {
+            return Err(format!("{FINDINGS_FILE} in the session folder could not be replaced. Move it away, then send again."));
+        }
+    }
+    write_file_atomic(&file, text.as_bytes())?;
+    Ok(text_hash(text))
+}
+
+/// Whether `FINDINGS.md` is still exactly what the app wrote.
+pub fn findings_file_is_ours(session: &CodeSession) -> bool {
+    match read_text_file(&session.folder.join(FINDINGS_FILE)) {
+        Ok(text) => session.findings_hash.as_deref() == Some(text_hash(&text).as_str()),
         Err(_) => false,
     }
 }
@@ -202,7 +236,7 @@ fn is_accent_mark(c: char) -> bool {
 
 /// The folder name for a repository: its own name with everything but ASCII letters, digits,
 /// `-`, `_` and `.` replaced. Never empty, never starting or ending in a dot, never a device
-/// name and never the name of `TICKET.md`.
+/// name and never the name of `TICKET.md` or `FINDINGS.md`.
 fn folder_name(repository: &str) -> String {
     let mut name = String::new();
     for c in repository.chars().take(400) {
@@ -218,7 +252,7 @@ fn folder_name(repository: &str) -> String {
     let name = name.trim_matches(['.', '-']);
     if name.is_empty() {
         "repository".into()
-    } else if is_device_name(name) || name.eq_ignore_ascii_case(TICKET_FILE) {
+    } else if is_device_name(name) || [TICKET_FILE, FINDINGS_FILE].iter().any(|file| name.eq_ignore_ascii_case(file)) {
         format!("repository-{name}")
     } else {
         name.into()
@@ -540,6 +574,8 @@ impl SessionPlan {
             shell: None,
             closed: false,
             ticket_file_hash,
+            pair_sent: Vec::new(),
+            findings_hash: None,
         }
     }
 }
@@ -689,6 +725,9 @@ fn check_session(session: &CodeSession) -> Result<(), String> {
         if let Some(pull) = &tree.pull {
             check_pull(pull)?;
         }
+    }
+    if session.pair_sent.len() > PAIR_ROUNDS || !session.pair_sent.iter().all(|id| is_id(id)) {
+        return Err("The session has invalid rounds.".into());
     }
     let mut programs = [&session.author_cli, &session.shell].into_iter().flatten();
     if programs.any(|text| js_len(text) > NAME_MAX || text.chars().any(char::is_control)) {
@@ -948,6 +987,8 @@ mod tests {
             shell: Some("powershell".into()),
             closed: false,
             ticket_file_hash: Some(text_hash("x")),
+            pair_sent: Vec::new(),
+            findings_hash: None,
         }
     }
 
@@ -1280,6 +1321,8 @@ mod tests {
             change(&|s| s.id = "../x".into()),
             change(&|s| s.ticket_id = "1".into()),
             change(&|s| s.shell = Some("a\nb".into())),
+            change(&|s| s.pair_sent = vec!["../x".into()]),
+            change(&|s| s.pair_sent = vec![new_id(); PAIR_ROUNDS + 1]),
         ];
         for session in bad {
             assert!(store.save(session.clone()).is_err(), "{session:?}");
@@ -1302,6 +1345,25 @@ mod tests {
         assert!(store.claim("../x").is_err());
         // The lock files are not sessions.
         assert_eq!(SessionStore::new(dir.path()).load().unwrap(), LoadReport::default());
+    }
+
+    #[test]
+    fn a_findings_file_that_someone_wrote_in_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = session(dir.path());
+        fs::create_dir_all(&s.folder).unwrap();
+        let read = |name: &str| fs::read_to_string(dir.path().join("ticket-12-speed").join(name)).unwrap();
+        s.findings_hash = Some(write_findings_file(&s, "first\n").unwrap());
+        assert!(findings_file_is_ours(&s));
+        // Its own file is replaced, an edited one gets out of the way.
+        s.findings_hash = Some(write_findings_file(&s, "second\n").unwrap());
+        assert!(!s.folder.join("FINDINGS-1.md").exists());
+        fs::write(s.folder.join(FINDINGS_FILE), "second\n- done\n").unwrap();
+        assert!(!findings_file_is_ours(&s));
+        s.findings_hash = Some(write_findings_file(&s, "third\n").unwrap());
+        assert_eq!((read(FINDINGS_FILE).as_str(), read("FINDINGS-1.md").as_str()), ("third\n", "second\n- done\n"));
+        // A repository of that name does not take its place.
+        assert_eq!(folder_name("findings.MD"), "repository-findings.MD");
     }
 
     #[test]

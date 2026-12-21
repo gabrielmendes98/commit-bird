@@ -8,6 +8,8 @@ before anything is sent again, the ticket goes to REVIEW and DONE only when ever
 a shared ticket is only offered DONE, the REVIEW move waits for a running call of the Board, a Board
 refresh and a create do not block each other, reviews by the other CLI, cancel, a post as a comment
 with exactly the text of the dialog, the accounts, and that no meeting text, folder or token gets out.
+Pair programming: off at first, the findings of a review go to a new terminal of the CLI that wrote the
+code or are copied for the person, and an open question of that CLI is never answered by the app.
 
 The real `gh`, `claude` and `codex` are never started: the app gets the fakes through COPILOT_GH,
 COPILOT_CLAUDE and COPILOT_CODEX, and with COPILOT_DATA_DIR set nothing else can be used. git runs
@@ -211,7 +213,7 @@ def main():
         names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
         settings = {n: "" for n in names}
         settings["shortcutVersion"] = "2"
-        settings["STEALTH_HOTKEY"] = "Ctrl+Alt+F22"
+        settings["STEALTH_HOTKEY"] = "Ctrl+Alt+F24"
         json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
         if not os.path.exists(os.path.join(data, "workbench-settings.json")):
             json.dump({"focusHotkey": "", "repoFolders": []}, open(os.path.join(data, "workbench-settings.json"), "w"))
@@ -986,6 +988,136 @@ def main():
         s = press("pullStep4", lambda s: column(s, 4) == "DONE")
         ok_if("the press on it moves the ticket, once", lambda s: column(s, 4) == "DONE" and writes(n) == [("PATCH", f"repos/{BOARD}/issues/{issue[4]}")], s, writes(n))
         check("no meeting text, folder or token got out with the presses", leaks() == [], leaks())
+        stop()
+
+        # ================= pair programming: the findings go back to the CLI that wrote the code
+        make_ticket(8, "personal", projects["personal"]["id"], ids["personal"][:1])
+        make_session(8, "personal", ids["personal"][:1])
+        commit(8, "api", "login8.txt", "fixed\n", "Repair the sign-in form")
+        for number, author in ((9, "codex"), (10, None), (11, "claude")):
+            make_ticket(number, "personal", projects["personal"]["id"], ids["personal"][:1])
+            make_session(number, "personal", ids["personal"][:1], author)
+            commit(number, "api", f"login{number}.txt", "fixed\n", "Repair the sign-in form")
+        folder = os.path.dirname(tree(8, "api"))
+        findings = os.path.join(folder, "FINDINGS.md")
+        start()
+        do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        do("code-choose 8", lambda s: s["page"] == "Code" and s["code"]["ticket"] == 8)
+        pair = lambda s: s["code"]["pair"] or {"step": None}
+        s = wait(lambda s: s["code"]["clis"], 10)
+        ok_if("pair programming is off at first, and nothing of it is on the page", lambda s: not s["code"]["pairs"] and s["code"]["pair"] is None and not [p for p in s["probes"] if p.startswith("pair")], s)
+        cmd("pair-send 8")
+        ok_if("and a command for it only says where it is switched on", lambda s: "Pair programming is off" in notice(s), wait(lambda s: "Pair programming is off" in notice(s), 5))
+        do("page settings", lambda s: s["page"] == "Settings")
+        click("settings:code")
+        wait(lambda s: "pairProgramming" in s["probes"], 5)
+        click("pairProgramming")
+        s = wait(lambda s: "saveSettings" in s["probes"], 5)
+        ok_if("the switch is stored with Save and not before", lambda s: "saveSettings" in s["probes"] and not s["code"]["pairs"], s)
+        x, y = place("saveSettings")
+        at = (int(y) & 0xFFFF) << 16 | (int(x) & 0xFFFF)
+        for message, keys in ((0x0200, 0), (0x0201, 1), (0x0202, 0)):
+            post(message, keys, at, 0.15)
+        s = wait(lambda s: s["code"]["pairs"], 10)
+        ok_if("Save switches it on", lambda s: s["code"]["pairs"] and json.load(open(os.path.join(data, "workbench-settings.json")))["pairProgramming"] is True, s)
+
+        # The CLI that wrote the code waits at a question, the worst moment for text from elsewhere.
+        cli_steps(claude, {"ask": "Run the command?", "yes": [{"commit": {"in": "*", "file": "answered.txt", "text": "y\n", "message": "Not agreed"}}]}, {"echo_lines": True})
+        before, n, p = len(starts(claude)), len(gh_log()), len(pushed())
+        do("code-choose 8", lambda s: s["page"] == "Code")
+        cmd("code-open-cli 8")
+        s = wait(lambda s: len(starts(claude)) > before and any(t["program"] for t in s["code"]["tabs"]), 30)
+        answers = lambda: [e for e in cli_log(claude) if e["event"] == "answer"]
+        ok_if("the bar offers the other CLI for the review", lambda s: pair(s)["step"] == "Ask { again: false }" and "Codex can review" in pair(s)["words"][1] and "pairReview" in s["probes"], wait(lambda s: "pairReview" in s["probes"], 5))
+        cli_steps(codex, {"review": {"verdict": "needs_changes", "summary": "One case is missing.", "findings": [{"repository": "{repository}", "path": "{path}", "line": 1, "severity": "high", "title": "An empty name is accepted", "detail": "Nothing checks it."}]}})
+        s = press("pairReview", lambda s: pair(s)["step"] == "Found", 40)
+        ok_if("the review comes to the bar, in its first round", lambda s: pair(s)["step"] == "Found" and pair(s)["author"] == "claude" and "1 finding. Round 1 of 3." == pair(s)["words"][1], s, s["code"]["pair"])
+        s = press("pairSend", lambda s: s["code"]["pairAsk"])
+        ok_if("with the CLI still open it asks first", lambda s: s["code"]["pairAsk"] == "claude" and not os.path.exists(findings) and len(starts(claude)) == before + 1, s)
+        s = press("dialogCancel", lambda s: not s["code"]["pairAsk"])
+        ok_if("Cancel does nothing", lambda s: pair(s)["step"] == "Found" and not os.path.exists(findings), s)
+        clipboard = user32.GetClipboardSequenceNumber()
+        press("pairSend", lambda s: s["code"]["pairAsk"])
+        s = press("pairCopy", lambda s: pair(s)["step"] == "Sent")
+        text = open(findings, encoding="utf8").read() if os.path.exists(findings) else ""
+        ok_if("Copy message writes the file and leaves the terminal alone", lambda s: pair(s)["step"] == "Sent" and len(starts(claude)) == before + 1 and len(s["code"]["tabs"]) == 1 and user32.GetClipboardSequenceNumber() == clipboard, s)
+        check("the file has the finding as a quote, with its place", "> An empty name is accepted" in text and "File: api/login8.txt, line 1" in text and not [m for m in MARKS if m in text.replace(folder, "")], text)
+        time.sleep(1.5)
+        check("the open question got no answer", answers() == [], answers())
+        cli_steps(claude, {"commit": {"in": "*", "file": "login8.txt", "text": "fixed again\n", "message": "Check the name"}})
+        press("pairSend", lambda s: s["code"]["pairAsk"])
+        s = press("pairClose", lambda s: len(starts(claude)) == before + 2 and pair(s)["step"] == "Ask { again: true }", 40)
+        ok_if("Close it and send ends the old one, and a new one gets the message", lambda s: len(s["code"]["tabs"]) == 1 and len(starts(claude)) == before + 2 and "FINDINGS.md" in starts(claude)[-1]["args"][-1] and os.path.samefile(starts(claude)[-1]["cwd"], folder), s, (starts(claude)[-1], s["code"]["tabs"]))
+        check("it asks before it acts, as always", starts(claude)[-1]["args"][:2] == ["--permission-mode", "default"], starts(claude)[-1]["args"])
+        check("the question of the old one was never answered", answers() == [] and not os.path.exists(os.path.join(tree(8, "api"), "answered.txt")), answers())
+        ok_if("the commit of the fix is seen, and it counts as one round", lambda s: pair(s)["step"] == "Ask { again: true }" and len(stored_session(8)["pairSent"]) == 1, s, s["code"]["pair"])
+        cmd("pair-send 8")
+        ok_if("an old review is not sent", lambda s: "The code changed since that review" in notice(s) and len(starts(claude)) == before + 2, wait(lambda s: "changed since that review" in notice(s), 5))
+        cli_steps(codex, {"review": {"verdict": "ready", "summary": "It is there now.", "findings": []}})
+        s = press("pairReview", lambda s: pair(s)["step"] == "Ready", 40)
+        ok_if("the next review ends it", lambda s: pair(s)["step"] == "Ready" and "pairSend" not in s["probes"], s, s["code"]["pair"])
+        s = press("pairRead", lambda s: s["page"] == "Pulls" and s["pulls"]["changes"])
+        ok_if("Read shows the review on Pull requests", lambda s: s["page"] == "Pulls" and "reviewDelete" in s["probes"], wait(lambda s: "reviewDelete" in s["probes"], 5))
+        do("focus", lambda s: s["focusActive"])
+        cmd("pair-go-on 8")
+        ok_if("Meeting focus holds all of it", lambda s: len(stored_session(8)["pairSent"]) == 1, wait(lambda s: s["heldMessages"], 5))
+        do("leave-focus", lambda s: not s["focusActive"])
+        # Reverse the roles. Exercise cancellation and failure before the first successful review.
+        do("code-choose 9", lambda s: s["code"]["ticket"] == 9 and "pairReview" in s["probes"])
+        cli_steps(claude, {"wait_ms": 60000})
+        click("pairReview")
+        s = wait(lambda s: s["pulls"]["reviewRun"] and "pairCancel" in s["probes"], 20)
+        ok_if("Claude reviews the work of Codex", lambda s: s["pulls"]["reviewRun"]["reviewer"] == "claude", s)
+        s = press("pairCancel", lambda s: "pairReview" in s["probes"] and not s["pulls"]["reviewRun"])
+        ok_if("cancel from Code leaves no findings", lambda s: pair(s)["sent"] == 0 and "pairSend" not in s["probes"], s)
+        cli_steps(claude, {"answer": "not review JSON"})
+        s = press("pairReview", lambda s: "review" in s["pulls"]["errors"] and "pairReview" in s["probes"], 40)
+        ok_if("an invalid answer explains the failure and offers a retry", lambda s: "was not reviewed" in pair(s)["words"][1], s, pair(s))
+
+        needs_fix = {"review": {"verdict": "needs_changes", "summary": "Check the name.", "findings": [
+            {"repository": "{repository}", "path": "{path}", "line": 1, "severity": "high", "title": "An empty name", "detail": "Nothing checks it."}]}}
+        cli_steps(claude, needs_fix)
+        for turn in range(1, 4):
+            s = press("pairReview", lambda s: pair(s)["step"] == "Found", 40)
+            ok_if(f"round {turn} goes to Codex", lambda s: pair(s)["author"] == "codex" and pair(s)["sent"] == turn - 1, s, pair(s))
+            count = len(starts(codex))
+            cli_steps(codex, {"commit": {"in": "*", "file": "login9.txt", "text": f"fix {turn}\n", "message": "Check the name"}})
+            s = press("pairSend", lambda s: len(starts(codex)) > count and pair(s)["step"] == "Ask { again: true }", 40)
+            check("a fresh Codex gets the findings once", len(starts(codex)) == count + 1 and "FINDINGS.md" in starts(codex)[-1]["args"][-1] and len(stored_session(9)["pairSent"]) == turn, pair(s))
+        s = press("pairReview", lambda s: "pairGoOn" in s["probes"], 40)
+        ok_if("after three rounds the decision stays with the person", lambda s: pair(s)["words"][0] == "3 rounds are done" and "pairSend" not in s["probes"], s)
+        s = press("pairGoOn", lambda s: "pairSend" in s["probes"])
+        ok_if("Go on makes a new round possible", lambda s: pair(s)["sent"] == 0, s)
+
+        do("code-choose 10", lambda s: s["code"]["ticket"] == 10 and "pairReview" in s["probes"])
+        for tool in (claude, codex):
+            cli_steps(tool, needs_fix)
+        s = press("pairReview", lambda s: pair(s)["step"] == "Found", 40)
+        ok_if("no author is guessed", lambda s: pair(s)["author"] is None, s, pair(s))
+        cmd("pair-send 10")
+        wait(lambda s: "does not say which tool" in notice(s), 5)
+        check("without an author Send cannot write findings", not os.path.exists(os.path.join(os.path.dirname(tree(10, "api")), "FINDINGS.md")), pair(s))
+        check("pair programming wrote nothing to GitHub and pushed nothing", writes(n) == [] and len(pushed()) == p, writes(n))
+        stop()
+
+        # Only the explicit create pushes. A review must read the PR even with newer local commits.
+        start()
+        do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        do("page pulls", lambda s: s["page"] == "Pulls")
+        do("pull-create 11", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        do("pull-confirm", lambda s: steps(s) == {"api": "done"}, 40)
+        do("pull-close-create")
+        stop()
+        commit(11, "api", "login11.txt", "local only\n", "Newer change")
+        start()
+        do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        do("code-choose 11", lambda s: s["code"]["ticket"] == 11 and "pairReview" in s["probes"])
+        s = wait(lambda s: "newest commits" in pair(s)["words"][1], 15)
+        ok_if("an open PR warns about the newer local commit", lambda s: "pull request" in pair(s)["words"][1], s)
+        cli_steps(codex, needs_fix)
+        n, p = len(gh_log()), len(pushed())
+        s = press("pairReview", lambda s: pair(s)["step"] == "Found", 40)
+        check("the PR is read without pushing the local changes", any("/pulls/" in c["path"] for c in calls(n)) and not writes(n) and len(pushed()) == p, pair(s))
         stop()
 
         # ================= the whole run

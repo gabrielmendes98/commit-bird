@@ -1,0 +1,79 @@
+"""Run the Windows desktop checks against an immutable copy of a workspace build.
+
+From rust/ run cargo build --workspace and cargo test --workspace first.
+python e2e/run_regression.py target/debug target/new-run [case ...]
+A case is a short name such as direct, main, people or home.
+"""
+from concurrent.futures import ThreadPoolExecutor
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+# Keep tests that register the same Windows shortcuts together. Time-sensitive
+# checks and newly discovered scripts run alone after the other workers exit.
+GROUPS = (
+    ("pulls",),
+    ("people", "github", "projects", "notes"),
+    ("code", "main", "codex"),
+    ("direct", "rooms", "agent", "audio", "onboarding", "listener", "recovery"),
+    ("shared", "recap", "terminal"),
+)
+TIMED = ("workbench", "stage", "home", "speed")
+
+
+def main():
+    source = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binaries", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("cases", nargs="*")
+    parser.add_argument("--jobs", type=int, default=4)
+    args = parser.parse_args()
+    scripts = {p.stem.removeprefix("hidden_desktop_"): p.name for p in source.glob("hidden_desktop_*.py")}
+    scripts["main"] = "hidden_desktop.py"
+    selected = set(args.cases or scripts)
+    if selected - scripts.keys():
+        parser.error("unknown checks " + ", ".join(sorted(selected - scripts.keys())))
+    out = args.output.resolve()
+    bins = args.binaries.resolve()
+    if os.name != "nt" or args.jobs < 1 or out.exists():
+        parser.error("use Windows, a positive worker count and a new output folder")
+    for exe in ("meeting-copilot.exe", "copilot-mock.exe", "copilot-fake-gh.exe"):
+        if not (bins / exe).is_file():
+            parser.error("missing " + exe + ", run cargo build --workspace first")
+    out.mkdir(parents=True)
+    for path in [*source.glob("*.py"), *bins.glob("*.exe")]:
+        shutil.copy2(path, out)
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", COPILOT_TEST_AUDIO="synthetic")
+
+    def group(cases):
+        failures = []
+        for name in cases:
+            if name not in selected:
+                continue
+            other = "copilot-fake-gh.exe" if name == "pulls" else "copilot-mock.exe"
+            command = [sys.executable, "-u", out / scripts[name], out / "meeting-copilot.exe", out / other, out / ("work-" + name)]
+            log = out / (name + ".log")
+            with log.open("wb") as stream:
+                result = subprocess.run(command, env=env, stdout=stream, stderr=subprocess.STDOUT)
+            lines = log.read_text(encoding="utf8", errors="replace").splitlines()
+            if result.returncode or any(line.startswith("FAIL") for line in lines):
+                failures.append(name)
+            print(f"{name}  {result.returncode}  {lines[-1] if lines else 'empty log'}", flush=True)
+        return failures
+
+    # The agent and restart checks both use F21.
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        failed = [case for batch in pool.map(group, GROUPS) for case in batch]
+    extra = selected.difference(*GROUPS, TIMED)
+    failed += group([*sorted(extra), *TIMED])
+    if failed:
+        print("Failed checks in", out, ", ".join(failed))
+    return int(bool(failed))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -471,6 +471,30 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             code.close = Some(crate::workbench::code::CloseQuestion { session: "s1".into(), trees, running: 1, checking: false, closing: false });
             ShotWindow::Workspace
         }
+        // Pair programming: findings to send, and the question while the author is still open.
+        "S41P" | "S41PA" => {
+            use copilot_core::workbench::reviews::{Finding, Review, Severity, Verdict};
+            s.page = Page::Code;
+            s.workbench = code_session();
+            s.workbench.settings.pair_programming = Some(true);
+            let finding = |line, title: &str| Finding { repository: "checkout-api".into(), path: "src/payments/retry.rs".into(), line: Some(line), severity: Severity::High, title: title.into(), detail: String::new() };
+            s.workbench.pulls.reviews = std::sync::Arc::new(vec![Review {
+                id: "r1".into(),
+                ticket_id: SAMPLE_TICKET.into(),
+                reviewer: "codex".into(),
+                author: Some("Claude Code".into()),
+                heads: vec![("checkout-api".into(), "8f39f40".repeat(6))],
+                verdict: Verdict::NeedsChanges,
+                summary: String::new(),
+                findings: vec![finding(41, "The retry has no limit"), finding(77, "The error is lost")],
+                created_at: 1_764_234_000_000,
+                posted: Vec::new(),
+            }]);
+            if id == "S41PA" {
+                s.workbench.code.pair_ask = Some(("s1".into(), crate::workbench::code::CliKind::Claude));
+            }
+            ShotWindow::Workspace
+        }
         "S41Q" => {
             s.page = Page::Code;
             s.workbench = code_session();
@@ -1025,6 +1049,8 @@ fn pulls(id: &str) -> crate::workbench::WorkbenchState {
         shell: None,
         closed: false,
         ticket_file_hash: None,
+        pair_sent: Vec::new(),
+        findings_hash: None,
     };
     w.code.sessions = Arc::new(rows.iter().map(|row| session(row.ticket_number, &row.name, Some(row.pull.clone()))).chain([session(5, "checkout-api", None)]).collect());
     let s = &mut w.pulls;
@@ -1260,6 +1286,8 @@ fn code_session() -> crate::workbench::WorkbenchState {
         shell: Some("powershell".into()),
         closed: false,
         ticket_file_hash: None,
+        pair_sent: Vec::new(),
+        findings_hash: None,
     };
     let tab = |id: &str, title: &str, kind, program| Tab {
         id: id.into(),

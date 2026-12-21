@@ -191,6 +191,8 @@ pub struct Store {
     answered_through: usize,
     /// How many files were added so far: the last id of `context_reading`.
     pub files_seen: u64,
+    /// A removal or a notes edit invalidates any import being prepared.
+    pub context_revision: u64,
 }
 
 impl EventEmitter<StoreEvent> for Store {}
@@ -217,6 +219,7 @@ impl Store {
             pending_quiet: None,
             answered_through: 0,
             files_seen: 0,
+            context_revision: 0,
         }
     }
 
@@ -560,6 +563,7 @@ impl Store {
             Action::ImportTranscript => self.choose_transcript(cx),
             Action::AddContext => self.add_context(cx),
             Action::RemoveContext(id) => {
+                self.context_revision += 1;
                 if let Err(e) = self.svc().context.remove(&id) {
                     self.notify_user(e, true, cx);
                 }
@@ -568,6 +572,7 @@ impl Store {
             Action::StopReading(id) => self.stop_reading(id, cx),
             Action::SaveContextText(text) => match self.svc().context.save_text(&text) {
                 Ok(saved) => {
+                    self.context_revision += 1;
                     self.notify_user(if saved.trim().is_empty() { "Context text cleared." } else { "Context text saved." }, false, cx);
                     self.refresh_from_services();
                     cx.emit(StoreEvent::ContextTextSaved(saved));

@@ -8,7 +8,8 @@ use crate::theme::{self as t, TypeStyles as _};
 
 type Act = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// A tab, 32 high and as wide as its words, up to 200. Tabs lie in a row with a gap of 4.
+/// Closable terminal tabs stay 196 px wide so changing titles cannot move a click target.
+/// Source and layout selectors keep their natural width, up to 200 px.
 ///
 /// `kit::tab("t1", "Git Bash").icon(icons::CODE).selected(true).on_press(open).on_close("Close terminal", close)`
 pub fn tab(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Tab {
@@ -73,13 +74,14 @@ impl RenderOnce for Tab {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = focus_of(&self.id, window, cx);
         let ringed = rings(&focus, super::Look::Rest, window);
+        let fixed = self.close.is_some();
         let bright = self.selected || self.unread;
         let selected = self.selected;
         let el = div()
             .id(self.id.clone())
             .relative()
             .flex_none()
-            .max_w(px(200.))
+            .map(|d| if fixed { d.w(px(196.)) } else { d.max_w(px(200.)) })
             .h(t::ROW)
             .pl(px(8.))
             .pr(px(if self.close.is_some() { 4. } else { 8. }))
@@ -96,7 +98,7 @@ impl RenderOnce for Tab {
         let mut el = states(el, true, super::Look::Rest, hover, pressed)
             .track_focus(&focus)
             .when_some(self.icon, |d, name| d.child(div().relative().flex_none().size(px(16.)).child(icon(name, 16.)).children(self.status.map(|status| dot_on_icon(status, selected)))))
-            .child(div().flex_initial().cut().in_middle().child(self.label))
+            .child(div().map(|d| if fixed { d.flex_1() } else { d.flex_initial() }).cut().in_middle().child(self.label))
             .when(ringed, |d| d.child(ring(t::RADIUS_8, true)));
         if let Some(press) = self.press {
             let by_key = press.clone();

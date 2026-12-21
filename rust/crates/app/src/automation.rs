@@ -394,6 +394,10 @@ fn code_action(cmd: &str, arg: &str, w: &WorkbenchState) -> Option<CodeAction> {
         "code-dismiss" => CodeAction::DismissClose,
         "code-quit" => CodeAction::AnswerQuit(arg == "yes"),
         "code-retry-move" => CodeAction::RetryMove(ticket(arg)?),
+        // pair-send <n> [close]
+        "pair-send" => CodeAction::PairSend { session: session(first())?, close: second() == Some("close") },
+        "pair-copy" => CodeAction::PairCopy(session(arg)?),
+        "pair-go-on" => CodeAction::PairGoOn(session(arg)?),
         _ => return None,
     })
 }
@@ -486,6 +490,16 @@ fn code_json(store: &Store, notified: u64) -> serde_json::Value {
             "runningText": crate::workbench::code::close_running_text(q),
             "trees": q.trees.iter().map(|t| serde_json::json!({"name": t.name, "path": t.path, "check": check(&t.state)})).collect::<Vec<_>>(),
         })),
+        "pairs": store.state.workbench.settings.pairs(),
+        "pair": c.current().and_then(|s| crate::workbench::code::pair::pair_of(&store.state.workbench, s)).map(|p| serde_json::json!({
+            "step": format!("{:?}", p.step),
+            "sent": p.sent,
+            "findings": p.findings,
+            "author": p.author.map(|k| k.id()),
+            "openFiles": p.open_files,
+            "words": crate::ui::code::pair::words(&p),
+        })),
+        "pairAsk": c.pair_ask.as_ref().map(|(_, kind)| kind.id()),
         "closeTab": c.close_tab.as_ref().and_then(|id| c.tabs.iter().position(|t| &t.id == id)).map(|at| at + 1),
         "closeTabText": c.close_tab.as_ref().and_then(|id| c.tab(id)).map(crate::workbench::code::close_tab_text),
         "quit": c.quit,

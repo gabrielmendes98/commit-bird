@@ -284,8 +284,21 @@ A row is laid out once (`grid.rs`) and found again when it moved. Frames and blo
 - The line above "Create pull request" says how many commits go in and how many files are not committed. Without commits the button is off and the line says why.
 - Nothing on the page moves by itself while a terminal is open: no spinner, no running clock, no text field. Each would build the whole window again.
 - A tab keeps its view while it lives. The view of a tab that comes to the page gets the keyboard after that picture was made, not during it: a focus that moves while a picture is made is not told to the view.
-- Tabs follow the title of a program at most twice a second. A program that changes its title all the time builds the page that often, and cmd does so for every line of a `for` loop (19 builds in ten seconds). Output without a new title builds nothing.
+- Terminal tabs keep a fixed width of 196 px and pin the close button to the right. Hover to read a truncated title. Tabs follow the title of a program at most twice a second. A program that changes its title all the time builds the page that often, and cmd does so for every line of a `for` loop (19 builds in ten seconds). Output without a new title builds nothing.
 - `e2e/hidden_desktop_code.py` presses the buttons, and counts the builds during ten seconds of output in two tabs.
+
+### Pair programming
+
+Off until the switch under **Settings → Code and reviews** is on (`pairProgramming` in `workbench-settings.json`). Then a bar lies over the terminals of a session. `app/src/workbench/code/pair.rs` works out its step from what is there already, `pair_of`: nothing of it is stored but the reviews that were sent (`pairSent` in the session file).
+
+1. **Review**: the review of the Pull requests page, by the CLI that did not write the code. It reads committed work; with an open pull request it reads the pull request, so the bar says when newer commits are not pushed.
+2. **Send**: the findings go into `FINDINGS.md` beside `TICKET.md`, with our rules first and the words of the reviewer as a quote, and a new terminal of the author starts with a fixed sentence about that file (`Task::Fix`). It asks before it acts, as always. A `FINDINGS.md` that somebody wrote in is kept under another name.
+3. **Review again** after the commit. After three rounds the person reads what is left and chooses to go on.
+
+- Every step is a press. Nothing is posted, pushed or moved.
+- The app never types into a terminal that is open. A CLI can wait at a question, and the console of Windows 10 takes out the marks of a paste, so letters of the message could say yes. With the author still open the app asks: close it and start a new one, or copy the message and paste it yourself.
+- Who gets the findings is in the review, never guessed from the session, and it is never the reviewer. A review that names no author, or two, is not sent.
+- A review that is older than the code is not sent.
 
 ### The move to IN PROGRESS
 

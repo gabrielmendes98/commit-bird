@@ -125,7 +125,7 @@ fn typed(text: &str) -> String {
 }
 
 /// The names of the worktrees for the page and for a review: each one once.
-fn tree_names<'a>(trees: impl IntoIterator<Item = &'a SessionTree>) -> Vec<String> {
+pub(super) fn tree_names<'a>(trees: impl IntoIterator<Item = &'a SessionTree>) -> Vec<String> {
     let mut taken = BTreeSet::new();
     let name = |tree: &SessionTree| Some(plain_line(tree.name.trim(), 190)).filter(|n| !n.is_empty()).unwrap_or_else(|| "repository".into());
     trees
@@ -634,6 +634,9 @@ pub struct PullsState {
     pub review_failed: Option<String>,
     /// The address `CopyLink` put on the clipboard.
     pub copied: Option<String>,
+    /// Counts the presses on "Read" of the Code page: the page opens what it is about with the
+    /// review.
+    pub read_review: u64,
 }
 
 impl PullsState {
@@ -697,6 +700,8 @@ pub enum PullAction {
     OpenChanges { ticket: String, repository: String },
     CloseOpen,
     StartReview(String),
+    /// Opens what the newest review of a ticket is about, with the review.
+    ReadReview(String),
     CancelReview,
     /// `repository` is the name in the review.
     OpenPost { review: String, repository: String },
@@ -1629,7 +1634,7 @@ fn change_repositories(ticket: &Ticket, session: &CodeSession, name_of: impl Fn(
 
 /// The worktrees a review is about: every Change repository, also one without changes, except
 /// one that is marked and has no pull request.
-fn review_trees(ticket: &Ticket, session: &CodeSession) -> Vec<SessionTree> {
+pub(super) fn review_trees(ticket: &Ticket, session: &CodeSession) -> Vec<SessionTree> {
     let change = change_ids(ticket);
     session.worktrees.iter().filter(|t| counts(t, &change) && !(t.no_change && t.pull.is_none())).cloned().collect()
 }
@@ -1915,6 +1920,7 @@ impl Store {
                 self.pulls_changed(cx);
             }
             PullAction::StartReview(ticket) => self.start_review(ticket, cx),
+            PullAction::ReadReview(ticket) => self.read_review(&ticket, cx),
             PullAction::CancelReview => {
                 self.stop_pulls(|work| work == PullWork::Review);
                 if let Some(run) = self.pulls().review_run.as_mut() {
@@ -2500,7 +2506,7 @@ impl Store {
 
 impl Store {
     /// Looks for the CLIs on a worker, when the page is read the first time.
-    fn look_for_clis(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn look_for_clis(&mut self, cx: &mut Context<Self>) {
         let Some(w) = self.workbench.as_ref().filter(|w| w.pulls.clis.is_none()) else { return };
         let running = w.runtime().spawn_blocking(find_clis);
         cx.spawn(async move |this, cx| {
@@ -2518,6 +2524,20 @@ impl Store {
             w.pulls.clis = Some(found);
             w.publish(&mut self.state.workbench);
         }
+    }
+
+    /// The pull request of the first repository that the review is about, else its changes.
+    fn read_review(&mut self, ticket: &str, cx: &mut Context<Self>) {
+        let s = self.pulls();
+        let Some(review) = s.reviews.iter().find(|r| r.ticket_id == ticket) else { return };
+        let name = review.findings.first().map(|f| f.repository.clone()).or_else(|| review.heads.first().map(|(name, _)| name.clone())).unwrap_or_default();
+        let pull = s.list.iter().find(|row| row.ticket == ticket && row.name == name).map(|row| (row.pull.repository.clone(), row.pull.number));
+        s.read_review += 1;
+        let open = match pull {
+            Some((repository, number)) => PullAction::Open { repository, number },
+            None => PullAction::OpenChanges { ticket: ticket.into(), repository: name },
+        };
+        self.pull_action(open, cx);
     }
 
     fn start_review(&mut self, ticket: String, cx: &mut Context<Self>) {
@@ -2932,7 +2952,7 @@ mod tests {
             }
             let session = CodeSession {
                 id: new_id(), ticket_id: world.ticket.id.clone(), ticket_number: 3, workspace: "personal".into(), folder: world.dir.join("session"), created_at: 1, updated_at: 1,
-                worktrees: trees, author_cli: Some("claude".into()), shell: None, closed: false, ticket_file_hash: None,
+                worktrees: trees, author_cli: Some("claude".into()), shell: None, closed: false, ticket_file_hash: None, pair_sent: Vec::new(), findings_hash: None,
             };
             world.sessions.save(session).unwrap();
             std::fs::write(world.dir.join("state.json"), json!({"clock": 0, "faults": [], "hooks": [], "repos": repos}).to_string()).unwrap();

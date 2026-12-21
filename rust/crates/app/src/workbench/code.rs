@@ -12,8 +12,11 @@ use copilot_core::workbench::reviews::{cli_id, cli_label};
 use copilot_core::workbench::sessions::{CodeSession, Problem, SessionPlan, plan_session, sessions_root};
 use copilot_platform::git::{self, FileChange, Git, GitHubAccess, StartError, Started, TreeCheck, TreeState};
 
+use copilot_term::Task;
+
 use super::*;
 
+pub mod pair;
 pub mod terminals;
 #[cfg(test)]
 mod tests;
@@ -83,6 +86,13 @@ pub enum CodeAction {
     CopyBranch { session: String, repository: String },
     /// Tries again to move a ticket whose session is open.
     RetryMove(String),
+    /// Pair programming: the findings of the newest review go to the CLI that wrote the code, in a
+    /// new terminal. `close`: the person agreed that the one that is open ends.
+    PairSend { session: String, close: bool },
+    /// The same for a CLI that stays open: copies the message for it.
+    PairCopy(String),
+    /// More rounds, after the last one.
+    PairGoOn(String),
 }
 
 // ---------- state ----------
@@ -348,6 +358,8 @@ pub struct CodeState {
     pub close: Option<CloseQuestion>,
     /// Asked because a program runs in this tab.
     pub close_tab: Option<String>,
+    /// Asked because the CLI that gets the findings is still open in this session.
+    pub pair_ask: Option<(String, CliKind)>,
     /// Asked before quitting: in how many terminals a program runs.
     pub quit: Option<usize>,
     pub clis: Vec<CliInfo>,
@@ -1126,6 +1138,7 @@ impl WorkbenchServices {
     /// Closes the questions. A session that is being closed goes on.
     pub(super) fn dismiss_close(&mut self, state: &mut WorkbenchState) {
         state.code.close_tab = None;
+        state.code.pair_ask = None;
         if state.code.close.as_ref().is_some_and(|c| !c.closing) {
             state.code.close = None;
             if let Some(cancel) = self.code.close.take() {
@@ -1321,6 +1334,9 @@ impl Store {
                 | CodeAction::AskClose(_)
                 | CodeAction::CloseSession(_)
                 | CodeAction::RetryMove(_)
+                | CodeAction::PairSend { .. }
+                | CodeAction::PairCopy(_)
+                | CodeAction::PairGoOn(_)
         );
         if waits && self.state.focus_active() {
             // Held once: more of the same would push out of the summary what happened.
@@ -1377,7 +1393,7 @@ impl Store {
                 }
                 Ok(())
             }
-            CodeAction::OpenShell(session) => self.open_terminal(&session, None, false, cx),
+            CodeAction::OpenShell(session) => self.open_terminal(&session, None, Task::Open, None, cx),
             CodeAction::OpenCli { session, plan_only } => self.open_cli(&session, plan_only, cx),
             CodeAction::SelectTab(id) => {
                 self.state.workbench.code.select(&id);
@@ -1414,6 +1430,9 @@ impl Store {
                 self.retry_move(&ticket, cx);
                 Ok(())
             }
+            CodeAction::PairSend { session, close } => self.pair_send(&session, close, cx),
+            CodeAction::PairCopy(session) => self.pair_copy(&session, cx),
+            CodeAction::PairGoOn(session) => self.pair_go_on(&session),
         };
         if let Err(error) = result {
             self.workbench_message(Message::error(error), cx);
@@ -1453,6 +1472,7 @@ impl Store {
     /// The Code page was opened from the sidebar.
     pub fn code_opened(&mut self, cx: &mut Context<Self>) {
         self.find_programs(cx);
+        self.look_for_clis(cx);
         self.recheck_old_plan(cx);
     }
 
@@ -1592,7 +1612,7 @@ impl Store {
         if let Some(session) = done.session {
             // During Meeting focus the folders are there and nothing opens.
             if !self.state.focus_active()
-                && let Err(error) = self.open_terminal(&session.id, done.cli, plan_only, cx)
+                && let Err(error) = self.open_terminal(&session.id, done.cli, if plan_only { Task::Plan } else { Task::Work }, None, cx)
             {
                 self.workbench_message(Message::error(error), cx);
             }

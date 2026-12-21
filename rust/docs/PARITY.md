@@ -38,6 +38,8 @@ How each part of the original is reproduced, how it was checked, and where the p
 
 ## Deliberate differences
 
+The Rust Code page supports direct folder sessions for Codex, Claude Code and a shell. Tickets add tracking and separate worktrees. Optional [pair programming](CODE_PANEL.md) lets the other CLI review ticket changes, with a separate user action for every handoff.
+
 1. **Windows instead of macOS.** ScreenCaptureKit → WASAPI loopback; `screencapture` → GDI capture with an in-app region selector; `safeStorage` → Windows Credential Manager; Dock/Mission Control → taskbar/Alt+Tab; menu bar → system tray. Labels say Ctrl/Alt/Shift, "this PC", "system tray".
 2. **Not ported:** on-device SpeechAnalyzer (Swift-only API; the option says it is not available on Windows), the Cursor provider (Node-only SDK), macOS permission onboarding, macOS packaging.
 3. **Audio:** chunks are 16 kHz mono, cut at the quietest point between 6 and 10 s (the original rotated every 8 s at 48 kHz stereo), and each upload carries the end of the previous transcript as `prompt`. With System audio only, buffered audio is sent after 1 s without frames (loopback is silent when nothing plays). WAV error messages mention Windows.

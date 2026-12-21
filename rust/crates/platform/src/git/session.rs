@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use copilot_core::workbench::sessions::{
-    CodeSession, PlannedBase, PlannedTree, Problem, SessionPlan, SessionStore, SessionTree, TICKET_FILE, is_free, numbered, same_path, ticket_file_is_ours,
+    CodeSession, PlannedBase, PlannedTree, Problem, SessionPlan, SessionStore, SessionTree, FINDINGS_FILE, TICKET_FILE, findings_file_is_ours, is_free, numbered, same_path, ticket_file_is_ours,
     write_ticket_file,
 };
 
@@ -439,6 +439,9 @@ pub fn close_session(git: &Git, store: &mut SessionStore, id: &str, seen: &[Tree
         if ticket_file_is_ours(&session) {
             let _ = fs::remove_file(session.folder.join(TICKET_FILE));
         }
+        if findings_file_is_ours(&session) {
+            let _ = fs::remove_file(session.folder.join(FINDINGS_FILE));
+        }
         // Only an empty folder goes: files someone put there stay.
         let _ = fs::remove_dir(&session.folder);
     }
@@ -782,6 +785,9 @@ mod tests {
         desk.lab.run(&loose, &["branch", "-q", "-D", "x"]);
         let broken = desk.lab.root.join("broken");
         std::fs::create_dir_all(broken.join(".git")).unwrap();
+        // Pass the folder picker’s HEAD check, but leave the object database missing.
+        // This exercises Git's own validation after the initial repository check.
+        std::fs::write(broken.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         for (name, path) in [("empty", empty), ("loose", loose), ("broken", broken)] {
             desk.add(name, path);
         }

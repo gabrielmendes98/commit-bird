@@ -45,6 +45,29 @@ pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
 /// first. Port of `writePrivateJson` (`src/meeting-history.ts:23`), also used for
 /// the settings and context stores, which wrote `${file}.tmp` and renamed it.
 pub fn write_file_atomic(file: &Path, contents: &[u8]) -> Result<(), String> {
+    prepare_write(file, contents)?.commit()
+}
+
+/// A private, flushed file. Only the final rename needs the writer's turn.
+/// Dropping a cancelled or superseded write leaves the original untouched.
+pub(crate) struct PreparedWrite {
+    temporary: PathBuf,
+    file: PathBuf,
+}
+
+impl PreparedWrite {
+    pub(crate) fn commit(self) -> Result<(), String> {
+        fs::rename(&self.temporary, &self.file).map_err(|error| error.to_string())
+    }
+}
+
+impl Drop for PreparedWrite {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.temporary);
+    }
+}
+
+pub(crate) fn prepare_write(file: &Path, contents: &[u8]) -> Result<PreparedWrite, String> {
     if let Some(parent) = file
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -54,22 +77,19 @@ pub fn write_file_atomic(file: &Path, contents: &[u8]) -> Result<(), String> {
     let mut temporary = file.as_os_str().to_owned();
     temporary.push(format!(".{}.tmp", uuid::Uuid::new_v4()));
     let temporary = PathBuf::from(temporary);
-    let result = (|| -> std::io::Result<()> {
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut handle = options.open(&temporary)?;
-        handle.write_all(contents)?;
-        handle.sync_all()?;
-        drop(handle);
-        fs::rename(&temporary, file)
-    })();
-    let _ = fs::remove_file(&temporary);
-    result.map_err(|error| error.to_string())
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = file.to_owned();
+    let mut handle = options.open(&temporary).map_err(|error| error.to_string())?;
+    let pending = PreparedWrite { temporary, file };
+    let result = handle.write_all(contents).and_then(|()| handle.sync_all());
+    drop(handle);
+    result.map(|()| pending).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

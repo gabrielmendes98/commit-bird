@@ -1,5 +1,15 @@
 # Pull requests and reviews
 
+## Optional pair programming
+
+Enable **Settings → Code and reviews → Pair programming** to review a ticket from Code. Claude Code can review Codex changes and vice versa. Review reads the open pull request if one exists, otherwise local commits. Push any newer commits explicitly to include them in the open pull request.
+
+Read the review before sending it. The app writes quoted findings to `FINDINGS.md` and opens a new author terminal with a fixed instruction. An existing terminal requires a choice to close it or copy the instruction for manual paste. No keys are sent to an approval prompt. A failed terminal launch leaves the round available to retry. Copying the instruction counts as a handoff. Repeating a handoff for the same review counts once.
+
+After three rounds with unresolved findings, choose **Go on** to allow more. A changed commit requires a fresh review. Unknown authors cannot receive findings. These steps do not post a review or push changes.
+
+## Implementation
+
 The libraries behind "Create pull request", the diff, the state of a ticket from its pull requests, and the review by a second CLI. The app wires them; nothing here opens a window, sets `busy` or runs on the UI thread.
 
 | Part | File |

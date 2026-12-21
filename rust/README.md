@@ -59,6 +59,10 @@ Copy-Item target\release\copilot-room.exe ..\target\release\
 - The path of the build folder can have at most 68 characters, or the build stops with `cannot open include file`. With a longer one, set a short folder first: `$env:CARGO_TARGET_DIR = "C:\room"`, and copy the program from there.
 - Put the program beside `meeting-copilot.exe`.
 
+### Pair programming
+
+Switch it on under **Settings → Code and reviews → Pair programming**. It is off at first. The Code page then shows a bar over the terminals: one tool reviews what the other one committed, and **Send to Claude Code** (or Codex) starts the author again with the findings. After the fix, ask for the next review. Three rounds, then you decide. You press every step, both tools use your plans, and nothing goes to GitHub by itself.
+
 ### Appearance
 
 Open **Settings → Desktop → Theme**, choose **White**, **Original** or **Dark**, then select **Save settings**. Dark is the default. The workspace, overlay, terminal and Kite icons update together. See the [Kite brand guide](../brand/kite/index.html) for the logo and downloadable artwork.
@@ -209,7 +213,7 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 | `hidden_desktop_direct.py` | direct project terminals with both CLI stand-ins, manual tickets and project filters |
 | `hidden_desktop_github.py`, `hidden_desktop_shared.py`, `hidden_desktop_people.py` | workspaces, the Board shared by two people, members and invitations |
 | `hidden_desktop_code.py`, `hidden_desktop_terminal.py`, `hidden_desktop_stage.py` | a whole code session, the terminal with real shells, how it is drawn |
-| `hidden_desktop_pulls.py` | pull requests and reviews. Its second argument is `copilot-fake-gh.exe` |
+| `hidden_desktop_pulls.py` | pull requests, reviews and pair programming. Its second argument is `copilot-fake-gh.exe` |
 | `hidden_desktop_agent.py` | checks that the standard build cannot send a meeting agent. With the optional `meeting-agent` build feature, tests both providers against the local mock. |
 | `hidden_desktop_rooms.py` | voice rooms on `copilot-fake-room`, which it takes from the folder of the mock |
 | `rooms_gate.py` | the real helper against a LiveKit server on this PC, with sound files. See docs/ROOMS.md |
