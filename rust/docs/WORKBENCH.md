@@ -137,7 +137,7 @@ No GitHub writes of any kind (issues, pull requests, board sync). No GitHub Ente
 
 ## Step 3: the shared board through GitHub Issues
 
-Status: built and tested against the fake. Not checked against the real `gh` or GitHub. This step adds the first writes to GitHub. The stills S30 to S32 were not made.
+Automated checks use a fake GitHub service. The 2026-12-19 handoff also records a live login check covering publishing, moves, conflicts, pull requests, checks, reviews and HTTPS pushes. The S30–S32 stills were captured.
 
 ### Rules
 - A write happens only right after an action of the person in the app: Publish, Save to GitHub, a Move (Start included) or Take over. Never from a timer, at start-up, in a retry loop or from an AI answer. A failed write is shown, and tried again only by the person.
@@ -176,11 +176,11 @@ There is no comment, no other method or path, and the only deletes are the two o
 `workbench::sharing` (neutralising, nothing private goes out, marker forging, round trip, strict parsing, merge, store rules), `gh::proc` (exact shapes), `gh::validate`, `crates/mock/tests/gh_state.rs` and `gh_write.rs` (the fake and `Gh` through it), `workbench::tests::sharing` (import, conflict, missing, recovery, stopped). `e2e/hidden_desktop_shared.py` runs two apps (alice and bob, two data folders) on one fake state.
 
 ### Not done in step 3
-No check against the real `gh` or GitHub. No stills S30 to S32. Edits to the readable body of an issue on GitHub are not read (only the marker, the title, state, labels and assignee). No comment, no delete, no re-import of an issue that was stopped. Meeting focus starting while a write runs was reasoned about (writes have no cancel) but not measured by a script. Ticket numbers differ between PCs; the issue number is the shared one. No pagination of the label list beyond 100 labels.
+Edits to the readable body of an issue on GitHub are not read (only the marker, the title, state, labels and assignee). No comment, no delete, no re-import of an issue that was stopped. Meeting focus starting while a write runs was reasoned about (writes have no cancel) but not measured by a script. Ticket numbers differ between PCs; the issue number is the shared one. No pagination of the label list beyond 100 labels.
 
 ## Step 4: people and invitations
 
-Status: built and tested against the fake. Not checked against the real `gh` or GitHub: no real invitation was ever sent.
+Membership and invitations are tested against the fake service. No live invitation was sent.
 
 ### Rules
 - Nothing is read until the person presses "Load people", Refresh or Invite. Never at start-up, when Settings opens, from a timer or from an AI answer. What was read stays in memory: nothing about people is written to the data folder, and another workspace or repository forgets it, with any open panel.

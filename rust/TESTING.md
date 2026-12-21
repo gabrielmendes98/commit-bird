@@ -118,6 +118,26 @@ These need an account, a second person or a real device. No automatic check did 
 - [ ] Look up what one hour cost: at the bot service, and for the notes of a room with four people.
 - [ ] Let somebody read the sentence about consent who does not know the feature. Ask them what it does.
 
+### Project terminals and pair programming
+
+1. Open a local folder from Projects, then open Code from its empty board. Start Codex, Claude Code and a shell without creating a ticket. Check that changing a title leaves adjacent close buttons in place.
+2. Enable **Pair programming** under **Settings → Code and reviews**. Switch Meeting and overlay layouts. Check the saved preference after restart.
+3. Use a disposable ticket with a committed change. Ask the other tool to review. Check cancel, invalid output, a missing author and a newer local commit on an open pull request. An active author must receive no automatic keystrokes.
+4. With the local CLI doubles, send three rounds of findings and verify the pause before **Go on**. Confirm that a repeat send does not count twice. Only an explicit publish or push can change GitHub.
+5. For a manual live check, use a disposable repository and inspect the first approval question yourself. The automated checks never approve a real CLI prompt.
+
+### Windows regression suite
+
+From the Rust workspace, choose a new output directory for each run. Use a quiet PC for the final four checks.
+
+```powershell
+cargo build --workspace --locked
+cargo test --workspace --locked --no-fail-fast
+python e2e/run_regression.py target/debug target/regression-01
+```
+
+The runner copies binaries and scripts before starting, uses synthetic audio and a separate profile for each script, then runs Workbench, Stage, Home and Speed individually. Append one or more short names to run a subset. For example, `direct people restart` checks project terminals, shortcuts and hard restarts. The separate LiveKit test is documented in [ROOMS.md](docs/ROOMS.md).
+
 ## Not tested yet, please watch these
 
 My automated checks did not cover: tray menu clicks, scrolling a long answer, the microphone with real speech, more than one monitor or display scaling, a real Meet/Zoom/Teams call, and real OpenAI or Groq keys.

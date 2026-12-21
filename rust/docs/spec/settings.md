@@ -2,6 +2,10 @@
 Sources: `src/settings-config.ts`, `src/settings.ts`, `src/env.ts`, settings parts of `src/main.ts`. Fixtures: `rust/parity/fixtures/{settings_tables,validate_settings,normalize_shortcut,settings_store,agent_config}.json`.
 Recorded 2026-11-28 from branch rust-app.
 
+### Rust workspace settings
+
+`workbench-settings.json` stores the optional Boolean `pairProgramming`. Missing or false keeps pairing off. Saving **Settings → Code and reviews** changes this preference. The Meeting and floating overlay layout pickers preserve it when they save immediately. Pairing is limited to ticket sessions. Direct project terminals remain available independently.
+
 Tags: `proven` = code read or a recorded fixture case shows it (fixture cases are cited as `fixture <file>#"<case name>"`); `inferred` = likely, not shown; `unknown` = not settled. Nested bullets and numbered steps inherit the tag of the line that introduces them.
 
 ## 1. Model: settings live in `process.env`
