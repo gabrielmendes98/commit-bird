@@ -77,18 +77,18 @@ export function MeetingScene({ shared, ended }: MeetingSceneProps) {
                 </div>
             </div>
 
-            {/* Where the meeting went: the History page of the app, as its own window. */}
+            {/* Saved meetings uses the same window as the product tour. */}
             <div className="scene-layer scene-history" data-at={ended}>
                 <div className="history-window">
                     <img
-                        src="/shots/history.png"
+                        src="/shots/window-history.png"
                         alt=""
-                        width={828}
-                        height={418}
+                        width={1280}
+                        height={800}
                         loading="lazy"
                         decoding="async"
                     />
-                    {/* The meeting that was just saved, marked in the list. */}
+                    {/* Mark the first card, Weekly product sync. */}
                     <span className="scene-saved" data-saved={ended} />
                 </div>
             </div>

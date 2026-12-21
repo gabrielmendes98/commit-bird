@@ -1,5 +1,7 @@
 # The landing page
 
+[Kite in flight](kite-flight.md) documents the Bank animation, gold palette and responsive layout.
+
 **Route:** `/`. **Rules it follows:** [../README.md](../README.md).
 
 ## Purpose
@@ -10,7 +12,7 @@
 
 ## Layout
 
-One column of sections, each inside a 1200 px wide column. The page is dark, like the app.
+One column of sections, each inside a 1200 px wide column. Gold accents on deep plum frame the Dark theme of the Windows app.
 
 ```
 ┌ ▣ Meeting Copilot        What you get · One meeting · Set up · …  GitHub ┐
@@ -21,7 +23,7 @@ One column of sections, each inside a 1200 px wide column. The page is dark, lik
 │  ┌ a drawn call window: a shared slide, the people, the captions ─────┐  │
 │  │ ● ● ● ●        ┌ the overlay, at its real size ─────────────────┐  │  │
 │  └────────────────│  the answer streams in                         │──┘  │
-│   Ctrl + Enter ──▶└────────────────────────────────────────────────┘     │
+│   Ctrl + Enter Kite└────────────────────────────────────────────────┘     │
 ├ WHAT YOU GET                                                             │
 │  The overlay: move, dim, hide it     │  a page of notes with it on top   │
 │  Every meeting │ A live transcript │ A mode for each kind of meeting     │
@@ -32,7 +34,7 @@ One column of sections, each inside a 1200 px wide column. The page is dark, lik
 │  (or, without motion, four columns under the ruler)                      │
 ├ SET UP IN THREE STEPS                                                    │
 ├ WHAT GOES WHERE: your computer  ⇄  the provider you choose               │
-├ CLOSING BAND: headline + [main button]      │  the keys, large           │
+├ CLOSING BAND: headline + [main button]      │  still Kite illustration   │
 └ FOOTER: the name · on this page · get it · what it needs · small print   ┘
 ```
 
@@ -51,9 +53,9 @@ One column of sections, each inside a 1200 px wide column. The page is dark, lik
     - **A call, drawn in CSS as a window** on the page itself: a title bar with its buttons; a slide someone is sharing, with four people beside it (under it on a phone), each with a quiet tint of their own and the speaker edged in the sand their name has in the captions; from 1024 px the form the slide is about, as a small screen on the slide; a captions line with the question someone just asked; and the call controls. The same drawing at every width. No photographs and no other product's interface.
     - **The overlay at its real size, as a window of its own,** with a shadow. From 1280 px it lies over the lower right of the call and hangs off it, under the row of the captions and the controls, so it covers none of them. Below that it stands under the call.
 - **The overlay** is in the "answer" state with an example answer to the question in the captions line; the answer comes from what was said earlier in the call, not from the slide on screen, because that is what the app adds. The call, the slide and the answer are the meeting the mock server plays (`rust/crates/mock/src/script.rs`). The full answer is in the HTML.
-- **The keys:** from 1280 px the two key caps of the Ask shortcut stand beside the overlay, with "You press, it answers" under them and a line from them to the answer. Below that they are a small bar on the lower edge of the call, above the overlay they bring up. It is how the question was put.
+- **The keys:** from 1280 px the two key caps of the Ask shortcut stand beside the overlay, with "You press, it answers" under them and the Kite beside the first line of the answer. Below that they are a small bar on the lower edge of the call, above the overlay they bring up. It is how the question was put.
 - **The whole picture fits the first screen** where the screen is at least about 900 px tall: the slide takes the height that is left.
-- **In order, once, after the page loads** (under three seconds): the headline, text and button are there from the first frame; then the call, the question in its captions, the overlay (its Recording pill, listening), the key caps going down (and the same key lighting in the overlay's own key row), the line running from them, and the answer word by word. With reduced motion, or with animation unavailable, everything is simply there.
+- **In order, once, after the page loads** (under three seconds): the headline, text and button are there from the first frame; then the call, the question in its captions, the overlay (its Recording pill, listening), the key caps going down (and the same key lighting in the overlay's own key row), the bird banking once from Enter to the answer, and the answer word by word. With reduced motion, or with animation unavailable, everything is simply there.
 - **Phone:** the overlay keeps its status, answer and composer. Narrower than 900 px it drops its key row, which would wrap.
 
 ### What you get
@@ -63,27 +65,26 @@ Four things, each shown by the thing itself. The overlay comes first, in a panel
 | Item                                                                  | Shown by                                                                                                                                                                                                         |
 | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The overlay stays on top of any app; keys move it, dim it and hide it | One overlay over a drawn page of notes. Beside it, each of the three things has the keys that do it in the app and a choice the reader can make on the page: Left, Middle, Right; 100%, 60%, 30%; Shown, Hidden. |
-| Meetings saved locally, with notes, search and Markdown export        | The History page of the app.                                                                                                                                                                                     |
+| Meetings saved locally, with notes, search and Markdown export        | The Saved meetings page of the app.                                                                                                                                                                              |
 | A live transcript of the call                                         | The Transcript page of the app.                                                                                                                                                                                  |
 | The built-in modes, your own modes, and your documents                | The Modes page of the app. The count comes from `modes.json`.                                                                                                                                                    |
 
 - **The page of notes is words, not bars:** it and the overlay's answer are from the mock's meeting (launch on March 14, iOS blocked, look again on Monday), with a small chart. The overlay starts clear of every word at every width (the gate checks it). From 1280 px its last row ends beside the overlay, so Left and Middle move it over that row and dimming shows what it does.
 - **The choices beside the overlay are radio buttons, not a script.** The stylesheet moves, dims or hides the overlay from which one is checked (`:has()`), so the page still ships no JavaScript. They are keyboard reachable, each group is one tab stop, and the change is instant with reduced motion. In a browser without `:has()` they do nothing and the overlay stays as drawn. Under 1024 px the overlay comes before the choices, so both are in view.
-- **The tour, from 1280 px:** three tabs, each a title and its sentence, over the window of the app at its real size. Choosing a tab turns the window to that page. The window runs off the foot of the card. The chosen tab has the accent along its top and runs into the window's ground. Choosing is a radio button again (one tab stop, arrow keys move, the whole tab is the target), with a plain sibling selector, so it works without `:has()`. History is chosen when the page loads. Nothing but the window changes, so nothing is hidden from a reader who never chooses.
-- **Below 1280 px there is no tour:** each of the three has its sentence and a still of one whole component of that page under it.
-- **Nothing is shrunk below its real size** where the page has room. Below 1280 px a still scales with the screen, never below three quarters; on a phone it is cut there and fades.
+- On screens at least 1280 px wide, three tabs share one frame. Each has a title and sentence. A gold line marks the active tab. The tour opens on Saved meetings. The tabs are native radio buttons with arrow-key navigation and work without JavaScript.
+- Below 1280 px, the three examples stack. Each shows a [pane from the same Windows capture](../README.md#screenshots-of-the-app) at its native scale. Pan horizontally to see the rest on a narrow screen.
 
 ### One meeting, start to finish
 
 The page's signature. The overlay shows a session clock; this section tells one example meeting along it.
 
 - **The clock line** is a ruler of 42 minutes. Its four marks sit where their times fall, so the gaps are true.
-- **Each stop** shows its time, the keys that cause it (from `shortcuts.json`), one or two sentences, and the overlay in that state. In the static layout it also shows, small, what the stop draws on or leaves behind (`MeetingStopArt`): a line of the call, the chart in its box, the row in History. In the scroll-driven layout the scene shows the same things large.
+- **Each stop** shows its time, the keys that cause it (from `shortcuts.json`), one or two sentences, and the overlay in that state. In the static layout it also shows, small, what the stop draws on or leaves behind (`MeetingStopArt`): a line of the call, the chart in its box, the saved meeting. In the scroll-driven layout the scene shows the same things large.
 - **Two layouts over the same markup.**
     - **Static:** four columns under the ruler, with a line from each mark to its column. This is the whole section, complete, on phones and tablets, on short screens, with reduced motion, and in browsers without scroll-driven animation.
     - **Scroll-driven** (at least 1024 px wide and 760 px tall, motion allowed, `animation-timeline` supported): the section is a little over three screens tall and its frame stays on screen while the page scrolls through it. One large clock runs on the left as the page scrolls and holds at each stop (during the first it runs on a little, while two people talk); a playhead runs along the ruler with it and the marks fill as it passes. The words of a stop leave before the clock runs on and the next arrive as it stops, so no time stands over another stop's words. One stop at a time is shown: its words under the clock, and on the right a drawn call with the overlay lying over its lower edge.
-- **The scene** behind the overlay is scenery, hidden from screen readers: the call's tiles, its captions (two lines during the first stop, the second of which is the one the 07:42 answer quotes, then the question), the tile of whoever speaks lit, a shared slide with the chart the answer reads, the box dragged around everything that answer reads, and at the end the app's History card (the same still as in What you get) with the meeting at the top of its list marked. Between two answers the overlay is there, listening, as it is in the app, someone speaks while the clock runs, and a line under the clock says that the session goes on. On a short screen the slide drops its weeks and then its title, so that it fits its window (the gate checks 1440 by 900, 1280 by 800 and 1024 by 768). Everything the section says is in the stops.
-- **Order within a stop:** the stop arrives, the keys go down, and then the overlay answers, word by word as the page scrolls. At 19:05 the box is drawn before the answer appears. At 42:10 the keys go down, the overlay says that the recording stopped, the call steps back, History opens over it and the row of the meeting is marked.
+- **The scene** behind the overlay is scenery, hidden from screen readers: the call's tiles, its captions (two lines during the first stop, the second of which is the one the 07:42 answer quotes, then the question), the tile of whoever speaks lit, a shared slide with the chart the answer reads, the box dragged around everything that answer reads, and at the end the Saved meetings pane with the Weekly product sync card marked. Between two answers the overlay is there, listening, as it is in the app, someone speaks while the clock runs, and a line under the clock says that the session goes on. On a short screen the slide drops its weeks and then its title, so that it fits its window (the gate checks 1440 by 900, 1280 by 800 and 1024 by 768). Everything the section says is in the stops.
+- **Order within a stop:** the stop arrives, the keys go down, and then the overlay answers, word by word as the page scrolls. At 19:05 the box is drawn before the answer appears. At 42:10 the keys go down, the overlay says that the recording stopped, the call steps back, Saved meetings opens over it and the first card is marked.
 - **No JavaScript.** The timing is CSS written by `MeetingClock.tsx` from `src/content/meeting.ts`, so the page and the data cannot drift.
 
 | Time  | Keys                 | What happens                                                       | Overlay                    | Drawn small            |
@@ -114,12 +115,12 @@ A diagram of two boxes and what crosses between them.
 
 ### Closing band
 
-On the `signal` colour, the only loud surface on the page: a headline and the main button, and across from them the keys that start and end a session, with one line under them on what they do. Nothing else.
+The closing band pairs a still Kite and a gold waveform on plum with the main button. The wave rises slightly as it scrolls into view in browsers that support scroll-driven animation. The session shortcut appears as text below the button, with the Mac modifier on a separate line.
 
 ### Footer
 
 - The name and one line on what it is.
-- **On this page:** links to the four sections. **Get it:** the main link and GitHub, plus any other link in `links.ts` that has a destination. **What it needs:** Windows or macOS, an OpenAI key, a call. The links are underlined when pointed at. From 1024 px these columns start where the keys of the band do.
+- **On this page:** links to the four sections. **Get it:** the main link and GitHub, plus any other link in `links.ts` that has a destination. **What it needs:** Windows or macOS, an OpenAI key, a call. The links are underlined when pointed at.
 - Below a rule, as one small print: transcribing a call can need the consent of the other people, and the meeting on the page is made up.
 
 ## Two systems
@@ -130,7 +131,7 @@ The page offers the Windows app and the macOS app. They share their default shor
 
 - **Widths:** checked at 375, 768, 1280 and 1440 px. No horizontal scroll at any of them.
 - **Phone:** one column. The overlay drops its key row and toolbar. The clock line is hidden and the four stops stack, each with its time. Stills keep their shape and scale down.
-- **Motion:** the hero's opening sequence (above), a button that gives a little when pressed, and the scroll-driven meeting section (above), which moves only as far as the reader scrolls. All are off under `prefers-reduced-motion`. Nothing runs on its own for more than a few seconds: the dot of the app's recording pill pulses in the app and holds still on the page.
+- The desktop Kite flies once over 720 ms. The gold strands beside the headline ripple continuously on a 7.2-second cycle. Buttons give a little when pressed. The meeting sequence and the closing wave move with the reader’s scroll. Reduced motion keeps the page still.
 - **Keyboard:** every link shows a visible focus ring. Nothing inside an overlay example is a tab stop.
 - **Head:** `width=device-width`, the title and description from the catalog, the app icon as favicon. No canonical address until a domain exists.
 

@@ -62,11 +62,12 @@ The overlay shown on the page is drawn with the product's own stylesheet, not a 
 
 ### Identity
 
-The page uses the app's own colours (`../rust/crates/app/src/theme.rs`), so someone who gets the app lands in something that looks like the page.
+The header, footer, overlay demo and favicon use the [Kite exports](public/). The SVG masters and guide live in `brand/kite` on the `rust-app` branch. To refresh the site, run `node brand/kite/export.cjs` in that checkout and copy `kite.svg`, `kite-small.svg` and `lockup-light.svg` into `site/public/` on `landing-page`. The landing page pairs deep plum and ivory with champagne gold. The application retains its own theme and status colours.
 
-- Tokens live in `src/index.css`: `graphite`, `stage`, `panel`, `rule`, `ink`, `muted`, `signal`, `night`, `sand`.
+- [Colour tokens](src/index.css) define the page ground (`graphite`, `#110F13`), text (`ink`, `#FAF5ED`), headline accent (`sand`, `#F7CA7E`), primary action (`signal`, `#EFBF70`) and focus ring (`signal-bright`, `#FFDDA0`).
+- [Kite](src/components/Kite.tsx) uses the untiled paths from `brand/kite/bird.svg` so the wings can move independently. Keep these paths in sync when updating the master. [SoundWave](src/components/SoundWave.tsx) draws the gold waveform once at build time. CSS staggers the strands for a continuous ripple beside the headline and lifts the wave on scroll behind the closing bird.
 - Status colours (recording red, reply blue, listening amber) appear only inside the overlay, where the app uses them. Whoever speaks in the drawn call is marked in `sand`, a warm neutral.
-- Type: Bricolage Grotesque for headlines, the system interface font for text (Segoe UI on Windows, as in the app), JetBrains Mono for keys and times.
+- Type: Bricolage Grotesque for headlines, Instrument Serif italic for the gold line, the system interface font for text (Segoe UI on Windows, as in the app), JetBrains Mono for keys and times.
 - No photographs, and no other product's interface or logo.
 
 ### Copy
@@ -102,28 +103,24 @@ A claim on the site must be true of the app as it is today.
 
 ## Screenshots of the app
 
-The stills in `public/shots/` come from the screenshot mode of the app. Retake them by hand when a page of the app changes; the build never runs this, because it opens a window on the desktop for about two seconds.
+The three [product stills](public/shots/) use the Dark theme and fictional data from the `rust-app` branch. Run these commands in that branch’s `rust/` directory on Windows. Copy the resulting PNGs into `site/public/shots/` on the landing page branch. The site build never opens the desktop app.
 
 ```powershell
-cd rust
-cargo build -p meeting-copilot
-target\debug\meeting-copilot.exe --shot S08 --out history-full.png
-target\debug\meeting-copilot.exe --shot S10 --out modes-full.png
-target\debug\meeting-copilot.exe --shot S07 --out transcript-full.png
+cargo build --locked -p meeting-copilot
+$env:COPILOT_SHOT_THEME = "dark"
+.\target\debug\meeting-copilot.exe --shot S08 --size 1280x800 --out window-history.png
+.\target\debug\meeting-copilot.exe --shot S07 --size 1280x800 --out window-transcript.png
+.\target\debug\meeting-copilot.exe --shot P07 --size 1280x800 --out window-modes.png
 ```
 
-Save each 1120×780 still as it is, and a crop of it to one whole component of the app, under `public/shots/`:
+Check that no hover tooltip obscures the content. The desktop tour shows the top of Saved meetings and Modes and the bottom of Transcript. On smaller screens, CSS frames each pane at its native size with horizontal scrolling when needed. At 42:10 the example meeting reuses the Saved meetings pane and marks the first card. Recheck the crops and highlight when replacing a still.
 
-| File                    | From | Crop (left, top, right, bottom) | What it is                            |
-| ----------------------- | ---- | ------------------------------- | ------------------------------------- |
-| `window-transcript.png` | S07  | none                            | the window, on the Transcript page    |
-| `window-history.png`    | S08  | none                            | the window, on the History page       |
-| `window-modes.png`      | S10  | none                            | the window, on the Modes page         |
-| `transcript.png`        | S07  | 258, 188, 1086, 386             | the Live transcript card              |
-| `history.png`           | S08  | 258, 90, 1086, 508              | the History card                      |
-| `modes.png`             | S10  | 258, 186, 1086, 694             | the list of modes and the mode editor |
-
-From 1280 px the tour shows the window at its real size, running off the foot of its card. Below that each page is shown by one whole component, which scales with the screen but never below three quarters; on a phone it is cut there and fades.
+| View                                      | Left | Top | Width | Height |
+| ----------------------------------------- | ---: | --: | ----: | -----: |
+| Saved meetings                            |  327 |  32 |   953 |    354 |
+| Transcript                                |  327 | 540 |   953 |    260 |
+| Release review mode                       |  576 |  81 |   704 |    560 |
+| Weekly product sync within Saved meetings |   16 | 169 |   299 |    169 |
 
 ## Before launch
 

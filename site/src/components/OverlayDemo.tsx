@@ -116,7 +116,7 @@ export function OverlayDemo({
                 </div>
                 <div className="overlay-toolbar" inert aria-hidden="true">
                     <button className="widget-brand" type="button" tabIndex={-1}>
-                        <img src="/icon.png" alt="" width={28} height={28} />
+                        <img src="/kite.svg" alt="" width={28} height={28} />
                     </button>
                     <div className="widget-controls">
                         <label className="screen-switch">
