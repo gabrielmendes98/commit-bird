@@ -18,7 +18,7 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 ┌ ▣ Meeting Copilot    What you get · One meeting · Outcomes · …    GitHub ┐
 │ HERO                                                                     │
 │  Headline in two lines                                                   │
-│  One sentence                          [main button]  See one meeting ↓  │
+│  Live answers and code                 [main button]  Follow a decision ↓│
 │                         Windows and macOS · your own key · no app account │
 │  Spotlight    Shared checkout slide and Marcus’s question                │
 │               Ctrl + Enter → Kite → answer                              │
@@ -39,7 +39,7 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 ├ CODE         Open a project or a board ticket and try a pair review      │
 ├ DOWNLOAD     Windows · Other platforms · Guided setup                    │
 ├ SET UP YOUR FIRST MEETING                                                │
-├ WHAT GOES WHERE: your computer  ⇄  the provider you choose               │
+├ PRIVACY AND PERMISSIONS   Your computer ⇄ the provider you choose        │
 ├ CLOSING BAND: headline + [main button]      │  still Kite illustration   │
 └ FOOTER: the name · on this page · get it · what it needs · small print   ┘
 ```
@@ -54,7 +54,7 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 
 ### Hero
 
-- The two-line headline sits over a sentence on the left and the main button, meeting link and three facts on the right. The facts cover Windows and macOS, using your own API key and getting started without a Meeting Copilot account. Below 1024 px everything stacks.
+- “From meetings to working code” introduces live answers, the recap and the Windows coding workflow. **Follow a decision** goes to the checkout alert. **Get the app** goes to the Windows panel with an option for other platforms. The two groups stack below 1024 px.
 - **Spotlight** shows a checkout slide shared during the weekly product sync. Marcus asks what remains before launch. The slide dims, the caption rises and the Kite banks from the Ask shortcut to a compact answer. Elena will check the terms with Legal and Daniel will send help article drafts by Friday.
 - On a phone the speaker sits above the question, the answer takes the width of the slide and secondary call controls give way to the shortcut.
 - See [Kite in flight](kite-flight.md) for the timing, replay controls and static fallback.
@@ -113,13 +113,13 @@ The **Decision trail** follows a separate checkout review. Choose Rollout, Rollb
 
 ### GitHub workspaces
 
-The [Switcher example](github-workspaces.md) follows the checkout alert task into Amber’s board. Choose Tide to see a different team’s work, or open **Add workspace** to try the organization picker. All identities and boards are fictional. With JavaScript off, the section shows the Amber board and a caption.
+The [Switcher example](github-workspaces.md) follows checkout alert #24 into Amber’s board. **Open in Code** selects that ticket. Choose Tide to see another team’s work, or try **Add workspace**. All accounts, organizations and boards are fictional. With scripts disabled, the example shows the Amber board and its caption.
 
 ### From conversation to code
 
 **Flight path** opens on a local folder with no ticket. The other path follows Amber’s checkout alert ticket from the meeting recap. **Studio** shows the change in the current folder or a separate Git worktree. Selecting Claude Code or Codex changes the author.
 
-**Pair review** opens the ticket example, even when entered from the local folder. The other tool spots a repeated alert in the committed change. A visitor can swap roles, send the finding back, review the fix and preview a draft pull request. Each action is simulated. Replay, keyboard navigation and reduced motion never require a sign-in.
+**Pair review** opens the ticket example, even from the local folder. The other tool catches repeated alerts. Swap roles, send the finding back and review the fix. The draft preview compares `checkout-alerts` with `main` and shows both commits as a single file change. Creating a demo draft links fictional PR #58 to #24. No sign-in, push or external request occurs.
 
 ### Download
 
@@ -137,14 +137,11 @@ A real sequence, so it is numbered: get the app, paste your API key, start a ses
 
 Three columns from 1024 px; on a tablet one step to a row, the thing beside its words; on a phone one under the other.
 
-### What goes where
+### Privacy and permissions
 
-A diagram of two boxes and what crosses between them.
+The diagram distinguishes what is saved on the computer from the audio, screenshots and context sent to the selected AI provider. It includes OpenAI and Groq, Codex CLI on Windows and Cursor on macOS. On narrow screens the response sits under each request.
 
-- **Stays on your computer:** transcripts and notes, your documents and modes, your settings, and your API key (in Windows Credential Manager, or encrypted on a Mac).
-- **Goes to the AI provider you choose**, in the same box under a rule, because it starts there: short clips of the audio of the call, your question with the transcript and the documents the mode uses, a screenshot only when you ask about your screen, and the transcript when a session ends (the app writes the notes with it, `archive_session` in `controller.rs`).
-- **The AI provider you choose**, a box of the same two halves across the gap, tinted with the signal colour: who it can be (OpenAI for answers, notes and the transcript; Groq for the transcript only; Cursor for answers and notes, on a Mac only), and under a rule what it sends back for each thing: the words that were said, an answer, an answer about the picture, meeting notes. Both lists stand on one row pitch. From 768 px one pair of arrows crosses the gap, out in the signal colour and back in grey. On a phone what comes back is a second line under each thing, and the provider is a box of its own at the end.
-- The note beside the heading explains where meeting data goes. A separate paragraph describes GitHub CLI sign-in for optional Windows workspaces.
+Three native disclosures at `#permissions` explain recording controls, transcription keys versus coding sign-ins, and access to GitHub and project files. They work with JavaScript disabled.
 
 ### Closing band
 

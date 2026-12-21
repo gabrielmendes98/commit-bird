@@ -64,6 +64,11 @@ function Cards({ org }: { org?: Organization }) {
                     <div className="ws-owner">
                         <Initial id={assignee} name={owner} />
                         {owner}
+                        {org.id === "amber" && (
+                            <a href="#code" data-open-ticket>
+                                {copy("openCode")} <Icon name="out" />
+                            </a>
+                        )}
                     </div>
                 </div>
             </div>

@@ -9,6 +9,7 @@
 @import "./workspaces.css";
 @import "./code-demo.css";
 @import "./download.css";
+@import "./story.css";
 
 /* Champagne on deep plum. The Kite master and the app's status colours keep their own inks. */
 @theme {
@@ -1877,7 +1878,7 @@
             padding-block: 6px;
         }
 
-        /* Two, so they are twice as tall as a row, and pair with none. */
+        /* Keep the providers aligned beside the list of local data. */
         .flow-provider dl {
             display: grid;
             grid-auto-rows: minmax(0, 1fr);
@@ -2053,7 +2054,7 @@
 
         .hero-top .sound-wave {
             top: -8px;
-            left: 43%;
+            left: 42%;
             width: 72%;
             height: clamp(142px, 12vw, 174px);
         }

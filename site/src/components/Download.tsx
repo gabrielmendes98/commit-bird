@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { BuildCommands } from "./BuildCommands";
+import { env } from "@/lib/env";
 import { t } from "@/lib/i18n";
 import { buildLinks, primaryLink, windowsDownload } from "@/lib/links";
 import { DownloadThreads, DownloadTile, DownloadsFolder } from "./DownloadArt";
@@ -8,6 +9,16 @@ import { Kite } from "./Kite";
 
 const { kind } = windowsDownload;
 const format = t(`site.download.format.${kind}`);
+const details =
+    kind === "source"
+        ? ""
+        : [
+              env.version && t("site.download.version", { version: env.version }),
+              env.megabytes && t("site.download.size", { size: env.megabytes }),
+              env.preview && t("site.download.unsigned"),
+          ]
+              .filter(Boolean)
+              .join(" · ");
 const requirement = t(`site.download.requirements.${kind}`);
 
 function WindowsLink({ retry = false }: { retry?: boolean }) {
@@ -57,6 +68,7 @@ function DirectDownload() {
                         <Icon name="pc" /> {t("site.download.windows")} · {format}
                     </div>
                     {kind === "source" && <div className="dl-needs">{requirement}</div>}
+                    {details && <div className="dl-needs">{details}</div>}
                 </div>
                 <DownloadTile />
             </div>
@@ -126,7 +138,7 @@ function PlatformPicker() {
                                 <p>
                                     {windows ? format : t("site.download.macBuild")}
                                     <br />
-                                    {windows ? requirement : t("site.download.macNeeds")}
+                                    {windows ? details || requirement : t("site.download.macNeeds")}
                                 </p>
                                 {windows ? (
                                     <WindowsLink />

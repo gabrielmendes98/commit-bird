@@ -36,7 +36,7 @@ export const footerLinks: readonly FooterLink[] = [
     { labelKey: "site.action.build.windows", href: buildLinks.windows },
     { labelKey: "site.action.build.mac", href: buildLinks.mac },
     { labelKey: "site.action.github", href: links.repository },
-    { labelKey: "site.footer.privacy", href: null },
+    { labelKey: "site.footer.permissions", href: "#permissions" },
     { labelKey: "site.footer.terms", href: null },
 ];
 

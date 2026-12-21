@@ -31,7 +31,7 @@ export function Hero() {
                                 <ButtonLink href={primaryLink.href}>
                                     {t(primaryLink.labelKey)}
                                 </ButtonLink>
-                                <a href="#meeting" className="text-link link-icon text-[16px]">
+                                <a href="#outcomes" className="text-link link-icon text-[16px]">
                                     {t("site.hero.secondary")}
                                     <Icon name="down" />
                                 </a>
