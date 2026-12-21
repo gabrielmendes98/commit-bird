@@ -45,6 +45,7 @@ impl AgentFields {
 
 /// Starts with an empty link and no tick every time: people are told for each meeting.
 pub(in crate::ui) fn open(view: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) {
+    if !agents::CAN_SEND_AGENT { return; }
     view.update(cx, |v, cx| {
         if v.audio.testing() { v.audio.stop(); }
         v.audio.panel = crate::ui::audio::Panel::Closed;
@@ -64,6 +65,7 @@ pub(in crate::ui) fn open(view: &Entity<WorkspaceView>, window: &mut Window, cx:
 
 /// The way to the dialog on the start page. Not while an agent is in a meeting: its line is there.
 pub(super) fn start(state: &AppState, cx: &mut Context<WorkspaceView>) -> Option<Div> {
+    if !agents::CAN_SEND_AGENT { return None; }
     let entity = cx.entity();
     let button = kit::button("send-agent", "Send a meeting agent").quiet().icon(icons::AGENT).probe("sendAgent").on_click(move |_, window, cx| open(&entity, window, cx));
     (!state.session_open() && state.workbench.agent.active().is_none()).then(|| div().mt(px(15.)).pt(px(10.))
@@ -73,6 +75,7 @@ pub(super) fn start(state: &AppState, cx: &mut Context<WorkspaceView>) -> Option
 
 /// The same in the header, when there are messages on the page.
 pub(super) fn tool(state: &AppState, cx: &mut Context<WorkspaceView>) -> Option<kit::IconButton> {
+    if !agents::CAN_SEND_AGENT { return None; }
     let entity = cx.entity();
     let button = kit::icon_button("send-agent", icons::AGENT, SEND).probe("sendAgent").on_click(move |_, window, cx| open(&entity, window, cx));
     state.workbench.agent.active().is_none().then_some(button)
@@ -109,7 +112,7 @@ pub(super) fn line(view: &WorkspaceView, state: &AppState) -> Option<Div> {
 /// Stands for the state of the app: call it in every frame of the page.
 pub fn dialog(state: &AppState, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     let entity = cx.entity();
-    kit::dialog_when(state.workbench.agent.form.is_some(), "send-agent", window, cx, move |_, cx| build(&entity, cx));
+    kit::dialog_when(agents::CAN_SEND_AGENT && state.workbench.agent.form.is_some(), "send-agent", window, cx, move |_, cx| build(&entity, cx));
 }
 
 fn build(entity: &Entity<WorkspaceView>, cx: &mut App) -> kit::Dialog {

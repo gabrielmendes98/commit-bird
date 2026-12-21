@@ -2,7 +2,7 @@
 
 A pure-Rust port of the Electron Meeting Copilot in `../src`. Press a hotkey to transcribe the meeting's audio, ask AI about the conversation or your screen, and read the answer in a floating overlay. Windows first; the UI is GPUI (`gpui-kit` 0.11).
 
-A meeting can also be heard by an agent that you send to Google Meet, Teams or Zoom, or be held in a voice room of the app. Then the transcript says who spoke. See [Meetings with names](#meetings-with-names).
+Start listening on your PC during a call, join a voice room, or import an existing transcript. Voice rooms and attributed transcript files can identify speakers. See [Meetings with names](#meetings-with-names).
 
 It also carries a meeting on to the work: tickets from a saved meeting, a Board, code sessions in your own Claude Code or Codex, and pull requests with a review. See [From a meeting to a pull request](#from-a-meeting-to-a-pull-request).
 
@@ -113,7 +113,6 @@ Without Docker: `cargo run -p copilot-mock` (listens on 127.0.0.1:8787). See `do
 
 | | What you need | Where |
 | --- | --- | --- |
-| **Agent** in Google Meet, Teams or Zoom | An account and a key of Skribby or Vexa | Settings → Meeting agent, then **Send a meeting agent** on the Meeting page |
 | **Voice room**, one for each project | A LiveKit project or server of your team, and `copilot-room.exe` | Settings → Rooms, then the room in the sidebar |
 | **Import** | A `.vtt`, `.srt`, `.txt` or `.docx` file | Saved meetings |
 
@@ -128,7 +127,6 @@ Transcribing a meeting can need the consent of the people in it. Tell them befor
 | When | What goes where |
 | --- | --- |
 | You listen | The sound goes to your transcription provider. Questions, the transcript and screenshots you ask about go to your AI provider. |
-| An agent is in a meeting | The sound of the meeting goes to the bot service and never through this PC. The words come back from there. The service is asked to delete its copy, unless you keep it. |
 | You are in a room | Your voice goes to the room server of your team and from there to the others. With a passphrase the server cannot hear it. |
 | You take the notes of a room | The voices of **everybody** in it go from this PC to your transcription provider. The others see that notes are on, and by whom. |
 | A meeting ends | Its transcript goes to your AI provider for the notes, and for tickets when you want them. |
@@ -212,7 +210,7 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 | `hidden_desktop_github.py`, `hidden_desktop_shared.py`, `hidden_desktop_people.py` | workspaces, the Board shared by two people, members and invitations |
 | `hidden_desktop_code.py`, `hidden_desktop_terminal.py`, `hidden_desktop_stage.py` | a whole code session, the terminal with real shells, how it is drawn |
 | `hidden_desktop_pulls.py` | pull requests and reviews. Its second argument is `copilot-fake-gh.exe` |
-| `hidden_desktop_agent.py` | agents in remote meetings, with both services faked by the mock |
+| `hidden_desktop_agent.py` | checks that the standard build cannot send a meeting agent. With the optional `meeting-agent` build feature, tests both providers against the local mock. |
 | `hidden_desktop_rooms.py` | voice rooms on `copilot-fake-room`, which it takes from the folder of the mock |
 | `rooms_gate.py` | the real helper against a LiveKit server on this PC, with sound files. See docs/ROOMS.md |
 | `hidden_desktop_speed.py` | the meeting assistant next to two terminals that print without end. Run it alone |

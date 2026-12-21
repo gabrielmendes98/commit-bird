@@ -1,17 +1,16 @@
 # Where meetings come from
 
-Every meeting ends the same way: a transcript in **Saved meetings**, notes, and tickets when you want them. There are four ways to get one.
+The desktop app supports three ways to get a transcript in **Saved meetings**, with notes and optional tickets.
 
 | Way | Who hears it | Names in the transcript |
 | --- | --- | --- |
 | Start listening | This PC: its speakers, its microphone, or both | No |
-| Send an agent to Google Meet, Teams or Zoom | A bot of a service you have an account with | Yes |
 | A voice room (`ROOMS.md`) | The PC of the person who takes the notes | Yes |
 | Import a transcript file | Nobody; somebody else wrote it down | Yes, when the file has them |
 
 One recorder for each meeting. While this PC is in a room, it does not listen to its own speakers, or the other voices would be in the transcript twice.
 
-**Consent.** Transcribing a meeting can need the consent of the people in it. Tell them before you start. The agent and the notes of a room do not start without a tick that says you did. In a room only people of the team can take notes, never a guest with a pass. An agent always carries the name you gave it and writes one line in the chat of the meeting, where the service can do that. The app never hides it and never gets around a lobby or a sign-in. A meeting that does not let it in is a normal end, said in words.
+**Consent.** Tell everyone before you start transcribing. In a voice room, a team member must confirm that everyone knows before taking notes. Guests cannot start notes.
 
 ## Files
 
@@ -24,7 +23,7 @@ What somebody said is a paragraph `Name: what was said` in the transcript. Names
 
 ## Workspace and recovery
 
-**Save to** shows the destination before you start listening. When several workspaces are available, choosing one here also switches the active workspace. A local meeting keeps that choice through pause, resume and changes to the board you are viewing. Imports use the workspace selected when the import begins. Agents remember the workspace at dispatch. Rooms use their own workspace. Meetings stay on this PC.
+**Save to** shows the destination before you start listening. When several workspaces are available, choosing one here also switches the active workspace. A local meeting keeps that choice through pause, resume and changes to the board you are viewing. Imports use the workspace selected when the import begins. Rooms use their own workspace. Meetings stay on this PC.
 
 **End and quit** saves the transcript and records unfinished work locally. When you reopen the app, **Saved meetings** shows progress. An interrupted recap resumes first. Drafts use the project selected when the meeting ended, even if another board is now open. Existing notes and tickets take precedence. A provider failure or a change of AI provider requires **Retry** or **Retry tickets** in the saved meeting. A deliberate stop cancels automatic drafting.
 
@@ -32,7 +31,7 @@ Each unfinished meeting has a small `meeting-recovery/<meeting-id>.json` file wi
 
 ## Automatic tickets
 
-On the **Meeting** page, or in the dialog of an agent or a room, choose a project under **When this meeting ends, create tickets for**. Then its end makes draft tickets there. Each workspace remembers its own choice.
+On the **Meeting** page or in a voice room, choose a project under **When this meeting ends, create tickets for**. Then its end makes draft tickets there. Each workspace remembers its own choice.
 
 | It does | It never does |
 | --- | --- |
@@ -49,7 +48,11 @@ To check restart recovery on Windows, build `meeting-copilot` and `copilot-mock`
 python e2e/hidden_desktop_recovery.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe
 ```
 
-## The agent
+## Unattended meetings (paused)
+
+The standard desktop build uses background listening and cannot send a bot. Previously saved meetings remain available. You can still recover a pending transcript or request deletion of a previous service copy.
+
+The provider instructions below apply only to developer builds compiled with `--features meeting-agent`. In those builds, the sender must confirm consent. The agent joins under the supplied name and respects admission and sign-in requirements.
 
 You need an account at one of two services, with a key of your own. The app has no server in between and sends you no bill; the service charges your account there.
 

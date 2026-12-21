@@ -215,7 +215,9 @@ impl SettingsForm {
         input.appearance = Some(self.appearance);
         input.focus_hotkey = self.shortcuts.iter().find(|s| s.key == FOCUS_HOTKEY).map(Shortcut::stored).unwrap_or_default();
         self.code.fill(&mut input, &state.workbench.settings, cx);
-        input.agent = self.agent.changed(state.workbench.settings.agent.as_ref(), cx);
+        if crate::agents::CAN_SEND_AGENT {
+            input.agent = self.agent.changed(state.workbench.settings.agent.as_ref(), cx);
+        }
         input.rooms = self.rooms.changed(state.workbench.settings.rooms.as_ref(), cx);
         input
     }

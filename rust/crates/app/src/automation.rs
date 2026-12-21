@@ -665,6 +665,7 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "pulls": crate::workbench::pulls::pulls_json(w),
         "workbenchWorking": w.working.is_some(),
         "meetingAgent": {
+            "available": crate::agents::CAN_SEND_AGENT,
             "hasKey": w.has_agent_service_key(),
             "service": w.agent_service().label(),
             "sending": w.agent.sending,
