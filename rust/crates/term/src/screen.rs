@@ -86,6 +86,7 @@ impl Dimensions for Dims {
 pub(crate) struct Screen {
     term: Term<Listener>,
     parser: Processor,
+    notifications: crate::notify::Notifications,
     events: Receiver<TermEvent>,
     palette: Palette,
     /// The console does not say which rows are wrapped.
@@ -102,12 +103,13 @@ impl Screen {
         };
         let (sender, events) = channel();
         let term = Term::new(config, &Dims::from(size.clamped()), Listener(sender));
-        Self { term, parser: Processor::new(), events, palette, guess_wraps }
+        Self { term, parser: Processor::new(), notifications: Default::default(), events, palette, guess_wraps }
     }
 
     pub fn feed(&mut self, bytes: &[u8]) -> Effects {
         self.parser.advance(&mut self.term, bytes);
         let mut effects = self.effects();
+        effects.bell |= self.notifications.feed(bytes);
         effects.visible = !self.holds_back();
         effects
     }
@@ -530,6 +532,20 @@ mod tests {
         // The largest size does not overflow the pixel answer.
         let mut s = Screen::new(Size { columns: u16::MAX, rows: u16::MAX }, Palette::default(), false);
         assert_eq!(s.feed(b"\x1b[14t").replies, b"\x1b[4;8000;8000t");
+    }
+
+    #[test]
+    fn terminal_notifications_signal_attention_without_forwarding_text() {
+        for bytes in [b"\x1b]9;Ready\x07".as_slice(), b"\x1b]777;notify;Review;Finished\x1b\\"] {
+            for split in 0..bytes.len() {
+                let mut s = screen(80,24);
+                assert!(!s.feed(&bytes[..split]).bell);
+                assert_eq!(s.feed(&bytes[split..]), Effects { bell: true, visible: true, ..Effects::default() });
+                assert!(!s.feed(b"ordinary output").bell);
+            }
+        }
+        let other = screen(80,24).feed(b"\x1b]9;4;1;50\x07\x1b]777;unknown;x\x07\x1b]0;title\x07");
+        assert!(!other.bell);
     }
 
     #[test]

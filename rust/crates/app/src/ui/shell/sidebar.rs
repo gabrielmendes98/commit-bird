@@ -218,10 +218,13 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
                 let active = state.page == Page::Code && w.code.direct.as_ref() == Some(&folder.id);
                 let action = CodeAction::ProjectSession(crate::workbench::code::ProjectSession::Open(folder.id.clone()));
                 let store = view.store.clone();
+                let mode = if folder.isolated.is_some() { "Isolated" } else { "Shared" };
+                let status = w.code.project_status(&folder.id);
                 let row = kit::row(SharedString::from(format!("code-{}", folder.id)), folder.name.clone())
                     .icon(icons::CODE).selected(active).unread(tabs.iter().any(|t| t.bell))
-                    .when(tabs.iter().any(|t| t.program), |row| row.trailing(kit::status_dot(Status::Ready, 10., t::chrome())))
-                    .tip(Tip::new(folder.name.clone()).line(format!("{} tabs · {}", tabs.len(), folder.folder.display())).side(Side::Right))
+                    .when(tabs.iter().any(|t| t.program || t.bell), |row| row.trailing(kit::status_dot(
+                        if tabs.iter().any(|t| t.bell) { Status::Working } else { Status::Ready }, 10., t::chrome())))
+                    .tip(Tip::new(format!("{mode} · {status}")).line(format!("{} tabs · {}", tabs.len(), folder.path().display())).side(Side::Right))
                     .probe(format!("subSession-{}", folder.id))
                     .on_press(move |_, cx| Store::dispatch(&store, Action::Workbench(WorkbenchAction::Code(action.clone())), cx));
                 rows.push(div().flex_none().pl(px(18.)).child(row).into_any_element());

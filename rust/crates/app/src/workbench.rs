@@ -717,13 +717,15 @@ impl WorkbenchServices {
         }
         if state.code.folders.iter().any(|f| {
             let changes_folder = match action {
+                WorkbenchAction::RemoveWorkspace(id) => f.workspace == *id,
                 WorkbenchAction::RemoveProject(id) => f.project == *id,
                 WorkbenchAction::SetRepositoryFolder { repository, .. } | WorkbenchAction::RemoveRepository { repository, .. } => f.repository == *repository,
                 _ => false,
             };
-            changes_folder && state.code.tabs.iter().any(|t| t.session == f.id)
+            changes_folder && (f.isolated.is_some() || state.code.project_job.as_ref().is_some_and(|(id,_)| id==&f.id)
+                || state.code.tabs.iter().any(|t| t.session == f.id))
         }) {
-            return Err("Close this project's terminal tabs before changing its folder or removing it.".into());
+            return Err("Close this project's terminal tabs and isolated sessions before changing its folder or removing it.".into());
         }
         let done = self.apply(env, action);
         self.publish(state);

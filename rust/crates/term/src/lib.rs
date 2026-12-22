@@ -91,6 +91,7 @@ mod headless;
 mod keys;
 mod launch;
 mod meeting;
+mod notify;
 mod screen;
 mod session;
 mod shells;

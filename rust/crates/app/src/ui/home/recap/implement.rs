@@ -33,6 +33,7 @@ struct Destination {
     project: String,
     repository: String,
     path: std::path::PathBuf,
+    session: Option<String>,
     name: String,
 }
 
@@ -66,12 +67,32 @@ pub(super) fn button(task: &Task, n: usize, cx: &Context<WorkspaceView>) -> impl
             for p in w.projects_in(&workspace) {
                 for r in &p.repositories {
                     if let Some(path) = &r.path {
-                        folders.push(Destination {
-                            project: p.id.clone(),
-                            repository: r.id.clone(),
-                            path: path.clone(),
-                            name: format!("{} · {}", p.name, path.display()),
-                        });
+                        let mut targets: Vec<_> = w
+                            .code
+                            .folders
+                            .iter()
+                            .filter(|f| f.workspace == workspace && f.project == p.id && f.repository == r.id && &f.folder == path)
+                            .collect();
+                        targets.sort_by_key(|f| !f.preferred);
+                        if targets.is_empty() {
+                            folders.push(Destination {
+                                project: p.id.clone(),
+                                repository: r.id.clone(),
+                                path: path.clone(),
+                                session: None,
+                                name: format!("{} · {}", p.name, path.display()),
+                            });
+                        }
+                        for f in targets {
+                            let mode = if f.isolated.is_some() { "Isolated" } else { "Shared" };
+                            folders.push(Destination {
+                                project: p.id.clone(),
+                                repository: r.id.clone(),
+                                path: f.path().to_owned(),
+                                session: Some(f.id.clone()),
+                                name: format!("{} · {} · {mode} · {}", p.name, f.name, f.path().display()),
+                            });
+                        }
                     }
                 }
             }
@@ -170,7 +191,7 @@ impl Review {
                 tools = tools.child(tool);
             }
             body = body
-                .child(kit::select(&self.folder).label("Project folder"))
+                .child(kit::select(&self.folder).label("Project folder or session"))
                 .child(kit::help(
                     "Opens a new terminal. Review and paste the instructions when the tool is ready. Nothing is sent automatically.",
                 ))
@@ -201,6 +222,7 @@ fn open_tool(owner: &Entity<WorkspaceView>, workspace: &str, dest: &Destination,
         project: dest.project.clone(),
         repository: dest.repository.clone(),
         folder: dest.path.clone(),
+        session: dest.session.clone(),
         kind,
     };
     Store::dispatch(&store, Action::Workbench(WorkbenchAction::Code(action)), cx);
@@ -208,9 +230,12 @@ fn open_tool(owner: &Entity<WorkspaceView>, workspace: &str, dest: &Destination,
     let code = &store.read(cx).state.workbench.code;
     if let Some(id) = code.active.clone().filter(|id| {
         previous.as_ref() != Some(id)
-            && code
-                .current_folder()
-                .is_some_and(|f| f.project == dest.project && f.repository == dest.repository && f.folder == dest.path)
+            && code.current_folder().is_some_and(|f| {
+                f.project == dest.project
+                    && f.repository == dest.repository
+                    && f.path() == dest.path
+                    && dest.session.as_ref().is_none_or(|id| &f.id == id)
+            })
             && code
                 .tab(id)
                 .is_some_and(|tab| tab.kind == crate::workbench::code::TabKind::Cli(kind))

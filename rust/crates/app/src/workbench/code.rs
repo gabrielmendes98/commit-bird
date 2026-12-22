@@ -43,9 +43,9 @@ pub enum CodeAction {
     /// Opens the Code page with this ticket: its open session, or the plan of one. Nothing is
     /// made.
     Choose(String),
-    /// Work directly in the selected local folder. No ticket, approval, or worktree.
+    /// Reopen the project's preferred session or create a shared Main session.
     OpenProject { project: String, repository: String },
-    Implement { project:String, repository:String, folder:PathBuf, kind:CliKind },
+    Implement { project:String, repository:String, folder:PathBuf, session:Option<String>, kind:CliKind },
     ProjectSession(ProjectSession),
     /// Approves the ticket and then does what `Choose` does.
     ApproveAndOpen(String),
@@ -99,6 +99,8 @@ pub enum CodeAction {
 
 mod resume;
 mod project_sessions;
+mod isolation;
+pub use isolation::Isolation;
 pub use project_sessions::ProjectSession;
 // ---------- state ----------
 
@@ -342,6 +344,8 @@ pub struct ProjectFolder {
     pub name: String,
     #[serde(default)]
     pub preferred: bool,
+    #[serde(default)]
+    pub isolated: Option<Isolation>,
     pub workspace: String,
     pub project: String,
     pub repository: String,
@@ -357,6 +361,10 @@ pub struct CodeState {
     /// Local project sessions can also be empty between terminal launches.
     pub folders: Vec<ProjectFolder>,
     pub direct: Option<String>,
+    /// Only short Git operations are serialized. Terminal processes run concurrently.
+    pub project_job: Option<(String, &'static str)>,
+    // Once the original CLI returns to its shell, later shell commands are not that agent.
+    finished_clis: BTreeSet<String>,
     /// The ticket the page is about.
     pub ticket: Option<String>,
     pub setup: Option<Setup>,
@@ -464,6 +472,7 @@ impl CodeState {
         let at = self.tabs.iter().position(|t| t.id == id)?;
         let tab = self.tabs.remove(at);
         self.last_tab.retain(|_, last| last != id);
+        self.finished_clis.remove(id);
         if self.close_tab.as_deref() == Some(id) {
             self.close_tab = None;
         }
@@ -856,7 +865,7 @@ impl WorkbenchServices {
             None => {
                 let id = copilot_core::workbench::new_id();
                 code.folders.push(ProjectFolder {
-                    id: id.clone(), name: project_sessions::main_name(), preferred: true,
+                    id: id.clone(), name: project_sessions::main_name(), preferred: true, isolated: None,
                     workspace: p.workspace, project: p.id, repository: repository.into(),
                     folder, shell: self.settings.shell.clone(),
                 });
@@ -875,7 +884,7 @@ impl WorkbenchServices {
                 !project.repositories.iter().any(|r| r.id == f.repository && r.path.as_ref() == Some(&f.folder)) {
                 return Err("This project folder changed. Reopen it from Projects.".into());
             }
-            return Ok((f.folder.clone(), f.shell.clone()));
+            return Ok((f.path().to_owned(), f.shell.clone()));
         }
         let session = self.open_session(id)?;
         Ok((session.folder, session.shell))
@@ -1362,6 +1371,7 @@ impl Store {
                 project,
                 repository,
                 folder,
+                session,
                 kind,
             } => {
                 if self.state.stealth {
@@ -1369,12 +1379,14 @@ impl Store {
                 }
                 let Some(w) = self.workbench.as_mut() else { return };
                 w.choose_project(&mut self.state.workbench, &project, &repository).and_then(|()| {
-                    let f = self
-                        .state
-                        .workbench
-                        .code
-                        .current_folder()
-                        .filter(|f| f.folder == folder)
+                    let code = &mut self.state.workbench.code;
+                    if let Some(id) = session {
+                        code.folder(&id).filter(|f| f.project == project && f.repository == repository && f.path() == folder)
+                            .ok_or("The selected session changed. Review the destination again.")?;
+                        code.activate_folder(&id);
+                    }
+                    let f = code.current_folder()
+                        .filter(|f| f.path() == folder)
                         .ok_or("The project folder changed. Review the destination again.")?;
                     let session = f.id.clone();
                     self.state.page = Page::Code;
@@ -1845,7 +1857,7 @@ pub(super) fn focus_started(state: &mut WorkbenchState, services: Option<&mut Wo
 }
 
 fn session_path(code: &CodeState, session: &str) -> Option<String> {
-    code.folder(session).map(|f| &f.folder).or_else(|| code.session(session).map(|s| &s.folder)).map(|p| p.to_string_lossy().into_owned())
+    code.folder(session).map(ProjectFolder::path).or_else(|| code.session(session).map(|s| s.folder.as_path())).map(|p| p.to_string_lossy().into_owned())
 }
 
 fn branch_name(code: &CodeState, session: &str, repository: &str) -> Option<String> {

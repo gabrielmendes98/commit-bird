@@ -1,8 +1,6 @@
 //! The one place that starts git. It accepts a [`Command`], an enum of exactly the things the
-//! app does, each built from validated values. Nothing that changes the person's checkout, a
-//! branch that exists, the history or the settings of a repository has a shape here: the only
-//! changes are adding a worktree with a new branch, taking a clean worktree away, fetching one
-//! branch, and pushing one branch the app made under its own name.
+//! app does, each built from validated values. See parallel.rs for the review, merge
+//! and compare-and-delete guards on isolated project sessions.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
@@ -13,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::validate::{Branch, Commit, Folder, Name, Range, SessionBranch};
+use super::validate::{Branch, Commit, Folder, Name, Range, SessionBranch, ProjectBranch};
 use crate::gh::{CREATE_NO_WINDOW, Cancel};
 
 /// `BELOW_NORMAL_PRIORITY_CLASS`: a large checkout must not slow the meeting down. The
@@ -27,6 +25,13 @@ pub(super) enum Command {
     Version,
     /// `worktree list --porcelain`
     WorktreeList,
+    ProjectAdd { branch: ProjectBranch, path: Folder, base: Commit },
+    ProbeAdd { path: Folder, base: Commit },
+    ProbeMerge { tip: Commit, preview: bool, branch: ProjectBranch },
+    ProbeAbort,
+    Conflicts,
+    FastForward { tip: Commit },
+    Retire { branch: ProjectBranch, merged: Commit },
     /// `worktree add --no-track -b <branch> <path> <base>`
     WorktreeAdd { branch: SessionBranch, path: Folder, base: Commit },
     /// `worktree remove <path>`: git refuses when the folder is not clean.
@@ -90,6 +95,26 @@ impl Command {
         match self {
             Self::Version => {}
             Self::WorktreeList => add(&["worktree", "list", "--porcelain"]),
+            Self::ProjectAdd { branch, path, base } => {
+                add(&["worktree", "add", "--no-track", "-b", branch.as_str()]);
+                args.push(path.as_path().into());
+                args.push(base.as_str().into());
+            }
+            Self::ProbeAdd { path, base } => {
+                add(&["worktree", "add", "--detach"]);
+                args.push(path.as_path().into());
+                args.push(base.as_str().into());
+            }
+            Self::ProbeMerge { tip, preview, branch } => {
+                add(&["merge", "--no-ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "--no-stat"]);
+                if *preview { add(&["--no-commit"]); }
+                else { add(&["-m", &format!("Merge {}", branch.as_str())]); }
+                add(&[tip.as_str()]);
+            }
+            Self::ProbeAbort => add(&["merge", "--abort"]),
+            Self::Conflicts => add(&["diff", "--name-only", "--diff-filter=U", "-z", "--"]),
+            Self::FastForward { tip } => add(&["merge", "--ff-only", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "--no-stat", tip.as_str()]),
+            Self::Retire { branch, merged } => add(&["update-ref", "-d", &format!("refs/heads/{}", branch.as_str()), merged.as_str()]),
             Self::WorktreeAdd { branch, path, base } => {
                 add(&["worktree", "add", "--no-track", "-b", branch.as_str()]);
                 args.push(path.as_path().into());
@@ -144,7 +169,7 @@ impl Command {
     /// Whether it only looks. Such a command takes no optional locks, so it never gets in the
     /// way of a git the person runs at the same time.
     pub(super) fn is_read(&self) -> bool {
-        !matches!(self, Self::WorktreeAdd { .. } | Self::WorktreeRemove { .. } | Self::Fetch { .. } | Self::Push { .. })
+        !matches!(self, Self::ProjectAdd { .. } | Self::ProbeAdd { .. } | Self::ProbeMerge { .. } | Self::ProbeAbort | Self::FastForward { .. } | Self::Retire { .. } | Self::WorktreeAdd { .. } | Self::WorktreeRemove { .. } | Self::Fetch { .. } | Self::Push { .. })
     }
 
     /// Whether it talks to the remote. Only then may the child get a token.
@@ -672,8 +697,15 @@ mod tests {
     fn every() -> Vec<Command> {
         let branch = || SessionBranch::new("ticket-12-speed-up").unwrap();
         let commits = || Range::Commits { from: commit(A), to: commit(B) };
+        let project = || ProjectBranch::new("11111111-2222-4333-8444-555555555555").unwrap();
         let all = vec![
             Command::Version,
+            Command::ProjectAdd { branch: project(), path: path(), base: commit(A) },
+            Command::ProbeAdd { path: path(), base: commit(A) },
+            Command::ProbeMerge { tip: commit(B), preview: true, branch: project() },
+            Command::ProbeMerge { tip: commit(B), preview: false, branch: project() },
+            Command::ProbeAbort, Command::Conflicts, Command::FastForward { tip: commit(B) },
+            Command::Retire { branch: project(), merged: commit(B) },
             Command::WorktreeList,
             Command::WorktreeAdd { branch: branch(), path: path(), base: commit(A) },
             Command::WorktreeRemove { path: path() },
@@ -695,6 +727,8 @@ mod tests {
         ];
         for command in &all {
             match command {
+                Command::ProjectAdd { .. } | Command::ProbeAdd { .. } | Command::ProbeMerge { .. } | Command::ProbeAbort |
+                Command::Conflicts | Command::FastForward { .. } | Command::Retire { .. } => {}
                 Command::Version | Command::WorktreeList | Command::WorktreeAdd { .. } | Command::WorktreeRemove { .. } | Command::Fetch { .. } => {}
                 Command::Status { .. } | Command::Resolve { .. } | Command::OriginHead | Command::MergeBase { .. } | Command::Count { .. } => {}
                 Command::Log { .. } | Command::Numstat { .. } | Command::Patch { .. } | Command::Push { .. } => {}
@@ -713,6 +747,14 @@ mod tests {
         let folder = path().as_path().to_string_lossy().into_owned();
         let expected = [
             "--version".to_string(),
+            format!("{change} worktree add --no-track -b copilot/session-11111111-2222-4333-8444-555555555555 {folder} {A}"),
+            format!("{change} worktree add --detach {folder} {A}"),
+            format!("{change} merge --no-ff --no-edit --no-autostash --no-overwrite-ignore --no-stat --no-commit {B}"),
+            format!("{change} merge --no-ff --no-edit --no-autostash --no-overwrite-ignore --no-stat -m Merge copilot/session-11111111-2222-4333-8444-555555555555 {B}"),
+            format!("{change} merge --abort"),
+            format!("{read} diff --name-only --diff-filter=U -z --"),
+            format!("{change} merge --ff-only --no-edit --no-autostash --no-overwrite-ignore --no-stat {B}"),
+            format!("{change} update-ref -d refs/heads/copilot/session-11111111-2222-4333-8444-555555555555 {B}"),
             format!("{read} worktree list --porcelain"),
             format!("{change} worktree add --no-track -b ticket-12-speed-up {folder} {A}"),
             format!("{change} worktree remove {}", if cfg!(windows) { folder.replace('\\', "/") } else { folder.clone() }),
@@ -758,11 +800,13 @@ mod tests {
                 None
             })
             .collect();
-        let allowed = ["worktree", "fetch", "status", "rev-parse", "merge-base", "rev-list", "log", "diff", "push"];
+        let allowed = ["worktree", "merge", "update-ref", "fetch", "status", "rev-parse", "merge-base", "rev-list", "log", "diff", "push"];
         assert!(verbs.iter().all(|verb| allowed.contains(&verb.as_str())), "{verbs:?}");
         for command in every() {
             for arg in text(command.args()) {
                 for bad in ["--force", "-f", "-B", "-D", "-d", "--no-verify", "--mirror", "--all", "--delete", "--prune", "--tags", "--set-upstream", "-u", "--hard", "--detach", "--follow-tags"] {
+                    if arg == "--detach" && matches!(command, Command::ProbeAdd { .. }) { continue; }
+                    if arg == "-d" && matches!(command, Command::Retire { .. }) { continue; }
                     assert_ne!(arg, bad);
                 }
                 // A `+` (force) is only in the copy of a remote branch that a fetch updates.
@@ -774,7 +818,7 @@ mod tests {
         assert!(matches!(remote.as_slice(), [Command::Fetch { .. }, Command::Push { .. }]));
         let code = include_str!("proc.rs").split("#[cfg(test)]").next().unwrap();
         assert_eq!((code.matches("process::Command::new(").count(), code.matches(".spawn()").count()), (1, 1));
-        for word in ["\"checkout\"", "\"switch\"", "\"reset\"", "\"clean\"", "\"stash\"", "\"commit\"", "\"merge\"", "\"rebase\"", "\"branch\"", "\"config\"", "\"gc\"", "\"prune\"", "\"pull\"", "\"restore\"", "\"rm\"", "\"tag\"", "\"update-ref\"", "\"symbolic-ref\"", "\"remote\"", "--force", "--no-verify"] {
+        for word in ["\"checkout\"", "\"switch\"", "\"reset\"", "\"clean\"", "\"stash\"", "\"commit\"", "\"rebase\"", "\"branch\"", "\"config\"", "\"gc\"", "\"prune\"", "\"pull\"", "\"restore\"", "\"rm\"", "\"tag\"", "\"symbolic-ref\"", "\"remote\"", "--force", "--no-verify"] {
             assert!(!code.contains(word), "proc.rs spells {word}");
         }
     }

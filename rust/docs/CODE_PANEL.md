@@ -12,15 +12,23 @@ From a saved meeting, open the code action beside an unfinished task. Review the
 
 **Projects → Open in Code** works without a ticket. If there are multiple local repositories, choose a folder. Check its path before starting Codex, Claude Code or a shell. The terminal starts in the folder itself, including an ordinary folder without Git. Any edits there affect the local files and current checkout.
 
-Direct terminals use the same tabs, keyboard shortcuts, confirmation prompts and process cleanup as ticket sessions. The **+** in the tab strip opens another shell or CLI. **New session** creates a named group of terminals under the current folder. Each group owns a separate session ID and restores its own tabs and split layout. The groups share the actual checkout, including uncommitted changes and the active Git branch. Reopening the project returns to its last selected group.
+Direct terminals use the same tabs, keyboard shortcuts, confirmation prompts and process cleanup as ticket sessions. The **+** in the tab strip opens another shell or CLI. **New session** creates a named group of terminals under the current folder. Each group owns a separate session ID and restores its own tabs and split layout. New sessions default to **Isolated workspace** when the original checkout is on a local branch with a commit. **Shared** uses the original checkout, including uncommitted changes and the active Git branch. Ordinary folders and unborn branches support Shared. Reopening the project returns to its last selected group.
 
-Existing saved tabs appear under **Main**. Use the Code session menu to switch, rename or close a group. The sidebar and **Ctrl+K** can also open named sessions. Closing the last tab leaves an empty launcher. Confirming **Close session** removes the group and stops its terminals. It never removes files or other sessions.
+Existing saved tabs appear under **Main**. Use the Code session menu to switch, rename or close a group. The sidebar and **Ctrl+K** can also open named sessions. Closing the last tab leaves an empty launcher. Confirming **Close session** stops only the group's terminals. The original shared folder always stays in place. An isolated session must pass the cleanup checks below.
 
-**Changes** lists the current checkout’s tracked changes against HEAD and its untracked paths. Git is optional for opening the folder.
+**Changes** lists the current checkout’s tracked changes against HEAD and its untracked paths. Isolated sessions also show committed changes from the merge base. The session bar reports CLI process state. An explicit bell or terminal notification requests attention. A process exit carries no claim about task success.
 
 On normal quit, `terminal-layout.json` saves tab identities, kinds, folder references and selection. `desktop-layout.json` saves split orientation, panel sizes and window placement. Startup checks folder associations and restores stopped tabs. **Reopen** starts a fresh process after validating the project and path again. No terminal output, commands or generated titles are saved in these files.
 
-`ProjectFolder` is separate from stored `CodeSession` worktrees. It uses `Task::Open` with the CLI's usual interactive permissions and no initial prompt. Opening a direct terminal never generates a ticket, creates a branch, writes `TICKET.md`, updates the board or performs worktree cleanup. Closing it leaves the folder and files in place.
+`ProjectFolder` is separate from stored `CodeSession` worktrees. It uses `Task::Open` with the CLI's usual interactive permissions and no initial prompt. Opening a terminal never generates a ticket, writes `TICKET.md` or updates the board. A meeting action can target a named project session directly.
+
+### Isolated project sessions
+
+`ProjectFolder.folder` remains the registered project path. `ProjectFolder.path()` selects the working directory for terminals, prompts, path copying and diffs. An isolated folder records its parent branch, starting commit and worktree under `<app data>/parallel/<session UUID>`. Restoration validates the path against that UUID. The generated local branch is `copilot/session-<UUID>`. Renaming the session has no effect on Git refs. Only the ticket branch type is accepted by the push command.
+
+**Merge into parent branch** reviews a local merge. Diverged branches use a disposable detached worktree to check for conflicts on older Git versions. The merge requires both clean checkouts, the original parent branch and the two reviewed commits. Divergent histories get a merge commit in the temporary checkout. The parent advances with a fast-forward only. Changes made during review require a new review.
+
+After merge or confirmed close, the app checks that all session commits reached the parent and refuses to discard changed, untracked or ignored files. It stops the selected terminals, repeats the checks, removes the registered worktree without force, then retires only its generated branch using the expected commit ID. A failed check retains the workspace. If a user already removed the worktree externally, closing forgets the session without changing any ref.
 
 On Windows, CLI detection tries PATH and normal installer locations first. It also checks for bundled CLI executables in the Codex and Claude desktop installations. A missing tool leaves the shell and any installed tool available. After installing a CLI, choose **Check again**.
 
@@ -83,7 +91,13 @@ Commits count as pushed when the remote branch or the remote base branch (as las
 ```
 git --version
 git worktree list --porcelain
-git worktree add --no-track -b <ticket branch> <path> <commit>
+git worktree add --no-track -b <ticket or project session branch> <path> <commit>
+git worktree add --detach <temporary path> <commit>
+git merge --no-ff --no-edit --no-autostash --no-overwrite-ignore --no-stat (--no-commit | -m <generated message>) <commit>
+git merge --abort
+git diff --name-only --diff-filter=U -z --
+git merge --ff-only --no-edit --no-autostash --no-overwrite-ignore --no-stat <commit>
+git update-ref -d refs/heads/copilot/session-<UUID> <expected merged commit>
 git worktree remove <path>
 git fetch --no-tags --no-recurse-submodules --no-auto-maintenance --no-write-fetch-head origin +refs/heads/<branch>:refs/remotes/origin/<branch>
 git status --porcelain=v2 --branch -z --untracked-files=normal --ignore-submodules=none --ignored=no|traditional
@@ -99,7 +113,7 @@ git push --porcelain --no-follow-tags --recurse-submodules=no origin refs/heads/
 
 Before each of them except `--version`: `--no-pager -c core.fsmonitor=false`, and `-c core.quotePath=false` for reads. The diff options are `--no-ext-diff --no-textconv --no-color --find-renames --submodule=short --ignore-submodules=none --src-prefix=a/ --dst-prefix=b/`.
 
-There is no shape for checkout, switch, reset, clean, stash, commit, merge, rebase, a deleted branch, a setting or anything with force. The `+` in the fetch moves only the copy of the remote branch. Tests hold the exact list.
+Only the temporary merge checkout uses a non-fast-forward merge or abort. The only ref deletion is the merged project session branch at its verified tip. There is no command for checkout, switch, reset, clean, stash, commit, rebase, changing settings or force-pushing. The `+` in the fetch moves only the copy of the remote branch. Tests hold the exact list.
 
 Every call has no window and no stdin, a timeout (60 seconds for reads, 3 minutes for a fetch, 15 minutes for a worktree or a push), an output limit of 4 MB and a job object that ends git with everything it started. A patch over the limit is cut and `Patch::cut` says so. Git never asks a question: no terminal, no askpass, no window of the Git Credential Manager. `GIT_...` variables that point git elsewhere or print what it sends are removed. The hooks of a repository (`post-checkout` for a new worktree, `pre-push`) run as they do for the person.
 

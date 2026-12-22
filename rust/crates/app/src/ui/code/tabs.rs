@@ -478,9 +478,9 @@ fn project_launcher(view: &WorkspaceView, c: &CodeState, session: &str) -> Div {
     }
     let shell = kit::button("code-open-shell", "New terminal").icon(icons::CODE).tip(kit::Tip::new("Open your shell in this folder")).probe("codeOpenShell")
         .on_click(view.act(code(CodeAction::OpenShell(session.to_owned()))));
-    let folder = c.folder(session).map(|f| f.folder.display().to_string()).unwrap_or_default();
+    let folder = c.folder(session).map(|f| f.path().display().to_string()).unwrap_or_default();
     div().flex_1().min_h_0().flex().flex_col().items_center().justify_center().gap(px(16.))
-        .child(kit::empty_state(icons::CODE, "Work in this folder", "Changes go directly into the local folder. No ticket or new branch is created.")
+        .child(kit::empty_state(icons::CODE, "Work in this folder", if c.folder(session).is_some_and(|f| f.isolated.is_some()) { "Commit changes in this isolated workspace, then review and merge into the parent branch." } else { "Changes go directly into the local folder. No ticket or new branch is created." })
             .child(kit::small(folder).cut().max_w_full()).child(buttons.child(shell)))
         .children(setup::missing(view, c, None))
 }

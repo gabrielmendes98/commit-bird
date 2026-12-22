@@ -3,11 +3,11 @@
 //!
 //! Rules:
 //! - `proc::run` is the only code here that starts a process, and it takes a [`proc::Command`]:
-//!   an enum of the exact things the app does, each of validated values. There is no shape for
-//!   a checkout, switch, reset, clean, stash, commit, merge, rebase, a deleted branch, a
-//!   setting, or anything with force.
-//! - The person's own checkout is never changed. It gets the entry of a new worktree, the new
-//!   branch, and the fetched copy of one remote branch.
+//!   an enum of the exact things the app does, each of validated values.
+//! - Ticket sessions never change the original checkout. For a confirmed local session merge,
+//!   the only update to the parent is a fast-forward to a verified commit. Diverged histories
+//!   are combined in a disposable detached checkout. Cleanup only retires a generated session
+//!   ref at its known merged commit. No force, reset, stash, push or fetch in this flow.
 //! - Every call is an argument vector (no shell), has no window, no stdin, a timeout that ends
 //!   the process and its children, an output limit, and can be cancelled.
 //! - A token reaches only the environment of a fetch or a push. No error holds one, or the
@@ -15,6 +15,8 @@
 
 mod error;
 mod parse;
+mod parallel;
+pub use parallel::{ParallelTree, ParallelReview};
 mod proc;
 mod session;
 mod validate;
