@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="24" height="24">
+  <title>Meeting Copilot — Kite, small sizes</title>
+  <rect width="32" height="32" rx="6.4" fill="#414249"/>
+  <g fill="#FFC35A">
+    <path d="M3.25 9.5Q9 13.1 19.25 15.75L11.9 19.2C7.8 17.9 4.25 14.5 3.25 9.5Z"/>
+    <path d="M12.75 12.25Q21.45 9.65 27.5 3.25C27.6 7.6 25.8 11.7 22.45 14.25Z"/>
+  </g>
+  <path fill="#FFF2DC" d="M4 28C10 21.6 16.65 20.15 22.7 15.9Q25.85 12.45 29.25 15.8C25.3 16.5 25.2 21.4 18 22.45Q10.6 23.75 4 28Z"/>
+</svg>

@@ -1,0 +1,36 @@
+# Meeting Copilot · Kite
+
+[Open the guide](index.html) to compare all three themes, download artwork or view a full-size sample of the Rust workspace. The guide runs offline. All lettering is outlined in the SVGs.
+
+![Kite identity and icon sizes](identity.png)
+
+## Choosing artwork
+
+- For the site header, use [the full-color logo](lockup-light.svg) on dark surfaces and [the plum logo](lockup.svg) on light surfaces. Keep the logo at least 160 px wide. Leave the height of a lowercase “e” clear on each side.
+- For the name alone, use [plum](wordmark.svg) or [cream](wordmark-light.svg) lettering. The wordmark is a custom drawing. Use Segoe UI for interface text and Consolas for code on Windows.
+- For the symbol alone, use [the bird](bird.svg) on plum or charcoal. The one-color versions in [plum](bird-mono.svg) and [cream](bird-mono-light.svg) use the wider wing gaps of the small drawing.
+- At 16–24 logical pixels, use the small drawing even on high-density displays. The wider gaps and thicker tail preserve the silhouette. For larger sizes use the standard tile. Keep the bird facing right.
+
+## Color
+
+| Theme | Tile | Wings | Body | Workspace | Primary control |
+| --- | --- | --- | --- | --- | --- |
+| [White](kite-white.svg) | #FFFFFF | #D46B00 | #3F0248 | #FFFFFF | #560E61 |
+| [Original](kite.svg) | #3F0248 | #FFAD00 | #FFF2DC | #201B22 | #FFAD00 |
+| [Dark](kite-dark.svg) | #414249 | #FFC35A | #FFF2DC | #2B2C30 | #FFC35A |
+
+Original uses plum, amber and cream. Pair amber with dark lettering. On white, use plum for controls and deepen the wing color to maintain contrast.
+
+## Exports
+
+The three editable masters are [kite.svg](kite.svg), [kite-small.svg](kite-small.svg) and [wordmark.svg](wordmark.svg). The generator builds the other SVGs, PNGs from 16 to 1024 px and Windows icons with nine resolutions. The square `tile-*` exports are for controls that apply their own corner mask. The desktop app embeds the images at compile time. The generator also copies the logo and tiles to `site/public` when that directory exists.
+
+From the repository root, with Node.js and sharp available, run the following command.
+
+```sh
+node brand/kite/export.cjs
+```
+
+For a standalone rebuild, install sharp locally with `npm install --prefix brand/kite --no-save --package-lock=false sharp@0.35.6`. The site and Rust builds use the checked-in exports and do not need sharp.
+
+The files in `screens/` are captures of the Rust app with its sample meeting. Use `--shot P02 --out <filename.png>` with `COPILOT_SHOT_THEME` set to `white`, `original` or `dark` to refresh them. The preview in `identity.png` is a capture of the guide’s `#identity` section at 1160 px.
