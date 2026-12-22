@@ -20,7 +20,10 @@ pub(super) fn sidebar(view: &WorkspaceView, state: &AppState, place: Place, cx: 
     };
     div()
         .flex_none()
-        .w(crate::ui::desktop::side()).relative().child(div().absolute().top_0().right_0().h_full().w(px(6.)).child(deferred(crate::ui::desktop::handle(crate::ui::desktop::Panel::Navigation,cx))))
+        .w(crate::ui::desktop::side())
+        .relative()
+        .child(div().absolute().top_0().right_0().h_full().w(px(6.))
+            .child(deferred(crate::ui::desktop::handle(crate::ui::desktop::Panel::Navigation, cx))))
         .h_full()
         .flex()
         .flex_col()
@@ -30,8 +33,8 @@ pub(super) fn sidebar(view: &WorkspaceView, state: &AppState, place: Place, cx: 
                 .relative()
                 .flex_1()
                 .min_h_0()
-                // The free part under the rows moves the window, as it always did.
-                .window_control_area(WindowControlArea::Drag)
+                // Keep navigation and its divider in the client area. A native caption here
+                // would steal the resize gesture and restore a maximized window.
                 .child(probe("sidebar"))
                 .child(
                     div()
@@ -177,26 +180,52 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
     }
     let sessions = places::code_sessions(state);
     let w = &state.workbench;
-    let direct = w.code.folders.iter().filter(|f| f.workspace == w.active_workspace
-        && w.code.tabs.iter().any(|tab| tab.session == f.id)).collect::<Vec<_>>();
+    let direct = w.code.folders.iter().filter(|f| f.workspace == w.active_workspace).collect::<Vec<_>>();
     if !sessions.is_empty() || !direct.is_empty() {
         rows.push(space());
-        rows.push(kit::category("Sessions").child(kit::icon_button("new-session", icons::ADD, "New session").line("Open a project folder in Code.").size(20., 16.).probe("newSession").on_click(super::act(view, Action::OpenPage(Page::Projects)))).into_any_element());
-        for folder in direct {
-            let Some(project) = w.project(&folder.project) else { continue };
-            let tabs = w.code.tabs_of(&folder.id);
-            let title = project.repositories.iter().find(|r| r.id == folder.repository && project.repositories.len() > 1)
+        let store = view.store.clone();
+        let target = w.code.direct.clone();
+        let create = kit::icon_button("new-session", icons::ADD, "New session")
+            .line(if target.is_some() {"Add a session to the current project."} else {"Open a project folder in Code."})
+            .size(20.,16.).probe("newSession").on_click(move |_,window,cx| {
+                if let Some(id) = &target {
+                    crate::ui::code::sessions::new_session(&store, id, window, cx);
+                } else {
+                    Store::dispatch(&store, Action::OpenPage(Page::Projects), cx);
+                }
+            });
+        rows.push(kit::category("Sessions").child(create).into_any_element());
+        for (i, parent) in direct.iter().enumerate() {
+            if direct[..i].iter().any(|other| parent.same_checkout(other)) { continue; }
+            let Some(project) = w.project(&parent.project) else { continue };
+            let title = project.repositories.iter().find(|r| r.id == parent.repository && project.repositories.len() > 1)
                 .map(|r| format!("{} · {}", project.name, r.name)).unwrap_or_else(|| project.name.clone());
-            let open = state.page == Page::Code && w.code.direct.as_ref() == Some(&folder.id);
-            let action = CodeAction::OpenProject { project: project.id.clone(), repository: folder.repository.clone() };
+            let action = CodeAction::OpenProject { project: project.id.clone(), repository: parent.repository.clone() };
             let store = view.store.clone();
-            rows.push(kit::row(SharedString::from(format!("code-{}", folder.id)), title)
-                .icon(icons::CODE).selected(open).unread(tabs.iter().any(|t| t.bell))
-                .when(tabs.iter().any(|t| t.program), |row| row.trailing(kit::status_dot(Status::Ready, 10., t::chrome())))
-                .tip(Tip::new(folder.folder.display().to_string()).line("Local folder").side(Side::Right))
+            let row = kit::row(SharedString::from(format!("project-session-{}", parent.repository)), title)
+                .icon(icons::PROJECTS)
+                .tip(Tip::new(parent.folder.display().to_string()).line("Last session in this folder").side(Side::Right))
                 .probe(format!("codeProject{}", project.name))
-                .on_press(move |_, cx| Store::dispatch(&store, Action::Workbench(WorkbenchAction::Code(action.clone())), cx))
-                .into_any_element());
+                .on_press(move |_, cx| Store::dispatch(&store, Action::Workbench(WorkbenchAction::Code(action.clone())), cx));
+            let (store, id) = (view.store.clone(), parent.id.clone());
+            let add = kit::icon_button(SharedString::from(format!("session-add-{id}")), icons::ADD, "New session in this folder")
+                .size(24.,16.).probe(format!("addSession-{id}"))
+                .on_click(move |_,window,cx| crate::ui::code::sessions::new_session(&store,&id,window,cx));
+            rows.push(div().flex_none().flex().items_center().gap(px(2.))
+                .child(div().min_w_0().flex_1().child(row)).child(add).into_any_element());
+            for folder in direct.iter().filter(|f| f.same_checkout(parent)) {
+                let tabs = w.code.tabs_of(&folder.id);
+                let active = state.page == Page::Code && w.code.direct.as_ref() == Some(&folder.id);
+                let action = CodeAction::ProjectSession(crate::workbench::code::ProjectSession::Open(folder.id.clone()));
+                let store = view.store.clone();
+                let row = kit::row(SharedString::from(format!("code-{}", folder.id)), folder.name.clone())
+                    .icon(icons::CODE).selected(active).unread(tabs.iter().any(|t| t.bell))
+                    .when(tabs.iter().any(|t| t.program), |row| row.trailing(kit::status_dot(Status::Ready, 10., t::chrome())))
+                    .tip(Tip::new(folder.name.clone()).line(format!("{} tabs · {}", tabs.len(), folder.folder.display())).side(Side::Right))
+                    .probe(format!("subSession-{}", folder.id))
+                    .on_press(move |_, cx| Store::dispatch(&store, Action::Workbench(WorkbenchAction::Code(action.clone())), cx));
+                rows.push(div().flex_none().pl(px(18.)).child(row).into_any_element());
+            }
         }
         rows.extend(sessions.into_iter().map(|s| {
             let (store, ticket) = (view.store.clone(), s.ticket.clone());

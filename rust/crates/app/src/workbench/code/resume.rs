@@ -10,6 +10,8 @@ struct Saved {
     last: BTreeMap<String, String>,
     active: Option<String>,
     #[serde(default)]
+    direct: Option<String>,
+    #[serde(default)]
     open: bool,
 }
 impl Saved {
@@ -20,6 +22,7 @@ impl Saved {
             tabs: c.tabs.iter().map(|t| (t.id.clone(), t.session.clone(), t.kind)).collect(),
             last: c.last_tab.clone(),
             active: c.active.clone(),
+            direct: c.direct.clone(),
         }
     }
     fn restore(self, w: &mut crate::workbench::WorkbenchState) {
@@ -66,7 +69,12 @@ impl Saved {
                 c.last_tab.insert(session, tab);
             }
         }
-        if let Some(id) = self.active {
+        if let Some(id) = self
+            .direct
+            .filter(|id| c.folder(id).is_some_and(|f| f.workspace == w.active_workspace))
+        {
+            c.activate_folder(&id);
+        } else if let Some(id) = self.active {
             let here = c.tab(&id).is_some_and(|tab| {
                 c.folder(&tab.session).is_some_and(|f| f.workspace == w.active_workspace)
                     || c.session(&tab.session).is_some_and(|s| s.workspace == w.active_workspace)
@@ -77,6 +85,39 @@ impl Saved {
         }
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workbench::WorkbenchState;
+
+    #[test]
+    fn old_folder_layout_opens_as_main_and_moved_checkouts_are_ignored() {
+        let old = serde_json::json!({
+            "folders": [{"id":"session-a","workspace":"personal","project":"project","repository":"repo","folder":"source","shell":null}],
+            "tabs":[["shell","session-a","Shell"]], "last":{"session-a":"shell"},"active":"shell","open":true
+        });
+        let restore = |folder: &str| {
+            let mut w = WorkbenchState::default();
+            w.active_workspace = "personal".into();
+            w.all_projects = std::sync::Arc::new(
+                serde_json::from_value(serde_json::json!([{
+                    "id":"project","name":"Project","workspace":"personal",
+                    "repositories":[{"id":"repo","name":"Repo","path":folder}]
+                }]))
+                .unwrap(),
+            );
+            serde_json::from_value::<Saved>(old.clone()).unwrap().restore(&mut w);
+            w.code
+        };
+        let current = restore("source");
+        assert_eq!(current.current_folder().unwrap().name, "Main");
+        assert_eq!(current.active.as_deref(), Some("shell"));
+        assert!(!current.tabs[0].running);
+        let moved = restore("new-path");
+        assert!(moved.tabs.is_empty() && moved.folders.is_empty() && moved.active.is_none());
+    }
+}
+
 impl Store {
     pub(crate) fn save_sessions(&self) {
         let Some(s) = &self.services else { return };
@@ -95,7 +136,8 @@ impl Store {
         {
             let open = snapshot.open;
             snapshot.restore(&mut self.state.workbench);
-            if open && self.state.workbench.code.active.is_some() && !self.state.focus_active() && !self.state.stealth {
+            let code = &self.state.workbench.code;
+            if open && (code.active.is_some() || code.current_folder().is_some()) && !self.state.focus_active() && !self.state.stealth {
                 self.state.page = crate::model::Page::Code;
             }
         }

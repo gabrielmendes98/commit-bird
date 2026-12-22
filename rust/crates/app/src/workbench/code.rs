@@ -46,6 +46,7 @@ pub enum CodeAction {
     /// Work directly in the selected local folder. No ticket, approval, or worktree.
     OpenProject { project: String, repository: String },
     Implement { project:String, repository:String, folder:PathBuf, kind:CliKind },
+    ProjectSession(ProjectSession),
     /// Approves the ticket and then does what `Choose` does.
     ApproveAndOpen(String),
     /// The shell for new terminals, by id. With a plan on the page it is the one of the new
@@ -97,6 +98,8 @@ pub enum CodeAction {
 }
 
 mod resume;
+mod project_sessions;
+pub use project_sessions::ProjectSession;
 // ---------- state ----------
 
 /// A CLI that writes code. Its id is the one in the settings and in the reviews.
@@ -332,10 +335,13 @@ pub enum TicketMove {
 
 /// This folder belongs to the user. Keep it separate from managed worktrees:
 /// it must never enter ticket cleanup, branch management or push operations.
-#[derive(Clone, Debug)]
-#[derive(serde::Serialize,serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ProjectFolder {
     pub id: String,
+    #[serde(default = "project_sessions::main_name")]
+    pub name: String,
+    #[serde(default)]
+    pub preferred: bool,
     pub workspace: String,
     pub project: String,
     pub repository: String,
@@ -348,7 +354,7 @@ pub struct ProjectFolder {
 pub struct CodeState {
     /// Every session on disk, of every workspace, closed ones too. Oldest first.
     pub sessions: Arc<Vec<CodeSession>>,
-    /// Direct sessions live for as long as their terminal tabs or launcher are open.
+    /// Local project sessions can also be empty between terminal launches.
     pub folders: Vec<ProjectFolder>,
     pub direct: Option<String>,
     /// The ticket the page is about.
@@ -428,8 +434,7 @@ impl CodeState {
             self.ticket = Some(ticket);
             self.direct = None;
         } else if self.folder(&session).is_some() {
-            self.ticket = None;
-            self.direct = Some(session.clone());
+            self.mark_current(&session);
         }
         self.last_tab.insert(session, id.to_string());
         self.active = Some(id.to_string());
@@ -846,21 +851,19 @@ impl WorkbenchServices {
             self.drop_check(state);
         }
         let code = &mut state.code;
-        code.folders.retain(|f| code.tabs.iter().any(|t| t.session == f.id));
-        let id = match code.folders.iter().find(|f| f.project == project && f.repository == repository) {
+        let id = match code.preferred_folder(&p.workspace, project, repository) {
             Some(f) => f.id.clone(),
             None => {
                 let id = copilot_core::workbench::new_id();
                 code.folders.push(ProjectFolder {
-                    id: id.clone(), workspace: p.workspace, project: p.id, repository: repository.into(),
+                    id: id.clone(), name: project_sessions::main_name(), preferred: true,
+                    workspace: p.workspace, project: p.id, repository: repository.into(),
                     folder, shell: self.settings.shell.clone(),
                 });
                 id
             }
         };
-        code.ticket = None;
-        code.direct = Some(id.clone());
-        code.show_session(&id);
+        code.activate_folder(&id);
         Ok(())
     }
 
@@ -1328,6 +1331,7 @@ impl Store {
             action,
             CodeAction::Choose(_)
                 | CodeAction::OpenProject { .. }
+                | CodeAction::ProjectSession(_)
                 | CodeAction::Implement { .. }
                 | CodeAction::ApproveAndOpen(_)
                 | CodeAction::Recheck
@@ -1353,6 +1357,7 @@ impl Store {
         }
         let result = match action {
             CodeAction::Choose(ticket) => self.choose_ticket(&ticket, cx),
+            CodeAction::ProjectSession(action) => self.project_session(action, cx),
             CodeAction::Implement {
                 project,
                 repository,

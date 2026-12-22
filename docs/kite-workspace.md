@@ -19,6 +19,14 @@ Drag the border beside navigation, the details panel, the live transcript or a t
 
 Every workspace has a **Code** entry. Open a folder through **Projects → Open in Code**. Start a tool, then use **+** to add another terminal, Codex or Claude Code. Select **Side by side** or **Stack terminals**. With one tab, splitting adds a shell. With multiple tabs, it pairs the active tab with another one. Click a pane to move the keyboard to it. Select the active split button again to return to one pane.
 
+### Multiple sessions under a project
+
+A local project opens in **Main**. Choose **New session** in Code or **+** beside the project in the sidebar. Give it a name or accept the suggested name. You can open Codex, Claude Code or a shell without creating a ticket.
+
+Each session remembers its own tabs, selected terminal, split direction and divider sizes. All sessions for the same folder share the files and Git checkout. An edit or a branch switch affects the others too. For independent checkouts, use separate folders or ticket worktrees.
+
+Select a session in the sidebar, use **Ctrl+K** to search by name, or open the session menu above the terminals in Focus view. The same menu lets you rename a session or close it. Closing asks for confirmation and ends only that session’s terminals. The folder stays in place. Closing individual tabs leaves the session available for later.
+
 **Changes** shows staged and unstaged Git changes against HEAD in a local checkout. Untracked paths are listed. Stage a new file using your Git tool to include it in the diff. Ordinary folders are still usable without Git.
 
 A normal quit saves the tab layout and which tools were open. The next launch restores the tabs. Use **Reopen** to start a fresh process. Commands, terminal output, approval prompts and CLI conversation state are never replayed. A moved or removed project folder must be selected again.

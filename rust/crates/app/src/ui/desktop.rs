@@ -29,6 +29,7 @@ pub struct Layout {
     bounds: Option<Rect>,
     maximized: bool,
     pub splits: std::collections::HashMap<String, (String, String, bool)>,
+    split_sizes: std::collections::HashMap<String, [f32; 2]>,
 }
 impl Default for Layout {
     fn default() -> Self {
@@ -41,12 +42,16 @@ impl Default for Layout {
             vertical: 0.5,
             transcript: 0.4,
             splits: Default::default(),
+            split_sizes: Default::default(),
             bounds: None,
             maximized: false,
         }
     }
 }
 impl Layout {
+    pub fn split_size(&self, id: &str, stacked: bool) -> f32 {
+        self.split_sizes.get(id).copied().unwrap_or([self.horizontal, self.vertical])[stacked as usize].clamp(0.2, 0.8)
+    }
     fn constrain(&mut self) {
         self.sidebar = self.sidebar.clamp(214., 380.);
         self.details = self.details.clamp(228., 480.);
@@ -89,6 +94,7 @@ pub struct Desktop {
     pub layout: Layout,
     file: Option<PathBuf>,
     save: Option<Task<()>>,
+    resize: Option<Resize>,
     workspace: String,
     fade: Option<std::time::Instant>,
 }
@@ -158,7 +164,14 @@ impl Desktop {
         }
         cx.notify();
     }
+    pub fn cancel_resize(&mut self) {
+        self.resize = None;
+    }
     pub fn measure(&mut self, state: &AppState, window: &mut Window, cx: &mut Context<WorkspaceView>) -> f32 {
+        let code = &state.workbench.code;
+        self.layout
+            .split_sizes
+            .retain(|id, _| code.folder(id).is_some() || code.session(id).is_some());
         let l = &self.layout;
         let w = f32::from(window.viewport_size().width);
         let side = if l.focus || l.folded {
@@ -202,6 +215,7 @@ enum Command {
     Workspace(String),
     Display(Rect),
     Project(String, String),
+    Session(String),
     Fold,
     Focus,
     Full,
@@ -216,6 +230,17 @@ fn execute(command: Command, window: &mut Window, cx: &mut App) {
     let store = view.read(cx).store.clone();
     match command {
         Command::Full => window.toggle_fullscreen(),
+        Command::Session(id) => {
+            use crate::workbench::{
+                WorkbenchAction,
+                code::{CodeAction, ProjectSession},
+            };
+            Store::dispatch(
+                &store,
+                Action::Workbench(WorkbenchAction::Code(CodeAction::ProjectSession(ProjectSession::Open(id)))),
+                cx,
+            );
+        }
         Command::Project(project, repository) => {
             use crate::workbench::{WorkbenchAction, code::CodeAction};
             Store::dispatch(
@@ -400,6 +425,19 @@ fn palette(window: &mut Window, cx: &mut App) {
                         commands.push((format!("Open in Code · {label}"), Command::Project(p.id.clone(), r.id.clone())));
                     }
                 }
+                for f in state
+                    .workbench
+                    .code
+                    .folders
+                    .iter()
+                    .filter(|f| f.workspace == state.workbench.active_workspace)
+                {
+                    if let Some(p) = state.workbench.project(&f.project) {
+                        let repo = p.repositories.iter().find(|r| p.repositories.len() > 1 && r.id == f.repository);
+                        let label = repo.map(|r| format!("{} / {}", p.name, r.name)).unwrap_or_else(|| p.name.clone());
+                        commands.push((format!("Session · {label} · {}", f.name), Command::Session(f.id.clone())));
+                    }
+                }
                 for w in super::shell::places::workspaces(&state.workbench) {
                     commands.push((format!("Switch to {}", super::shell::rail::name_of(&w)), Command::Workspace(w.id)));
                 }
@@ -460,17 +498,20 @@ pub enum Panel {
     Stacked,
     Transcript,
 }
-struct Drag;
-impl Render for Drag {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
+/// A divider is a pointer gesture, independent of GPUI drag-and-drop. The OS may
+/// release capture without a mouse-up (for example when switching applications).
+struct Resize {
+    panel: Panel,
+    origin: Point<Pixels>,
+    start: f32,
+    session: Option<String>,
 }
 pub fn handle(panel: Panel, cx: &Context<WorkspaceView>) -> impl IntoElement + use<> {
     let v = cx.entity();
     let stack = panel == Panel::Stacked;
     div()
         .flex_none()
+        .occlude()
         .relative()
         .child(crate::ui::probe::probe(format!("divider{}", panel as usize)))
         .id(("panel-resize", panel as usize))
@@ -482,30 +523,86 @@ pub fn handle(panel: Panel, cx: &Context<WorkspaceView>) -> impl IntoElement + u
             }
         })
         .hover(|d| d.bg(t::brand()))
-        .on_drag(panel, |_, _, _, cx| cx.new(|_| Drag))
-        .on_drag_move(move |event: &DragMoveEvent<Panel>, window, cx| {
-            if *event.drag(cx) != panel {
-                return;
-            }
-            let p = event.event.position;
-            v.update(cx, |view, cx| {
-                let l = &mut view.desktop.layout;
-                match panel {
-                    Panel::Transcript => l.transcript = f32::from(p.x - nav()) / f32::from(window.viewport_size().width - nav()).max(1.),
-                    Panel::Navigation => l.sidebar = f32::from(p.x - t::RAIL),
-                    Panel::Details => l.details = f32::from(window.viewport_size().width - p.x),
-                    Panel::Across => {
-                        l.horizontal += f32::from(p.x - event.bounds.center().x) / f32::from(window.viewport_size().width - nav()).max(1.)
+        .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+            v.update(cx, |v, cx| {
+                let code = &v.store.read(cx).state.workbench.code;
+                let session = code.active.as_ref().and_then(|id| code.tab(id)).map(|t| t.session.clone());
+                let start = match panel {
+                    Panel::Navigation => f32::from(side()),
+                    Panel::Details => f32::from(details()),
+                    Panel::Transcript => transcript(),
+                    Panel::Across | Panel::Stacked => {
+                        let Some(id) = &session else { return };
+                        v.desktop.layout.split_size(id, stack)
                     }
-                    Panel::Stacked => {
-                        l.vertical += f32::from(p.y - event.bounds.center().y) / f32::from(window.viewport_size().height).max(1.)
-                    }
-                }
-                l.constrain();
-                view.desktop.changed(cx);
+                };
+                v.desktop.resize = Some(Resize {
+                    panel,
+                    origin: event.position,
+                    start,
+                    session,
+                });
             });
+            cx.stop_propagation();
         })
 }
+
+/// Capture the pointer across the window even when it travels faster than the handle.
+pub fn resize_listeners(view: Entity<WorkspaceView>) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |_, _, window, _| {
+            let moving = view.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture || moving.read(cx).desktop.resize.is_none() {
+                    return;
+                }
+                moving.update(cx, |v, cx| {
+                    let d = &mut v.desktop;
+                    if event.pressed_button != Some(MouseButton::Left) || kit::dialog_is_open(cx) {
+                        d.cancel_resize();
+                        return;
+                    }
+                    let Some(r) = &d.resize else { return };
+                    let dx = f32::from(event.position.x - r.origin.x);
+                    let dy = f32::from(event.position.y - r.origin.y);
+                    let width = f32::from(window.viewport_size().width - nav()).max(1.);
+                    let height = f32::from(window.viewport_size().height).max(1.);
+                    let l = &mut d.layout;
+                    match r.panel {
+                        Panel::Navigation => l.sidebar = r.start + dx,
+                        Panel::Details => l.details = r.start - dx,
+                        Panel::Transcript => l.transcript = r.start + dx / width,
+                        Panel::Across | Panel::Stacked => {
+                            let Some(id) = &r.session else { return };
+                            let pair = l.split_sizes.entry(id.clone()).or_insert([l.horizontal, l.vertical]);
+                            let stack = r.panel == Panel::Stacked;
+                            pair[stack as usize] = (r.start + if stack { dy / height } else { dx / width }).clamp(0.2, 0.8);
+                        }
+                    }
+                    l.constrain();
+                    d.changed(cx);
+                    cx.stop_propagation();
+                });
+            });
+            let up = view.clone();
+            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && up.read(cx).desktop.resize.is_some() {
+                    up.update(cx, |v, _| v.desktop.cancel_resize());
+                }
+            });
+            let down = view.clone();
+            window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && down.read(cx).desktop.resize.is_some() {
+                    down.update(cx, |v, _| v.desktop.cancel_resize());
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

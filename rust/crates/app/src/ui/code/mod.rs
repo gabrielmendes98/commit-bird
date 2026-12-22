@@ -33,6 +33,7 @@ mod keys;
 mod page;
 pub(crate) mod pair;
 mod questions;
+pub(crate) mod sessions;
 mod setup;
 mod stage;
 mod tabs;

@@ -31,7 +31,14 @@ impl Views {
     /// The view of the active tab, made when there is none yet. A tab that was started again has
     /// another terminal and gets a new view. A tab that comes to the page gets the keyboard.
     fn follow(&mut self, store: &Entity<Store>, code: &CodeState, window: &mut Window, cx: &mut App) -> Option<Entity<TerminalView>> {
-        self.terminal(store, code, code.active.clone()?, true, window, cx)
+        self.views.retain(|id, _| code.tab(id).is_some());
+        let terminal = code.active.clone().and_then(|id| self.terminal(store, code, id, true, window, cx));
+        // A launcher or a stopped tab took focus. Returning to a live pane must
+        // focus it even when it was the last terminal drawn.
+        if terminal.is_none() {
+            self.leave();
+        }
+        terminal
     }
     fn terminal(
         &mut self,
@@ -42,7 +49,6 @@ impl Views {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Entity<TerminalView>> {
-        self.views.retain(|id, _| code.tab(id).is_some());
         let Some(session) = store.read(cx).terminal(&id) else {
             return super::bench::sample(&id, cx);
         };
@@ -165,11 +171,7 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, id: &str, wind
                     main = main.border_color(t::brand());
                     let secondary = pane(&store, second, secondary, false, cx);
                     let (left, right) = if first { (main, secondary) } else { (secondary, main) };
-                    let fraction = if stack {
-                        view.desktop.layout.vertical
-                    } else {
-                        view.desktop.layout.horizontal
-                    };
+                    let fraction = view.desktop.layout.split_size(id, stack);
                     let total = div().relative().flex_1().min_w_0().min_h_0().flex().when(stack, |d| d.flex_col());
                     let left = left
                         .flex_none()
@@ -193,6 +195,7 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, id: &str, wind
         .flex()
         .flex_col()
         .gap(px(8.))
+        .children(c.folder(id).map(|f| super::sessions::bar(view, c, f)))
         .children(session.and_then(|s| moved(view, c, &s.ticket_id)))
         .children(session.and_then(|s| super::pair::bar(view, state, s)))
         .children(instructions)

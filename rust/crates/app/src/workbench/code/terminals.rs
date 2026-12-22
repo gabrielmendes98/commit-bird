@@ -817,7 +817,7 @@ impl Store {
         Ok(())
     }
 
-    fn tab_closed(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn tab_closed(&mut self, id: &str, cx: &mut Context<Self>) {
         let ended = self.terminals.remove(id);
         let Some(tab) = self.state.workbench.code.remove_tab(id) else { return };
         let (Some(ended), Some(w)) = (ended, self.workbench.as_ref()) else { return };

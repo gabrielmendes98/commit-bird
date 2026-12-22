@@ -247,6 +247,11 @@ impl WorkspaceView {
         window.focus(&focus, cx);
         let desktop = super::desktop::Desktop::load(store.read(cx));
         subs.push(cx.observe_window_bounds(window, |v, w, cx| v.desktop.bounds(w, cx)));
+        subs.push(cx.observe_window_activation(window, |v, window, _| {
+            if !window.is_window_active() {
+                v.desktop.cancel_resize();
+            }
+        }));
         Self { desktop, store, focus, onboarding, audio: Default::default(), view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
@@ -380,6 +385,7 @@ impl Render for WorkspaceView {
                 }
                 crate::ui::pulls::key_down(view, event, cx)
             }))
+            .child(super::desktop::resize_listeners(cx.entity()))
             .child(kit::layers())
 
     }

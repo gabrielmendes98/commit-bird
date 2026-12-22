@@ -12,7 +12,9 @@ From a saved meeting, open the code action beside an unfinished task. Review the
 
 **Projects → Open in Code** works without a ticket. If there are multiple local repositories, choose a folder. Check its path before starting Codex, Claude Code or a shell. The terminal starts in the folder itself, including an ordinary folder without Git. Any edits there affect the local files and current checkout.
 
-Direct terminals use the same tabs, keyboard shortcuts, confirmation prompts and process cleanup as ticket sessions. The **+** menu opens another shell or CLI. Reopening a project folder brings its last selected tab forward. The sidebar shows its open terminals in the original workspace. After the last tab closes, the folder can be reopened from Projects.
+Direct terminals use the same tabs, keyboard shortcuts, confirmation prompts and process cleanup as ticket sessions. The **+** in the tab strip opens another shell or CLI. **New session** creates a named group of terminals under the current folder. Each group owns a separate session ID and restores its own tabs and split layout. The groups share the actual checkout, including uncommitted changes and the active Git branch. Reopening the project returns to its last selected group.
+
+Existing saved tabs appear under **Main**. Use the Code session menu to switch, rename or close a group. The sidebar and **Ctrl+K** can also open named sessions. Closing the last tab leaves an empty launcher. Confirming **Close session** removes the group and stops its terminals. It never removes files or other sessions.
 
 **Changes** lists the current checkout’s tracked changes against HEAD and its untracked paths. Git is optional for opening the folder.
 
@@ -25,6 +27,8 @@ On Windows, CLI detection tries PATH and normal installer locations first. It al
 For a reproducible Windows test, run `python e2e/hidden_desktop_direct.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe` from the Rust directory. Build `copilot-fake-cli.exe` alongside the mock first. The test uses disposable folders, real shells and local CLI stand-ins.
 
 Run `python e2e/hidden_desktop_layout.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe` to test the keyboard shortcuts, meeting handoff, panes and session restoration using the same fixtures.
+
+Run `python e2e/hidden_desktop_subsessions.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe` to exercise sidebar resizing, session management, restart and cleanup.
 
 ## Ticket sessions and Git
 

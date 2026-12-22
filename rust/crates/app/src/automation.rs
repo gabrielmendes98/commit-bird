@@ -422,6 +422,10 @@ fn code_json(store: &Store, notified: u64) -> serde_json::Value {
     serde_json::json!({
         "ticket": c.ticket.as_deref().and_then(number),
         "projectFolder": c.current_folder().map(|f| &f.folder),
+        "projectSession": c.direct,
+        "projectSessions": c.folders.iter().filter(|f| f.workspace == w.active_workspace).map(|f| serde_json::json!({
+            "id": f.id, "name": f.name, "project": f.project, "repository": f.repository, "tabs": c.tabs_of(&f.id).len()
+        })).collect::<Vec<_>>(),
         "setup": c.setup.as_ref().map(|s| serde_json::json!({
             "ticket": number(&s.ticket),
             "phase": format!("{:?}", s.phase),
