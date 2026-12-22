@@ -31,10 +31,25 @@ impl Views {
     /// The view of the active tab, made when there is none yet. A tab that was started again has
     /// another terminal and gets a new view. A tab that comes to the page gets the keyboard.
     fn follow(&mut self, store: &Entity<Store>, code: &CodeState, window: &mut Window, cx: &mut App) -> Option<Entity<TerminalView>> {
+        self.terminal(store, code, code.active.clone()?, true, window, cx)
+    }
+    fn terminal(
+        &mut self,
+        store: &Entity<Store>,
+        code: &CodeState,
+        id: String,
+        active: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Entity<TerminalView>> {
         self.views.retain(|id, _| code.tab(id).is_some());
-        let id = code.active.clone()?;
-        let Some(session) = store.read(cx).terminal(&id) else { return super::bench::sample(&id, cx) };
-        let known = self.views.get(&id).is_some_and(|(view, _)| std::sync::Arc::ptr_eq(view.read(cx).session(), &session));
+        let Some(session) = store.read(cx).terminal(&id) else {
+            return super::bench::sample(&id, cx);
+        };
+        let known = self
+            .views
+            .get(&id)
+            .is_some_and(|(view, _)| std::sync::Arc::ptr_eq(view.read(cx).session(), &session));
         if !known {
             let view = TerminalView::open(store, &id, window, cx)?;
             let keys = {
@@ -48,7 +63,7 @@ impl Views {
             self.views.insert(id.clone(), (view, keys));
         }
         let view = self.views.get(&id)?.0.clone();
-        if !known || self.shown.as_ref() != Some(&id) {
+        if active && (!known || self.shown.as_ref() != Some(&id)) {
             // After this picture: a focus that moves while one is made is not told to the view.
             let focus = view.read(cx).focus_handle();
             window.defer(cx, move |window, cx| {
@@ -56,7 +71,10 @@ impl Views {
                     window.focus(&focus, cx);
                 }
             });
-            if let Some(at) = code.tab(&id).and_then(|tab| code.tabs_of(&tab.session).iter().position(|t| t.id == id)) {
+            if let Some(at) = code
+                .tab(&id)
+                .and_then(|tab| code.tabs_of(&tab.session).iter().position(|t| t.id == id))
+            {
                 self.strip.scroll_to_item(at);
             }
             self.shown = Some(id);
@@ -94,13 +112,81 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, id: &str, wind
     let session = c.session(id);
     let tabs = c.tabs_of(id);
     let active = c.active.as_deref().and_then(|id| c.tab(id)).filter(|t| t.session == id);
+    let instructions = active.and_then(|tab| {
+        let text = view.code.instructions.get(&tab.id)?.clone();
+        let target = terminal.clone()?;
+        let (v, key) = (view.view.clone(), tab.id.clone());
+        let dismiss = kit::icon_button("dismiss-task", icons::CLOSE, "Dismiss instructions")
+            .probe("dismissTask")
+            .on_click(move |_, _, cx| {
+                let _ = v.update(cx, |v, cx| {
+                    v.code.instructions.remove(&key);
+                    cx.notify();
+                });
+            });
+        let copy = kit::button("copy-ready-task", "Copy")
+            .quiet()
+            .on_click(view.act(crate::controller::Action::CopyText(text.clone())));
+        let (owner, id) = (store.clone(), tab.id.clone());
+        let paste = kit::button("review-task", "Review and paste")
+            .raised()
+            .icon(icons::FILE_CODE)
+            .probe("pasteAction")
+            .on_click(move |_, window, cx| review_instructions(&owner, &id, &target, &text, window, cx));
+        Some(
+            kit::banner(Tone::Info, format!("Instructions ready for {}.", tab.name))
+                .action(copy)
+                .action(paste)
+                .action(dismiss),
+        )
+    });
     let body = match (active, terminal) {
         _ if tabs.is_empty() => match session {
             Some(ticket) => nothing_open(view, state, ticket),
             None => project_launcher(view, c, id),
-        }.into_any_element(),
-        (Some(_), Some(terminal)) => surface().relative().p(px(8.)).child(super::slot(terminal.into(), cx)).child(probe("codeTerminal")).into_any_element(),
-        (tab, _) => surface().children(tab.filter(|t| t.starting || t.running).map(|t| super::terminal::waiting(&t.name))).into_any_element(),
+        }
+        .into_any_element(),
+        (Some(tab), terminal) => {
+            use crate::ui::desktop::{Panel, handle};
+            let mut main = pane(&store, tab, terminal, true, cx);
+            let views = &mut view.code.views;
+            view.desktop
+                .layout
+                .splits
+                .retain(|_, (a, b, _)| c.tab(a).is_some() && c.tab(b).is_some());
+            if let Some((a, b, stack)) = view.desktop.layout.splits.get_mut(id) {
+                if tab.id != *a && tab.id != *b {
+                    *b = tab.id.clone();
+                }
+                let (first, stack) = (*a == tab.id, *stack);
+                let other = if first { b.clone() } else { a.clone() };
+                if let Some(second) = c.tab(&other).filter(|t| t.session == id && t.id != tab.id) {
+                    let secondary = views.terminal(&store, c, other, false, window, cx);
+                    main = main.border_color(t::brand());
+                    let secondary = pane(&store, second, secondary, false, cx);
+                    let (left, right) = if first { (main, secondary) } else { (secondary, main) };
+                    let fraction = if stack {
+                        view.desktop.layout.vertical
+                    } else {
+                        view.desktop.layout.horizontal
+                    };
+                    let total = div().relative().flex_1().min_w_0().min_h_0().flex().when(stack, |d| d.flex_col());
+                    let left = left
+                        .flex_none()
+                        .map(|d| if stack { d.h(relative(fraction)) } else { d.w(relative(fraction)) });
+                    total
+                        .child(left)
+                        .child(handle(if stack { Panel::Stacked } else { Panel::Across }, cx))
+                        .child(right)
+                        .into_any_element()
+                } else {
+                    main.into_any_element()
+                }
+            } else {
+                main.into_any_element()
+            }
+        }
+        (None, _) => surface().into_any_element(),
     };
     div()
         .size_full()
@@ -109,14 +195,103 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, id: &str, wind
         .gap(px(8.))
         .children(session.and_then(|s| moved(view, c, &s.ticket_id)))
         .children(session.and_then(|s| super::pair::bar(view, state, s)))
+        .children(instructions)
         .when(!tabs.is_empty(), |d| d.child(strip(view, c, id, &tabs)))
         .child(body)
         .children(active.filter(|t| !t.running && !t.starting).map(|t| ended(view, t)))
 }
 
+/// A meeting handoff is stricter than ordinary terminal paste. The shell can stay open after a CLI exits.
+fn review_instructions(store: &Entity<Store>, id: &str, target: &Entity<TerminalView>, text: &str, window: &mut Window, cx: &mut App) {
+    const KEY: &str = "review-instructions";
+    let (store, id, target) = (store.clone(), id.to_owned(), target.clone());
+    let text: String = text
+        .trim_end()
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .collect();
+    kit::open_dialog(KEY, window, cx, move |_, cx| {
+        let dialog = kit::dialog("Paste these instructions?").width(680.);
+        let session = target.read(cx).session().clone();
+        let Some(own) = store.read(cx).handoff_shell_size(&id, &session) else {
+            return dialog
+                .sentence("The assistant is no longer active. Nothing was pasted.")
+                .done("Close");
+        };
+        let (store, id, target, prompt) = (store.clone(), id.clone(), target.clone(), text.clone());
+        let paste = kit::button("paste-instructions", "Paste")
+            .primary()
+            .probe("terminalPasteNow")
+            .on_click(move |_, window, cx| {
+                kit::close_dialog(KEY, window, cx);
+                let (store, id, target, prompt) = (store.clone(), id.clone(), target.clone(), prompt.clone());
+                let (check, original) = (session.clone(), session.clone());
+                window
+                    .spawn(cx, async move |cx| {
+                        let ready = cx.background_executor().spawn(async move { check.processes().len() > own }).await;
+                        let _ = cx.update(|_, cx| {
+                            if ready && store.read(cx).handoff_shell_size(&id, &original).is_some() {
+                                target.update(cx, |v, cx| v.paste_now(&prompt, cx));
+                            } else {
+                                store.update(cx, |s, cx| {
+                                    s.notify_user("The assistant is not ready. Nothing was pasted.", true, cx)
+                                });
+                            }
+                        });
+                    })
+                    .detach();
+            });
+        dialog
+            .sentence("Check that the assistant is ready for a new task. It may act on multiple lines immediately.")
+            .body(
+                div()
+                    .type_code()
+                    .p(px(12.))
+                    .bg(t::chrome())
+                    .rounded(t::RADIUS_8)
+                    .child(text.clone()),
+            )
+            .action(paste)
+    });
+}
+
+fn pane(store: &Entity<Store>, tab: &Tab, terminal: Option<Entity<TerminalView>>, active: bool, cx: &mut App) -> Div {
+    let pane = surface().relative().p(px(8.));
+    if let Some(terminal) = terminal {
+        pane.child(super::slot(terminal.into(), cx))
+            .child(probe(if active { "codeTerminal" } else { "secondTerminal" }))
+    } else if tab.starting || tab.running {
+        pane.child(super::terminal::waiting(&tab.name))
+    } else {
+        let (store, id) = (store.clone(), tab.id.clone());
+        pane.flex()
+            .flex_col()
+            .justify_center()
+            .items_center()
+            .gap(px(10.))
+            .child(kit::icon(icons::CODE, 24.).text_color(t::brand()))
+            .child(kit::section_title(tab.name.clone()))
+            .child(kit::help("Saved tab · Process stopped"))
+            .when(!active, |d| {
+                d.child(kit::button("resume-secondary", "Reopen").raised().on_click(move |_, _, cx| {
+                    send(&store, CodeAction::SelectTab(id.clone()), cx);
+                    send(&store, CodeAction::RestartTab(id.clone()), cx);
+                }))
+            })
+    }
+}
+
 /// What a terminal lies on.
 fn surface() -> Div {
-    div().flex_1().min_h_0().overflow_hidden().rounded(t::RADIUS_8).bg(t::chrome()).border_1().border_color(t::border())
+    div()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .overflow_hidden()
+        .rounded(t::RADIUS_8)
+        .bg(t::chrome())
+        .border_1()
+        .border_color(t::border())
 }
 
 /// The move of the ticket to IN PROGRESS, while it is not there yet.
@@ -152,6 +327,43 @@ fn strip(view: &WorkspaceView, c: &CodeState, session: &str, tabs: &[&Tab]) -> D
             .on_press(move |_, cx| send(&open.0, CodeAction::SelectTab(open.1.clone()), cx))
             .on_close("Close terminal", move |_, cx| send(&close.0, CodeAction::CloseTab { id: close.1.clone(), confirmed: false }, cx))
     };
+    let split = |stack: bool| {
+        let (v, session) = (view.view.clone(), session.to_string());
+        let on = view.desktop.layout.splits.get(&session).is_some_and(|(_, _, s)| *s == stack);
+        let (key, icon, tip) = if stack {
+            ("splitDown", icons::ROWS, "Stack terminals")
+        } else {
+            ("splitRight", icons::COLUMNS, "Side by side")
+        };
+        kit::icon_button(key, icon, if on { "Return to one pane" } else { tip })
+            .probe(key)
+            .on(on)
+            .on_click(move |_, _, cx| {
+                let _ = v.update(cx, |v, cx| {
+                    if on {
+                        v.desktop.layout.splits.remove(&session);
+                    } else if let Some(pair) = v.desktop.layout.splits.get_mut(&session) {
+                        pair.2 = stack;
+                    } else {
+                        let c = &v.store.read(cx).state.workbench.code;
+                        let Some(active) = c.active.clone() else { return };
+                        if c.tabs_of(&session).len() == 1 {
+                            send(&v.store, CodeAction::OpenShell(session.clone()), cx);
+                        }
+                        let c = &v.store.read(cx).state.workbench.code;
+                        if let Some(other) = c.tabs_of(&session).iter().rev().find(|t| t.id != active) {
+                            let (a, b) = if c.tabs_of(&session).first().is_some_and(|t| t.id == active) {
+                                (active, other.id.clone())
+                            } else {
+                                (other.id.clone(), active)
+                            };
+                            v.desktop.layout.splits.insert(session.clone(), (a, b, stack));
+                        }
+                    }
+                    v.desktop.changed(cx);
+                });
+            })
+    };
     let more = kit::icon_button("code-add", icons::ADD, "New terminal").probe("codeAdd").menu(add_menu(view, c, session));
     div()
         .flex_none()
@@ -171,6 +383,8 @@ fn strip(view: &WorkspaceView, c: &CodeState, session: &str, tabs: &[&Tab]) -> D
                 .children(tabs.iter().enumerate().map(tab)),
         )
         .child(more)
+        .child(split(false))
+        .child(split(true))
 }
 
 /// The title of a tab without the folders before it: the cmd of Windows puts its own path, and
@@ -295,11 +509,15 @@ fn nothing_open(view: &WorkspaceView, state: &AppState, session: &CodeSession) -
 /// Under a terminal whose shell is gone.
 fn ended(view: &WorkspaceView, tab: &Tab) -> kit::Banner {
     let text = match tab.exit {
+        None if tab.started_at == 0 => format!("{} tab restored. Start a fresh process in this folder to continue.", tab.name),
         Some(exit) if !exit.killed && exit.code != 0 => format!("This terminal ended with the code {}.", exit.code),
         _ => "This terminal has ended.".to_string(),
     };
     let close = kit::button("code-ended-close", "Close").raised().probe("codeEndedClose").on_click(view.act(code(CodeAction::CloseTab { id: tab.id.clone(), confirmed: true })));
-    let again = kit::button("code-restart", "Start again").raised().probe("codeRestart").on_click(view.act(code(CodeAction::RestartTab(tab.id.clone()))));
+    let again = kit::button("code-restart", if tab.started_at == 0 { "Reopen" } else { "Start again" })
+        .raised()
+        .probe("codeRestart")
+        .on_click(view.act(code(CodeAction::RestartTab(tab.id.clone()))));
     kit::banner(Tone::Plain, text).action(close).action(again)
 }
 

@@ -82,7 +82,8 @@ pub enum Action {
     RetryMeetingTickets(String),
     ExportMeeting { id: String, copy: bool },
     DeleteMeeting(String),
-    AskHistory { id: Option<String>, question: String, query: String },
+    LinkProject(String, Option<String>),
+    AskHistory { id: Option<String>, question: String, query: String, visible:Option<std::collections::HashSet<String>> },
     // Context library (`app-context-*`).
     /// A transcript that another program wrote becomes a saved meeting.
     ImportTranscript,
@@ -189,6 +190,8 @@ pub struct Store {
     pending_quiet: Option<u64>,
     /// How much of the transcript has been answered (`answeredThrough`).
     answered_through: usize,
+    pub outstanding: std::collections::HashMap<String, Vec<String>>,
+    pub meeting_projects: std::collections::BTreeMap<String, String>,
     /// How many files were added so far: the last id of `context_reading`.
     pub files_seen: u64,
     /// A removal or a notes edit invalidates any import being prepared.
@@ -218,6 +221,8 @@ impl Store {
             quiet: QuietTurn::default(),
             pending_quiet: None,
             answered_through: 0,
+            outstanding: Default::default(),
+            meeting_projects: Default::default(),
             files_seen: 0,
             context_revision: 0,
         }
@@ -225,6 +230,10 @@ impl Store {
 
     pub fn with_services(state: AppState, services: Services) -> Self {
         let mut store = Self::new(state);
+        store.meeting_projects = std::fs::read(services.data_dir.join("meeting-projects.json"))
+            .ok()
+            .and_then(|v| serde_json::from_slice(&v).ok())
+            .unwrap_or_default();
         store.state.saved_answers = copilot_core::saved_answers::SavedAnswers::load(&services.data_dir);
         store.services = Some(services);
         store.refresh_from_services();
@@ -550,6 +559,10 @@ impl Store {
                     Ok(()) => {
                         self.pending_auto_notes.remove(&id);
                         self.failed_notes.remove(&id);
+                        if self.meeting_projects.remove(&id).is_some() {
+                            let file=self.svc().data_dir.join("meeting-projects.json");
+                            let _ = copilot_core::history::write_private_json(&file, &self.meeting_projects);
+                        }
                         self.drop_work(&id, cx);
                         self.forget_speakers(&id);
                         cx.emit(StoreEvent::MeetingClosed);
@@ -559,7 +572,33 @@ impl Store {
                     Err(e) => self.notify_user(e, true, cx),
                 }
             }
-            Action::AskHistory { id, question, query } => self.ask_history(id, question, query, cx),
+            Action::LinkProject(id, project) => {
+                let w = &self.state.workbench;
+                if project
+                    .as_ref()
+                    .is_some_and(|key| !w.projects_in(&w.meeting_workspace(&id)).iter().any(|p| p.id == *key))
+                {
+                    return;
+                }
+                if self.svc().history.get(&id).is_err() {
+                    return;
+                }
+                let mut links = self.meeting_projects.clone();
+                if let Some(project) = project {
+                    links.insert(id, project);
+                } else {
+                    links.remove(&id);
+                }
+                let file = self.svc().data_dir.join("meeting-projects.json");
+                match copilot_core::history::write_private_json(&file, &links) {
+                    Ok(()) => {
+                        self.meeting_projects = links;
+                        cx.notify();
+                    }
+                    Err(e) => self.notify_user(e, true, cx),
+                }
+            }
+            Action::AskHistory { id, question, query, visible } => self.ask_history(id, question, query, visible, cx),
             Action::ImportTranscript => self.choose_transcript(cx),
             Action::AddContext => self.add_context(cx),
             Action::RemoveContext(id) => {
@@ -939,7 +978,22 @@ impl Store {
             // terminal confirmation can still be cancelled, process normally.
             let defer = quitting && self.quits_immediately();
             match self.archive_meeting(ended, defer, cx) {
-                Ok(meeting) => cx.emit(StoreEvent::MeetingArchived(meeting.id)),
+                Ok(meeting) => {
+                    if !self.state.heard_at.is_empty() {
+                        let marks = &self.state.heard_at;
+                        let result = self
+                            .services
+                            .as_ref()
+                            .unwrap()
+                            .history
+                            .time_file(&meeting.id)
+                            .and_then(|file| copilot_core::history::write_private_json(&file, &(started, marks)));
+                        if let Err(e) = result {
+                            self.notify_user(format!("Transcript saved without timestamps. {e}"), true, cx);
+                        }
+                    }
+                    cx.emit(StoreEvent::MeetingArchived(meeting.id))
+                },
                 Err(e) => {
                     self.notify_user(e, true, cx);
                     return false;
@@ -971,6 +1025,7 @@ impl Store {
     pub fn end_on_quit(&mut self) {
         self.save_on_quit();
         self.save_room_on_quit();
+        self.save_sessions();
         self.end_terminals();
         // Some milliseconds each. The files of a question must not outlive the app.
         crate::codex::end_all(Duration::from_secs(2));
@@ -985,6 +1040,12 @@ impl Store {
         }
         let started = s.session_started_ms.take().unwrap_or_else(copilot_core::history::now_ms);
         if let Ok(meeting) = s.history.add(started, &transcript) {
+            if !self.state.heard_at.is_empty() {
+                let _ = s
+                    .history
+                    .time_file(&meeting.id)
+                    .and_then(|file| copilot_core::history::write_private_json(&file, &(started, &self.state.heard_at)));
+            }
             let workspace = self.state.workbench.listening_workspace.clone();
             self.defer_work(&meeting, workspace.as_deref());
         }
@@ -1584,8 +1645,15 @@ impl Store {
     // ---------- history ----------
 
     fn search_meetings(&mut self, query: String, cx: &mut Context<Self>) {
-        match self.svc().history.list(&query) {
+        let mut tasks = std::collections::HashMap::new();
+        match self.svc().history.list_with(&query, |m| {
+            let open = crate::ui::home::outstanding(&m.notes);
+            if !open.is_empty() {
+                tasks.insert(m.id.clone(), open);
+            }
+        }) {
             Ok(items) => {
+                self.outstanding = tasks;
                 self.state.meetings = items.into_iter().map(meeting_item).collect();
                 // Every read opens all saved meetings, so a search does not read them twice.
                 if query.trim().is_empty() {
@@ -1679,7 +1747,7 @@ impl Store {
         .detach();
     }
 
-    fn ask_history(&mut self, id: Option<String>, question: String, query: String, cx: &mut Context<Self>) {
+    fn ask_history(&mut self, id: Option<String>, question: String, query: String,visible:Option<std::collections::HashSet<String>>, cx: &mut Context<Self>) {
         if let Err(e) = self.assert_agent_ready() {
             cx.emit(StoreEvent::HistoryAnswerFailed);
             return self.notify_user(e, true, cx);
@@ -1698,7 +1766,10 @@ impl Store {
             // Only the meetings of the workspace Board shows; with nothing assigned and Personal
             // active this is every meeting, as before.
             None => {
-                let listed = history.list(&query).unwrap_or_default();
+                let mut listed = history.list(&query).unwrap_or_default();
+                if let Some(visible) = visible {
+                    listed.retain(|m| visible.contains(&m.id));
+                }
                 crate::workbench::ask_pick(listed, |m| m.id.as_str(), scope.as_ref().map(|f| f as &dyn Fn(&str) -> bool)).into_iter().filter_map(|m| history.get(&m.id).ok()).collect()
             }
         };

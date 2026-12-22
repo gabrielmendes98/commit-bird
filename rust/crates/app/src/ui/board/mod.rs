@@ -274,7 +274,7 @@ fn room_for_details(window: &Window) -> bool {
 /// The room for the columns. The frame's own number does not know the people column. At the right
 /// they end with the filter above them, so the padding of the page is smaller there.
 fn columns_room(people: bool, window: &Window) -> Pixels {
-    let beside = window.viewport_size().width - t::RAIL - t::SIDEBAR - t::PEOPLE - px(2.) - t::PAGE_PAD * 2.;
+    let beside = window.viewport_size().width - crate::ui::desktop::nav() - crate::ui::desktop::details() - px(2.) - t::PAGE_PAD * 2.;
     (if people { body_width(window).min(beside) } else { body_width(window) }) + t::PAGE_PAD - t::FLOAT
 }
 

@@ -20,7 +20,7 @@ pub(super) fn sidebar(view: &WorkspaceView, state: &AppState, place: Place, cx: 
     };
     div()
         .flex_none()
-        .w(t::SIDEBAR)
+        .w(crate::ui::desktop::side()).relative().child(div().absolute().top_0().right_0().h_full().w(px(6.)).child(deferred(crate::ui::desktop::handle(crate::ui::desktop::Panel::Navigation,cx))))
         .h_full()
         .flex()
         .flex_col()
@@ -169,6 +169,7 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
         rows.push(nav(view, state, "nav-pulls", Page::Pulls, icons::PULL_REQUEST).badge(waiting).into_any_element());
     }
     rows.push(nav(view, state, "nav-projects", Page::Projects, icons::PROJECTS).into_any_element());
+    rows.push(nav(view, state, "nav-code", Page::Code, icons::CODE).into_any_element());
     let rooms = super::room::rows(view, state);
     if !rooms.is_empty() {
         rows.push(space());
@@ -180,7 +181,7 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
         && w.code.tabs.iter().any(|tab| tab.session == f.id)).collect::<Vec<_>>();
     if !sessions.is_empty() || !direct.is_empty() {
         rows.push(space());
-        rows.push(kit::category("Code").child(kit::icon_button("new-session", icons::ADD, "New session").line("Open a project folder in Code.").size(20., 16.).probe("newSession").on_click(super::act(view, Action::OpenPage(Page::Projects)))).into_any_element());
+        rows.push(kit::category("Sessions").child(kit::icon_button("new-session", icons::ADD, "New session").line("Open a project folder in Code.").size(20., 16.).probe("newSession").on_click(super::act(view, Action::OpenPage(Page::Projects)))).into_any_element());
         for folder in direct {
             let Some(project) = w.project(&folder.project) else { continue };
             let tabs = w.code.tabs_of(&folder.id);

@@ -20,7 +20,11 @@ pub fn full_window(view: &WorkspaceView, state: &AppState, body: impl IntoElemen
         .text_color(t::text())
         .font_family(t::FONT)
         .type_label()
-        .child(titlebar::titlebar(state, places::place_of(view, state), window))
+        .child(if window.is_fullscreen() {
+            crate::ui::desktop::controls(view, window)
+        } else {
+            titlebar::titlebar(view, state, places::place_of(view, state), window)
+        })
         .child(
             div()
                 .relative()

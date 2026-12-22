@@ -171,10 +171,10 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             Some(m) => Action::ExportMeeting { id: m.id.clone(), copy: true },
             None => return,
         },
-        "ask-history" => Action::AskHistory { id: None, question: arg.clone(), query: String::new() },
+        "ask-history" => Action::AskHistory { visible:None,id: None, question: arg.clone(), query: String::new() },
         // The same question about the first meeting of the list, chosen by name.
         "ask-first-meeting" => match store.read(cx).state.meetings.first() {
-            Some(m) => Action::AskHistory { id: Some(m.id.clone()), question: arg.clone(), query: String::new() },
+            Some(m) => Action::AskHistory { visible:None,id: Some(m.id.clone()), question: arg.clone(), query: String::new() },
             None => return,
         },
         "add-context" => {

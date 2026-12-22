@@ -65,7 +65,7 @@ pub fn row(view: &WorkspaceView, state: &AppState, meeting: &str, cx: &mut Conte
 
 /// Creates them, after asking for what is not clear: a project, a workspace, or if a meeting that
 /// has tickets gets more.
-pub(super) fn ask(view: &WorkspaceView, w: &WorkbenchState, meeting: &str, drafts: Option<Vec<DraftTicket>>, cx: &mut Context<WorkspaceView>) -> kit::Click {
+pub(super) fn ask(view: &WorkspaceView, w: &WorkbenchState, meeting: &str, drafts: Option<Vec<DraftTicket>>, cx: &Context<WorkspaceView>) -> kit::Click {
     let review = drafts.as_ref().map(|items| items.iter().map(|d| d.description.clone()).collect::<Vec<_>>());
     let clear = w.workspaces.len() <= 1 && w.projects_in(&w.meeting_workspace(meeting)).is_empty() && w.meeting_count(meeting) == 0;
     let (store, select, entity, meeting) = (view.store.clone(), view.page_state.tickets_project.clone(), cx.entity(), meeting.to_string());

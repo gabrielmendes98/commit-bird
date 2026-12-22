@@ -1,0 +1,524 @@
+//! Main-window layout. Meeting focus is a separate privacy control.
+use super::{
+    fields,
+    kit::{self, icons},
+    workspace::WorkspaceView,
+};
+use crate::{
+    controller::{Action, Store},
+    model::{AppState, Page},
+    theme as t, win,
+    windows::AppWindows,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use serde::{Deserialize, Serialize};
+use std::{cell::Cell, path::PathBuf};
+
+type Rect = (i32, i32, i32, i32);
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    pub folded: bool,
+    pub focus: bool,
+    pub sidebar: f32,
+    pub details: f32,
+    pub horizontal: f32,
+    pub vertical: f32,
+    pub transcript: f32,
+    bounds: Option<Rect>,
+    maximized: bool,
+    pub splits: std::collections::HashMap<String, (String, String, bool)>,
+}
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            folded: false,
+            focus: false,
+            sidebar: 250.,
+            details: 264.,
+            horizontal: 0.5,
+            vertical: 0.5,
+            transcript: 0.4,
+            splits: Default::default(),
+            bounds: None,
+            maximized: false,
+        }
+    }
+}
+impl Layout {
+    fn constrain(&mut self) {
+        self.sidebar = self.sidebar.clamp(214., 380.);
+        self.details = self.details.clamp(228., 480.);
+        self.horizontal = self.horizontal.clamp(0.2, 0.8);
+        self.vertical = self.vertical.clamp(0.2, 0.8);
+        self.transcript = self.transcript.clamp(0.2, 0.8);
+    }
+}
+
+// Like the theme, these measurements belong to the one workspace on the UI thread.
+// Page breakpoints and actual sidebar drawing must always agree.
+#[derive(Clone, Copy)]
+struct Metrics {
+    side: f32,
+    rail: f32,
+    details: f32,
+    title: f32,
+    transcript: f32,
+}
+thread_local! {static METRICS: Cell<Metrics> = const {Cell::new(Metrics{side:250.,rail:76.,details:264.,title:32.,transcript:0.4})};}
+pub fn nav() -> Pixels {
+    let m = METRICS.get();
+    px(m.side + m.rail)
+}
+pub fn side() -> Pixels {
+    px(METRICS.get().side)
+}
+pub fn transcript() -> f32 {
+    METRICS.get().transcript
+}
+pub fn details() -> Pixels {
+    px(METRICS.get().details)
+}
+pub fn title() -> Pixels {
+    px(METRICS.get().title)
+}
+
+#[derive(Default)]
+pub struct Desktop {
+    pub layout: Layout,
+    file: Option<PathBuf>,
+    save: Option<Task<()>>,
+    workspace: String,
+    fade: Option<std::time::Instant>,
+}
+fn fit((x, y, w, h): Rect, (left, top, width, height): Rect) -> Rect {
+    let w = w.clamp(1, width.max(1));
+    let h = h.clamp(1, height.max(1));
+    (
+        x.clamp(left, left + (width - w).max(0)),
+        y.clamp(top, top + (height - h).max(0)),
+        w,
+        h,
+    )
+}
+impl Desktop {
+    pub fn load(store: &Store) -> Self {
+        let file = store.services.as_ref().map(|s| s.data_dir.join("desktop-layout.json"));
+        let mut layout: Layout = file
+            .as_ref()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|s| serde_json::from_slice(&s).ok())
+            .unwrap_or_default();
+        layout.constrain();
+        Self {
+            file,
+            layout,
+            ..Default::default()
+        }
+    }
+    pub fn restore(&self, hwnd: isize) {
+        if let Some((x, y, w, h)) = self.layout.bounds.filter(|&(_, _, w, h)| w >= 500 && h >= 320) {
+            let area = win::work_area_at(x.saturating_add(w / 2), y.saturating_add(h / 2));
+            let (x, y, w, h) = fit((x, y, w, h), area);
+            win::set_client_bounds(hwnd, x, y, w, h, false);
+        }
+        if self.layout.maximized {
+            win::maximize(hwnd);
+        }
+    }
+    pub fn changed(&mut self, cx: &mut Context<WorkspaceView>) {
+        self.save = Some(cx.spawn(async move |weak, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(240)).await;
+            let _ = weak.update(cx, |v, _| v.desktop.flush());
+        }));
+        cx.notify();
+    }
+    pub fn flush(&self) {
+        if let Some(file) = &self.file {
+            if let Ok(data) = serde_json::to_vec(&self.layout) {
+                if let Err(err) = copilot_core::paths::write_file_atomic(file, &data) {
+                    eprintln!("Could not save window layout: {err}");
+                }
+            }
+        }
+    }
+    pub fn bounds(&mut self, window: &Window, cx: &mut Context<WorkspaceView>) {
+        if let Some(hwnd) = win::hwnd_of(window).filter(|h| win::visible(*h)) {
+            if !window.is_fullscreen() && !win::minimized(hwnd) {
+                let bounds = win::client_rect(hwnd);
+                if bounds.2 > 0 && bounds.3 > 0 {
+                    self.layout.maximized = window.is_maximized();
+                    if !self.layout.maximized {
+                        self.layout.bounds = Some(bounds);
+                    }
+                    self.changed(cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+    pub fn measure(&mut self, state: &AppState, window: &mut Window, cx: &mut Context<WorkspaceView>) -> f32 {
+        let l = &self.layout;
+        let w = f32::from(window.viewport_size().width);
+        let side = if l.focus || l.folded {
+            0.
+        } else {
+            l.sidebar.min((w - 690.).max(214.))
+        };
+        METRICS.set(Metrics {
+            side,
+            transcript: l.transcript,
+            rail: if l.focus { 0. } else { 76. },
+            title: if window.is_fullscreen() { 0. } else { 32. },
+            details: l.details.min((w - side - 580.).max(228.)),
+        });
+        if self.workspace != state.workbench.active_workspace {
+            if !self.workspace.is_empty() && !cx.reduce_motion() {
+                self.fade = Some(std::time::Instant::now());
+            }
+            self.workspace.clone_from(&state.workbench.active_workspace);
+        }
+        if let Some(start) = self.fade {
+            let p = start.elapsed().as_secs_f32() / 0.135;
+            if p < 1. && !cx.reduce_motion() {
+                window.on_next_frame({
+                    let view = cx.weak_entity();
+                    move |_, cx| {
+                        let _ = view.update(cx, |_, cx| cx.notify());
+                    }
+                });
+                return 1. - 0.32 * (1. - p).powi(3);
+            }
+            self.fade = None;
+        }
+        1.
+    }
+}
+
+#[derive(Clone)]
+enum Command {
+    Go(Page),
+    Workspace(String),
+    Display(Rect),
+    Project(String, String),
+    Fold,
+    Focus,
+    Full,
+    Reset,
+    Palette,
+}
+fn current(cx: &App) -> Option<Entity<WorkspaceView>> {
+    Some(cx.try_global::<AppWindows>()?.workspace.as_ref()?.1.clone())
+}
+fn execute(command: Command, window: &mut Window, cx: &mut App) {
+    let Some(view) = current(cx) else { return };
+    let store = view.read(cx).store.clone();
+    match command {
+        Command::Full => window.toggle_fullscreen(),
+        Command::Project(project, repository) => {
+            use crate::workbench::{WorkbenchAction, code::CodeAction};
+            Store::dispatch(
+                &store,
+                Action::Workbench(WorkbenchAction::Code(CodeAction::OpenProject { project, repository })),
+                cx,
+            );
+        }
+        Command::Display(area) => {
+            if let Some(hwnd) = win::hwnd_of(window) {
+                let maximized = window.is_maximized();
+                if maximized {
+                    win::restore_normal(hwnd);
+                }
+                let (_, _, width, height) = win::client_rect(hwnd);
+                let (x, y, w, h) = fit((area.0 + (area.2 - width) / 2, area.1 + (area.3 - height) / 2, width, height), area);
+                win::set_client_bounds(hwnd, x, y, w, h, false);
+                if maximized {
+                    win::maximize(hwnd);
+                }
+            }
+        }
+        Command::Palette => palette(window, cx),
+        Command::Go(page) => Store::dispatch(&store, Action::OpenPage(page), cx),
+        Command::Workspace(id) => super::shell::places::go_to(&store, &id, cx),
+        other => view.update(cx, |v, cx| {
+            let l = &mut v.desktop.layout;
+            match other {
+                Command::Fold => {
+                    l.folded = !l.folded && !l.focus;
+                    l.focus = false;
+                }
+                Command::Focus => l.focus = !l.focus,
+                Command::Reset => {
+                    *l = Layout {
+                        bounds: l.bounds,
+                        maximized: l.maximized,
+                        ..Default::default()
+                    }
+                }
+                _ => return,
+            }
+            v.desktop.changed(cx);
+        }),
+    }
+}
+pub fn key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    let m = k.modifiers;
+    let cmd = match k.key.as_str() {
+        "f11" if !m.modified() => Command::Full,
+        "escape"
+            if !m.modified()
+                && window.is_fullscreen()
+                && !kit::dialog_is_open(cx)
+                && !cx.global::<AppWindows>().store.read(cx).terminal_has_cursor() =>
+        {
+            Command::Full
+        }
+        "k" if m.control && !m.alt && !m.platform && !m.shift && !kit::dialog_is_open(cx) => Command::Palette,
+        "f11" if m.shift && !m.control && !m.alt => Command::Focus,
+        _ => return false,
+    };
+    execute(cmd, window, cx);
+    true
+}
+pub fn controls(view: &WorkspaceView, window: &Window) -> Div {
+    let layout = &view.desktop.layout;
+    let full = window.is_fullscreen();
+    let button = |id: &'static str, icon, name: &'static str, cmd: Command| {
+        kit::icon_button(id, icon, name)
+            .size(28., 16.)
+            .probe(id)
+            .on_click(move |_, w, cx| execute(cmd.clone(), w, cx))
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .child(
+            button(
+                "toggleSidebar",
+                icons::SIDE,
+                if layout.folded || layout.focus {
+                    "Show sidebar"
+                } else {
+                    "Collapse sidebar"
+                },
+                Command::Fold,
+            )
+            .on(!layout.folded && !layout.focus),
+        )
+        .child(button("commands", icons::SEARCH, "Commands · Ctrl+K", Command::Palette))
+        .child(
+            button(
+                "focusView",
+                icons::FOCUS,
+                if layout.focus {
+                    "Leave focus view · Shift+F11"
+                } else {
+                    "Focus view · Shift+F11"
+                },
+                Command::Focus,
+            )
+            .on(layout.focus),
+        )
+        .child(button(
+            "fullscreen",
+            if full { icons::SHRINK } else { icons::EXPAND },
+            if full { "Exit fullscreen · F11" } else { "Fullscreen · F11" },
+            Command::Full,
+        ))
+}
+fn palette(window: &mut Window, cx: &mut App) {
+    if kit::dialog_is_open(cx) {
+        return;
+    }
+    let Some(view) = current(cx) else { return };
+    let input = fields::new_input("", "Find a page, project, workspace or display…", false, window, cx);
+    let displays = copilot_platform::screen::displays().unwrap_or_default();
+    let chosen = std::rc::Rc::new(Cell::new(0usize));
+    let at = chosen.clone();
+    cx.subscribe(&input, move |_, e: &gpui_kit::component::input::InputEvent, cx| {
+        if matches!(e, gpui_kit::component::input::InputEvent::Change) {
+            at.set(0);
+            cx.notify(view.entity_id());
+        }
+    })
+    .detach();
+    kit::open_dialog("commands", window, cx, move |window, cx| {
+        let Some(v) = current(cx) else {
+            return kit::dialog("Commands").done("Close");
+        };
+        let view = v.read(cx);
+        let state = &view.store.read(cx).state;
+        let mut commands = vec![
+            ("Toggle fullscreen      F11".to_string(), Command::Full),
+            ("Toggle focus view      Shift+F11".into(), Command::Focus),
+            ("Toggle sidebar".into(), Command::Fold),
+            ("Reset panel layout".into(), Command::Reset),
+        ];
+        if !window.is_fullscreen() && displays.len() > 1 {
+            for d in &displays {
+                let a = &d.work_area;
+                commands.push((
+                    format!(
+                        "Move to display {} · {} × {}{}",
+                        d.index + 1,
+                        d.bounds.width,
+                        d.bounds.height,
+                        if d.is_primary { " · Primary" } else { "" }
+                    ),
+                    Command::Display((a.x, a.y, a.width, a.height)),
+                ));
+            }
+        }
+        if !view.onboarding.showing(state) {
+            for page in [
+                Page::Meeting,
+                Page::Transcript,
+                Page::History,
+                Page::Context,
+                Page::Modes,
+                Page::Settings,
+                Page::Code,
+                Page::Projects,
+                Page::Board,
+                Page::Pulls,
+            ] {
+                if state.focus_active() && matches!(page, Page::Code | Page::Projects | Page::Board | Page::Pulls) {
+                    continue;
+                }
+                commands.push((page.title().to_string(), Command::Go(page)));
+            }
+            if !state.focus_active() {
+                for p in state.workbench.projects.iter() {
+                    for r in p.repositories.iter().filter(|r| r.path.is_some()) {
+                        let label = if p.repositories.len() > 1 {
+                            format!("{} / {}", p.name, r.name)
+                        } else {
+                            p.name.clone()
+                        };
+                        commands.push((format!("Open in Code · {label}"), Command::Project(p.id.clone(), r.id.clone())));
+                    }
+                }
+                for w in super::shell::places::workspaces(&state.workbench) {
+                    commands.push((format!("Switch to {}", super::shell::rail::name_of(&w)), Command::Workspace(w.id)));
+                }
+            }
+        }
+        let q = fields::input_value(&input, cx).trim().to_lowercase();
+        commands.retain(|(name, _)| name.to_lowercase().contains(&q));
+        let n = commands.len();
+        let index = chosen.get().min(n.saturating_sub(1));
+        let run = |command: Command, w: &mut Window, cx: &mut App| {
+            kit::close_dialog("commands", w, cx);
+            execute(command, w, cx);
+        };
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(kit::search_field(&input))
+            .when(n == 0, |d| d.child(kit::help("No matching commands")));
+        for (i, (label, cmd)) in commands.iter().enumerate().skip(index.saturating_sub(6)).take(8) {
+            let cmd = cmd.clone();
+            body = body.child(
+                kit::row(("cmd", i), label.clone())
+                    .probe(format!("command{i}"))
+                    .selected(i == index)
+                    .on_press(move |w, cx| run(cmd.clone(), w, cx)),
+            );
+        }
+        if n > 8 {
+            body = body.child(kit::small(format!("{} of {n}   ·   ↑ ↓ to move   ·   Enter to open", index + 1)));
+        }
+        let chosen = chosen.clone();
+        let body = body.on_key_down(move |event, window, cx| {
+            if n == 0 {
+                return;
+            }
+            match event.keystroke.key.as_str() {
+                "down" => chosen.set((index + 1) % n),
+                "up" => chosen.set((index + n - 1) % n),
+                "enter" => run(commands[index].1.clone(), window, cx),
+                _ => return,
+            }
+            cx.stop_propagation();
+            window.refresh();
+        });
+        kit::dialog("Commands")
+            .focus_first(input.read(cx).focus_handle(cx))
+            .body(body)
+            .done("Close")
+    });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Panel {
+    Navigation,
+    Details,
+    Across,
+    Stacked,
+    Transcript,
+}
+struct Drag;
+impl Render for Drag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+pub fn handle(panel: Panel, cx: &Context<WorkspaceView>) -> impl IntoElement + use<> {
+    let v = cx.entity();
+    let stack = panel == Panel::Stacked;
+    div()
+        .flex_none()
+        .relative()
+        .child(crate::ui::probe::probe(format!("divider{}", panel as usize)))
+        .id(("panel-resize", panel as usize))
+        .map(|d| {
+            if stack {
+                d.w_full().h(px(6.)).cursor(CursorStyle::ResizeUpDown)
+            } else {
+                d.h_full().w(px(6.)).cursor(CursorStyle::ResizeLeftRight)
+            }
+        })
+        .hover(|d| d.bg(t::brand()))
+        .on_drag(panel, |_, _, _, cx| cx.new(|_| Drag))
+        .on_drag_move(move |event: &DragMoveEvent<Panel>, window, cx| {
+            if *event.drag(cx) != panel {
+                return;
+            }
+            let p = event.event.position;
+            v.update(cx, |view, cx| {
+                let l = &mut view.desktop.layout;
+                match panel {
+                    Panel::Transcript => l.transcript = f32::from(p.x - nav()) / f32::from(window.viewport_size().width - nav()).max(1.),
+                    Panel::Navigation => l.sidebar = f32::from(p.x - t::RAIL),
+                    Panel::Details => l.details = f32::from(window.viewport_size().width - p.x),
+                    Panel::Across => {
+                        l.horizontal += f32::from(p.x - event.bounds.center().x) / f32::from(window.viewport_size().width - nav()).max(1.)
+                    }
+                    Panel::Stacked => {
+                        l.vertical += f32::from(p.y - event.bounds.center().y) / f32::from(window.viewport_size().height).max(1.)
+                    }
+                }
+                l.constrain();
+                view.desktop.changed(cx);
+            });
+        })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+    #[test]
+    fn layout_loads_old_values_and_limits_bad_sizes() {
+        let mut l: Layout = serde_json::from_str(r#"{"sidebar":9999,"horizontal":-1}"#).unwrap();
+        l.constrain();
+        assert_eq!((l.sidebar, l.horizontal, l.vertical, l.transcript), (380., 0.2, 0.5, 0.4));
+    }
+    #[test]
+    fn unplugged_or_negative_monitor() {
+        assert_eq!(fit((2000, 40, 1200, 800), (-1280, 0, 1280, 720)), (-1200, 0, 1200, 720));
+        assert_eq!(fit((-1800, 25, 980, 640), (-1920, 0, 1920, 1080)), (-1800, 25, 980, 640));
+    }
+}

@@ -26,7 +26,7 @@ pub(super) fn panels(view: &WorkspaceView, state: &AppState, place: Place) -> Di
         .left(t::FLOAT)
         .bottom(t::FLOAT)
         // From 8 px of the window to 8 px of the page: 311.
-        .w(t::RAIL + px(1.) + t::SIDEBAR - t::FLOAT * 2.)
+        .w(crate::ui::desktop::nav() + px(1.) - t::FLOAT * 2.)
         .flex()
         .flex_col()
         .rounded(t::RADIUS_8)

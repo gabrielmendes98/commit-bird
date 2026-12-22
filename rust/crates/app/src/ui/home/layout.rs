@@ -35,8 +35,8 @@ pub(super) fn split(state: &AppState) -> bool {
 
 // Allow at least 340 px for the transcript and 510 px for questions, code and answer actions.
 pub(super) fn widths(viewport: Pixels) -> (Pixels, Option<Pixels>) {
-    let available = viewport - t::RAIL - t::SIDEBAR - px(1.);
-    let transcript = (available >= px(850.)).then(|| available * 0.4);
+    let available = viewport - crate::ui::desktop::nav() - px(1.);
+    let transcript = (available >= px(850.)).then(|| (available * crate::ui::desktop::transcript()).max(px(340.)).min(available - px(510.)));
     (available - transcript.unwrap_or(px(0.)), transcript)
 }
 
@@ -75,7 +75,17 @@ pub(super) fn panes(view: &WorkspaceView, state: &AppState, window: &Window, cx:
     };
     if let (_, Some(width)) = widths(window.viewport_size().width) {
         return div().size_full().flex()
-            .child(div().relative().child(probe("wideSplit")).flex_none().w(width).h_full().border_r_1().border_color(t::divider()).child(transcript(view, state, cx)))
+            .child(
+                div()
+                    .relative()
+                    .child(probe("wideSplit"))
+                    .flex_none()
+                    .w(width)
+                    .h_full()
+                    .border_r_1()
+                    .border_color(t::divider())
+                    .child(transcript(view, state, cx))
+                .child(div().absolute().right_0().top_0().h_full().w(px(6.)).child(crate::ui::desktop::handle(crate::ui::desktop::Panel::Transcript,cx))))
             .child(div().flex_1().min_w_0().h_full().child(conversation)).into_any_element();
     }
     let showing = view.page_state.split_transcript;

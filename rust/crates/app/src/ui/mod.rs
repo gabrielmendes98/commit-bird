@@ -2,6 +2,7 @@ pub mod audio;
 pub mod companion;
 pub mod board;
 pub mod code;
+pub mod desktop;
 pub mod fields;
 pub mod github;
 pub mod home;

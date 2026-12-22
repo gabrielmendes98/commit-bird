@@ -27,6 +27,7 @@ fn codex_uses_its_own_mark() {
 pub mod bench;
 mod boxes;
 mod changes;
+mod local;
 mod grid;
 mod keys;
 mod page;

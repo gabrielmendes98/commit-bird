@@ -72,7 +72,7 @@ pub(super) fn rail(view: &WorkspaceView, state: &AppState, place: Place, window:
 }
 
 /// The word on the button and in its tooltip: the login, without the account.
-pub(super) fn name_of(workspace: &Workspace) -> String {
+pub(in crate::ui) fn name_of(workspace: &Workspace) -> String {
     match workspace.kind {
         WorkspaceKind::Personal => "Personal".into(),
         _ => workspace.login.clone().unwrap_or_else(|| crate::github::workspace_label(workspace)),

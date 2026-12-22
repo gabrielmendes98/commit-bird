@@ -109,6 +109,11 @@ icons! {
     PREVIOUS = ChevronLeft;
     COLLAPSE = Minus;
     SUBMIT = ArrowUp;
+    SIDE = PanelLeft;
+    EXPAND = Maximize;
+    SHRINK = Minimize;
+    COLUMNS = Columns2;
+    ROWS = Rows2;
     WINDOW_MIN = WindowMinimize;
     WINDOW_MAX = WindowMaximize;
     WINDOW_RESTORE = WindowRestore;

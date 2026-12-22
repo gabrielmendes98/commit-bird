@@ -465,7 +465,7 @@ impl Render for Chat {
         let viewport = window.viewport_size().width;
         let width = match super::layout::widths(viewport) {
             (right, Some(left)) if split => if self.of == Of::Transcript { left } else { right },
-            _ => viewport - t::RAIL - t::SIDEBAR - px(1.),
+            _ => viewport - crate::ui::desktop::nav() - px(1.),
         };
         let pane = if split { self.split_list.as_ref().unwrap_or(&self.list) } else { &self.list };
         if self.width != width {

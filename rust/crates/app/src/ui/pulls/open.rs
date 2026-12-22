@@ -102,7 +102,7 @@ pub(super) fn page(view: &Entity<PullsView>, opened: &Opened, state: &AppState, 
             Part::Overview => overview(&store, w, &about, reading).into_any_element(),
             Part::Files => {
                 // The files fill what is left of the window, so that only they scroll.
-                let used = t::TITLE_BAR + t::HEADER + px(16. + TITLE + TAGS + PARTS + 26.) + px(BANNER) * above as f32;
+                let used = crate::ui::desktop::title() + t::HEADER + px(16. + TITLE + TAGS + PARTS + 26.) + px(BANNER) * above as f32;
                 let height = (window.viewport_size().height - used).max(px(320.));
                 files::body(view, height, reading, cx)
             }

@@ -3,7 +3,7 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{PageState, act, card, format_date, recap};
+use super::{PageState, act, card, format_date, recap, filters};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, MeetingItem, Page};
 use crate::theme::{self as t, TypeStyles as _};
@@ -36,7 +36,11 @@ pub fn ask_history(v: &mut WorkspaceView, id: Option<String>, prompt: String, wi
     // The answer comes at the top of the page.
     v.main_scroll.set_offset(point(px(0.), px(0.)));
     cx.notify();
-    Store::dispatch(&v.store, Action::AskHistory { id, question: prompt, query: search }, cx);
+    let visible = ps
+        .filters
+        .active()
+        .then(|| ps.filters.visible(v.store.read(cx)).map(|m| m.id.clone()).collect());
+    Store::dispatch(&v.store, Action::AskHistory { id, question: prompt, query: search, visible }, cx);
 }
 
 /// There is no answer: the question is in the field again, unless another one is written there.
@@ -56,6 +60,17 @@ pub fn history_failed(v: &mut WorkspaceView, window: &mut Window, cx: &mut Conte
 pub fn meeting_shown(v: &mut WorkspaceView, cx: &mut App) {
     let speakers = v.page_state.selected_meeting.as_ref().map(|id| v.store.read(cx).state.workbench.speakers(id).to_vec()).unwrap_or_default();
     let ps = &mut v.page_state;
+    if let Some(marks) = v
+        .store
+        .read(cx)
+        .services
+        .as_ref()
+        .and_then(|s| s.history.time_file(ps.selected_meeting.as_deref()?).ok())
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|s| serde_json::from_slice::<(i64, Vec<(usize, i64)>)>(&s).ok())
+    {
+        ps.meeting_transcript = crate::model::timed_transcript(&ps.meeting_transcript, marks.0, &marks.1);
+    }
     ps.meeting_saved = meeting_words(ps, cx);
     ps.notes_open = false;
     ps.said = super::Said::new(&ps.meeting_transcript, &speakers);
@@ -135,11 +150,13 @@ pub(super) fn ask_name(view: &WorkspaceView, state: &AppState, cx: &App) -> Opti
     let w = &state.workbench;
     let active = w.active().id;
     let here = |meeting: &str| w.meeting_workspace(meeting) == active;
-    let asked = ask_pick(state.meetings.iter().collect(), |m| m.id.as_str(), Some(&here)).len();
+    let visible = view.page_state.filters.visible(view.store.read(cx)).collect::<Vec<_>>();
+    let count = visible.len();
+    let asked = ask_pick(visible, |m| m.id.as_str(), Some(&here)).len();
     match asked {
         0 => None,
-        1 if searching || state.meetings.len() == 1 => Some("Ask this meeting".into()),
-        _ if asked == state.meetings.len() => Some(format!("Ask these {asked} meetings")),
+        1 if searching || count == 1 => Some("Ask this meeting".into()),
+        _ if asked == count => Some(format!("Ask these {asked} meetings")),
         1 => Some("Ask the latest meeting of this workspace".into()),
         // Only the latest ones are sent, or only those of the workspace that is open.
         _ => Some(format!("Ask the latest {asked} meetings")),
@@ -213,7 +230,8 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
     const GAP: Pixels = px(12.);
     let columns = (f32::from(body_width(window)) / 300.).floor().clamp(1., 3.);
     let width = (body_width(window) - GAP * (columns - 1.)) / columns;
-    let posts = state.meetings.iter().enumerate().map(|(n, meeting)| {
+    let visible = ps.filters.visible(store.read(cx)).collect::<Vec<_>>();
+    let posts = visible.iter().copied().enumerate().map(|(n, meeting)| {
         card::card(SharedString::from(format!("meeting-{}", meeting.id)), width, meeting.name())
             .about(meeting.line.clone())
             .date(format_date(meeting.started_at))
@@ -222,20 +240,25 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
             .probe(format!("meeting{n}"))
             .on_click(act(store, Action::OpenMeeting(meeting.id.clone())))
     });
-    let posts = if state.meetings.is_empty() {
-        if searching {
+    let posts = if visible.is_empty() {
+        if ps.filters.active() {
+            kit::empty_state(icons::FILTER, "No matches", "Change your filters or clear them to see all meetings.")
+        } else if searching {
             kit::empty_state(icons::SEARCH, "No matching meetings", "Try a different title or a phrase from the notes or transcript.")
         } else {
             let open = kit::button("history-meeting", "Open Meeting").icon(icons::MEETING).primary()
                 .probe("historyOpenMeeting").on_click(view.act(Action::OpenPage(Page::Meeting)));
             kit::empty_page(icons::SAVED, "Your meeting history", "Meetings with recorded speech appear here when they end.", vec![open])
         }
+    } else if ps.filters.open {
+        filters::actions(&visible, store, cx)
     } else {
         div().grid().grid_cols(columns as u16).gap(GAP).children(posts)
     };
     let body = div()
         .when(!searching && state.meetings.is_empty(), |d| d.flex().flex_col().min_h(crate::ui::shell::body_height(window, state)))
         .child(kit::search_field(&ps.history_search).probe("historySearch"))
+        .child(filters::bar(view, cx))
         .children(crate::github::ask_scope_text(&state.workbench).map(|text| div().id("ask-scope").mt(px(12.)).child(kit::help(text))))
         .children(answer(ps, store, None))
         .child(
@@ -245,8 +268,14 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(kit::section_title(if searching { "Matches" } else { "All meetings" }))
-                .child(kit::count(state.meetings.len()))
+                .child(kit::section_title(if ps.filters.open {
+                    "Meetings with open actions"
+                } else if searching || ps.filters.active() {
+                    "Matches"
+                } else {
+                    "All meetings"
+                }))
+                .child(kit::count(visible.len()))
                 .child(div().flex_1())
                 .child(kit::button("import-transcript", "Import a transcript").quiet().icon(icons::FILE_NOTES).tip(kit::Tip::new("Import a transcript").line("From Teams, Zoom or Google Meet: .vtt, .srt, .txt or .docx")).probe("importTranscript").on_click(act(store, Action::ImportTranscript)))
                 .child(div().flex().items_center().gap(px(6.)).text_color(t::muted()).child(kit::icon(icons::LOCK, 12.)).child(kit::small("Saved on this PC"))),
@@ -381,6 +410,7 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
             .child(div().flex_1().min_w_0().child(kit::bare_title(&ps.meeting_title))).child(saved))
         .child(div().mt(px(6.)).flex().flex_wrap().items_center().gap(px(10.))
             .children(item.map(|m| kit::small(format!("{}  ·  {} min", format_date(m.started_at), minutes(m)))))
+            .children(filters::project(store,id,cx))
             .children(speakers.iter().take(3).map(|s| kit::avatar(s.name.clone(), 22.)))
             .when(!speakers.is_empty(), |d| d.child(kit::small(if speakers.len() == 1 { "1 speaker".into() } else { format!("{} speakers", speakers.len()) }))))
         .children(answer(ps, store, Some(id)));

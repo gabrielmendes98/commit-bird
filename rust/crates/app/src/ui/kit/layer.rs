@@ -870,7 +870,7 @@ fn dialog_box(key: SharedString, dialog: Dialog, focus: &FocusHandle, scroll: &S
             window.prevent_default();
         })
         // The title bar still moves the window; its buttons lie over the scrim (see the shell).
-        .child(div().absolute().top_0().left_0().w_full().h(t::TITLE_BAR).window_control_area(WindowControlArea::Drag))
+        .child(div().absolute().top_0().left_0().w_full().h(crate::ui::desktop::title()).window_control_area(WindowControlArea::Drag))
         .child(dialog_card(key, dialog, scroll, width, size.height - px(80.)))
         .focus_trap("dialog-trap", focus)
 }

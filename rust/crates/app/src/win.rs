@@ -113,6 +113,19 @@ mod imp {
         copilot_platform::window::realign(hwnd);
     }
 
+    pub fn restore_normal(hwnd: isize) {
+        unsafe {
+            let _ = ShowWindow(h(hwnd), SW_RESTORE);
+        }
+    }
+    pub fn maximize(hwnd: isize) {
+        unsafe {
+            let _ = ShowWindow(h(hwnd), SW_MAXIMIZE);
+        }
+    }
+    pub fn minimized(hwnd: isize) -> bool {
+        unsafe { IsIconic(h(hwnd)).as_bool() }
+    }
     pub fn visible(hwnd: isize) -> bool {
         unsafe { IsWindowVisible(h(hwnd)).as_bool() }
     }
@@ -235,6 +248,11 @@ mod imp {
     pub fn hide(_: isize) {}
     pub fn show_no_activate(_: isize, _: bool) {}
     pub fn show_and_focus(_: isize) {}
+    pub fn restore_normal(_: isize) {}
+    pub fn maximize(_: isize) {}
+    pub fn minimized(_: isize) -> bool {
+        false
+    }
     pub fn visible(_: isize) -> bool {
         true
     }

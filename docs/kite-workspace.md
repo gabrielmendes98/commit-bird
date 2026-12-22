@@ -2,6 +2,27 @@
 
 The main window uses the same Kite palette as the [active meeting layouts](active-meeting-layouts.md). Dark is the default. Choose White or Original under **Settings → Desktop → Theme**. A short bar and a tinted background mark the current page. Status labels and icons remain visible independently of the accent colour.
 
+## Window controls
+
+Use the buttons at the left of the title bar to collapse the navigation, find a command, enter Focus view or toggle fullscreen. In fullscreen these controls move into the app. The recording status and session controls remain accessible.
+
+| Shortcut | Action |
+| --- | --- |
+| F11 | Enter or leave fullscreen on the current display |
+| Shift+F11 | Toggle Focus view, which hides the rail and sidebar. Meeting focus remains a separate privacy setting. |
+| Ctrl+K | Search pages, local projects, workspaces and layout commands. With multiple monitors, search for **Move to display** outside fullscreen. Choose with the arrow keys and Enter. |
+| Esc | Close the open menu or dialog first. Outside terminals, Esc also exits fullscreen. |
+
+Drag the border beside navigation, the details panel, the live transcript or a terminal pane to resize it. **Reset panel layout** in Commands returns to the default widths. The app remembers window bounds and maximization. If the monitor is gone, it brings the window back inside the nearest available work area.
+
+## Coding without tickets
+
+Every workspace has a **Code** entry. Open a folder through **Projects → Open in Code**. Start a tool, then use **+** to add another terminal, Codex or Claude Code. Select **Side by side** or **Stack terminals**. With one tab, splitting adds a shell. With multiple tabs, it pairs the active tab with another one. Click a pane to move the keyboard to it. Select the active split button again to return to one pane.
+
+**Changes** shows staged and unstaged Git changes against HEAD in a local checkout. Untracked paths are listed. Stage a new file using your Git tool to include it in the diff. Ordinary folders are still usable without Git.
+
+A normal quit saves the tab layout and which tools were open. The next launch restores the tabs. Use **Reopen** to start a fresh process. Commands, terminal output, approval prompts and CLI conversation state are never replayed. A moved or removed project folder must be selected again.
+
 ## Native views
 
 Open a page name to see the 1280 × 800 capture. These screenshots use synthetic meetings, repositories and accounts.

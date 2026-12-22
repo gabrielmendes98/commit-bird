@@ -172,6 +172,9 @@ How it works: [docs/WORKBENCH.md](docs/WORKBENCH.md), [docs/CODE_PANEL.md](docs/
 | Scroll reply | Ctrl+Shift+Up/Down |
 | Opacity / reset | Alt+Shift+- / Alt+Shift+= / Alt+Shift+0 |
 | Meeting focus | Alt+Shift+M |
+| Fullscreen in the main window | F11 |
+| Focus view, which hides navigation | Shift+F11 |
+| Find a page, project, workspace or layout command | Ctrl+K |
 
 Ctrl+Enter, Ctrl+R, Ctrl+comma, Ctrl+Arrows and Ctrl+Shift+Up/Down are registered system-wide only while the overlay is visible or a Meeting Copilot window is in front, so they don't break other apps. They are also free while the cursor is in a terminal of the Code page. If another app already holds a shortcut, the app says so and Settings will not save until you choose a different one.
 
@@ -212,6 +215,7 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 | `hidden_desktop_notes.py` | delayed AI summaries, saved edits, title changes and in-progress drafts |
 | `hidden_desktop_recap.py` | Briefing, action edits, local ticket selection, email drafts and reopening after restart |
 | `hidden_desktop_workbench.py` | Meeting focus, projects, tickets, the Board |
+| `hidden_desktop_layout.py` | fullscreen, focus, command search, history filters, draft recovery, recap to Code, Git diff, splits and restore |
 | `hidden_desktop_direct.py` | direct project terminals with both CLI stand-ins, manual tickets and project filters |
 | `hidden_desktop_github.py`, `hidden_desktop_shared.py`, `hidden_desktop_people.py` | workspaces, the Board shared by two people, members and invitations |
 | `hidden_desktop_code.py`, `hidden_desktop_terminal.py`, `hidden_desktop_stage.py` | a whole code session, the terminal with real shells, how it is drawn |

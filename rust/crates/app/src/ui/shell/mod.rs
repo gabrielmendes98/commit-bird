@@ -25,8 +25,8 @@ use crate::workbench::WorkbenchAction;
 mod foot;
 mod full;
 mod header;
-mod places;
-mod rail;
+pub(super) mod places;
+pub(super) mod rail;
 mod room;
 mod sidebar;
 mod titlebar;
@@ -96,17 +96,28 @@ impl Header {
     }
 }
 
+/// When navigation is hidden the call controls move above the page instead.
+pub(crate) fn session_height(state: &AppState) -> Pixels {
+    if crate::ui::desktop::side() > px(0.) {
+        px(0.)
+    } else {
+        foot::height(state) - t::USER_PANEL
+    }
+}
+
 /// The room a page has from edge to edge, without its padding and without a people column. For a
 /// page that divides it into whole pixels.
 pub fn body_width(window: &Window) -> Pixels {
-    (window.viewport_size().width - t::RAIL - t::SIDEBAR - px(1.)).min(BODY_MAX) - t::PAGE_PAD * 2.
+    (window.viewport_size().width - crate::ui::desktop::nav() - px(1.)).min(BODY_MAX) - t::PAGE_PAD * 2.
 }
 
 /// Available height on a standard page without a footer, after page padding,
 /// the title bar divider, and the optional focus banner.
 pub fn body_height(window: &Window, state: &AppState) -> Pixels {
     let banner = if state.focus_active() && !state.session_open() { px(48.) } else { px(0.) };
-    (window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(41.) - banner).max(px(0.)).floor()
+    (window.viewport_size().height - crate::ui::desktop::title() - t::HEADER - px(41.) - banner - session_height(state))
+        .max(px(0.))
+        .floor()
 }
 
 /// No page is wider than this; the rest of a wide window stays empty at both sides.
@@ -122,7 +133,7 @@ pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Win
     crate::ui::probe::rendered(crate::ui::probe::Part::Shell);
     let place = place_of(view, state);
     // The Board says itself when its people are there: their button works at any size.
-    let wide = window.viewport_size().width >= t::PEOPLE_FROM || state.page == Page::Board;
+    let wide = (window.viewport_size().width >= t::PEOPLE_FROM && !view.desktop.layout.focus) || state.page == Page::Board;
     div()
         .size_full()
         .relative()
@@ -132,13 +143,13 @@ pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Win
         .text_color(t::text())
         .font_family(t::FONT)
         .type_label()
-        .child(titlebar::titlebar(state, place, window))
+        .when(!window.is_fullscreen(), |d| d.child(titlebar::titlebar(view, state, place, window)))
         .child(
             div()
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .child(rail::rail(view, state, place, window))
+                .when(!view.desktop.layout.focus, |d| d.child(rail::rail(view, state, place, window)))
                 .child(
                     // One line at the top and at the left, round where they meet.
                     div()
@@ -150,14 +161,14 @@ pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Win
                         .border_l_1()
                         .border_color(t::divider())
                         .rounded_tl(t::RADIUS_8)
-                        .child(sidebar::sidebar(view, state, place, cx))
-                        .child(crate::ui::home::takes_files(page(view, state, frame, wide), view, state)),
+                        .when(crate::ui::desktop::side() > px(0.), |d| d.child(sidebar::sidebar(view, state, place, cx)))
+                        .child(crate::ui::home::takes_files(page(view, state, frame, wide, window, cx), view, state)),
                 ),
         )
-        .child(foot::panels(view, state, place))
+        .when(crate::ui::desktop::side() > px(0.), |d| d.child(foot::panels(view, state, place)))
 }
 
-fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool) -> Div {
+fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool, window: &Window, cx: &Context<WorkspaceView>) -> Div {
     // A ticket confirmation must not cover the recap's bottom actions.
     let inline_notice = state.page == Page::History && view.page_state.selected_meeting.is_some();
     div()
@@ -167,7 +178,12 @@ fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool) -> Div
         .flex()
         .flex_col()
         .bg(t::page())
-        .child(header::header(frame.header))
+        .child(header::header(if window.is_fullscreen() {
+            frame.header.tool(crate::ui::desktop::controls(view, window))
+        } else {
+            frame.header
+        }))
+        .when(crate::ui::desktop::side() == px(0.), |d| d.children(session_box(view, state)))
         .child(
             div()
                 .flex_1()
@@ -201,7 +217,7 @@ fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool) -> Div
                         .when(inline_notice, |d| d.children(toast(view, state, true)))
                         .when_some(frame.foot, |d, foot| d.child(div().flex_none().px(t::FLOAT).pb(t::FLOAT).child(foot))),
                 )
-                .when_some(frame.people.filter(|_| wide), |d, people| d.child(div().flex_none().w(t::PEOPLE + px(1.)).h_full().border_l_1().border_color(t::divider()).bg(t::page()).child(people))),
+                .when_some(frame.people.filter(|_| wide), |d, people| d.child(crate::ui::desktop::handle(crate::ui::desktop::Panel::Details,cx)).child(div().flex_none().w(crate::ui::desktop::details()-px(5.)).h_full().border_l_1().border_color(t::divider()).bg(t::page()).child(people))),
         )
 }
 

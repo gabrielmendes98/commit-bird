@@ -20,6 +20,10 @@ mod context;
 mod layout;
 mod meeting;
 mod meetings;
+mod filters;
+pub(crate) fn outstanding(notes: &str) -> Vec<String> {
+    recap::outstanding(notes)
+}
 mod modes;
 mod recap;
 pub use recap::{recap_still, updated as notes_updated};
@@ -41,6 +45,7 @@ pub use agent::dialog as agent_dialog;
 pub use transcript::transcript;
 
 pub struct PageState {
+    pub(crate) filters: filters::Filters,
     pub history_search: Entity<InputState>,
     saved_answers_open: bool,
     expanded_answer: Option<String>,
@@ -99,6 +104,7 @@ impl PageState {
             chat::follow(chat, crate::shots::active(), cx);
         }
         Self {
+            filters: Default::default(),
             saved_answers_open: false,
             expanded_answer: None,
             history_search: fields::new_input("", "Search titles, notes and transcripts", false, window, cx),
@@ -113,7 +119,7 @@ impl PageState {
             room: room::RoomFields::new(window, cx),
             meeting_saved: Default::default(),
             notes_open: false,
-            recap: recap::Recap::new(window, cx),
+            recap: recap::Recap::new(store.read(cx).services.as_ref().map(|s| s.history.dir().to_owned()), window, cx),
             history_answer: None,
             history_asked: None,
             context_text: growing(&state.context_text, "Background, project details, or what to prepare for", 4, window, cx),
@@ -168,7 +174,7 @@ pub fn follow(v: &WorkspaceView, cx: &mut App) {
 /// padding back and is exactly as high as what is seen, so that the page itself never scrolls.
 fn fill(view: &WorkspaceView, state: &AppState, window: &Window) -> Div {
     let (size, height) = (window.viewport_size(), room(view, state, window));
-    let width = size.width - t::RAIL - t::SIDEBAR - px(1.);
+    let width = size.width - crate::ui::desktop::nav() - px(1.);
     let side = (width - crate::ui::shell::body_width(window)) / 2.;
     div().mt(px(-16.)).mb(px(-24.)).ml(-side).w(width).h(height).flex().flex_col()
 }
@@ -197,7 +203,14 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
 fn room(view: &WorkspaceView, state: &AppState, window: &Window) -> Pixels {
     // The line of Meeting focus, which is under the header while it is on by hand.
     let focus = if state.focus_active() && !state.session_open() { px(48.) } else { px(0.) };
-    (window.viewport_size().height - t::TITLE_BAR - px(1.) - t::HEADER - focus - view.page_state.foot.get()).max(px(0.))
+    (window.viewport_size().height
+        - crate::ui::desktop::title()
+        - px(1.)
+        - t::HEADER
+        - focus
+        - crate::ui::shell::session_height(state)
+        - view.page_state.foot.get())
+    .max(px(0.))
 }
 
 /// Puts something at the foot of a page that uses [`fill`], and notes how high it is.

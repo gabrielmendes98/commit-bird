@@ -1,6 +1,15 @@
 //! Three views of one saved meeting. The editor's Markdown remains the source
 //! of truth. Ticket selection and email edits never modify the meeting.
 mod content;
+mod implement;
+pub(super) fn outstanding(notes: &str) -> Vec<String> {
+    Content::parse(notes)
+        .tasks
+        .into_iter()
+        .filter(|t| !t.done)
+        .map(|t| t.ticket().description)
+        .collect()
+}
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,13 +36,13 @@ enum Layout {
     Mail,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 struct Draft {
     subject: String,
     body: String,
 }
 
-/// Keep edited drafts in this window, keyed by meeting. They never go to a
+/// Keep edited drafts in local files, keyed by meeting. They never go to a
 /// provider, to the clipboard without a click, or into the notes file.
 pub struct Recap {
     id: String,
@@ -46,10 +55,14 @@ pub struct Recap {
     body: Entity<TextareaState>,
     generated: Draft,
     drafts: HashMap<String, Draft>,
+    dir: Option<std::path::PathBuf>,
+    dirty: bool,
+    failed: bool,
+    pending: Option<gpui_kit::Task<()>>,
 }
 
 impl Recap {
-    pub fn new(window: &mut Window, cx: &mut App) -> Self {
+    pub fn new(dir: Option<std::path::PathBuf>, window: &mut Window, cx: &mut App) -> Self {
         Self {
             id: String::new(),
             layout: Layout::Briefing,
@@ -61,6 +74,10 @@ impl Recap {
             body: super::growing("", "Write a follow-up…", 10, window, cx),
             generated: Draft::default(),
             drafts: HashMap::new(),
+            dir,
+            dirty: false,
+            failed: false,
+            pending: None,
         }
     }
 
@@ -75,16 +92,73 @@ impl Recap {
     }
 
     fn draft(&self, cx: &App) -> Draft {
-        Draft { subject: fields::input_value(&self.subject, cx), body: fields::textarea_value(&self.body, cx) }
+        Draft {
+            subject: fields::input_value(&self.subject, cx),
+            body: fields::textarea_value(&self.body, cx),
+        }
     }
 
     fn customized(&self, cx: &App) -> bool {
         fields::textarea_value(&self.body, cx) != self.generated.body
     }
 
+    pub(in crate::ui) fn watch(&self, window: &mut Window, cx: &mut Context<WorkspaceView>) -> Vec<Subscription> {
+        use gpui_kit::component::input::InputEvent;
+        let change = |v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>| {
+            let r = &mut v.page_state.recap;
+            if r.id.is_empty() {
+                return;
+            }
+            r.dirty = true;
+            r.pending = Some(cx.spawn(async move |weak, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(240)).await;
+                let _ = weak.update(cx, |v, cx| {
+                    v.page_state.recap.flush(cx);
+                    cx.notify();
+                });
+            }));
+            cx.notify();
+        };
+        vec![
+            cx.subscribe_in(&self.subject, window, move |v, _, e: &InputEvent, _, cx| {
+                if matches!(e, InputEvent::Change) {
+                    change(v, cx)
+                }
+            }),
+            cx.subscribe_in(&self.body, window, move |v, _, e: &InputEvent, _, cx| {
+                if matches!(e, InputEvent::Change) {
+                    change(v, cx)
+                }
+            }),
+        ]
+    }
+    fn path(&self) -> Option<std::path::PathBuf> {
+        copilot_core::history::MeetingHistory::new(self.dir.as_ref()?.clone())
+            .follow_up_file(&self.id)
+            .ok()
+    }
+    pub(crate) fn flush(&mut self, cx: &App) {
+        let Some(file) = self.path() else { return };
+        if !self.dirty && !self.failed {
+            return;
+        }
+        let draft = self.draft(cx);
+        let result = if draft == self.generated {
+            std::fs::remove_file(&file)
+                .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+                .map_err(|e| e.to_string())
+        } else {
+            copilot_core::history::write_private_json(&file, &(&draft, &self.generated))
+        };
+        self.failed = result.is_err();
+        self.dirty = false;
+    }
     pub(in crate::ui) fn has_drafts(&self, cx: &App) -> bool {
-        !self.drafts.is_empty() || (!self.id.is_empty()
-            && (self.customized(cx) || fields::input_value(&self.subject, cx) != self.generated.subject))
+        if self.dir.is_some() {
+            return self.failed || self.dirty || !self.drafts.is_empty();
+        }
+        !self.drafts.is_empty()
+            || (!self.id.is_empty() && (self.customized(cx) || fields::input_value(&self.subject, cx) != self.generated.subject))
     }
 
     fn set_draft(&self, draft: Draft, window: &mut Window, cx: &mut App) {
@@ -97,7 +171,12 @@ impl Recap {
     }
 
     pub fn open(&mut self, id: &str, window: &mut Window, cx: &mut App) {
-        if !self.id.is_empty() && (self.customized(cx) || fields::input_value(&self.subject, cx) != self.generated.subject) {
+        self.flush(cx);
+        self.pending = None;
+        if (self.dir.is_none() || self.failed)
+            && !self.id.is_empty()
+            && (self.customized(cx) || fields::input_value(&self.subject, cx) != self.generated.subject)
+        {
             self.drafts.insert(self.id.clone(), self.draft(cx));
         }
         self.id = id.to_string();
@@ -107,17 +186,35 @@ impl Recap {
         self.excluded.clear();
         self.source = None;
         self.generated = Draft::default();
-        let draft = self.drafts.remove(id).unwrap_or_default();
+        let saved = self
+            .path()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|data| serde_json::from_slice::<(Draft, Draft)>(&data).ok());
+        let (mut draft, generated) = saved.unwrap_or_default();
+        self.generated = generated;
+        self.failed = false;
+        self.dirty = false;
+        if let Some(unsaved) = self.drafts.remove(id) {
+            draft = unsaved;
+            self.dirty = true;
+        }
+
         self.set_draft(draft, window, cx);
     }
 
     pub fn forget(&mut self, window: &mut Window, cx: &mut App) {
+        self.drafts.remove(&self.id);
         self.id.clear();
         self.open("", window, cx);
     }
 
     fn selection(&self, content: &Content) -> Vec<bool> {
-        content.tasks.iter().enumerate().map(|(i, task)| !task.done && !self.excluded.contains(&i)).collect()
+        content
+            .tasks
+            .iter()
+            .enumerate()
+            .map(|(i, task)| !task.done && !self.excluded.contains(&i))
+            .collect()
     }
 
     fn refresh(&mut self, title: String, content: &Content, window: &mut Window, cx: &mut App) {
@@ -129,8 +226,13 @@ impl Recap {
         if !self.customized(cx) {
             draft.body.clone_from(&body);
         }
-        self.generated = Draft { subject: format!("{title} · Next steps"), body };
+        self.generated = Draft {
+            subject: format!("{title} · Next steps"),
+            body,
+        };
         self.set_draft(draft, window, cx);
+        self.dirty = true;
+        self.flush(cx);
     }
 }
 
@@ -326,11 +428,13 @@ fn task_row(task: &Task, n: usize, layout: Layout, selected: bool, locked: bool,
     let name = if task.owner.is_empty() { "Unassigned" } else { &task.owner };
     let due = if task.due.is_empty() { "No date" } else { &task.due };
     let info = row()
-        .when(!compact, |d| d.w(px(237.)))
+        .when(!compact, |d| d.w(px(268.)))
         .when(compact, |d| d.pl(px(28.)).w_full())
         .when(!task.owner.is_empty(), |d| d.child(kit::avatar(task.owner.clone(), 22.)))
         .child(kit::small(name.to_string()).flex_1().min_w_0())
-        .child(kit::small(due.to_string()).min_w_0().max_w(px(105.)))
+        .child(kit::small(due.to_string()).min_w_0().max_w(px(105.)).when(editing&&!compact,|d|d.w(px(72.))))
+        .when(!mail && task.done, |d| d.child(div().w(px(32.))))
+        .when(!mail && !task.done, |d| d.child(implement::button(task, n, cx)))
         .when(editing, |d| {
             d.child(
                 kit::icon_button(("edit-action", n), icons::EDIT, "Edit task, owner and deadline")
@@ -372,7 +476,7 @@ fn tasks(content: &Content, layout: Layout, selection: &[bool], locked: bool, co
                 .border_color(t::divider())
                 .child(kit::small("Task").flex_1())
                 .child(kit::small("Owner").w(px(112.)))
-                .child(kit::small("Due").w(px(117.))),
+                .child(kit::small("Due").w(px(148.))),
         );
     }
     if content.tasks.is_empty() {
@@ -453,7 +557,7 @@ fn follow_up(view: &WorkspaceView, content: &Content, selection: &[bool], window
         )
         .child(kit::text_field(&recap.subject).label("Subject").probe("recapSubject"))
         .child(kit::grow_area(&recap.body, "recapEmail", window, cx))
-        .when(edited, |d| d.child(kit::help("Your edits are kept in this window. Rebuild the draft to change the included tasks.")))
+        .when(edited, |d| d.child(kit::help(if recap.failed {"Could not save. Copy your edits before closing."} else if recap.dirty {"Saving changes…"} else {"Draft saved on this PC. Rebuild to change the included tasks."})))
         .child(
             row()
                 .flex_wrap()

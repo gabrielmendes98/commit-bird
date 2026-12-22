@@ -53,7 +53,7 @@ pub fn place_of(view: &WorkspaceView, state: &AppState) -> Place {
 }
 
 /// The workspaces, Personal first.
-pub(super) fn workspaces(w: &WorkbenchState) -> Vec<Workspace> {
+pub(in crate::ui) fn workspaces(w: &WorkbenchState) -> Vec<Workspace> {
     if w.workspaces.is_empty() { vec![Workspace::personal()] } else { w.workspaces.to_vec() }
 }
 
@@ -126,7 +126,7 @@ fn send(store: &Entity<Store>, action: WorkbenchAction, cx: &mut App) {
 }
 
 /// A press on a workspace in the rail: it becomes the active one, and its Board opens.
-pub(super) fn go_to(store: &Entity<Store>, id: &str, cx: &mut App) {
+pub(in crate::ui) fn go_to(store: &Entity<Store>, id: &str, cx: &mut App) {
     if store.read(cx).state.workbench.active().id != id {
         send(store, WorkbenchAction::SelectWorkspace(id.to_string()), cx);
     }

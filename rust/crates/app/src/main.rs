@@ -122,6 +122,7 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
     avatars::init(&services.data_dir, network, cx);
     let mut store_value = Store::with_services(initial_state(), services);
     store_value.start_workbench();
+    store_value.restore_sessions();
     apply_theme(store_value.state.workbench.settings.appearance.unwrap_or_default(), cx);
     store_value.state.overlay_opacity = {
         let p: i32 = store_value.state.setting("OVERLAY_OPACITY").parse().unwrap_or(100);

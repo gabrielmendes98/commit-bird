@@ -45,6 +45,7 @@ pub enum CodeAction {
     Choose(String),
     /// Work directly in the selected local folder. No ticket, approval, or worktree.
     OpenProject { project: String, repository: String },
+    Implement { project:String, repository:String, folder:PathBuf, kind:CliKind },
     /// Approves the ticket and then does what `Choose` does.
     ApproveAndOpen(String),
     /// The shell for new terminals, by id. With a plan on the page it is the one of the new
@@ -95,10 +96,12 @@ pub enum CodeAction {
     PairGoOn(String),
 }
 
+mod resume;
 // ---------- state ----------
 
 /// A CLI that writes code. Its id is the one in the settings and in the reviews.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(serde::Serialize,serde::Deserialize)]
 pub enum CliKind {
     Claude,
     Codex,
@@ -226,6 +229,7 @@ impl Setup {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize,serde::Deserialize)]
 pub enum TabKind {
     Cli(CliKind),
     Shell,
@@ -329,6 +333,7 @@ pub enum TicketMove {
 /// This folder belongs to the user. Keep it separate from managed worktrees:
 /// it must never enter ticket cleanup, branch management or push operations.
 #[derive(Clone, Debug)]
+#[derive(serde::Serialize,serde::Deserialize)]
 pub struct ProjectFolder {
     pub id: String,
     pub workspace: String,
@@ -1323,6 +1328,7 @@ impl Store {
             action,
             CodeAction::Choose(_)
                 | CodeAction::OpenProject { .. }
+                | CodeAction::Implement { .. }
                 | CodeAction::ApproveAndOpen(_)
                 | CodeAction::Recheck
                 | CodeAction::FindPrograms
@@ -1347,6 +1353,31 @@ impl Store {
         }
         let result = match action {
             CodeAction::Choose(ticket) => self.choose_ticket(&ticket, cx),
+            CodeAction::Implement {
+                project,
+                repository,
+                folder,
+                kind,
+            } => {
+                if self.state.stealth {
+                    return;
+                }
+                let Some(w) = self.workbench.as_mut() else { return };
+                w.choose_project(&mut self.state.workbench, &project, &repository).and_then(|()| {
+                    let f = self
+                        .state
+                        .workbench
+                        .code
+                        .current_folder()
+                        .filter(|f| f.folder == folder)
+                        .ok_or("The project folder changed. Review the destination again.")?;
+                    let session = f.id.clone();
+                    self.state.page = Page::Code;
+                    cx.emit(StoreEvent::OpenPage(Page::Code));
+                    self.find_programs(cx);
+                    self.open_terminal(&session, Some(kind), Task::Open, None, cx)
+                })
+            }
             CodeAction::OpenProject { project, repository } => {
                 if self.state.stealth { return; }
                 let Some(w) = self.workbench.as_mut() else { return };

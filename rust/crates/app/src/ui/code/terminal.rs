@@ -119,10 +119,14 @@ impl TerminalView {
             move |inside: bool, cx: &mut App| store.update(cx, |store, _| store.terminal_cursor(&tab, inside))
         };
         let gone = says.clone();
+        let (store, tab) = (store.clone(), tab.to_owned());
         cx.observe_release(&view, move |_, cx| gone(false, cx)).detach();
         cx.subscribe(&view, move |_, event, cx| {
             if let TerminalEvent::Cursor(inside) = event {
                 says(*inside, cx);
+                if *inside && store.read(cx).state.workbench.code.active.as_ref() != Some(&tab) {
+                    Store::dispatch(&store, super::page::code(crate::workbench::code::CodeAction::SelectTab(tab.clone())), cx);
+                }
             }
         })
         .detach();

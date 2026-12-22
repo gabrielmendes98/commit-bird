@@ -31,6 +31,7 @@ pub struct WorkspaceView {
     pub people: PeopleView,
     pub code: code::CodeView,
     pub shell: ShellState,
+    pub desktop: super::desktop::Desktop,
     pub main_scroll: ScrollHandle,
     /// A place on a page to scroll to as soon as it is drawn, by its probe.
     reveal: Option<(Page, &'static str)>,
@@ -209,7 +210,8 @@ impl WorkspaceView {
         }));
         // Enter submits the form the field belongs to.
         subs.push(fields::on_enter(&page_state.history_search, window, cx, |this, _, cx| {
-            if let Some(id) = this.store.read(cx).state.meetings.first().map(|m| m.id.clone()) {
+            let first = this.page_state.filters.visible(this.store.read(cx)).next().map(|m| m.id.clone());
+            if let Some(id) = first {
                 Store::dispatch(&this.store, Action::OpenMeeting(id), cx);
             }
         }));
@@ -234,6 +236,7 @@ impl WorkspaceView {
                 cx.notify();
             }
         }));
+        subs.extend(page_state.recap.watch(window, cx));
         subs.extend(board.subscriptions(window, cx));
         subs.extend(projects.subscriptions(window, cx));
         subs.extend(github.subscriptions(window, cx));
@@ -242,7 +245,9 @@ impl WorkspaceView {
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { store, focus, onboarding, audio: Default::default(), view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), _settings_subscriptions: settings_subs, _subscriptions: subs }
+        let desktop = super::desktop::Desktop::load(store.read(cx));
+        subs.push(cx.observe_window_bounds(window, |v, w, cx| v.desktop.bounds(w, cx)));
+        Self { desktop, store, focus, onboarding, audio: Default::default(), view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
     /// Test automation only.
@@ -341,6 +346,7 @@ impl Render for WorkspaceView {
             window.focus(&self.focus, cx);
         }
         let state = self.store.read(cx).state.clone();
+        let opacity = self.desktop.measure(&state, window, cx);
         probe::clear();
         probe::rendered(probe::Part::Workspace);
         kit::begin_frame(cx);
@@ -365,6 +371,7 @@ impl Render for WorkspaceView {
             shell::window(self, &state, frame, window, cx)
         };
         shown
+            .opacity(opacity)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() && super::audio::escape(view, cx) {

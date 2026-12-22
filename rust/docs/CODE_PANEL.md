@@ -1,16 +1,30 @@
 # Code panel
 
+## Workspace controls
+
+**Code** is always available from the workspace sidebar outside Meeting focus. Use **Ctrl+K** and search for a local project to open its folder directly. **F11** toggles fullscreen and **Shift+F11** hides navigation. These shortcuts work while a terminal has focus.
+
+Use the two controls beside **+** to place terminals side by side or stack them. Splitting one tab adds a shell. With two or more tabs, the active tab shares the space with another tab in the same session. Click a pane to focus it, drag the divider to resize it and select the active split control to return to one pane.
+
+From a saved meeting, open the code action beside an unfinished task. Review the text and destination before opening Codex or Claude Code. **Review and paste** requires confirmation. The app keeps the instructions in memory for the new tab. When you confirm, it checks that the same terminal is active and a program is running in its shell. If the assistant exits during review, reopen the action in a new tab. You can also copy the text or review a ticket draft.
+
 ## Direct project terminals
 
 **Projects → Open in Code** works without a ticket. If there are multiple local repositories, choose a folder. Check its path before starting Codex, Claude Code or a shell. The terminal starts in the folder itself, including an ordinary folder without Git. Any edits there affect the local files and current checkout.
 
 Direct terminals use the same tabs, keyboard shortcuts, confirmation prompts and process cleanup as ticket sessions. The **+** menu opens another shell or CLI. Reopening a project folder brings its last selected tab forward. The sidebar shows its open terminals in the original workspace. After the last tab closes, the folder can be reopened from Projects.
 
-`ProjectFolder` lives in memory, separate from stored `CodeSession` worktrees. It uses `Task::Open` with the CLI's usual interactive permissions and no initial prompt. Opening a direct terminal never generates a ticket, creates a branch, writes `TICKET.md`, updates the board or performs worktree cleanup. Closing it leaves the folder and files in place.
+**Changes** lists the current checkout’s tracked changes against HEAD and its untracked paths. Git is optional for opening the folder.
+
+On normal quit, `terminal-layout.json` saves tab identities, kinds, folder references and selection. `desktop-layout.json` saves split orientation, panel sizes and window placement. Startup checks folder associations and restores stopped tabs. **Reopen** starts a fresh process after validating the project and path again. No terminal output, commands or generated titles are saved in these files.
+
+`ProjectFolder` is separate from stored `CodeSession` worktrees. It uses `Task::Open` with the CLI's usual interactive permissions and no initial prompt. Opening a direct terminal never generates a ticket, creates a branch, writes `TICKET.md`, updates the board or performs worktree cleanup. Closing it leaves the folder and files in place.
 
 On Windows, CLI detection tries PATH and normal installer locations first. It also checks for bundled CLI executables in the Codex and Claude desktop installations. A missing tool leaves the shell and any installed tool available. After installing a CLI, choose **Check again**.
 
 For a reproducible Windows test, run `python e2e/hidden_desktop_direct.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe` from the Rust directory. Build `copilot-fake-cli.exe` alongside the mock first. The test uses disposable folders, real shells and local CLI stand-ins.
+
+Run `python e2e/hidden_desktop_layout.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe` to test the keyboard shortcuts, meeting handoff, panes and session restoration using the same fixtures.
 
 ## Ticket sessions and Git
 

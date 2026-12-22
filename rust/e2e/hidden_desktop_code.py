@@ -632,8 +632,18 @@ def main():
         left = still_running(handles, 5)
         check("no process of the app stays", left == [], [(pid, family[pid]) for pid in left])
 
+        # Restoring tabs must never launch processes or repeat a CLI task. Close
+        # the restored placeholders before testing creation from an empty tab list.
+        previous = [(t["session"], t["kind"]) for t in tabs(s)]
+        s = start()
+        check("quit restores tab order and tools without running them",
+              previous and [(t["session"], t["kind"]) for t in tabs(s)] == previous
+              and all(not t["running"] and not t["starting"] and not t["program"] for t in tabs(s)), tabs(s))
+        for i in reversed(range(len(tabs(s)))):
+            cmd(f"code-close-tab {i+1}")
+        expect("stopped tabs close without any prompt", lambda s: not tabs(s) and "dialog" not in s["probes"])
+
         # ================= the same with the buttons of the page
-        start()
         user32.SetWindowPos(main_window(), None, 0, 0, 940, 620, 0x2 | 0x4 | 0x10)
         cmd("code-choose 5")
         wait(lambda s: setup(s).get("phase") == "Failed")
@@ -978,10 +988,11 @@ def main():
 
         # ================= after a restart, and a Windows shutdown
         s = start()
-        check("the sessions are there again, without terminals", {x["ticket"] for x in s["code"]["sessions"] if not x["closed"]} == {2, 3, 4} and tabs(s) == [], s["code"]["sessions"])
+        check("the sessions and last stopped tab are there again", {x["ticket"] for x in s["code"]["sessions"] if not x["closed"]} == {2, 3, 4}
+              and len(tabs(s)) == 1 and not tabs(s)[0]["running"] and tabs(s)[0]["session"] == session_of(s, 2)["id"], s["code"]["sessions"])
         cmd("code-choose 2")
         expect("a ticket with a session opens it instead of a plan", lambda s: s["code"]["ticket"] == 2 and s["code"]["setup"] is None and s["page"] == "Code")
-        cmd("code-open-cli 2")
+        cmd("code-restart-tab 1")
         expect("a terminal opens in it", lambda s: len(tabs(s)) == 1 and tabs(s)[0]["program"] and not tabs(s)[0]["starting"])
         end, starts = time.time() + 20, len(cli_starts())
         while not any(n.lower() in ("claude.exe", "codex.exe") for n in descendants(pi.dwProcessId).values()) and time.time() < end:

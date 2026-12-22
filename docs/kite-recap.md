@@ -28,7 +28,15 @@ Edit the subject or body and choose **Copy email** to paste the result into your
 
 ![Follow-up showing the selected tasks and editable email](kite-recap/follow-up.png)
 
-Once you edit the message, changing tabs or opening another meeting preserves your draft in this window. **Rebuild draft** asks before replacing your text. Copy anything you want to keep before closing the app.
+The subject and message autosave on this PC, separately from the original notes. Return to **Follow-up** after restarting to finish an edited email. **Rebuild draft** asks before replacing the edited body. Deleting the meeting also removes its follow-up and local timing data.
+
+## Work on an action
+
+Use the code file icon on an unfinished item in **Briefing** or **Action board**. The preview includes the task, owner, due date and meeting decisions. You can edit the instructions and copy them, create a local ticket from the original task, or pick an available project folder and launch Codex or Claude Code. **Review and paste** shows the text again before it enters the terminal. Wait for the tool to be ready for a new task. It may act on the text immediately after you confirm. Closing the tab discards the prepared instructions.
+
+Under **Saved meetings**, **Open actions** groups unfinished tasks by meeting. Select a meeting to review its decisions or mark a task complete. Save changes to update the list. Combine the workspace, project and date filters with a text search. A matching passage appears on the card. Project matches include manually linked meetings and meetings with tickets for that project. **Link project** works without a ticket. Asking across the filtered list still uses at most eight matching meetings from the active workspace.
+
+New local transcripts show elapsed times based on when the transcription arrived. These approximate times are grouped to avoid breaking up a phrase on every update. The original transcript is preserved separately. Older meetings remain readable without timing information.
 
 ## Reproduce the screens
 

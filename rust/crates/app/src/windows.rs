@@ -105,6 +105,11 @@ pub fn request_close(window: &mut Window, cx: &mut App) {
     let session = state.session_open();
     let agent = state.workbench.agent.active().is_some() || state.workbench.agent.sending;
     let room = state.workbench.room.active().is_some();
+    let view = view.clone();
+    view.update(cx, |v, cx| {
+        v.desktop.flush();
+        v.page_state.recap.flush(cx);
+    });
     let dirty = view.read(cx).has_unsaved_edits(cx);
     if !session && !agent && !room && !dirty {
         Store::dispatch(&store, Action::Quit, cx);
@@ -261,7 +266,15 @@ pub fn on_store_event(event: &StoreEvent, cx: &mut App) {
             }
             crate::tray::set_visible(!enabled, cx);
         }
-        StoreEvent::Quit => cx.quit(),
+        StoreEvent::Quit => {
+            if let Some((_, v, _)) = cx.global::<AppWindows>().workspace.clone() {
+                v.update(cx, |v, cx| {
+                    v.desktop.flush();
+                    v.page_state.recap.flush(cx);
+                });
+            }
+            cx.quit()
+        },
         _ => {}
     }
 }
@@ -283,6 +296,8 @@ pub fn intercept_keys(cx: &mut App) {
         } else if in_workspace && key.key == "escape" && !key.modifiers.modified() && crate::ui::kit::escape(window, cx) {
             // It closed the menu or the dialog that was open.
             cx.stop_propagation();
+        } else if in_workspace && !store.read(cx).shortcuts_off() && crate::ui::desktop::key(key, window, cx) {
+            cx.stop_propagation();
         } else if (in_overlay || in_workspace) && crate::shortcuts::handle_local(&store, key, in_workspace, cx) {
             cx.stop_propagation();
         }
@@ -303,6 +318,7 @@ pub fn open_workspace(cx: &mut App) {
     }
     let store = windows.store.clone();
     if let Ok(created) = create_workspace(store, 200., 120., cx) {
+        created.1.read(cx).desktop.restore(created.2);
         win::set_workspace_icons(created.2, cx);
         let handle = created.0;
         cx.global_mut::<AppWindows>().workspace = Some(created);

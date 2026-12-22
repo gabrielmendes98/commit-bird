@@ -168,6 +168,60 @@ pub fn heard_time(marks: &[(usize, i64)], at: usize) -> Option<i64> {
     marks.iter().rev().find(|(from, _)| *from <= at).map(|(_, time)| *time)
 }
 
+/// Display recorded arrival times without changing the transcript used by export and AI.
+/// Coalesce streaming updates within a phrase. A corrected partial word may start inside UTF-8.
+pub fn timed_transcript(text: &str, start: i64, marks: &[(usize, i64)]) -> String {
+    let mut out = String::new();
+    let mut from = 0;
+    let mut last = None;
+    for &(offset, time) in marks {
+        if offset >= text.len() || offset < from {
+            continue;
+        }
+        let seconds = time.saturating_sub(start).max(0) / 1000;
+        if last.is_some_and(|t| seconds < t + 10) {
+            continue;
+        }
+        let mut at = offset;
+        while !text.is_char_boundary(at) {
+            at += 1
+        }
+        if at > 0 && !text[..at].ends_with(char::is_whitespace) {
+            at += text[at..].find(char::is_whitespace).unwrap_or(text.len() - at);
+        }
+        at += text[at..].len() - text[at..].trim_start().len();
+        if at == text.len() {
+            continue;
+        }
+        out.push_str(text[from..at].trim_end());
+        if !out.is_empty() {
+            out.push_str("\n\n")
+        }
+        if seconds < 3600 {
+            out.push_str(&format!("[{:02}:{:02}] ", seconds / 60, seconds % 60))
+        } else {
+            out.push_str(&format!("[{:02}:{:02}:{:02}] ", seconds / 3600, seconds / 60 % 60, seconds % 60))
+        }
+        from = at;
+        last = Some(seconds);
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
+#[test]
+fn local_times_are_measured_and_respect_word_boundaries() {
+    assert_eq!(timed_transcript("Plain", 0, &[]), "Plain");
+    assert_eq!(
+        timed_transcript("Café ordered", 1000, &[(0, 2000), (4, 13000)]),
+        "[00:01] Café\n\n[00:12] ordered"
+    );
+    assert_eq!(
+        timed_transcript("A new sentence", 1000, &[(0, 900), (1, 2400), (6, 3662000)]),
+        "[00:00] A new\n\n[01:01:01] sentence"
+    );
+}
+
 /// A presentation choice for the most recent completed turn. The full text
 /// remains in the chat history for later questions. Both windows share the edit.
 #[derive(Clone, Debug, Default)]

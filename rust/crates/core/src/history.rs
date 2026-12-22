@@ -68,6 +68,41 @@ fn one_line(notes: &str, transcript: &str) -> String {
     }
 }
 
+/// Put the best match near the start of the card, even when the transcript is long.
+/// Lowercasing can expand a character, so map the match back to a character boundary.
+fn excerpt(notes: &str, transcript: &str, terms: &[&str]) -> String {
+    if terms.is_empty() {
+        return one_line(notes, transcript);
+    }
+    let phrase = terms.join(" ");
+    let sources = [(transcript, transcript.to_lowercase()), (notes, notes.to_lowercase())];
+    for term in std::iter::once(phrase.as_str()).chain(terms.iter().copied()) {
+        for (source, lower) in &sources {
+            let Some(start) = lower.find(term) else { continue };
+            let mut lowered = 0;
+            let mut skip = 0usize;
+            for c in source.chars() {
+                if lowered >= start {
+                    break;
+                }
+                lowered += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+                skip += 1;
+            }
+            let skip = skip.saturating_sub(32);
+            let mut chars = source.chars().skip(skip);
+            let body = chars.by_ref().take(LINE_MAX).collect::<String>();
+            let line = body.split_whitespace().collect::<Vec<_>>().join(" ");
+            return format!(
+                "{}{}{}",
+                if skip > 0 { "…" } else { "" },
+                line,
+                if chars.next().is_some() { "…" } else { "" }
+            );
+        }
+    }
+    one_line(notes, transcript)
+}
+
 /// Milliseconds since the Unix epoch (`Date.now()`).
 pub fn now_ms() -> i64 {
     Utc::now().timestamp_millis()
@@ -157,6 +192,13 @@ impl MeetingHistory {
         Ok(self.dir.join(format!("{id}.json")))
     }
 
+    pub fn follow_up_file(&self, id: &str) -> Result<PathBuf, String> {
+        Ok(self.file(id)?.with_extension("followup"))
+    }
+    pub fn time_file(&self, id: &str) -> Result<PathBuf, String> {
+        Ok(self.file(id)?.with_extension("times"))
+    }
+
     /// Record a finished meeting that started at `started_at_ms` and ends now.
     pub fn add(&self, started_at_ms: i64, transcript: &str) -> Result<Meeting, String> {
         let meeting = Meeting {
@@ -225,6 +267,13 @@ impl MeetingHistory {
 
     /// Delete a meeting; deleting one that is already gone succeeds.
     pub fn delete(&self, id: &str) -> Result<(), String> {
+        for path in [self.follow_up_file(id)?, self.time_file(id)?] {
+            if let Err(e) = fs::remove_file(path) {
+                if e.kind() != ErrorKind::NotFound {
+                    return Err(e.to_string());
+                }
+            }
+        }
         match fs::remove_file(self.file(id)?) {
             Err(error) if error.kind() != ErrorKind::NotFound => Err(error.to_string()),
             _ => Ok(()),
@@ -235,6 +284,10 @@ impl MeetingHistory {
     /// occur, case-insensitively, in the title, notes or transcript. Unreadable
     /// files are skipped so the rest of the history stays accessible.
     pub fn list(&self, query: &str) -> Result<Vec<MeetingListItem>, String> {
+        self.list_with(query, |_| {})
+    }
+    /// Gather local action items without reading each recording twice.
+    pub fn list_with(&self, query: &str, mut visit: impl FnMut(&Meeting)) -> Result<Vec<MeetingListItem>, String> {
         if !self.dir.exists() {
             return Ok(Vec::new());
         }
@@ -252,18 +305,15 @@ impl MeetingHistory {
             };
             let Ok(meeting) = self.get(id) else { continue };
             if !terms.is_empty() {
-                let searchable = format!(
-                    "{}\n{}\n{}",
-                    meeting.title, meeting.notes, meeting.transcript
-                )
-                .to_lowercase();
+                let searchable = format!("{}\n{}\n{}", meeting.title, meeting.notes, meeting.transcript).to_lowercase();
                 if !terms.iter().all(|term| searchable.contains(term)) {
                     continue;
                 }
             }
+            visit(&meeting);
             items.push(MeetingListItem {
                 has_notes: !meeting.notes.is_empty(),
-                line: one_line(&meeting.notes, &meeting.transcript),
+                line: excerpt(&meeting.notes, &meeting.transcript, &terms),
                 id: meeting.id,
                 title: meeting.title,
                 started_at: meeting.started_at,
@@ -293,6 +343,31 @@ impl MeetingHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extracts_late_matching_words_even_if_notes_exist() {
+        let words = format!("{} Fix the Checkout error before Friday.", "São Paulo 🚀 ".repeat(42));
+        let line = excerpt("## Summary\nRelease", &words, &["checkout", "error"]);
+        assert!(line.starts_with('…') && line.contains("Checkout error"));
+        assert_eq!(excerpt("## Summary\nRelease", &words, &[]), "Release");
+    }
+
+    #[test]
+    fn deleting_a_meeting_removes_its_private_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = MeetingHistory::new(dir.path().to_owned());
+        let meeting = history.add(1000, "Demo").unwrap();
+        let follow = history.follow_up_file(&meeting.id).unwrap();
+        let times = history.time_file(&meeting.id).unwrap();
+        for path in [&follow, &times] {
+            write_private_json(path, &"private").unwrap();
+        }
+        assert!(!history.list("private").unwrap().iter().any(|m| m.id == meeting.id));
+        assert_eq!(history.list("").unwrap().len(), 1);
+        assert!(history.follow_up_file("../other").is_err());
+        history.delete(&meeting.id).unwrap();
+        assert!(!follow.exists() && !times.exists());
+    }
 
     #[test]
     fn dates_match_js_formatting() {

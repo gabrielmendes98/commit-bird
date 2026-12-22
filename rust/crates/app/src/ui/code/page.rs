@@ -19,6 +19,8 @@ use crate::workbench::code::{CodeAction, Phase};
 pub struct CodeView {
     pub(super) views: Views,
     pub changes: Changes,
+    /// Reviewed context stays in memory only, bound to the newly launched tab.
+    pub(crate) instructions: std::collections::HashMap<String, String>,
 }
 
 pub(super) fn code(action: CodeAction) -> Action {
@@ -32,19 +34,34 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
         return Frame::new(header, trial);
     }
     let c = &state.workbench.code;
+    view.code
+        .instructions
+        .retain(|id, _| c.tab(id).is_some_and(|tab| tab.starting || (tab.running && tab.program)));
     if let Some(f) = c.current_folder().filter(|_| !state.focus_active()) {
         let name = state.workbench.project(&f.project).map(|p| p.name.clone()).unwrap_or_default();
         let copy = kit::icon_button("project-path", icons::COPY, "Copy folder").probe("projectCopyPath")
             .on_click(view.act(code(CodeAction::CopySessionPath(f.id.clone()))));
         let projects = kit::button("code-projects", "Projects").icon(icons::PROJECTS).quiet().probe("codeProjects")
             .on_click(view.act(Action::OpenPage(Page::Projects)));
-        let header = Header::new(icons::CODE, name, f.folder.display().to_string()).tool(copy).tool(projects);
-        return Frame::new(header, div().h(window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(17.) - t::FLOAT)
+        let changes = super::local::button(view, f);
+        let header = Header::new(icons::CODE, name, f.folder.display().to_string())
+            .tool(copy)
+            .tool(changes)
+            .tool(projects);
+        return Frame::new(
+            header,
+            div()
+                .h(window.viewport_size().height
+                    - crate::ui::desktop::title()
+                    - t::HEADER
+                    - px(17.)
+                    - t::FLOAT
+                    - crate::ui::shell::session_height(state))
             .child(tabs::session(view, state, &f.id, window, cx))).full_width();
     }
     let ticket = c.ticket.as_ref().and_then(|id| state.workbench.all_tickets.iter().find(|t| t.id == *id));
     if let (Some(ticket), Some(session)) = (ticket, c.current().filter(|_| !state.focus_active())) {
-        let wide = window.viewport_size().width >= t::PEOPLE_FROM;
+        let wide = !view.desktop.layout.focus && window.viewport_size().width >= t::PEOPLE_FROM;
         let instead = view.code.changes.instead && !wide;
         let menu = kit::icon_button("code-session", icons::MORE, "Session").probe("codeSessionMenu").menu(tabs::session_menu(view, session));
         // In a narrow window the title takes the room. The repositories are in the column.
@@ -63,7 +80,12 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
         }
         let header = header.tool(menu);
         // The page is exactly as high as the room, less its padding and the line above it.
-        let body = div().h(window.viewport_size().height - t::TITLE_BAR - t::HEADER - px(17.) - t::FLOAT);
+        let body = div().h(window.viewport_size().height
+            - crate::ui::desktop::title()
+            - t::HEADER
+            - px(17.)
+            - t::FLOAT
+            - crate::ui::shell::session_height(state));
         if instead {
             view.code.views.leave();
             return Frame::new(header, body.child(div().h_full().mx(-t::PAGE_PAD).child(changes::column(view, state, session, false, cx)))).full_width();

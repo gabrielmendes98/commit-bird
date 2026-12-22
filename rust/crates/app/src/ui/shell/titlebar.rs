@@ -12,7 +12,7 @@ use crate::ui::probe::probe;
 
 const CAPTION_WIDTH: f32 = 46.;
 
-pub(super) fn titlebar(state: &AppState, place: Place, window: &Window) -> Div {
+pub(super) fn titlebar(view: &crate::ui::workspace::WorkspaceView, state: &AppState, place: Place, window: &Window) -> Div {
     let name: SharedString = match place {
         Place::Home => "Meeting Copilot".into(),
         Place::Workspace => super::rail::name_of(&state.workbench.active()).into(),
@@ -30,9 +30,16 @@ pub(super) fn titlebar(state: &AppState, place: Place, window: &Window) -> Div {
         .px(px(150.))
         // Windows uses the first matching GPUI control area. A draggable
         // parent would intercept all three caption buttons as HTCAPTION.
-        .child(div().absolute().left_0().top_0().bottom_0().right(px(3. * CAPTION_WIDTH))
+        .child(
+            div()
+                .absolute()
+                .left(px(134.))
+                .top_0()
+                .bottom_0()
+                .right(px(3. * CAPTION_WIDTH))
             .window_control_area(WindowControlArea::Drag))
         .child(probe("titleBar"))
+        .child(div().absolute().top(px(2.)).left(px(8.)).child(crate::ui::desktop::controls(view,window)))
         .child(img(crate::assets::app_mark(false, window.scale_factor())).flex_none().size(px(18.)))
         .child(div().min_w_0().cut().in_middle().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(name))
         // Over the scrim of a dialog as well: the window can always be closed.

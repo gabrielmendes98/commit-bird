@@ -524,6 +524,17 @@ impl Store {
         self.terminals.get(tab)
     }
 
+    /// The shell can outlive the CLI. Check both the tab and the actual session before handing off instructions.
+    pub(crate) fn handoff_shell_size(&self, id: &str, session: &Arc<Live>) -> Option<usize> {
+        let code = &self.state.workbench.code;
+        if self.state.page != Page::Code || self.state.focus_active() || self.state.stealth || code.active.as_deref() != Some(id) {
+            return None;
+        }
+        let tab = code.tab(id)?;
+        let entry = self.terminals.live.get(id)?;
+        (matches!(tab.kind, TabKind::Cli(_)) && tab.running && tab.program && Arc::ptr_eq(&entry.terminal, session)).then_some(entry.own)
+    }
+
     /// Calls `draw` when there is new output in this tab, at most 60 times a second, and only
     /// while it is the one on the open page. The view keeps what this returns; dropping it ends
     /// the calls. `draw` must not change the store.
