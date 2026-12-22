@@ -1,5 +1,4 @@
-//! Each project session is a group of terminal tabs pointing at one existing checkout.
-//! A new session has its own id. It never creates or removes a directory or worktree.
+//! Ticket-free project sessions share the registered folder or own a local Git worktree.
 use super::{CodeState, Context, Page, ProjectFolder, Store, StoreEvent};
 
 pub(super) fn main_name() -> String {
@@ -12,6 +11,16 @@ pub enum ProjectSession {
     Create {
         from: String,
         name: String,
+    },
+    Isolate {
+        from: String,
+        name: String,
+        parent: String,
+        base: String,
+    },
+    Merge {
+        id: String,
+        review: copilot_platform::git::ParallelReview,
     },
     Rename {
         id: String,
@@ -86,13 +95,14 @@ impl CodeState {
             id: id.clone(),
             name: name.trim().to_string(),
             preferred: false,
+            isolated: None,
             ..from.clone()
         });
         self.activate_folder(&id);
         Ok(())
     }
 
-    fn remove_folder_session(&mut self, folder: &ProjectFolder) {
+    pub(super) fn remove_folder_session(&mut self, folder: &ProjectFolder) {
         self.folders.retain(|f| f.id != folder.id);
         self.last_tab.remove(&folder.id);
         if self.direct.as_deref() != Some(&folder.id) {
@@ -116,7 +126,8 @@ impl Store {
         }
         let id = match &action {
             ProjectSession::Open(id) | ProjectSession::Close(id) | ProjectSession::Rename { id, .. } => id,
-            ProjectSession::Create { from, .. } => from,
+            ProjectSession::Create { from, .. } | ProjectSession::Isolate { from, .. } => from,
+            ProjectSession::Merge { id, .. } => id,
         };
         let state = &mut self.state.workbench;
         let Some(w) = self.workbench.as_mut() else { return Ok(()) };
@@ -126,13 +137,25 @@ impl Store {
             .filter(|f| f.workspace == state.active_workspace)
             .cloned()
             .ok_or("This session is no longer in the current workspace.")?;
+        if !matches!(action, ProjectSession::Open(_)) && state.code.project_job.is_some() {
+            return Err("Wait for the current session operation to finish.".into());
+        }
         // Confirm the repository is still associated with this path before every launch.
         w.terminal_folder(&state.code, id)?;
         let open = matches!(action, ProjectSession::Create { .. } | ProjectSession::Open(_));
-        if open && !state.code.setup.as_ref().is_some_and(|s| s.phase == super::Phase::Creating) {
+        if (open || matches!(action, ProjectSession::Isolate { .. }))
+            && !state.code.setup.as_ref().is_some_and(|s| s.phase == super::Phase::Creating)
+        {
             w.drop_check(state);
         }
         match action {
+            ProjectSession::Isolate { name, parent, base, .. } => return self.create_isolated(folder, name, parent, base, cx),
+            ProjectSession::Merge { review, .. } => return self.finish_isolated(folder, Some(review), cx),
+            // A worktree already removed outside the app can be forgotten. Its Git
+            // references stay intact. Never interpret an access error as absence.
+            ProjectSession::Close(_) if folder.isolated.is_some() && folder.path().try_exists().unwrap_or(true) => {
+                return self.finish_isolated(folder, None, cx);
+            }
             ProjectSession::Open(id) => state.code.activate_folder(&id),
             ProjectSession::Create { name, .. } => state.code.add_folder_session(&folder, &name)?,
             ProjectSession::Rename { id, name } => {
@@ -177,7 +200,33 @@ mod tests {
             folder: "checkout".into(),
             shell: None,
             preferred: true,
+            isolated: None,
         }
+    }
+
+    #[test]
+    fn restored_paths_are_bound_to_the_session_and_shared_uses_the_project_root() {
+        let data = std::env::temp_dir().join(copilot_core::workbench::new_id());
+        let mut f = base();
+        f.folder = data.join("project");
+        f.id = copilot_core::workbench::new_id();
+        f.isolated = Some(super::super::Isolation {
+            path: data.join("parallel").join(&f.id),
+            parent: "main".into(),
+            base: "a".repeat(40),
+        });
+        let restored: ProjectFolder = serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
+        assert_eq!(restored.tree(&data).unwrap().path(), f.path());
+        assert!(restored.tree(&data.join("moved")).is_err());
+        let mut code = CodeState::default();
+        code.folders.push(restored);
+        assert!(code.allow_launch(&f.id).is_err(), "Never silently fall back to the parent");
+        code.add_folder_session(&f, "Shared work").unwrap();
+        let shared = code.current_folder().unwrap();
+        assert!(shared.isolated.is_none());
+        assert_eq!(shared.path(), f.folder);
+        f.id = copilot_core::workbench::new_id();
+        assert!(f.tree(&data).is_err());
     }
 
     #[test]

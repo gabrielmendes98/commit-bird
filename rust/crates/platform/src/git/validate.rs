@@ -35,8 +35,7 @@ impl Branch {
     }
 }
 
-/// A branch the app made: `ticket-<number>-<slug>`. Only such a branch can be created or
-/// pushed.
+/// A ticket branch. Only branches of this form may be pushed by the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct SessionBranch(String);
 
@@ -48,6 +47,18 @@ impl SessionBranch {
     pub(super) fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// The branch of a local isolated session. A project or session label cannot be used as a ref.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ProjectBranch(String);
+
+impl ProjectBranch {
+    pub(super) fn new(id: &str) -> Result<Self, GitError> {
+        if !copilot_core::workbench::is_id(id) { return Err(GitError::BadName); }
+        Ok(Self(format!("copilot/session-{id}")))
+    }
+    pub(super) fn as_str(&self) -> &str { &self.0 }
 }
 
 /// A full commit id.

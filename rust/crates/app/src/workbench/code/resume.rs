@@ -130,11 +130,12 @@ impl Store {
     }
     pub(crate) fn restore_sessions(&mut self) {
         let Some(s) = &self.services else { return };
-        if let Some(snapshot) = std::fs::read(s.data_dir.join("terminal-layout.json"))
+        if let Some(mut snapshot) = std::fs::read(s.data_dir.join("terminal-layout.json"))
             .ok()
             .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
         {
             let open = snapshot.open;
+            snapshot.folders.retain(|f| f.isolated.is_none() || f.tree(&s.data_dir).is_ok());
             snapshot.restore(&mut self.state.workbench);
             let code = &self.state.workbench.code;
             if open && (code.active.is_some() || code.current_folder().is_some()) && !self.state.focus_active() && !self.state.stealth {

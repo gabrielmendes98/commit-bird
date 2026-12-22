@@ -23,11 +23,24 @@ Every workspace has a **Code** entry. Open a folder through **Projects → Open 
 
 A local project opens in **Main**. Choose **New session** in Code or **+** beside the project in the sidebar. Give it a name or accept the suggested name. You can open Codex, Claude Code or a shell without creating a ticket.
 
-Each session remembers its own tabs, selected terminal, split direction and divider sizes. All sessions for the same folder share the files and Git checkout. An edit or a branch switch affects the others too. For independent checkouts, use separate folders or ticket worktrees.
+Each session remembers its tabs, selected terminal and split layout. Switching sessions keeps the other terminals running. Choose how you want to work when creating a session.
 
-Select a session in the sidebar, use **Ctrl+K** to search by name, or open the session menu above the terminals in Focus view. The same menu lets you rename a session or close it. Closing asks for confirmation and ends only that session’s terminals. The folder stays in place. Closing individual tabs leaves the session available for later.
+- **Isolated workspace** is the default for a Git project on a branch with at least one commit. It creates a separate local branch and worktree from the original checkout’s current commit. Uncommitted edits stay in the original folder. Creating another session from here starts from the original checkout too.
+- **Shared** opens separate terminals in the project’s original folder. All shared sessions see the same edits and branch switches. Main, previously saved sessions and ordinary folders use this mode.
 
-**Changes** shows staged and unstaged Git changes against HEAD in a local checkout. Untracked paths are listed. Stage a new file using your Git tool to include it in the diff. Ordinary folders are still usable without Git.
+The session bar shows the mode and process status. Hover over a sidebar entry to check its folder and status. The app alerts you when a background terminal asks for attention or a CLI exits. An open CLI may still be waiting for input.
+
+Select a session in the sidebar, use **Ctrl+K** to search by name, or open the session menu above the terminals in Focus view. The same menu lets you rename a session or close it. Closing asks for confirmation and affects only that session. Closing individual tabs leaves the session available for later.
+
+**Changes** shows staged and unstaged Git edits. Untracked paths are listed until staged. An isolated session also shows committed changes since its common ancestor with the parent branch.
+
+### Bringing isolated changes back
+
+1. Ask the CLI to commit the changes you want, or use Git in the terminal. Leave the parent and session checkouts clean.
+2. Choose **Merge into parent branch**. Check the files, destination branch and commit IDs. If conflicts appear, merge the parent into the isolated session, resolve the listed conflicts there and commit. Reopen the preview.
+3. Confirm the local merge. The app stops only that session’s terminals and removes its clean worktree and merged session branch. No changes are pushed.
+
+Closing an unused isolated session also cleans it up. Unmerged commits, changed files, untracked files and ignored files prevent cleanup. If a merge succeeded but the workspace was kept, move the local files you want to keep and use **Close session** again.
 
 A normal quit saves the tab layout and which tools were open. The next launch restores the tabs. Use **Reopen** to start a fresh process. Commands, terminal output, approval prompts and CLI conversation state are never replayed. A moved or removed project folder must be selected again.
 

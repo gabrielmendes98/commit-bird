@@ -268,6 +268,12 @@ def exercise(a, folder, log):
         and not (folder / ".git").exists()
         and not state["allTicketCount"],
     )
+    # End the remaining session normally before deleting the disposable checkout.
+    # A hard kill can leave the Windows shell holding its working directory briefly.
+    a.cmd("quit")
+    if shown("codeQuitNow", 5):
+        click("codeQuitNow")
+    check("The app quits with the remaining shared terminal open", a.ended(15))
 
 
 def main():

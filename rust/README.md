@@ -215,6 +215,7 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 | `hidden_desktop_notes.py` | delayed AI summaries, saved edits, title changes and in-progress drafts |
 | `hidden_desktop_recap.py` | Briefing, action edits, local ticket selection, email drafts and reopening after restart |
 | `hidden_desktop_workbench.py` | Meeting focus, projects, tickets, the Board |
+| `hidden_desktop_isolated.py` | parallel ticket-free CLI processes, isolated and shared folders, status, diffs, conflicts, merge, restart and cleanup |
 | `hidden_desktop_subsessions.py` | native divider hit testing in maximized and fullscreen windows, lost mouse release, named project sessions and independent terminals |
 | `hidden_desktop_layout.py` | fullscreen, focus, command search, history filters, draft recovery, recap to Code, Git diff, splits and restore |
 | `hidden_desktop_direct.py` | direct project terminals with both CLI stand-ins, manual tickets and project filters |

@@ -351,6 +351,9 @@ impl<T: Terminal> Terminals<T> {
             changed = true;
             if !program {
                 let session = tab.session.clone();
+                if matches!(tab.kind, TabKind::Cli(_)) && code.folder(&session).is_some() {
+                    code.finished_clis.insert(id.clone());
+                }
                 if focus {
                     self.quiet.ended.insert(id.clone());
                     self.quiet.read.insert(session);
@@ -576,6 +579,7 @@ impl Store {
     pub(super) fn open_terminal(&mut self, session: &str, cli: Option<CliKind>, task: Task, review: Option<String>, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(w) = self.workbench.as_ref() else { return Ok(()) };
         let place = w.place();
+        self.state.workbench.code.allow_launch(session)?;
         let (folder, shell) = w.terminal_folder(&self.state.workbench.code, session)?;
         let wanted = shell.or_else(|| w.settings.shell.clone());
         let code = &mut self.state.workbench.code;
@@ -612,12 +616,14 @@ impl Store {
         let Some(w) = self.workbench.as_ref() else { return Ok(()) };
         let code = &mut self.state.workbench.code;
         let Some(tab) = code.tab(id).cloned() else { return Ok(()) };
+        code.allow_launch(&tab.session)?;
         if tab.running {
             return Err("This terminal is still running.".into());
         }
         let place = w.place();
         let (folder, wanted) = w.terminal_folder(code, &tab.session)?;
         let shell = pick_shell(wanted.as_deref().or(w.settings.shell.as_deref()), &code.shells);
+        code.finished_clis.remove(id);
         // The first message was sent already. The person goes on from what is there.
         let cli = match tab.kind {
             TabKind::Cli(kind) => Some((kind, Task::Open)),
@@ -706,7 +712,15 @@ impl Store {
 
     fn terminal_event(&mut self, heard: Heard, cx: &mut Context<Self>) -> Vec<OutputListener> {
         let (page, focus) = (self.state.page == Page::Code, self.state.focus_active());
+        let alert = match heard.signal {
+            Signal::Bell => self.project_alert(&heard.tab, true),
+            Signal::Exited(_) => self.project_alert(&heard.tab, false),
+            _ => None,
+        };
         let answer = self.terminals.hear(&mut self.state.workbench.code, heard, page, focus);
+        if answer.changed && let Some(text) = alert {
+            self.workbench_message(Message::info(text), cx);
+        }
         if answer.titles {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(TITLE_EVERY).await;
@@ -754,9 +768,32 @@ impl Store {
         .detach();
     }
 
+    // The shell generally survives a CLI exit. A terminal bell is an attention
+    // signal, never proof that an agent succeeded or even finished its task.
+    fn project_alert(&self, id: &str, bell: bool) -> Option<String> {
+        if self.state.stealth || self.state.focus_active() { return None; }
+        let w = &self.state.workbench;
+        let tab = w.code.tab(id)?;
+        let f = w.code.folder(&tab.session).filter(|f| f.workspace == w.active_workspace)?;
+        let TabKind::Cli(kind) = tab.kind else { return None };
+        if !tab.program || w.code.finished_clis.contains(id) { return None; }
+        let what = if bell { "needs attention" } else { "exited" };
+        Some(format!("{} {what} in {}.", kind.label(), f.name))
+    }
+
     fn programs_counted(&mut self, counts: &[(String, u64, usize)], cx: &mut Context<Self>) {
         let focus = self.state.focus_active();
+        let watching: Vec<_> = counts.iter().filter_map(|(id, run, count)| {
+            let entry = self.terminals.live.get(id)?;
+            if *run != entry.run || *count > entry.own { return None; }
+            self.project_alert(id, false).map(|text| (id, text))
+        }).collect();
         let (changed, read) = self.terminals.counted(&mut self.state.workbench.code, counts, focus);
+        for (id, text) in watching {
+            if self.state.workbench.code.tab(id).is_some_and(|t| !t.program) {
+                self.workbench_message(Message::info(text), cx);
+            }
+        }
         let authors = self.terminals.authors(&self.state.workbench.code, WORKED_AFTER);
         let noted = !authors.is_empty();
         for (session, kind) in authors {

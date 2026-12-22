@@ -44,7 +44,7 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
         let projects = kit::button("code-projects", "Projects").icon(icons::PROJECTS).quiet().probe("codeProjects")
             .on_click(view.act(Action::OpenPage(Page::Projects)));
         let changes = super::local::button(view, f);
-        let header = Header::new(icons::CODE, name, f.folder.display().to_string())
+        let header = Header::new(icons::CODE, name, f.path().display().to_string())
             .tool(copy)
             .tool(changes)
             .tool(projects);
