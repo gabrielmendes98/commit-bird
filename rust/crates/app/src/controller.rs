@@ -144,7 +144,7 @@ pub enum StoreEvent {
     /// Only a finished local session can take the workspace into its recap.
     MeetingArchived(String),
     MeetingClosed,
-    NotesGenerated { id: String, notes: String },
+    RecapGenerated { id: String, title: String, notes: String },
     HistoryAnswer(String),
     ContextTextSaved(String),
     /// Documents were added to the context library.
@@ -1826,14 +1826,17 @@ impl Store {
             self.retry_recap(&id, cx);
         }
         self.rewriting_notes = Some(id.clone());
-        let job = self.svc().runtime.spawn(async move { copilot_ai::notes::meeting_notes(provider.as_ref(), &meeting.transcript, &language).await.map(|n| (meeting, n)) });
+        let job = self.svc().runtime.spawn(async move {
+            copilot_ai::notes::meeting_recap(provider.as_ref(), &meeting, &language)
+                .await.map(|recap| (meeting, recap))
+        });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |s, cx| {
                 s.state.busy = false;
                 s.rewriting_notes = None;
                 match result {
-                    Ok((meeting, notes)) if !notes.trim().is_empty() => s.apply_notes(&meeting, &notes, cx),
+                    Ok((meeting, recap)) if !recap.notes.trim().is_empty() => s.apply_recap(&meeting, &recap, cx),
                     other => {
                         s.failed_notes.insert(id.clone());
                         s.notify_user(other.err().unwrap_or_else(|| "The provider did not return notes.".into()), true, cx);

@@ -15,6 +15,66 @@ fn strings(items: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn a_generated_title_is_saved_with_the_recap_and_used_by_search_and_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = MeetingHistory::new(dir.path());
+    let pending = history.add(1_000, "Discussed checkout.").unwrap();
+    assert!(pending.has_timestamp_title());
+    let title = "Revisão da integração dos pagamentos no aplicativo móvel";
+    let recap = history.apply_generated_recap(&pending, "## Resumo\nAprovado", Some(title)).unwrap().unwrap();
+    assert_eq!(recap.title, title);
+    assert!(!recap.has_timestamp_title());
+    let reopened = MeetingHistory::new(dir.path());
+    assert_eq!(reopened.get(&pending.id).unwrap(), recap);
+    assert_eq!(reopened.list("integração").unwrap()[0].title, title);
+    assert!(reopened.markdown(&pending.id).unwrap().starts_with(&format!("# {title}\n\n")));
+    let rewrite = reopened.apply_generated_recap(&recap, "Updated", Some("Different")).unwrap().unwrap();
+    assert_eq!(rewrite.title, title);
+}
+
+#[test]
+fn invalid_titles_keep_the_timestamp_without_losing_valid_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = MeetingHistory::new(dir.path());
+    let original = history.add(1_000, "We discussed the launch.").unwrap();
+    let mut pending = original.clone();
+    for title in [
+        None, Some(" "), Some("---"), Some("Two\nlines"), Some("Embedded\0null"),
+        Some("This generated meeting title has more than eight words"),
+        Some("会".repeat(161).as_str()),
+    ] {
+        pending = history.apply_generated_recap(&pending, "Good summary", title).unwrap().unwrap();
+        assert_eq!(pending.title, original.title);
+        assert_eq!(pending.notes, "Good summary");
+    }
+    assert!(history.apply_generated_recap(&pending, "", Some("Title alone")).is_err());
+    assert_eq!(history.get(&original.id).unwrap(), pending);
+    let retry = history.apply_generated_recap(&pending, "Updated", Some("決済システムの見直し")).unwrap().unwrap();
+    assert_eq!(retry.title, "決済システムの見直し");
+}
+
+#[test]
+fn a_late_recap_respects_manual_renames_imports_edits_and_deletion() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = MeetingHistory::new(dir.path());
+    let pending = history.add(1_000, "Discussed the rollout.").unwrap();
+    let generate = |m: &Meeting| history.apply_generated_recap(m, "Summary", Some("Rollout plan"));
+    history.edit(&pending.id, "My title", "").unwrap();
+    let saved = generate(&pending).unwrap().unwrap();
+    assert_eq!(saved.title, "My title");
+    assert_eq!(saved.notes, "Summary");
+    let imported = history.add_past("Planning transcript", 1, 2, "Hello").unwrap();
+    assert_eq!(generate(&imported).unwrap().unwrap().title, imported.title);
+    let other = history.add(2_000, "Discussed the launch.").unwrap();
+    let edited = history.edit(&other.id, &other.title, "My notes").unwrap();
+    assert_eq!(generate(&other).unwrap(), None);
+    assert_eq!(history.get(&other.id).unwrap(), edited);
+    history.delete(&other.id).unwrap();
+    assert!(generate(&other).is_err());
+    assert!(history.get(&other.id).is_err());
+}
+
+#[test]
 fn automatic_notes_preserve_a_rename_and_never_replace_edited_notes() {
     let dir = tempfile::tempdir().unwrap();
     let history = MeetingHistory::new(dir.path());

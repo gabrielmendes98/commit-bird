@@ -125,12 +125,19 @@ pub fn reply(kind: ReplyKind, prompt: &Prompt) -> String {
     let parsed = payload(&prompt.user_text);
     match kind {
         ReplyKind::Tickets => tickets_answer(&prompt.user_text),
-        ReplyKind::Notes => match parsed.and_then(|p| p.notes) {
-            Some(sections) if prompt.instructions.to_lowercase().contains("combine") => {
-                format!("_Combined from {sections} note sections._\n\n{MEETING_NOTES}")
+        ReplyKind::Notes => {
+            let notes = match parsed.and_then(|p| p.notes) {
+                Some(sections) if prompt.instructions.to_lowercase().contains("combine") => {
+                    format!("_Combined from {sections} note sections._\n\n{MEETING_NOTES}")
+                }
+                _ => MEETING_NOTES.to_string(),
+            };
+            if prompt.instructions.contains("MEETING_TITLE:") {
+                format!("MEETING_TITLE: {MEETING_TITLE}\n\n{notes}")
+            } else {
+                notes
             }
-            _ => MEETING_NOTES.to_string(),
-        },
+        }
         ReplyKind::Improve => IMPROVED_SOLUTION.to_string(),
         ReplyKind::Coding => CODING_SOLUTION.to_string(),
         ReplyKind::Archive => archive_answer(parsed.as_ref()),

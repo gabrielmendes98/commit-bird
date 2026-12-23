@@ -5,7 +5,8 @@ use std::sync::Mutex;
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
-use crate::notes::meeting_notes;
+use copilot_core::history::{Meeting, meeting_title};
+use crate::notes::{meeting_notes, meeting_recap, NOTES_SECTION_UNITS};
 use crate::prompts::{COMBINE_NOTES_PROMPT, NOTES_PROMPT, response_language};
 use crate::request::AgentRequest;
 use crate::service::AgentProvider;
@@ -14,6 +15,7 @@ use crate::service::AgentProvider;
 struct Recorder {
     requests: Mutex<Vec<AgentRequest>>,
     fail: bool,
+    final_reply: Option<String>,
 }
 
 impl AgentProvider for Recorder {
@@ -28,6 +30,11 @@ impl AgentProvider for Recorder {
             requests.push(request.clone());
             if self.fail {
                 return Err("offline".into());
+            }
+            if request.instructions.contains("MEETING_TITLE:")
+                && let Some(reply) = &self.final_reply
+            {
+                return Ok(reply.clone());
             }
             Ok(format!("## Notes {}\n- \"A\"", requests.len()))
         })
@@ -77,4 +84,64 @@ async fn long_meetings_are_summarized_in_60000_unit_sections_then_combined() {
 async fn a_failed_section_fails_the_notes() {
     let provider = Recorder { fail: true, ..Recorder::default() };
     assert_eq!(meeting_notes(&provider, "text", "English").await.unwrap_err(), "offline");
+}
+
+fn recorded(text: &str) -> Meeting {
+    Meeting {
+        id: "local".into(),
+        title: meeting_title(1_000),
+        started_at: 1_000,
+        ended_at: 2_000,
+        transcript: text.into(),
+        notes: String::new(),
+    }
+}
+
+#[tokio::test]
+async fn only_the_final_request_asks_for_a_localized_title() {
+    for (size, count) in [(40, 1), (NOTES_SECTION_UNITS, 1), (NOTES_SECTION_UNITS + 1, 3)] {
+        let provider = Recorder {
+            final_reply: Some("MEETING_TITLE: Revisão do lançamento\r\n\r\n## Resumo\nEm maio.".into()),
+            ..Recorder::default()
+        };
+        let meeting = recorded(&"a".repeat(size));
+        let recap = meeting_recap(&provider, &meeting, "Portuguese").await.unwrap();
+        assert_eq!(recap.title.as_deref(), Some("Revisão do lançamento"));
+        assert_eq!(recap.notes, "## Resumo\nEm maio.");
+        let requests = provider.requests.lock().unwrap();
+        assert_eq!(requests.len(), count);
+        for (i, request) in requests.iter().enumerate() {
+            assert_eq!(request.instructions.contains("MEETING_TITLE:"), i + 1 == count);
+            assert!(request.instructions.contains("Portuguese"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn named_and_plain_markdown_recaps_keep_the_notes_contract() {
+    let provider = Recorder::default();
+    let mut meeting = recorded("Discussed mobile checkout.");
+    let plain = meeting_recap(&provider, &meeting, "English").await.unwrap();
+    assert!(plain.title.is_none());
+    assert_eq!(plain.notes, "## Notes 1\n- \"A\"");
+    meeting.title = "My own review".into();
+    let named = meeting_recap(&provider, &meeting, "English").await.unwrap();
+    assert!(named.title.is_none());
+    assert_eq!(provider.requests.lock().unwrap()[1].instructions, format!("{NOTES_PROMPT}{}", response_language("English")));
+    let empty = meeting_recap(&provider, &recorded("   "), "English").await.unwrap();
+    assert!(empty.notes.is_empty() && empty.title.is_none());
+    assert_eq!(provider.requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn title_metadata_is_recognized_only_on_the_first_line() {
+    for (reply, expected) in [
+        ("MEETING_TITLE:\n## Summary\nYes", "## Summary\nYes"),
+        ("## Summary\nMEETING_TITLE: a quote", "## Summary\nMEETING_TITLE: a quote"),
+        ("MEETING_TITLE: No body", ""),
+    ] {
+        let provider = Recorder { final_reply: Some(reply.into()), ..Recorder::default() };
+        let recap = meeting_recap(&provider, &recorded("Discussed checkout"), "English").await.unwrap();
+        assert_eq!(recap.notes, expected);
+    }
 }

@@ -10,6 +10,8 @@ from pathlib import Path
 
 from hidden_app import HiddenApp, check, run
 
+MOCK_TITLE = "Weekly product sync: mobile checkout redesign"
+
 
 def exercise(a):
     ready, release, sent, reject = (threading.Event() for _ in range(4))
@@ -106,6 +108,17 @@ def exercise(a):
                   "Launch review" in custom_title and read(renamed)["title"] == custom_title and bool(read(renamed)["notes"]))
             check("the earlier meeting kept all saved fields", read(original) == mine)
 
+            typing, bounds = start("Review the checkout plan.")
+            timestamp = read(typing)["title"]
+            rename(bounds)
+            finish()
+            state = a.wait(lambda s: s["meetings"][0]["hasNotes"] and "saveMeeting" in s["probes"])
+            check("the generated title reaches history without replacing an unsaved rename",
+                  state["meetings"][0]["title"] == MOCK_TITLE and "saveMeeting" in state["probes"])
+            save()
+            check("saving the pending rename keeps the recap and uses my title",
+                  read(typing)["title"] == "Launch review " + timestamp and bool(read(typing)["notes"]))
+
             draft, _ = start("Lee will review the checklist.")
             click("meetingNotes")
             a.type("Draft typed before delivery")
@@ -114,19 +127,25 @@ def exercise(a):
             check("automatic notes arrived while the editor was open", bool(read(draft)["notes"]))
             save()
             check("the draft was preserved and can be saved", read(draft)["notes"] == "Draft typed before delivery")
+            check("saving an unsaved notes edit preserves the new automatic title", read(draft)["title"] == MOCK_TITLE)
             check("late responses never changed the original meeting", read(original) == mine)
 
             reject.set()
             failed, _ = start("Check the launch plan again.")
+            fallback = read(failed)["title"]
             finish()
             state = a.wait(lambda s: "retrySummary" in s["probes"])
             check("a failed summary keeps the transcript and offers retry",
                   "retrySummary" in state["probes"] and read(failed)["transcript"] == "Check the launch plan again." and not read(failed)["notes"])
+            check("a provider failure keeps the original timestamp", fallback.startswith("Meeting · ") and read(failed)["title"] == fallback)
             reject.clear()
             click("retrySummary")
             state = a.wait(lambda s: "recapTask0" in s["probes"])
             check("retry fills the same meeting without changing a previous one",
                   "recapTask0" in state["probes"] and bool(read(failed)["notes"]) and read(original) == mine)
+            check("retry updates the title and the open recap without creating a draft",
+                  read(failed)["title"] == MOCK_TITLE and "MEETING_TITLE:" not in read(failed)["notes"]
+                  and "saveMeeting" not in state["probes"])
         finally:
             release.set()
             server.shutdown()

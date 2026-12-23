@@ -97,6 +97,10 @@ Once a meeting starts or a question appears, use the layout menu in the Meeting 
 
 Ending a local session with a transcript opens [**Briefing**](../docs/kite-recap.md) from Meeting or Transcript when it is safe to leave the page. You can also open any meeting in **Saved meetings**. The transcript is available while notes are being written. A failed summary can be retried. Editing your own notes is always an option.
 
+Recordings start with a title based on the local start time. The same AI request that writes the final recap can replace that timestamp with a topic of up to eight words in your **AI output language**. If the provider fails or omits a usable title, the timestamp stays. Retrying the recap can fill it in later. Imported transcripts keep their filenames.
+
+To rename a meeting, open it in **Saved meetings**, edit the title and choose **Save changes**. A late response or a rewrite preserves your title. Date and time remain visible separately. Opening the app does not send older meetings for renaming.
+
 - **Briefing** shows the summary, decisions, open questions and next steps. A matching timecode in a decision and transcript opens the source line. Mark an item complete, then use **Save changes** or **Reset**. **Edit notes** opens the original Markdown.
 - **Action board** lets you add a task, edit its owner and deadline, and choose items for the Board. **Draft tickets** opens a review of the selected tasks. **Add to Board** creates local drafts with no additional AI request. Publishing still requires a separate step.
 - **Follow-up** prepares an editable subject and message locally from the notes and selected tasks. Shorten the draft or restore the full version before editing. After editing, rebuilding requires confirmation. Drafts stay in the current window only. **Copy email** copies the subject and body for pasting into your mail client. The app never sends the email.

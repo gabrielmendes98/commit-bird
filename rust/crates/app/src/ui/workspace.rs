@@ -148,11 +148,15 @@ impl WorkspaceView {
                     github_ui::reload(this, window, cx);
                     cx.notify();
                 }
-                StoreEvent::NotesGenerated { id, notes } => {
+                StoreEvent::RecapGenerated { id, title, notes } => {
                     let ps = &mut this.page_state;
                     if ps.selected_meeting.as_ref() == Some(id) {
                         // Never navigate back to an old meeting or replace a draft
                         // typed while the provider was running. Reset uses the new baseline.
+                        if *title != ps.meeting_saved.0 && fields::input_value(&ps.meeting_title, cx) == ps.meeting_saved.0 {
+                            ps.meeting_title.update(cx, |i, cx| i.set_value(title.clone(), window, cx));
+                        }
+                        ps.meeting_saved.0.clone_from(title);
                         if fields::textarea_value(&ps.meeting_notes, cx) == ps.meeting_saved.1 {
                             ps.meeting_notes.update(cx, |i, cx| i.set_value(notes.clone(), window, cx));
                             ps.notes_open = false;

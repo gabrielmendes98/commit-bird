@@ -123,6 +123,9 @@ def exercise(a):
             a.start()
             state = a.wait(lambda s: s["workbenchWorking"], 14)
             recap = read(saved)["notes"]
+            title = read(saved)["title"]
+            check("recovered notes and title are saved together before ticket generation",
+                  title == "Weekly product sync: mobile checkout redesign" and "MEETING_TITLE:" not in recap)
             check("restart writes the recap before drafting in the pinned workspace",
                   recap and state["workbenchWorking"] and read(marker)["notes"] == "done"
                   and state["meetingWorkspaces"][marker.stem] == org and not state["allTicketCount"])
@@ -133,7 +136,7 @@ def exercise(a):
             a.start()
             state = a.wait(lambda s: s["allTicketCount"] == 3 and not s["workbenchWorking"], 14)
             check("a second restart resumes drafts without regenerating notes",
-                  calls.count("notes") == previous_notes and read(saved)["notes"] == recap
+                  calls.count("notes") == previous_notes and read(saved)["notes"] == recap and read(saved)["title"] == title
                   and not marker.exists() and state["allTicketCount"] == 3)
             check("all drafts stay on the team board while Personal is open",
                   state["activeWorkspace"] == "personal" and not state["tickets"]
@@ -172,6 +175,7 @@ def exercise(a):
             state = step("import-transcript " + str(source),
                          lambda s: len(s["meetings"]) == 5 and s["meetings"][0]["hasNotes"])
             imported, = set(history.glob("*.json")) - old
+            check("generating notes preserves the imported filename", read(imported)["title"] == "Import")
             check("an imported transcript without tickets uses the selected team",
                   state["meetingWorkspaces"][imported.stem] == org and state["allTicketCount"] == 6)
             a.kill()

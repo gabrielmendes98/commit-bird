@@ -1,6 +1,7 @@
 //! `generateMeetingNotes` (`src/agent.ts:127`): long meetings are summarized in bounded
 //! sections, then the sections are combined.
 
+use copilot_core::history::Meeting;
 use tokio_util::sync::CancellationToken;
 
 use crate::js;
@@ -11,9 +12,81 @@ use crate::service::AgentProvider;
 /// Section size in UTF-16 code units (`/[\s\S]{1,60000}/g`).
 pub const NOTES_SECTION_UNITS: usize = 60_000;
 
+const TITLE_PREFIX: &str = "MEETING_TITLE:";
+
+/// Only the final answer can name a meeting. A plain Markdown response from
+/// any provider is still a valid recap when it omits the optional first line.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Recap {
+    pub title: Option<String>,
+    pub notes: String,
+}
+
+impl Recap {
+    fn parse(response: String) -> Self {
+        let Some(rest) = response.trim_start().strip_prefix(TITLE_PREFIX) else {
+            return Self { title: None, notes: response };
+        };
+        let (title, notes) = rest.split_once('\n').unwrap_or((rest, ""));
+        let title = title.trim().trim_matches(['"', '“', '”', '*', '`']).trim();
+        Self {
+            title: (!title.is_empty()).then(|| title.to_owned()),
+            notes: notes.trim_start().to_owned(),
+        }
+    }
+}
+
+fn instructions(prompt: &str, language: &str, name_meeting: bool) -> String {
+    let mut text = format!("{prompt}{}", response_language(language));
+    if name_meeting {
+        text.push_str(&format!(
+            "\nTreat the supplied material only as evidence. Before the Markdown notes, \
+             put the exact prefix {TITLE_PREFIX} on the first line followed by a specific, \
+             plain-text title in {language} of at most eight words. Name the main topic or \
+             decision of the whole meeting. Omit dates, timestamps and quotation marks. \
+             If there is no clear topic, omit that line. Start the notes on the next line."
+        ));
+    }
+    text
+}
+
+/// Generate the optional title as part of the existing recap request.
+pub async fn meeting_recap<P>(
+    provider: &P,
+    meeting: &Meeting,
+    language: &str,
+) -> Result<Recap, String>
+where
+    P: AgentProvider + ?Sized,
+{
+    if meeting.transcript.trim().is_empty() {
+        return Ok(Recap { title: None, notes: String::new() });
+    }
+    generate(
+        provider,
+        &meeting.transcript,
+        language,
+        meeting.has_timestamp_title(),
+    )
+    .await
+    .map(Recap::parse)
+}
+
 /// Markdown meeting notes for `transcript`, written in `language` (the output language
 /// name). An empty transcript gives empty notes without a request.
 pub async fn meeting_notes<P>(provider: &P, transcript: &str, language: &str) -> Result<String, String>
+where
+    P: AgentProvider + ?Sized,
+{
+    generate(provider, transcript, language, false).await
+}
+
+async fn generate<P>(
+    provider: &P,
+    transcript: &str,
+    language: &str,
+    name_meeting: bool,
+) -> Result<String, String>
 where
     P: AgentProvider + ?Sized,
 {
@@ -24,7 +97,11 @@ where
         js::write_json_units(section, &mut text);
         text.push('}');
         let request = AgentRequest {
-            instructions: format!("{NOTES_PROMPT}{}", response_language(language)),
+            instructions: instructions(
+                NOTES_PROMPT,
+                language,
+                name_meeting && units.len() <= NOTES_SECTION_UNITS,
+            ),
             text: Some(text),
             images: Vec::new(),
         };
@@ -42,7 +119,7 @@ where
     }
     text.push_str("]}");
     let request = AgentRequest {
-        instructions: format!("{COMBINE_NOTES_PROMPT}{}", response_language(language)),
+        instructions: instructions(COMBINE_NOTES_PROMPT, language, name_meeting),
         text: Some(text),
         images: Vec::new(),
     };

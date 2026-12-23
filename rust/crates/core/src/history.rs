@@ -30,6 +30,14 @@ pub struct Meeting {
     pub notes: String,
 }
 
+impl Meeting {
+    /// Only the original timestamp is eligible for automatic naming. An
+    /// imported filename or a previous title survives retries and rewrites.
+    pub fn has_timestamp_title(&self) -> bool {
+        self.title == meeting_title(self.started_at)
+    }
+}
+
 /// A meeting without its transcript and notes, for the history list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -256,11 +264,32 @@ impl MeetingHistory {
         requested: &Meeting,
         notes: &str,
     ) -> Result<Option<Meeting>, String> {
+        self.apply_generated_recap(requested, notes, None)
+    }
+
+    /// Commit both fields in one write, so recovery can never find a partial
+    /// recap. Check the title again here in case it changed during generation.
+    pub fn apply_generated_recap(
+        &self,
+        requested: &Meeting,
+        notes: &str,
+        title: Option<&str>,
+    ) -> Result<Option<Meeting>, String> {
         let mut current = self.get(&requested.id)?;
         if current.notes != requested.notes || current.transcript != requested.transcript {
             return Ok(None);
         }
         current.notes = bounded_text(Some(notes), 120_000, "Notes", false)?;
+        if let Some(title) = title
+            && current.title == requested.title
+            && current.has_timestamp_title()
+            && let Ok(title) = bounded_text(Some(title), 160, "Title", false)
+            && title.split_whitespace().count() <= 8
+            && title.chars().any(char::is_alphanumeric)
+            && !title.chars().any(char::is_control)
+        {
+            current.title = title;
+        }
         write_private_json(&self.file(&requested.id)?, &current)?;
         Ok(Some(current))
     }

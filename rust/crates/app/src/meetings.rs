@@ -63,13 +63,16 @@ impl Store {
         let language = s.output_language();
         let id = meeting.id.clone();
         self.pending_auto_notes.insert(id.clone());
-        let job = s.runtime.spawn(async move { copilot_ai::notes::meeting_notes(provider.as_ref(), &meeting.transcript, &language).await.map(|notes| (meeting, notes)) });
+        let job = s.runtime.spawn(async move {
+            copilot_ai::notes::meeting_recap(provider.as_ref(), &meeting, &language)
+                .await.map(|recap| (meeting, recap))
+        });
         cx.spawn(async move |this, cx| {
             let notes = job.await;
             let _ = this.update(cx, |store, cx| {
                 if store.pending_auto_notes.remove(&id) {
                     match notes {
-                        Ok(Ok((meeting, notes))) if !notes.trim().is_empty() => store.apply_notes(&meeting, &notes, cx),
+                        Ok(Ok((meeting, recap))) if !recap.notes.trim().is_empty() => store.apply_recap(&meeting, &recap, cx),
                         _ => { store.failed_notes.insert(id.clone()); }
                     }
                     let failed = store.failed_notes.contains(&id);
@@ -84,11 +87,11 @@ impl Store {
 
     /// Both automatic notes and explicit rewrites finish here. The store
     /// serializes this read and write with Save and Delete, without an await.
-    pub(crate) fn apply_notes(&mut self, requested: &Meeting, notes: &str, cx: &mut Context<Self>) {
+    pub(crate) fn apply_recap(&mut self, requested: &Meeting, recap: &copilot_ai::notes::Recap, cx: &mut Context<Self>) {
         let Some(s) = &self.services else { return };
-        match s.history.apply_generated_notes(requested, notes) {
+        match s.history.apply_generated_recap(requested, &recap.notes, recap.title.as_deref()) {
             Ok(Some(m)) => {
-                cx.emit(StoreEvent::NotesGenerated { id: m.id, notes: m.notes });
+                cx.emit(StoreEvent::RecapGenerated { id: m.id, title: m.title, notes: m.notes });
                 self.history_changed(cx);
             }
             Ok(None) => self.notify_user("The meeting changed while notes were generated. Your edits were kept.", false, cx),
