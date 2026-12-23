@@ -14,6 +14,10 @@ on:
         description: Run the full Windows hidden-desktop regression suite
         type: boolean
         default: false
+      intel_mac:
+        description: Run macOS tests and packaging on Intel instead of Apple Silicon
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,7 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, windows-2025]
+        os:
+          - ${{ inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
+          - windows-2025
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -54,7 +60,7 @@ jobs:
           python e2e/run_regression.py target/debug target/regression-ci
 
   mac-package:
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 75
     env:
       CARGO_INCREMENTAL: 0
