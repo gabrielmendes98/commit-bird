@@ -77,6 +77,12 @@ jobs:
           persist-credentials: false
       - run: rustup update stable
       - run: rustup default stable
+      # The app ships the Node executable. The runner's Homebrew build needs
+      # a separate libnode.dylib that doesn't travel with the copied binary.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
       - run: npm ci
       - run: npm run package:rust:mac:local
       - name: Verify preview bundle and included helper

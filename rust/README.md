@@ -24,7 +24,7 @@ cd rust
 MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p meeting-copilot
 ```
 
-For a normal signed application bundle, use the repository root:
+For a signed application bundle, use the official standalone Node.js 22 distribution for your Mac's architecture. Packaging copies the Node executable and its license into the app for the Cursor helper. A Node executable that depends on a separate Homebrew `libnode.dylib` cannot run on its own in the bundle. From the repository root, run the following commands.
 
 ```sh
 npm ci
