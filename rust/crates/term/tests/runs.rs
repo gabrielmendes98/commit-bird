@@ -52,7 +52,13 @@ fn every_folder(put: fn(&Path, &str, Value) -> Probe) {
             let work = root.path().join(shell.id).join("work").join(name);
             std::fs::create_dir_all(&work).unwrap();
             let probe = put(&programs, "claude", json!([{"print": "cli was here\r\n"}]));
-            let mut start = clean(&shell, &work);
+            // Keep the sandbox profile separate from the two paths being tested.
+            // PowerShell builds its semicolon-separated module path from USERPROFILE
+            // during startup, before it can run the CLI in the requested directory.
+            let home = root.path().join(shell.id).join("profiles").join(number.to_string());
+            std::fs::create_dir_all(&home).unwrap();
+            let mut start = clean(&shell, &home);
+            start.cwd = work.clone();
             start.run = run(&probe, Cli::ClaudeCode, Task::Plan);
             let open = Open::start(start);
             open.see(&format!("the CLI: {what}"), |_| !probe.starts().is_empty());
