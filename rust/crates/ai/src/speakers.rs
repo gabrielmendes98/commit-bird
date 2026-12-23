@@ -183,6 +183,15 @@ async fn cut(mut told: mpsc::UnboundedReceiver<Message>, jobs: mpsc::UnboundedSe
 }
 
 async fn transcribe(mut work: mpsc::UnboundedReceiver<Work>, transcriber: Arc<dyn Transcribe>, events: mpsc::UnboundedSender<SpeakerEvent>, cancel: CancellationToken) {
+    let ready = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return,
+        ready = transcriber.prepare(cancel.child_token()) => ready,
+    };
+    if let Err(error) = ready {
+        let _ = events.send(SpeakerEvent::Error(error));
+        return;
+    }
     // The end of what was said, by whomever: it helps the next chunk with names and words.
     let mut before = String::new();
     let mut index = 0;

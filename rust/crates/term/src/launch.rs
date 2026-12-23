@@ -21,6 +21,8 @@ use crate::shells::Shell;
 pub(crate) const VARIABLE: &str = "MEETING_COPILOT_RUN";
 /// Holds the folder of the session. Removed like the other.
 const FOLDER: &str = "MEETING_COPILOT_FOLDER";
+#[cfg(target_os = "macos")]
+const SHELL: &str = "MEETING_COPILOT_SHELL";
 
 /// Arguments and extra variables of a shell.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -103,7 +105,8 @@ pub(crate) fn launch(shell: &Shell, folder: &Path, clean: bool, run: Option<&Run
             args.extend(["/V:OFF".into(), "/S".into(), "/K".into(), line]);
         }
         "git-bash" | "bash" | "zsh" | "shell" => {
-            let plain: &[&str] = match shell.id {
+            let kind = if cfg!(target_os = "macos") && shell.id == "shell" { shell.program.file_name().and_then(|n| n.to_str()).unwrap_or("shell") } else { shell.id };
+            let plain: &[&str] = match kind {
                 "zsh" => &["--no-rcs"],
                 "shell" => &[],
                 _ => &["--noprofile", "--norc"],
@@ -133,13 +136,23 @@ pub(crate) fn launch(shell: &Shell, folder: &Path, clean: bool, run: Option<&Run
                     format!("run=${VARIABLE}; unset {VARIABLE}; \"$run\"{}", quoted('\''))
                 };
                 let again = if clean { plain.iter().map(|option| format!(" {option}")).collect() } else { String::new() };
-                // Not `bash` by its name: that could be the one of WSL.
-                let own = if matches!(shell.id, "git-bash" | "bash") { "BASH" } else { "SHELL" };
+                #[cfg(target_os = "macos")]
+                let (prepare_shell, next_shell) = {
+                    let program = text(&shell.program).ok_or(StartError::NoShell)?;
+                    env.push((SHELL.into(), program.into()));
+                    (format!("next_shell=${SHELL}; unset {SHELL}; "), "exec \"$next_shell\"".to_string())
+                };
+                #[cfg(not(target_os = "macos"))]
+                let (prepare_shell, next_shell) = {
+                    // Not `bash` by its name: that could be the one of WSL.
+                    let own = if matches!(shell.id, "git-bash" | "bash") { "BASH" } else { "SHELL" };
+                    (String::new(), format!("exec \"${own}\""))
+                };
                 // With the trap, Ctrl+C ends the CLI and not this line with it.
                 args.push("-c".into());
                 args.push(format!(
-                    "folder=${FOLDER}; unset {FOLDER}; trap : INT; cd \"$folder\" && {{ {start}; }}; \
-                     trap - INT; unset {VARIABLE}; exec \"${own}\"{again} -i"
+                    "folder=${FOLDER}; unset {FOLDER}; {prepare_shell}trap : INT; cd \"$folder\" && {{ {start}; }}; \
+                     trap - INT; unset {VARIABLE}; {next_shell}{again} -i"
                 ));
             }
         }

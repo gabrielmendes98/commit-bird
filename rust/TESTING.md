@@ -1,5 +1,25 @@
 # Test steps
 
+## macOS
+
+Use a Mac with Xcode, the macOS 26 SDK and a logged-in graphical desktop. The following commands start in `rust/`. The temporary desktop profile uses memory-backed secrets. It runs without recording audio, capturing the screen or contacting a provider.
+
+```sh
+export MACOSX_DEPLOYMENT_TARGET=13.0
+cargo build --locked -p copilot-mock --bins
+cargo test --locked --workspace --no-fail-fast
+cargo build --locked -p meeting-copilot
+clang -fobjc-arc -framework AppKit -Wall -Wextra -Werror crates/platform/examples/probe_appkit.m -o /tmp/copilot-appkit
+/tmp/copilot-appkit
+python3 e2e/macos_desktop.py target/debug/meeting-copilot --run
+```
+
+The last step opens visible windows and temporarily registers Command+Control+Option+Shift+F19. Pass `--stealth-hotkey` with a free accelerator if needed. You can pass a packaged `.app` instead of the debug executable. This checks opening, the overlay, menu bar presence, local speech preferences, stealth recovery and quitting. A passing smoke test cannot verify the receiver's view of screen sharing.
+
+For hardware checks use the signed [macOS bundle](README.md) and a disposable `COPILOT_DATA_DIR`. With consent, check microphone and system audio separately and together, then unplug and switch an input. Exercise denied access and recovery in System Settings, stop during startup and try local transcription on macOS 26+. Test the interactive screenshot cancel path and restoration on two displays with different scaling. Confirm sharing behavior from a second computer using [the compatibility matrix](../docs/stealth-compatibility.md). Use a disposable OS account for Keychain and login-item checks. A data-directory override deliberately bypasses both services.
+
+## Windows
+
 About 20 minutes. No API keys and no Docker needed. You need two PowerShell windows (Zed's terminal is fine).
 
 The answers and the transcript come from a mock server. They are scripted, so they will not match what you ask or what your video says. You are testing that the app works, not the quality of the AI.

@@ -41,7 +41,7 @@ pub fn press(keystroke: &Keystroke) -> Press {
         }
     }
     if !(m.control || m.alt || m.platform) {
-        return Press::Missing("Hold Ctrl, Alt or Win with it.");
+        return Press::Missing(if cfg!(target_os = "macos") { "Hold Ctrl, Option or Cmd with it." } else { "Hold Ctrl, Alt or Win with it." });
     }
     const SHIFTED: [(&str, &str); 21] = [
         ("~", "`"), ("!", "1"), ("@", "2"), ("#", "3"), ("$", "4"), ("%", "5"), ("^", "6"), ("&", "7"), ("*", "8"), ("(", "9"), (")", "0"),
@@ -53,7 +53,7 @@ pub fn press(keystroke: &Keystroke) -> Press {
         "pagedown" => "PageDown".to_string(),
         other => other.chars().take(1).flat_map(char::to_uppercase).chain(other.chars().skip(1)).collect(),
     };
-    let held = [(m.control, "Ctrl"), (m.alt, "Alt"), (m.shift || plain.is_some(), "Shift"), (m.platform, "Super")];
+    let held = [(m.control, "Ctrl"), (m.alt, "Alt"), (m.shift || plain.is_some(), "Shift"), (m.platform, if cfg!(target_os = "macos") { "Cmd" } else { "Super" })];
     let value = held.iter().filter(|(on, _)| *on).map(|(_, name)| *name).chain([name.as_str()]).collect::<Vec<_>>().join("+");
     if parse_accelerator(&value).is_ok() { Press::Taken(value) } else { Press::Missing("This key cannot be used.") }
 }
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_whole_combination_is_taken_and_the_rest_waits() {
-        assert_eq!([taken("cs", "k"), taken("c", "enter"), taken("as", "space"), taken("ca", "pageup"), taken("w", "f9"), taken("c", ",")], ["Ctrl+Shift+K", "Ctrl+Enter", "Alt+Shift+Space", "Ctrl+Alt+PageUp", "Super+F9", "Ctrl+,"]);
+        assert_eq!([taken("cs", "k"), taken("c", "enter"), taken("as", "space"), taken("ca", "pageup"), taken("w", "f9"), taken("c", ",")], ["Ctrl+Shift+K", "Ctrl+Enter", "Alt+Shift+Space", "Ctrl+Alt+PageUp", if cfg!(target_os = "macos") { "Cmd+F9" } else { "Super+F9" }, "Ctrl+,"]);
         // With Shift, Windows gives the other character of the key and GPUI no Shift.
         assert_eq!([taken("c", "|"), taken("a", "+"), taken("a", "_"), taken("a", ")"), taken("ca", "?"), taken("as", "0")], ["Ctrl+Shift+\\", "Alt+Shift+=", "Alt+Shift+-", "Alt+Shift+0", "Ctrl+Alt+Shift+/", "Alt+Shift+0"]);
         assert_eq!([press(&stroke("", "escape")), press(&stroke("", "backspace"))], [Press::Stop, Press::Off]);
@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn every_default_can_be_recorded_again_and_is_the_same_shortcut() {
         for (key, value) in shots::defaults().iter().filter(|(key, _)| key.ends_with("HOTKEY")) {
-            let parts: Vec<String> = value.replace("CommandOrControl", "Ctrl").split('+').map(str::to_lowercase).collect();
+            let parts: Vec<String> = value.replace("CommandOrControl", if cfg!(target_os = "macos") { "w" } else { "Ctrl" }).split('+').map(str::to_lowercase).collect();
             let (name, held) = parts.split_last().unwrap();
             let held: String = held.iter().map(|part| part.chars().next().unwrap()).collect();
             assert!(same_keys(&taken(&held, name), value), "{key} {value}");
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn the_keys_that_ended_it_run_nothing_until_they_are_up() {
         let (mut r, now) = (recorder("HOTKEY"), Instant::now());
-        assert_eq!(r.key(&stroke("", "k"), now), Some(Some(("HOTKEY", Press::Missing("Hold Ctrl, Alt or Win with it.")))));
+        assert_eq!(r.key(&stroke("", "k"), now), Some(Some(("HOTKEY", Press::Missing(if cfg!(target_os = "macos") { "Hold Ctrl, Option or Cmd with it." } else { "Hold Ctrl, Alt or Win with it." })))));
         assert_eq!(r.key(&stroke("c", "r"), now), Some(Some(("HOTKEY", Press::Taken("Ctrl+R".into())))));
         assert!(r.key.is_none() && r.off.is_some());
         // The same key repeats while it is down, then another one is pressed.
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn the_other_action_with_the_same_keys_is_named() {
-        let all = [("HOTKEY", "Start", "Ctrl+Shift+\\"), ("FULL", "Full screenshot", "Alt+Ctrl+Space"), ("OFF", "Nothing", "")];
+        let all = [("HOTKEY", "Start", "CommandOrControl+Shift+\\"), ("FULL", "Full screenshot", "Alt+Ctrl+Space"), ("OFF", "Nothing", "")];
         let by = |key: &str, value: &str| taken_by(key, value, all.into_iter());
         assert_eq!([by("SETTINGS", "Ctrl+Alt+Space"), by("SETTINGS", "CommandOrControl+Shift+\\")], [Some("Full screenshot"), Some("Start")]);
         assert_eq!([by("HOTKEY", "Ctrl+Shift+\\"), by("SETTINGS", "Ctrl+K"), by("SETTINGS", "")], [None, None, None]);

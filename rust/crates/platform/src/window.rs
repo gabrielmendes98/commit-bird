@@ -4,10 +4,8 @@
 //! `setContentProtection`/`setSkipTaskbar`/`setFocusable`) and `screen` helpers
 //! (`getCursorScreenPoint`, `getDisplayMatching(..).workArea`).
 //!
-//! All coordinates are physical pixels (the app is per-monitor DPI aware under GPUI).
-//! Functions may be called from any thread, but style changes are best made from the thread that
-//! owns the window (GPUI's main thread). On other targets every call returns a
-//! "not supported yet" error.
+//! Windows uses physical pixels. macOS uses AppKit window numbers and logical points.
+//! Run window operations on the main thread.
 
 use copilot_core::Rect;
 
@@ -309,7 +307,11 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "macos/window.rs"]
+mod imp;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use copilot_core::Rect;
 

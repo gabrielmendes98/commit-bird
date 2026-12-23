@@ -392,8 +392,8 @@ impl TerminalView {
             }
         };
         let mut entries: Vec<MenuEntry> = vec![
-            menu_row("Copy").icon(icons::COPY).hint("Ctrl+Shift+C").disabled(self.session.selected_text().is_none()).probe("terminalCopy").on_pick(on(Self::copy)).into(),
-            menu_row("Paste").hint("Ctrl+Shift+V").probe("terminalPaste").on_pick(on(Self::paste)).into(),
+            menu_row("Copy").icon(icons::COPY).hint(if cfg!(target_os = "macos") { "Cmd+C" } else { "Ctrl+Shift+C" }).disabled(self.session.selected_text().is_none()).probe("terminalCopy").on_pick(on(Self::copy)).into(),
+            menu_row("Paste").hint(if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+Shift+V" }).probe("terminalPaste").on_pick(on(Self::paste)).into(),
             menu_row("Select all")
                 .probe("terminalSelectAll")
                 .on_pick(on(|view, cx| {

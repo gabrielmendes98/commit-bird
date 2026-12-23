@@ -51,6 +51,14 @@ struct Progress {
     audio: Option<String>,
 }
 
+fn assistant_ready(state: &AppState, codex: Option<bool>) -> bool {
+    match state.setting("AGENT_PROVIDER").as_str() {
+        "codex" => codex == Some(true),
+        "openai" | "cursor" => state.agent_ready,
+        _ => false,
+    }
+}
+
 fn initial(dir: &Path, state: &AppState) -> (View, Progress) {
     if let Ok(bytes) = std::fs::read(dir.join("onboarding.json"))
         && let Ok(p) = serde_json::from_slice::<Progress>(&bytes) {
@@ -62,7 +70,7 @@ fn initial(dir: &Path, state: &AppState) -> (View, Progress) {
         return (view, p);
     }
     // Leave existing installs and deployments configured through the environment alone.
-    let new = !dir.join("settings.json").exists() && !state.agent_ready && !state.has_stt_key
+    let new = !dir.join("settings.json").exists() && !dir.join("settings.rust.json").exists() && !state.agent_ready && !state.has_stt_key
         && !state.has_agent_key && state.recent_meetings.is_empty();
     (if new { Sample } else { Off }, Progress::default())
 }
@@ -77,6 +85,7 @@ pub(super) struct Onboarding {
     codex: Option<bool>,
     assistant: Option<bool>, // true for Codex
     groq: bool,
+    on_device: bool,
     source: AudioSource,
     key: KeyEntry,
     error: String,
@@ -88,7 +97,7 @@ impl Onboarding {
         let (view, progress) = path.as_ref().map_or((Off, Progress::default()), |dir| initial(dir, state));
         let mut o = Self {
             view, progress, path, from_sample: None, answer: false, recap: false, codex: None,
-            assistant: None, groq: false, source: AudioSource::System, key: key_field(window, cx),
+            assistant: None, groq: false, on_device: false, source: AudioSource::System, key: key_field(window, cx),
             error: String::new(),
         };
         o.sync(state);
@@ -98,6 +107,7 @@ impl Onboarding {
 
     fn sync(&mut self, state: &AppState) {
         self.assistant = state.agent_ready.then(|| state.setting("AGENT_PROVIDER") == "codex");
+        self.on_device = state.local_transcription();
         self.groq = state.setting("STT_PROVIDER") == "groq";
         self.source = AudioSource::parse(&state.setting("AUDIO_SOURCE")).unwrap_or(AudioSource::System);
     }
@@ -131,12 +141,8 @@ impl Onboarding {
 
     fn ready(&self, state: &AppState, step: Step) -> bool {
         match step {
-            Assistant => match state.setting("AGENT_PROVIDER").as_str() {
-                "codex" => self.codex == Some(true),
-                "openai" => state.agent_ready,
-                _ => false,
-            },
-            Transcription => state.has_stt_key && matches!(state.setting("STT_PROVIDER").as_str(), "groq" | "openai" | "auto"),
+            Assistant => assistant_ready(state, self.codex),
+            Transcription => state.transcription_ready(),
             Audio => self.progress.audio.as_deref() == Some(state.setting("AUDIO_SOURCE").as_str()),
             Finish => STEPS.iter().all(|s| self.ready(state, *s)),
         }
@@ -145,7 +151,7 @@ impl Onboarding {
     fn kept_key(&self, s: &AppState, step: Step) -> bool {
         match step {
             Assistant => s.has_agent_key && s.setting("AGENT_PROVIDER") == "openai",
-            Transcription => self.ready(s, step) && (s.setting("STT_PROVIDER") == "groq") == self.groq,
+            Transcription => !self.on_device && !s.local_transcription() && self.ready(s, step) && (s.setting("STT_PROVIDER") == "groq") == self.groq,
             _ => false,
         }
     }
@@ -174,6 +180,9 @@ impl Onboarding {
                     values.insert("AGENT_MODEL".into(), model.into());
                 }
                 values.insert("AGENT_PROVIDER".into(), provider.into());
+            }
+            Transcription if self.on_device => {
+                values.insert("STT_PROVIDER".into(), "macos".into());
             }
             Transcription => {
                 need_key("STT_PROVIDER_API_KEY")?;
@@ -221,7 +230,7 @@ fn detect(cx: &mut Context<WorkspaceView>) {
 #[derive(Clone, Copy)]
 enum Event {
     Start, TrySample, Recap, Ask(bool), Later, Overview, Edit(Step), Next, Back,
-    ChooseCodex(bool), ChooseGroq(bool), Source(AudioSource), Test, Detect, Finish,
+    ChooseCodex(bool), ChooseGroq(bool), OnDevice, Source(AudioSource), Test, Detect, Finish,
 }
 
 fn act(cx: &Context<WorkspaceView>, event: Event) -> kit::Click {
@@ -239,7 +248,7 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
     }
     match event {
         Event::Source(source) if source == v.onboarding.source => return Ok(()),
-        Event::ChooseGroq(groq) if groq == v.onboarding.groq => return Ok(()),
+        Event::ChooseGroq(groq) if !v.onboarding.on_device && groq == v.onboarding.groq => return Ok(()),
         Event::ChooseCodex(codex) if codex == v.onboarding.codex_selected() => {
             v.onboarding.assistant = Some(codex);
             return Ok(());
@@ -296,7 +305,8 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
             };
         }
         Event::ChooseCodex(codex) => { o.assistant = Some(codex); }
-        Event::ChooseGroq(groq) => { o.groq = groq; }
+        Event::ChooseGroq(groq) => { o.on_device = false; o.groq = groq; }
+        Event::OnDevice => { o.on_device = true; }
         Event::Source(source) => { o.source = source; }
         Event::Test => return Ok(()),
         Event::Detect => { o.codex = None; detect(cx); return Ok(()); }

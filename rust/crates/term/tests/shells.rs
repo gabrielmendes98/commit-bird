@@ -44,8 +44,8 @@ fn text_of_the_world_comes_back_in_its_cells() {
         open.ready(&shell, 41);
         open.type_line(match shell.id {
             "cmd" => "type world.txt",
-            "git-bash" => "cat world.txt",
-            _ => "Get-Content -Encoding UTF8 world.txt",
+            "powershell" | "pwsh" => "Get-Content -Encoding UTF8 world.txt",
+            _ => "cat world.txt",
         });
         open.see_row("ação ñ €");
         let snapshot = open.see_row("日本語 | 한국 |");
@@ -105,10 +105,10 @@ fn the_shell_learns_every_size_also_while_output_runs() {
         open.see("the end of the flood", |s| s.text().contains("flood done"));
         open.type_line(match shell.id {
             "cmd" => "powershell -NoProfile -Command \"[Console]::WindowWidth*1000+[Console]::WindowHeight\"",
-            "git-bash" => "stty size",
-            _ => "[Console]::WindowWidth*1000+[Console]::WindowHeight",
+            "powershell" | "pwsh" => "[Console]::WindowWidth*1000+[Console]::WindowHeight",
+            _ => "stty size",
         });
-        open.see_row(if shell.id == "git-bash" { "33 101" } else { "101033" });
+        open.see_row(if matches!(shell.id, "cmd" | "powershell" | "pwsh") { "101033" } else { "33 101" });
     }
 }
 

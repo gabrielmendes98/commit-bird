@@ -61,9 +61,11 @@ impl PermissionStatus {
     }
 }
 
-/// Windows wording of `src/main.ts:814` ("Allow microphone access in macOS System Settings →
-/// Privacy & Security."), for when [`microphone_status`] is denied or restricted.
+/// Message for when [`microphone_status`] is denied or restricted.
+#[cfg(not(target_os = "macos"))]
 pub const MICROPHONE_DENIED_MESSAGE: &str = "Allow microphone access in Windows Settings → Privacy → Microphone.";
+#[cfg(target_os = "macos")]
+pub const MICROPHONE_DENIED_MESSAGE: &str = "Allow microphone access in macOS System Settings → Privacy & Security.";
 
 /// Status from the consent-store values (`None` = value absent). Pure; see the module docs.
 pub fn microphone_status_from(
@@ -82,9 +84,12 @@ pub fn microphone_status_from(
     }
 }
 
-/// `systemPreferences.getMediaAccessStatus(kind)` on Windows. `Speech` (the macOS on-device
-/// recognizer) has no Windows equivalent and is `Unknown`.
+/// `systemPreferences.getMediaAccessStatus(kind)`. On macOS, speech is checked using the
+/// same native helper used for local transcription, so the credential belongs to its TCC identity.
 pub fn status(kind: PermissionKind) -> PermissionStatus {
+    #[cfg(target_os = "macos")]
+    return imp::status(kind);
+    #[cfg(not(target_os = "macos"))]
     match kind {
         PermissionKind::Screen => {
             if cfg!(windows) {
@@ -103,8 +108,15 @@ pub fn microphone_status() -> PermissionStatus {
     imp::microphone_status()
 }
 
-/// The Settings page for `kind` (`ms-settings:` URI).
+/// The native System Settings privacy page for `kind`.
 pub fn settings_uri(kind: PermissionKind) -> &'static str {
+    #[cfg(target_os = "macos")]
+    return match kind {
+        PermissionKind::Microphone => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+        PermissionKind::Speech => "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition",
+        PermissionKind::Screen => "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+    };
+    #[cfg(not(target_os = "macos"))]
     match kind {
         PermissionKind::Microphone => "ms-settings:privacy-microphone",
         PermissionKind::Speech => "ms-settings:privacy-speech",
@@ -112,7 +124,7 @@ pub fn settings_uri(kind: PermissionKind) -> &'static str {
     }
 }
 
-/// Open the Windows Settings privacy page for `kind`.
+/// Open the native Settings privacy page for `kind`.
 pub fn open_privacy_settings(kind: PermissionKind) -> Result<(), String> {
     imp::open(settings_uri(kind))
 }
@@ -177,7 +189,85 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::{PermissionKind, PermissionStatus};
+    use std::ffi::{CString, c_char};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    unsafe extern "C" {
+        fn copilot_macos_microphone_status() -> i32;
+        fn copilot_macos_screen_granted() -> bool;
+        fn copilot_macos_open_settings(uri: *const c_char) -> bool;
+    }
+
+    pub fn status(kind: PermissionKind) -> PermissionStatus {
+        match kind {
+            PermissionKind::Screen => {
+                if unsafe { copilot_macos_screen_granted() } {
+                    PermissionStatus::Granted
+                } else {
+                    // Core Graphics exposes only whether access is currently granted.
+                    PermissionStatus::Denied
+                }
+            }
+            PermissionKind::Microphone => microphone_status(),
+            PermissionKind::Speech => speech_status().unwrap_or(PermissionStatus::Unknown),
+        }
+    }
+
+    pub fn microphone_status() -> PermissionStatus {
+        // AVAuthorizationStatus values are defined in AVFoundation.
+        match unsafe { copilot_macos_microphone_status() } {
+            0 => PermissionStatus::NotDetermined,
+            1 => PermissionStatus::Restricted,
+            2 => PermissionStatus::Denied,
+            3 => PermissionStatus::Granted,
+            _ => PermissionStatus::Unknown,
+        }
+    }
+
+    fn speech_status() -> Option<PermissionStatus> {
+        let helper = copilot_core::paths::native_helper("speech-transcribe").ok()?;
+        let directory = tempfile::tempdir().ok()?;
+        let output = directory.path().join("status.json");
+        let mut child = Command::new(helper).arg("--permission-status").arg(&output)
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+        let started = Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => break,
+                Ok(Some(_)) => return None,
+                Ok(None) if started.elapsed() < Duration::from_secs(5) => std::thread::sleep(Duration::from_millis(25)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+            }
+        }
+        let status: serde_json::Value = serde_json::from_slice(&std::fs::read(output).ok()?).ok()?;
+        Some(match status["status"].as_str()? {
+            "granted" => PermissionStatus::Granted,
+            "denied" => PermissionStatus::Denied,
+            "restricted" => PermissionStatus::Restricted,
+            "not-determined" => PermissionStatus::NotDetermined,
+            _ => PermissionStatus::Unknown,
+        })
+    }
+
+    pub fn open(uri: &str) -> Result<(), String> {
+        let uri = CString::new(uri).map_err(|_| "Invalid System Settings URI.".to_string())?;
+        if unsafe { copilot_macos_open_settings(uri.as_ptr()) } {
+            Ok(())
+        } else {
+            Err("Could not open macOS System Settings.".into())
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::PermissionStatus;
 
@@ -213,7 +303,10 @@ mod tests {
         }
         assert_eq!(PermissionKind::parse("camera").unwrap_err(), "Unknown permission.");
         assert_eq!(PermissionStatus::NotDetermined.as_str(), "not-determined");
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(settings_uri(PermissionKind::Microphone), "ms-settings:privacy-microphone");
+        #[cfg(target_os = "macos")]
+        assert_eq!(settings_uri(PermissionKind::Microphone), "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
     }
 
     #[cfg(windows)]

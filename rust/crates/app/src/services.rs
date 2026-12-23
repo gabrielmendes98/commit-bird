@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use copilot_ai::live::LiveSession;
+use copilot_ai::live::{LiveSession, Transcribe};
 use copilot_ai::service::{AgentProvider, AgentTarget, create_agent_provider};
 use copilot_ai::stt::{CloudTranscriber, SttTarget};
 use copilot_core::config;
@@ -49,9 +49,6 @@ pub fn build_provider(env: &Env) -> Result<Arc<dyn AgentProvider>, String> {
     }
     if cfg.api_key.is_empty() {
         return Err("AGENT_API_KEY is not set. See .env.example.".into());
-    }
-    if cfg.provider != config::AgentProviderKind::OpenAi {
-        return Err("The Cursor provider is not available in the Rust version yet. Choose OpenAI in Settings.".into());
     }
     let target = AgentTarget { provider: cfg.provider.as_str().into(), api_key: cfg.api_key, model: cfg.model, service_tier: cfg.service_tier, base_url: cfg.base_url };
     create_agent_provider(&target)
@@ -118,17 +115,20 @@ impl Services {
         }
     }
 
-    /// The cloud transcriber for the current configuration (`createTranscriptionProvider`).
-    pub fn transcriber(&self) -> Result<CloudTranscriber, String> {
+    /// The transcriber for the current configuration (`createTranscriptionProvider`).
+    pub fn transcriber(&self) -> Result<Arc<dyn Transcribe>, String> {
         let cfg = config::read_transcription_config(&self.env)?;
+        let language = self.env.get("MEETING_AUDIO_LANGUAGE").map(String::as_str).unwrap_or("en-US");
         match cfg.provider {
+            #[cfg(target_os = "macos")]
+            config::SttProvider::Macos => Ok(Arc::new(copilot_ai::stt::MacosTranscriber::new(language)?)),
+            #[cfg(not(target_os = "macos"))]
             config::SttProvider::Macos => Err("On-device transcription is not available on Windows yet. Choose OpenAI or Groq transcription in Settings.".into()),
             _ => {
                 if cfg.api_key.is_empty() {
                     return Err("STT_PROVIDER_API_KEY is not set. See .env.example.".into());
                 }
-                let language = self.env.get("MEETING_AUDIO_LANGUAGE").cloned().unwrap_or_else(|| "en-US".into());
-                Ok(CloudTranscriber::new(SttTarget { provider: cfg.provider.as_str().into(), api_key: cfg.api_key, model: cfg.model, url: cfg.url }, &language))
+                Ok(Arc::new(CloudTranscriber::new(SttTarget { provider: cfg.provider.as_str().into(), api_key: cfg.api_key, model: cfg.model, url: cfg.url }, language)))
             }
         }
     }
@@ -142,6 +142,7 @@ impl Services {
             Err(e) => e,
             Ok(missing) if !missing.is_empty() => "Add your API keys in Settings to get started.".into(),
             Ok(_) => match config::read_transcription_config(&self.env) {
+                #[cfg(not(target_os = "macos"))]
                 Ok(c) if c.provider == config::SttProvider::Macos => "Add a transcription key in Settings. On-device transcription is not available on Windows yet.".into(),
                 Err(e) => e,
                 _ => String::new(),

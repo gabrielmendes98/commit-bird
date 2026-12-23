@@ -112,6 +112,7 @@ pub const SHORTCUT_VERSION: &str = "2";
 
 /// File name inside the settings directory.
 pub const SETTINGS_FILE: &str = "settings.json";
+const RUST_SETTINGS_FILE: &str = "settings.rust.json";
 
 /// The default of one setting.
 pub fn setting_default(key: &str) -> Option<&'static str> {
@@ -438,7 +439,37 @@ impl SettingsStore {
     }
 
     pub fn file(&self) -> PathBuf {
-        self.dir.join(SETTINGS_FILE)
+        let rust = self.dir.join(RUST_SETTINGS_FILE);
+        if rust.exists() {
+            rust
+        } else {
+            self.dir.join(SETTINGS_FILE)
+        }
+    }
+
+    /// A legacy profile can contain opaque Electron safeStorage values. Read
+    /// its non-secret defaults once, then leave the original intact for rollback.
+    fn save_path(&self) -> Result<PathBuf, String> {
+        let rust = self.dir.join(RUST_SETTINGS_FILE);
+        if rust.try_exists().map_err(|error| error.to_string())? {
+            return Ok(rust);
+        }
+        let original = self.dir.join(SETTINGS_FILE);
+        let bytes = match fs::read(&original) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(original),
+            Err(error) => return Err(error.to_string()),
+        };
+        match serde_json::from_slice::<Value>(&bytes) {
+            Ok(Value::Object(settings))
+                if !SECRET_KEYS.iter().any(|key| settings.contains_key(*key)) =>
+            {
+                Ok(original)
+            }
+            // Preserve malformed files as well. Saving can recover the Rust
+            // preferences without destroying potentially recoverable data.
+            _ => Ok(rust),
+        }
     }
 
     /// `loadSettings`: overlay the saved settings and the stored API keys onto
@@ -490,6 +521,7 @@ impl SettingsStore {
     /// store, never to `settings.json`. Nothing is written to the file and `env`
     /// is unchanged when the secret store cannot store or remove a key.
     pub fn save(&self, input: &Env, env: &mut Env) -> Result<(), String> {
+        let destination = self.save_path()?;
         let mut stored = OrderedMap::new();
         for (key, _) in SETTING_DEFAULTS {
             if let Some(value) = input.get(*key) {
@@ -528,7 +560,7 @@ impl SettingsStore {
             }
         }
         let text = serde_json::to_string_pretty(&stored).map_err(|error| error.to_string())?;
-        write_file_atomic(&self.file(), text.as_bytes())?;
+        write_file_atomic(&destination, text.as_bytes())?;
         for (key, value) in input {
             env.insert(key.clone(), value.clone());
         }
@@ -552,6 +584,38 @@ impl fmt::Debug for SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_rust_preferences_preserves_the_electron_profile_and_its_ciphertext() {
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = Arc::new(crate::MemorySecretStore::default());
+        let store = SettingsStore::new(dir.path(), secrets.clone());
+        let old = store.file();
+        let original = br#"{"AGENT_API_KEY":"opaque","AGENT_MODEL":"old"}"#;
+        fs::write(&old, original).unwrap();
+        let mut env = Env::new();
+        store.load(&mut env).unwrap();
+        assert_eq!(env["AGENT_MODEL"], "old");
+        assert!(!env.contains_key("AGENT_API_KEY"));
+        let input = Env::from([
+            ("AGENT_MODEL".into(), "new".into()),
+            ("AGENT_API_KEY".into(), "secret".into()),
+        ]);
+        store.save(&input, &mut env).unwrap();
+        assert_eq!(fs::read(&old).unwrap(), original);
+        assert_eq!(store.file(), dir.path().join(RUST_SETTINGS_FILE));
+        assert!(
+            !fs::read_to_string(store.file())
+                .unwrap()
+                .contains("API_KEY")
+        );
+        let mut restored = Env::new();
+        SettingsStore::new(dir.path(), secrets)
+            .load(&mut restored)
+            .unwrap();
+        assert_eq!(restored["AGENT_MODEL"], "new");
+        assert_eq!(restored["AGENT_API_KEY"], "secret");
+    }
 
     #[test]
     fn normalize_shortcut_folds_aliases_per_platform() {

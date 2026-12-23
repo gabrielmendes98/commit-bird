@@ -41,7 +41,7 @@ fn empty_message(state: &AppState) -> (&'static str, &'static str) {
         (true, false) => ("Recording audio", "Pause or end the meeting to transcribe this clip."),
         _ if !state.listen_problem.is_empty() => ("Check your audio", "Open Meeting to review the audio source and try again."),
         _ if state.session_open() => ("Listening paused", "Resume from the sidebar to capture more audio."),
-        _ if !state.has_stt_key => ("Set up transcription", "Add a transcription key in Settings to start listening."),
+        _ if !state.transcription_ready() => ("Set up transcription", "Add a transcription key in Settings to start listening."),
         (_, true) => ("Your live transcript", "Start listening in Meeting to follow along here."),
         _ => ("Your transcript", "Record a clip in Meeting, then pause or stop to transcribe it."),
     }
@@ -65,7 +65,7 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
     let copy = kit::icon_button("copy-transcript", icons::COPY, "Copy transcript").disabled(empty).probe("copyTranscript").on_click(view.act(what));
     // The audio of this PC and its key do not matter to words that come from somewhere else.
     let other = elsewhere(state);
-    let needs_setup = other.is_none() && empty && !state.session_open() && !state.has_stt_key && state.listen_problem.is_empty();
+    let needs_setup = other.is_none() && empty && !state.session_open() && !state.transcription_ready() && state.listen_problem.is_empty();
     let audio_error = other.is_none() && !state.listening && !state.listen_problem.is_empty();
     let (sign, ink, line) = match (state.listening, state.live) {
         (true, true) => (icons::AUDIO, t::green_text(), "Listening"),

@@ -247,6 +247,12 @@ pub(super) fn run(
         return Err(RunError::Cancelled);
     }
     let mut process = std::process::Command::new(program);
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::process::CommandExt;
+        process.env("PATH", copilot_core::paths::macos_command_path());
+        process.process_group(0);
+    }
     let piped = matches!(command, Command::Write { write, .. } if write.has_body());
     process
         .args(command.args())
@@ -293,6 +299,9 @@ pub(super) fn run(
         if let Some(job) = &job {
             job.kill();
         }
+        #[cfg(target_os = "macos")]
+        // The process was started as a separate group, so helpers end with it.
+        unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
         let _ = child.kill();
         let _ = child.wait();
     };
@@ -326,6 +335,8 @@ pub(super) fn run(
     if let Some(job) = &job {
         job.kill();
     }
+    #[cfg(target_os = "macos")]
+    unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
     let wait = Duration::from_millis(500);
     let stdout = stdout.map(|p| p.finish(wait)).unwrap_or_default();
     let stderr = stderr.map(|p| p.finish(wait)).unwrap_or_default();

@@ -4,7 +4,8 @@
 //! Windows captures with GDI `BitBlt(SRCCOPY | CAPTUREBLT)` from the screen DC, like Chromium's
 //! GDI capturer: windows with `WDA_EXCLUDEFROMCAPTURE` (see `window::set_exclude_from_capture`)
 //! are left out. Coordinates are physical pixels of the virtual desktop. Capture functions can
-//! run on any thread.
+//! run on any thread on Windows. On macOS enumerate displays on the main
+//! thread, then capture the selected rectangle on a worker in desktop points.
 
 use copilot_core::Rect;
 
@@ -129,19 +130,25 @@ pub fn capture_all_rgba() -> Result<ScreenImage, String> {
 
 /// The display containing the point, else the nearest one (`getDisplayNearestPoint`).
 pub fn display_index_at(x: i32, y: i32) -> Result<usize, String> {
+    nearest_display(x, y).map(|display| display.index)
+}
+
+/// Keep the bounds and work area from the same monitor snapshot.
+pub fn nearest_display(x: i32, y: i32) -> Result<DisplayInfo, String> {
     let all = displays()?;
     let distance = |r: Rect| {
         let dx = if x < r.x { r.x - x } else if x >= r.x + r.width { x - (r.x + r.width - 1) } else { 0 };
         let dy = if y < r.y { r.y - y } else if y >= r.y + r.height { y - (r.y + r.height - 1) } else { 0 };
         i64::from(dx) * i64::from(dx) + i64::from(dy) * i64::from(dy)
     };
-    all.iter()
+    all.into_iter()
         .min_by_key(|d| distance(d.bounds))
-        .map(|d| d.index)
         .ok_or_else(|| "No display found.".to_string())
 }
 
 pub use imp::{capture_rect_rgba, displays, virtual_screen};
+#[cfg(target_os = "macos")]
+pub use imp::capture_screenshot;
 
 #[cfg(windows)]
 mod imp {
@@ -262,7 +269,11 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "macos/screen.rs"]
+mod imp;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::{DisplayInfo, ScreenImage};
     use copilot_core::Rect;

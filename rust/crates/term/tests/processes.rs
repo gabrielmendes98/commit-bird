@@ -1,16 +1,22 @@
 //! Nothing that was started stays behind, and nothing that was not started is touched.
-#![cfg(windows)]
+#![cfg(any(windows, target_os = "macos"))]
 
 mod common;
 
+#[cfg(windows)]
 use std::path::Path;
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use common::{Open, Probe, alive, clean, installed, shell, wait};
+#[cfg(windows)]
 use copilot_term::{Event, Shell};
+#[cfg(windows)]
 use serde_json::json;
 
 /// A shell in which a program started a child and ended. Returns the number of the child.
+#[cfg(windows)]
 fn with_grandchild(shell: &Shell, folder: &Path) -> (Open, u32) {
     Probe::put(folder, "parent", json!([{"child": ""}]));
     let open = Open::start(clean(shell, folder));
@@ -22,6 +28,7 @@ fn with_grandchild(shell: &Shell, folder: &Path) -> (Open, u32) {
     (open, child)
 }
 
+#[cfg(windows)]
 #[test]
 fn ending_a_session_ends_what_was_started_in_it() {
     for shell in installed() {
@@ -39,6 +46,7 @@ fn ending_a_session_ends_what_was_started_in_it() {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn dropping_a_session_ends_it_without_an_event() {
     let Some(cmd) = shell("cmd") else { return };
@@ -55,6 +63,7 @@ fn dropping_a_session_ends_it_without_an_event() {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn a_shell_that_exits_takes_its_children_along() {
     let Some(cmd) = shell("cmd") else { return };
@@ -65,6 +74,7 @@ fn a_shell_that_exits_takes_its_children_along() {
     wait("the child to end", || (!alive(child)).then_some(()));
 }
 
+#[cfg(windows)]
 #[test]
 fn ending_one_session_leaves_the_other_alone() {
     let Some(cmd) = shell("cmd") else { return };
@@ -80,6 +90,7 @@ fn ending_one_session_leaves_the_other_alone() {
     second.ready(&cmd, 99);
 }
 
+#[cfg(windows)]
 /// The rule that processes start in two places only: a terminal and the review runner.
 #[test]
 fn only_two_modules_start_processes() {
@@ -96,4 +107,24 @@ fn only_two_modules_start_processes() {
             assert!(!text.contains(word), "{name} has {word}");
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ending_a_terminal_ends_its_job_control_groups() {
+    use copilot_term::Shell;
+    use common::{Open, clean, wait};
+
+    let folder = tempfile::tempdir().unwrap();
+    let shell = Shell { id: "zsh", name: "zsh".into(), program: "/bin/zsh".into() };
+    let open = Open::start(clean(&shell, folder.path()));
+    open.type_line("sleep 30 & echo $! > child.txt");
+    let child: u32 = wait("terminal child pid", || std::fs::read_to_string(folder.path().join("child.txt")).ok()?.trim().parse().ok());
+    assert!(open.session.processes().contains(&child), "child in a separate job control group must be counted");
+    open.session.kill();
+    assert!(open.ended().1);
+    wait("the terminal child to end", || {
+        (unsafe { libc::kill(child as i32, 0) } != 0).then_some(())
+    });
+    assert!(open.session.processes().is_empty());
 }

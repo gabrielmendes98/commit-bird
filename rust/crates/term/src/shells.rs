@@ -27,6 +27,9 @@ pub fn shells() -> Vec<Shell> {
 
 /// The absolute folders of PATH. A relative entry would depend on the current folder.
 pub(crate) fn path_folders(env: Lookup) -> Vec<PathBuf> {
+    #[cfg(target_os = "macos")]
+    return copilot_core::paths::macos_command_folders(env("PATH"), env("HOME"));
+    #[cfg(not(target_os = "macos"))]
     env("PATH").map(|path| std::env::split_paths(&path).filter(|p| p.is_absolute()).collect()).unwrap_or_default()
 }
 
@@ -85,7 +88,10 @@ fn find_shells(env: Lookup) -> Vec<Shell> {
         path_folders(env).into_iter().chain(["/bin".into(), "/usr/bin".into(), "/usr/local/bin".into()]).collect();
     let find = |name: &str| folders.iter().map(|folder| folder.join(name)).find(|p| p.is_file());
     let mut shells: Vec<Shell> = Vec::new();
-    if let Some(own) = env("SHELL").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file()) {
+    // Only offer shells whose launch arguments we implement. The user's login shell is
+    // normally zsh on macOS, with bash still available as a fallback.
+    if let Some(own) = env("SHELL").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file()
+        && (!cfg!(target_os = "macos") || p.file_name().is_some_and(|name| name == "bash" || name == "zsh"))) {
         let name = own.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         shells.push(Shell { id: "shell", name, program: own });
     }

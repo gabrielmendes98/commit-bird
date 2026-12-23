@@ -35,6 +35,18 @@ pub(super) enum Route {
 /// `selected`: there is a selection to copy.
 pub(super) fn route(press: &Keystroke, typed: bool, selected: bool) -> Route {
     let held = press.modifiers;
+    // macOS uses Command for clipboard and tab actions. Ctrl+C and Ctrl+V
+    // remain available to the terminal even while text is selected.
+    #[cfg(target_os = "macos")]
+    if held.platform && !held.function && !held.control && !held.alt && !held.shift {
+        return match press.key.as_str() {
+            "c" => Route::Copy,
+            "v" => Route::Paste,
+            "t" => Route::Tab(TabKey::New),
+            "w" => Route::Tab(TabKey::Close),
+            _ => Route::Pass,
+        };
+    }
     if held.platform || held.function {
         return Route::Pass;
     }
@@ -48,7 +60,7 @@ pub(super) fn route(press: &Keystroke, typed: bool, selected: bool) -> Route {
         (true, false, true, "v") => return Route::Paste,
         (true, false, true, "t") => return Route::Tab(TabKey::New),
         (true, false, true, "w") => return Route::Tab(TabKey::Close),
-        (true, false, false, "c") if selected => return Route::Copy,
+        (true, false, false, "c") if selected && !cfg!(target_os = "macos") => return Route::Copy,
         (true, false, false, "pageup") => return Route::Tab(TabKey::Previous),
         (true, false, false, "pagedown") => return Route::Tab(TabKey::Next),
         (false, false, true, "pageup") => return Route::Scroll(1),
@@ -171,12 +183,22 @@ mod tests {
             ("ctrl-pagedown", Route::Tab(TabKey::Next)),
             ("shift-pageup", Route::Scroll(1)),
             ("shift-pagedown", Route::Scroll(-1)),
-            ("win-c", Route::Pass),
+            ("win-c", if cfg!(target_os = "macos") { Route::Copy } else { Route::Pass }),
         ] {
             assert_eq!(to(press), wanted, "{press}");
         }
-        // Ctrl+C copies only when there is something to copy.
-        assert_eq!(route(&Keystroke::parse("ctrl-c").ok().unwrap(), false, true), Route::Copy);
+        let selected = route(&Keystroke::parse("ctrl-c").ok().unwrap(), false, true);
+        assert_eq!(selected, if cfg!(target_os = "macos") { key(Key::Char('c'), "c") } else { Route::Copy });
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_command_shortcuts_use_the_existing_paste_confirmation_and_tab_actions() {
+        assert_eq!(to("cmd-v"), Route::Paste);
+        assert_eq!(to("cmd-t"), Route::Tab(TabKey::New));
+        assert_eq!(to("cmd-w"), Route::Tab(TabKey::Close));
+        assert_eq!(to("cmd-shift-w"), Route::Pass);
+        assert_eq!(to("cmd-q"), Route::Pass);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Win32 helpers the app needs before (and alongside) `copilot-platform::window`:
+//! Native helpers the app needs alongside `copilot-platform::window`:
 //! raw HWND access and screen capture of a window's client area for reference stills.
 use gpui_kit::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -6,6 +6,11 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 pub fn hwnd_of(window: &Window) -> Option<isize> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        #[cfg(target_os = "macos")]
+        RawWindowHandle::AppKit(h) => {
+            // SAFETY: GPUI owns this view throughout the borrow on the main thread.
+            unsafe { copilot_platform::window::number_for_view(h.ns_view.as_ptr()) }
+        }
         _ => None,
     }
 }
@@ -242,7 +247,7 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     pub fn set_workspace_icons(_: isize, _: &mut gpui_kit::App) {}
     pub fn hide(_: isize) {}
@@ -279,9 +284,19 @@ mod imp {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
+mod imp;
+
 pub use imp::*;
 
+/// Win32 positions are physical pixels. AppKit already measures in GPUI points.
+pub fn desktop_scale(window: &Window) -> f32 {
+    if cfg!(target_os = "macos") { 1. } else { window.scale_factor() }
+}
+
 /// The primary monitor as a frozen screenshot for the region selector.
+#[cfg(not(target_os = "macos"))]
 pub fn primary_screenshot() -> Option<crate::ui::region::Screenshot> {
     let (x, y, w, h) = primary_monitor();
     let rgba = capture_screen(x, y, w, h)?;
@@ -294,7 +309,7 @@ pub fn primary_monitor() -> (i32, i32, i32, i32) {
     unsafe { (0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn primary_monitor() -> (i32, i32, i32, i32) {
     (0, 0, 1920, 1080)
 }

@@ -309,13 +309,28 @@ fn root_in(settings: &WorkbenchSettings, base: Option<PathBuf>) -> Result<PathBu
 
 /// The parts of a path for comparing: letters in one case on Windows.
 fn parts(path: &Path) -> Vec<String> {
-    path.components()
+    let parts: Vec<String> = path.components()
         .filter(|part| !matches!(part, Component::CurDir))
         .map(|part| {
             let text = part.as_os_str().to_string_lossy();
             if cfg!(windows) { text.to_lowercase().replace('/', "\\") } else { text.into_owned() }
         })
-        .collect()
+        .collect();
+    #[cfg(target_os = "macos")]
+    {
+        // The OS exposes these paths through both root aliases and /private. Git reports the
+        // latter even after an app passes the alias, including for deleted worktrees. Resolve
+        // only the system aliases here, preserving lexical containment checks for user paths.
+        let mut parts = parts;
+        if parts.first().is_some_and(|s| s == "/") && parts.get(1).is_some_and(|s| s == "private")
+            && parts.get(2).is_some_and(|s| matches!(s.as_str(), "var" | "tmp" | "etc"))
+        {
+            parts.remove(1);
+        }
+        parts
+    }
+    #[cfg(not(target_os = "macos"))]
+    parts
 }
 
 /// Whether two paths are written for the same place. Nothing is read from disk.
@@ -741,6 +756,15 @@ fn check_session(session: &CodeSession) -> Result<(), String> {
 #[derive(Debug)]
 pub struct Claim {
     _file: fs::File,
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // A concurrently forked child may briefly retain the descriptor before exec. Release
+        // the advisory lock at the end of the claim even when that happens.
+        let _ = self._file.unlock();
+    }
 }
 
 /// The sessions of the data folder, one `<id>.json` each in `sessions/`.

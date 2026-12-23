@@ -34,9 +34,17 @@ fn items(cx: &App) -> Vec<TrayItem> {
 
 pub fn create(cx: &mut App) {
     let items = items(cx);
-    let mut tray = Tray::new(crate::assets::tray_icon_png(), &items).ok();
+    let (mut tray, error) = match Tray::new(crate::assets::tray_icon_png(), &items) {
+        Ok(tray) => (Some(tray), None),
+        Err(error) => (None, Some(error)),
+    };
     if let Some(t) = tray.as_mut() { t.on_left_click("companion"); }
     cx.set_global(TrayState { tray, last: items, appearance: crate::theme::appearance(), session: None, panel: None });
+    if let Some(error) = error {
+        eprintln!("{error}");
+        let store = cx.global::<AppWindows>().store.clone();
+        store.update(cx, |s, cx| s.notify_user(error, true, cx));
+    }
     refresh(cx);
 }
 
@@ -59,21 +67,28 @@ pub fn refresh(cx: &mut App) {
             Some(listening) => tray.set_session_icon(png, !listening),
             None => tray.set_icon(png),
         };
-        if updated.is_ok() {
-            state.appearance = appearance;
-            state.session = session;
+        match updated {
+            Ok(()) => {
+                state.appearance = appearance;
+                state.session = session;
+            }
+            Err(error) => eprintln!("Could not update the tray icon: {error}"),
         }
     }
     if state.last != next {
-        let _ = tray.set_items(&next);
-        state.last = next;
+        match tray.set_items(&next) {
+            Ok(()) => state.last = next,
+            Err(error) => eprintln!("{error}"),
+        }
     }
-    let _ = tray.set_tooltip(match session {
+    if let Err(error) = tray.set_tooltip(match session {
         Some(true) => "Meeting Copilot — listening",
         Some(false) => "Meeting Copilot — paused",
         None if busy => "Meeting Copilot — working",
         None => "Meeting Copilot",
-    });
+    }) {
+        eprintln!("{error}");
+    }
 }
 
 pub fn available(cx: &App) -> bool {

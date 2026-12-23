@@ -479,9 +479,11 @@ pub struct RoomWork {
 
 /// The helper: beside this program. A run with a data folder of its own, which is every test, takes
 /// only an explicit absolute `COPILOT_ROOM_HELPER`, so that it never opens a real microphone.
+pub const ROOM_PROGRAM: &str = if cfg!(windows) { "copilot-room.exe" } else { "copilot-room" };
+
 fn program() -> Option<PathBuf> {
     let given = std::env::var_os("COPILOT_ROOM_HELPER").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file());
-    let beside = || std::env::current_exe().ok()?.parent().map(|folder| folder.join(if cfg!(windows) { "copilot-room.exe" } else { "copilot-room" })).filter(|p| p.is_file());
+    let beside = || std::env::current_exe().ok()?.parent().map(|folder| folder.join(ROOM_PROGRAM)).filter(|p| p.is_file());
     crate::github::locate(std::env::var_os("COPILOT_DATA_DIR").is_some(), given, beside)
 }
 
@@ -684,7 +686,7 @@ impl Store {
             }
         }
         let Some(w) = self.workbench.as_mut() else { return Err("This action is not available in preview mode.".into()) };
-        let Some(program) = w.room.program.clone() else { return Err("The program for rooms (copilot-room.exe) is not beside this app.".into()) };
+        let Some(program) = w.room.program.clone() else { return Err(format!("The program for rooms ({ROOM_PROGRAM}) is not beside this app.")) };
         let (send, mut news) = tokio::sync::mpsc::unbounded_channel();
         let hear = w.room.hear.clone();
         let room = HelperRoom::join(&program, &[], join, move |one| match one {
@@ -794,7 +796,7 @@ impl Store {
         let (Some(w), Some(view)) = (self.workbench.as_mut(), self.state.workbench.room.call.as_mut()) else { return Ok(()) };
         let (session, mut lines) = {
             let _inside = w.runtime().enter();
-            SpeakerSession::start(Arc::new(transcriber))
+            SpeakerSession::start(transcriber)
         };
         w.room.number += 1;
         let number = w.room.number;

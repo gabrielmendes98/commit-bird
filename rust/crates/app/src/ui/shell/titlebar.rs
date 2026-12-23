@@ -33,17 +33,17 @@ pub(super) fn titlebar(view: &crate::ui::workspace::WorkspaceView, state: &AppSt
         .child(
             div()
                 .absolute()
-                .left(px(134.))
+                .left(px(if cfg!(target_os = "macos") { 214. } else { 134. }))
                 .top_0()
                 .bottom_0()
                 .right(px(3. * CAPTION_WIDTH))
             .window_control_area(WindowControlArea::Drag))
         .child(probe("titleBar"))
-        .child(div().absolute().top(px(2.)).left(px(8.)).child(crate::ui::desktop::controls(view,window)))
+        .child(div().absolute().top(px(2.)).left(px(if cfg!(target_os = "macos") { 88. } else { 8. })).child(crate::ui::desktop::controls(view,window)))
         .child(img(crate::assets::app_mark(false, window.scale_factor())).flex_none().size(px(18.)))
         .child(div().min_w_0().cut().in_middle().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(name))
         // Over the scrim of a dialog as well: the window can always be closed.
-        .child(div().absolute().top_0().right_0().child(deferred(captions(window)).with_priority(2)))
+        .when(!cfg!(target_os = "macos"), |bar| bar.child(div().absolute().top_0().right_0().child(deferred(captions(window)).with_priority(2))))
 }
 
 fn captions(window: &Window) -> Div {

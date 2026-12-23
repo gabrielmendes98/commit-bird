@@ -38,3 +38,36 @@ fn explicit_progress_overrides_first_run_and_survives_partial_setup() {
         assert_eq!(initial(dir.path(), &fresh()).0, expected);
     }
 }
+
+#[test]
+fn local_recognition_and_saved_cloud_keys_are_independent() {
+    let mut state = fresh();
+    state.settings.insert("STT_PROVIDER".into(), "auto".into());
+    assert_eq!(state.transcription_ready(), cfg!(target_os = "macos"));
+    state.has_stt_key = true;
+    assert!(state.transcription_ready() && !state.local_transcription());
+    state.settings.insert("STT_PROVIDER".into(), "macos".into());
+    assert_eq!(state.local_transcription(), cfg!(target_os = "macos"));
+    assert_eq!(state.transcription_ready(), cfg!(target_os = "macos"));
+    state.has_stt_key = false;
+    assert_eq!(state.transcription_ready(), cfg!(target_os = "macos"));
+    state.settings.insert("STT_PROVIDER".into(), "groq".into());
+    assert!(!state.transcription_ready());
+}
+
+#[test]
+fn cursor_provider_is_recognized_as_ready_and_labelled_in_onboarding() {
+    let mut state = fresh();
+    state.settings.insert("AGENT_PROVIDER".into(), "cursor".into());
+    assert!(!assistant_ready(&state, None));
+    assert_eq!(screen::details(&state, Assistant), "Cursor");
+    state.agent_ready = true;
+    assert!(assistant_ready(&state, None));
+    state.settings.insert("AGENT_PROVIDER".into(), "openai".into());
+    assert!(assistant_ready(&state, None));
+    assert_eq!(screen::details(&state, Assistant), "OpenAI API");
+    state.settings.insert("AGENT_PROVIDER".into(), "codex".into());
+    assert!(!assistant_ready(&state, Some(false)));
+    assert!(assistant_ready(&state, Some(true)));
+    assert_eq!(screen::details(&state, Assistant), "Codex CLI");
+}

@@ -51,7 +51,7 @@ fn device_picker(v: &WorkspaceView, k: CaptureDevice, large: bool, cx: &Context<
         .get(k)
         .clone()
         .or_else(|| picked.as_ref().or(a.inventory.defaults.get(k).as_ref()).map(|d| d.name.clone()))
-        .unwrap_or_else(|| if a.scanning { "Checking devices…" } else { "Windows default" }.into());
+        .unwrap_or_else(|| if a.scanning { "Checking devices…" } else { DEFAULT_DEVICE }.into());
     let limit = if large { 31 } else { 24 };
     let caption = if current.chars().count() > limit {
         format!("{}…", current.chars().take(limit - 1).collect::<String>())
@@ -64,7 +64,7 @@ fn device_picker(v: &WorkspaceView, k: CaptureDevice, large: bool, cx: &Context<
         let mut rows = vec![];
         for (i, choice) in std::iter::once(None).chain(choices.iter().cloned().map(Some)).enumerate() {
             let selected = picked.as_ref().map(|d| &d.id) == choice.as_ref().map(|d| &d.id);
-            let name = choice.as_ref().map_or("Windows default", |d| d.name.as_str()).to_string();
+            let name = choice.as_ref().map_or(DEFAULT_DEVICE, |d| d.name.as_str()).to_string();
             let view = weak.clone();
             rows.push(
                 kit::menu_row(name)
@@ -310,7 +310,7 @@ pub(in crate::ui) fn live_panel(v: &WorkspaceView, s: &AppState, cx: &Context<Wo
 }
 
 fn start(v: &WorkspaceView, s: &AppState, cx: &Context<WorkspaceView>) -> kit::Button {
-    if !s.has_stt_key {
+    if !s.transcription_ready() {
         return kit::button("audio-settings", "Open settings")
             .primary()
             .icon(icons::SETTINGS)
@@ -327,7 +327,7 @@ fn privacy() -> Div {
 pub(in crate::ui) fn quick(v: &WorkspaceView, s: &AppState, window: &Window, cx: &Context<WorkspaceView>) -> Div {
     let a = &v.audio;
     let two = s.audio_source() == AudioSource::Both;
-    let detail = if !s.has_stt_key {
+    let detail = if !s.transcription_ready() {
         "You can test audio here. Add a transcription key to start listening."
     } else if two {
         "Microphone on the left · System audio on the right"
@@ -404,14 +404,16 @@ pub(in crate::ui) fn prep(v: &WorkspaceView, s: &AppState, window: &Window, cx: 
         .child(div().type_heading().text_color(tone).child(summary))
         .child(kit::help(message(a)))
         .child(test_button(a, cx));
-    let stt = if !s.has_stt_key {
+    let stt = if !s.transcription_ready() {
         "Set up in Settings"
+    } else if s.local_transcription() {
+        "On-device"
     } else if s.setting("STT_PROVIDER") == "groq" {
         "Groq"
     } else {
         "OpenAI"
     };
-    let agent = if s.setting("AGENT_PROVIDER") == "codex" { "Codex CLI" } else { "OpenAI API" };
+    let agent = match s.setting("AGENT_PROVIDER").as_str() { "codex" => "Codex CLI", "cursor" => "Cursor", _ => "OpenAI API" };
     let providers = row()
         .child(kit::icon(icons::TRANSCRIPT, 16.))
         .child(kit::help("Transcription"))

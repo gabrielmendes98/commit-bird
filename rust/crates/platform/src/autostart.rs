@@ -4,10 +4,14 @@
 //! quoted executable path. A "disabled" mark left by Task Manager under
 //! `Explorer\StartupApproved\Run` is cleared when enabling (the user asked for it in Settings)
 //! and respected by [`is_auto_launch`].
+//! The macOS app bundle uses Service Management's main app login item. A standalone development
+//! executable (or a caller using a custom name) uses a per-user LaunchAgent, loaded at login.
 
 use std::path::Path;
 
+#[cfg(not(target_os = "macos"))]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(not(target_os = "macos"))]
 const APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
 /// The Run value data for `exe_path`: the path in double quotes.
@@ -35,11 +39,17 @@ pub fn is_auto_launch() -> Result<bool, String> {
 
 /// The command stored in the Run value, if any (e.g. to notice that the exe moved).
 pub fn auto_launch_command() -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    return imp::command(crate::APP_NAME);
+    #[cfg(not(target_os = "macos"))]
     imp::read_string(RUN_KEY, crate::APP_NAME)
 }
 
 /// [`set_auto_launch`] under another value name.
 pub fn set_auto_launch_named(name: &str, enabled: bool, exe_path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return imp::set(name, enabled, exe_path);
+    #[cfg(not(target_os = "macos"))]
     if enabled {
         imp::write_string(RUN_KEY, name, &run_command(exe_path))?;
         imp::delete_value(APPROVED_KEY, name)
@@ -51,15 +61,30 @@ pub fn set_auto_launch_named(name: &str, enabled: bool, exe_path: &Path) -> Resu
 
 /// [`is_auto_launch`] under another value name.
 pub fn is_auto_launch_named(name: &str) -> Result<bool, String> {
-    if imp::read_string(RUN_KEY, name)?.is_none() {
-        return Ok(false);
+    #[cfg(target_os = "macos")]
+    return imp::enabled(name);
+    #[cfg(not(target_os = "macos"))]
+    {
+        if imp::read_string(RUN_KEY, name)?.is_none() {
+            return Ok(false);
+        }
+        Ok(!imp::read_binary(APPROVED_KEY, name)?.is_some_and(|data| approved_value_disables(&data)))
     }
-    Ok(!imp::read_binary(APPROVED_KEY, name)?.is_some_and(|data| approved_value_disables(&data)))
 }
 
 /// Restore a Run value exactly (`None` removes it). For callers that must leave a machine as
 /// they found it, such as the probe.
 pub fn restore_run_value(name: &str, command: Option<&str>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return match command {
+        Some(command) => {
+            let path = command.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+                .ok_or_else(|| "A login item command must be a quoted executable path.".to_string())?;
+            imp::set(name, true, Path::new(path))
+        }
+        None => imp::set(name, false, Path::new("")),
+    };
+    #[cfg(not(target_os = "macos"))]
     match command {
         Some(command) => imp::write_string(RUN_KEY, name, command),
         None => imp::delete_value(RUN_KEY, name),
@@ -184,7 +209,116 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::run_command;
+    use std::ffi::{CStr, CString, c_char};
+    use std::path::Path;
+    use std::ptr;
+
+    unsafe extern "C" {
+        fn copilot_macos_login_service_status() -> i32;
+        fn copilot_macos_login_service_set(enabled: bool, error: *mut *mut c_char) -> bool;
+        fn copilot_macos_launch_agent_read(label: *const c_char, executable: *mut *mut c_char, error: *mut *mut c_char) -> bool;
+        fn copilot_macos_launch_agent_write(label: *const c_char, executable: *const c_char, error: *mut *mut c_char) -> bool;
+        fn copilot_macos_launch_agent_enabled(label: *const c_char) -> bool;
+    }
+
+    const NOT_REGISTERED: i32 = 0;
+    const ENABLED: i32 = 1;
+    const APPROVAL_REQUIRED: i32 = 2;
+
+    // Every byte is encoded to prevent a name from escaping ~/Library/LaunchAgents, and to
+    // distinguish different callers' names even on a case-insensitive volume.
+    fn label(name: &str) -> CString {
+        let encoded: String = name.bytes().map(|byte| format!("{byte:02x}")).collect();
+        CString::new(format!("com.meetingcopilot.autostart.{encoded}")).expect("ASCII label")
+    }
+
+    fn take_string(value: *mut c_char) -> Option<String> {
+        if value.is_null() { return None; }
+        let result = unsafe { CStr::from_ptr(value).to_string_lossy().into_owned() };
+        unsafe { libc::free(value.cast()) };
+        Some(result)
+    }
+
+    fn result(success: bool, error: *mut c_char) -> Result<(), String> {
+        let message = take_string(error);
+        if success { Ok(()) } else { Err(message.unwrap_or_else(|| "Could not update the macOS login item.".to_string())) }
+    }
+
+    fn service_status(name: &str) -> i32 {
+        if name == crate::APP_NAME { unsafe { copilot_macos_login_service_status() } } else { -1 }
+    }
+
+    fn service_set(enabled: bool) -> Result<(), String> {
+        let mut error = ptr::null_mut();
+        result(unsafe { copilot_macos_login_service_set(enabled, &mut error) }, error)
+    }
+
+    fn agent_set(name: &str, exe_path: Option<&Path>) -> Result<(), String> {
+        let label = label(name);
+        let executable = exe_path.map(|path| {
+            let path = path.to_str().ok_or_else(|| "The login item path is not valid UTF-8.".to_string())?;
+            CString::new(path).map_err(|_| "The login item path is invalid.".to_string())
+        }).transpose()?;
+        let mut error = ptr::null_mut();
+        let success = unsafe { copilot_macos_launch_agent_write(label.as_ptr(), executable.as_ref().map_or(ptr::null(), |s| s.as_ptr()), &mut error) };
+        result(success, error)
+    }
+
+    fn agent_command(name: &str) -> Result<Option<String>, String> {
+        let mut executable = ptr::null_mut();
+        let mut error = ptr::null_mut();
+        let success = unsafe { copilot_macos_launch_agent_read(label(name).as_ptr(), &mut executable, &mut error) };
+        let executable = take_string(executable);
+        result(success, error)?;
+        Ok(executable.map(|path| run_command(Path::new(&path))))
+    }
+
+    pub fn command(name: &str) -> Result<Option<String>, String> {
+        if matches!(service_status(name), ENABLED | APPROVAL_REQUIRED) {
+            let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+            Ok(Some(run_command(&executable)))
+        } else {
+            agent_command(name)
+        }
+    }
+
+    pub fn enabled(name: &str) -> Result<bool, String> {
+        if service_status(name) == ENABLED { return Ok(true); }
+        Ok(agent_command(name)?.is_some() && unsafe { copilot_macos_launch_agent_enabled(label(name).as_ptr()) })
+    }
+
+    pub fn set(name: &str, enabled: bool, exe_path: &Path) -> Result<(), String> {
+        let status = service_status(name);
+        if !enabled {
+            if status > NOT_REGISTERED { service_set(false)?; }
+            return agent_set(name, None);
+        }
+        if !exe_path.is_absolute() { return Err("The login item requires an absolute executable path.".into()); }
+        if status >= NOT_REGISTERED && std::env::current_exe().ok().as_deref() == Some(exe_path) {
+            service_set(true)?;
+            return agent_set(name, None);
+        }
+        if matches!(status, ENABLED | APPROVAL_REQUIRED) { service_set(false)?; }
+        agent_set(name, Some(exe_path))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn login_agent_label_is_safe_and_distinct() {
+            let name = label("../Meeting Copilot & 😃");
+            assert!(name.to_str().unwrap().chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '.'));
+            assert_ne!(label("a"), label("A"));
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     fn unsupported<T>() -> Result<T, String> {
         Err(crate::not_supported("Launch at login"))

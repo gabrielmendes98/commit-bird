@@ -4,6 +4,10 @@
 
 How each part of the original is reproduced, how it was checked, and where the port differs on purpose. "Verified" means a command ran and passed on 2026-11-28 on Windows 10 (19045).
 
+## Current migration
+
+See the [migration tracker](../../docs/rust-migration-plan.md) for the current builds, tests and remaining release gates. The Windows-only scope, provider omissions and screenshots below describe the original port. macOS now has native adapters for desktop services, display capture and audio, plus a SpeechAnalyzer helper and macOS permission controls. Cursor uses the official SDK bridge on demand on either platform. The Electron checkout is retained for comparison and rollback.
+
 ## Checks that ran
 
 | Check | Result |
@@ -36,7 +40,7 @@ How each part of the original is reproduced, how it was checked, and where the p
 | `src/application/*` | `app::ui::{workspace, pages, fields, kit}` | stills R01–R03, R07–R10 |
 | `screencapture -i` | `app::ui::region` | flows (drag, Esc) |
 
-## Deliberate differences
+## Deliberate differences in the original Windows port
 
 The Rust Code page supports direct folder sessions for Codex, Claude Code and a shell. Tickets add tracking and separate worktrees. Optional [pair programming](CODE_PANEL.md) lets the other CLI review ticket changes, with a separate user action for every handoff.
 
@@ -59,7 +63,7 @@ The Rust Code page supports direct folder sessions for Codex, Claude Code and a 
 16. **Meetings with names** (only here). The meeting file does not change: what a person said is a paragraph `Name: text` in the transcript, and the source and the names are in `meeting-extras.json`. A meeting heard by this PC writes nothing there. The notes of such a meeting are told the names; the request for every other meeting is the one of the original, byte for byte.
 17. **In a voice room** "Start listening" is refused, so that nobody is transcribed twice.
 
-## Known gaps
+## Known gaps at the original Windows review
 
 - A default shortcut held by another app (here: Ctrl+Alt+Space) shows the original's registration error at startup and blocks Settings saves until changed — same as the original, but it can surprise on Windows.
 - Auto-answer detects speech in the captured 10 ms frames; the original measures ScreenCaptureKit buffers. The threshold and the 150 ms spacing are the same.

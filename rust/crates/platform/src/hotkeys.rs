@@ -5,12 +5,13 @@
 //! `Alt+Shift+=`, `CommandOrControl+Left`. Parsing is case-insensitive and accepts every alias
 //! `normalizeShortcut` knows (`CmdOrCtrl`, `Command`, `Option`, `Control`, `Return`, `Esc`,
 //! `Backslash`, `Comma`). On Windows `CommandOrControl` is Ctrl and `Command`/`Super`/`Meta` is
-//! the Windows key.
+//! the Windows key. On macOS, `CommandOrControl` and `Command` are Command.
 //!
 //! [`Hotkeys`] wraps `global_hotkey::GlobalHotKeyManager`. On Windows that manager owns a hidden
 //! window and uses `RegisterHotKey`, which is thread-affine: create the `Hotkeys`, register,
 //! unregister and poll on the thread that runs the Win32 message loop (GPUI's main thread).
-//! `Hotkeys` is deliberately `!Send`.
+//! On macOS the manager uses Carbon global hot key registration and the AppKit event loop.
+//! `Hotkeys` is deliberately `!Send` on both systems.
 
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 
@@ -279,24 +280,24 @@ pub fn register_error(accelerator: &str) -> String {
 /// Events arrive through `global_hotkey`'s process-wide `GlobalHotKeyEvent::receiver()`; only
 /// [`Hotkeys::poll`] may drain it (do not install `GlobalHotKeyEvent::set_event_handler` or read
 /// the receiver elsewhere, or events are lost). Events are produced while the thread's message
-/// loop dispatches `WM_HOTKEY`, so call `poll` from that thread, e.g. on a short UI timer.
+/// loop dispatches events, so call `poll` from that thread, e.g. on a short UI timer.
 pub struct Hotkeys {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     manager: global_hotkey::GlobalHotKeyManager,
     registered: Vec<(String, String, HotKey)>,
     _not_send: std::marker::PhantomData<*const ()>,
 }
 
 impl Hotkeys {
-    /// Create the hidden hotkey window on the calling thread.
+    /// Register the OS event handler on the calling thread.
     pub fn new() -> Result<Self, String> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let manager = global_hotkey::GlobalHotKeyManager::new()
                 .map_err(|e| format!("Could not set up global shortcuts: {e}"))?;
             Ok(Self { manager, registered: Vec::new(), _not_send: std::marker::PhantomData })
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             Err(crate::not_supported("Global shortcuts"))
         }
@@ -348,7 +349,7 @@ impl Hotkeys {
     /// Shortcut events since the last poll, oldest first, as `(name, Down|Up)`. Events for
     /// shortcuts that are no longer registered are dropped.
     pub fn poll(&mut self) -> Vec<(String, Pressed)> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let mut events = Vec::new();
             while let Ok(event) = global_hotkey::GlobalHotKeyEvent::receiver().try_recv() {
@@ -363,24 +364,34 @@ impl Hotkeys {
             }
             events
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             Vec::new()
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     fn os_register(&self, hotkey: HotKey) -> Result<(), String> {
-        self.manager.register(hotkey).map_err(|e| e.to_string())
+        self.manager.register(hotkey).map_err(|e| {
+            #[cfg(target_os = "macos")]
+            {
+                // The macOS backend records media keys before starting their event tap. An
+                // unsuccessful tap (e.g. denied permission) must not leave a ghost registration
+                // that prevents retry. This only unregisters keys owned by this manager.
+                let _ = self.manager.unregister(hotkey);
+                eprintln!("Could not register macOS shortcut: {e}");
+            }
+            e.to_string()
+        })
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     fn os_register(&self, _hotkey: HotKey) -> Result<(), String> {
         Err(crate::not_supported("Global shortcuts"))
     }
 
     fn os_unregister(&self, _hotkey: HotKey) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         let _ = self.manager.unregister(_hotkey);
     }
 }
@@ -489,6 +500,17 @@ mod tests {
         assert_eq!(parse_accelerator("Ctrl+Comma").unwrap(), hk(Modifiers::CONTROL, Code::Comma));
         assert_eq!(parse_accelerator("Super+K").unwrap(), hk(Modifiers::META, Code::KeyK));
         assert_eq!(parse_accelerator("Command+K").unwrap(), hk(Modifiers::META, Code::KeyK));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn command_or_control_means_command_on_macos() {
+        let command_shift_backslash = hk(Modifiers::META | Modifiers::SHIFT, Code::Backslash);
+        for accelerator in ["CommandOrControl+Shift+\\", "cmdorctrl+shift+Backslash", "Command+Shift+\\", "Shift+Cmd+backslash"] {
+            assert_eq!(parse_accelerator(accelerator).unwrap(), command_shift_backslash, "{accelerator}");
+        }
+        assert_eq!(parse_accelerator("Control+Shift+\\").unwrap(), hk(Modifiers::CONTROL | Modifiers::SHIFT, Code::Backslash));
+        assert_eq!(parse_accelerator("Option+Return").unwrap(), hk(Modifiers::ALT, Code::Enter));
     }
 
     #[test]

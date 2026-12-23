@@ -155,6 +155,8 @@ impl Job<'_> {
         for name in environment::not_shared().into_iter().chain(self.without) {
             command.env_remove(name);
         }
+        #[cfg(target_os = "macos")]
+        command.env("PATH", copilot_core::paths::macos_command_path());
         command
             .current_dir(self.cwd)
             .stdin(if self.input.is_some() { Stdio::piped() } else { Stdio::null() })

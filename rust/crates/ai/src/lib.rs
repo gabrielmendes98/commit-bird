@@ -2,6 +2,7 @@
 //! transcription and the live audio pipeline. See `rust/docs/ARCHITECTURE.md`.
 pub mod audio;
 pub mod auto_answer;
+mod cursor;
 mod js;
 pub mod live;
 pub mod meeting_agent;

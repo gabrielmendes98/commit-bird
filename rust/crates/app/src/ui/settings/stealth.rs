@@ -17,14 +17,18 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState) -> Div {
         .child(
             kit::banner(
                 Tone::Warn,
-                "On Windows, full-screen sharing in Meet, Slack, or Teams may still show the overlay. Share a specific app window and verify the viewer’s screen before relying on it.",
+                if cfg!(target_os = "macos") {
+                    "macOS uses a legacy window sharing flag. ScreenCaptureKit may still include the overlay. Verify sharing from a second device."
+                } else {
+                    "On Windows, full-screen sharing in Meet, Slack, or Teams may still show the overlay. Verify sharing from a second device."
+                },
             )
             .title("Screen-share protection is best effort"),
         )
         .child(
             super::rows()
                 .child(
-                    kit::settings_row("Screen-share protection", "Asks Windows to leave this app out of what others see when you share your screen.").control(
+                    kit::settings_row("Screen-share protection", "Asks the operating system to leave this app out of what others see when you share your screen.").control(
                         kit::switch("screen-share-protection", state.screen_share_protection)
                             .disabled(state.stealth)
                             .probe("screenShareProtection")

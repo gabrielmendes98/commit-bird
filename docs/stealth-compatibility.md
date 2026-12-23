@@ -2,7 +2,13 @@
 
 Reviewed on 2026-10-12. Development machine: macOS 26.6.2; Electron 41.7.1.
 
-## Implemented behavior
+## Rust desktop integration
+
+The [Rust migration tracker](rust-migration-plan.md) separates current checks from the historical Electron measurements below. The Rust workspace, overlay and companion use the system window-sharing request. On macOS this is the legacy `NSWindow.sharingType` flag. On Windows it is `SetWindowDisplayAffinity` with a monitor-only fallback on older systems. A failed toggle rolls back the affected windows and surfaces the failure. Leaving stealth restores workspace access even after a native error.
+
+A successful flag change proves only that the system accepted the request. A receiver can still see protected content, especially on ScreenCaptureKit. Validate independently for each OS version and sharing application. The AppKit diagnostic in `rust/crates/platform/examples/probe_appkit.m` checks window state without recording any pixels.
+
+## Electron behavior
 
 - Accessory activation policy, hidden Dock / Cmd+Tab entry, destroyed tray while stealth is active.
 - Protected workspace and reply windows, omitted from Mission Control.

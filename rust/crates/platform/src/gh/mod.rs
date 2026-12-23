@@ -134,6 +134,10 @@ fn find_program(dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
 }
 
 fn default_dirs() -> Vec<PathBuf> {
+    #[cfg(target_os = "macos")]
+    return copilot_core::paths::macos_command_folders(None, std::env::var_os("HOME"));
+    #[cfg(not(target_os = "macos"))]
+    {
     let mut dirs = Vec::new();
     if cfg!(windows) {
         for (variable, sub) in [
@@ -149,6 +153,7 @@ fn default_dirs() -> Vec<PathBuf> {
         dirs.extend(["/usr/local/bin", "/usr/bin", "/opt/homebrew/bin"].map(PathBuf::from));
     }
     dirs
+    }
 }
 
 impl Gh {
@@ -679,7 +684,8 @@ mod tests {
             .collect();
         starters.sort();
         // The complete list. The GitHub CLI is started from the first file only; the others
-        // are old and unrelated: `permissions.rs` opens a Windows Settings page and
+        // include the native macOS audio/speech helpers and screen capture;
+        // `permissions.rs` opens a Settings page and checks the speech helper,
         // `probe_single_instance.rs` (a manual probe, not part of the app) starts itself.
         // `git/proc.rs` is the one place that starts git. In `crates/term` the terminal
         // (`session.rs`) and the review runner (`headless.rs`) start programs; `probe.rs` is a
@@ -687,9 +693,13 @@ mod tests {
         assert_eq!(
             starters,
             [
+                "ai/src/cursor.rs",
+                "ai/src/stt/macos.rs",
                 "platform/examples/probe_single_instance.rs",
+                "platform/src/audio/macos.rs",
                 "platform/src/gh/proc.rs",
                 "platform/src/git/proc.rs",
+                "platform/src/macos/screen.rs",
                 "platform/src/permissions.rs",
                 "term/src/headless.rs",
                 "term/src/probe.rs",

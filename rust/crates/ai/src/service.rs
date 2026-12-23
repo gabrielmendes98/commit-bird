@@ -39,7 +39,7 @@ pub trait AgentProvider: Send + Sync {
 /// Which agent to build; mirrors core's `AgentConfig` until it lands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AgentTarget {
-    /// `openai` (`cursor` is not available in the port).
+    /// `openai` or `cursor`.
     pub provider: String,
     pub api_key: String,
     pub model: String,
@@ -49,8 +49,8 @@ pub struct AgentTarget {
     pub base_url: String,
 }
 
-/// `createAgentProvider` (`src/providers/index.ts`) for the services this crate can reach over
-/// HTTP: rejects a missing key before building an adapter. The app chooses between these and a
+/// `createAgentProvider` (`src/providers/index.ts`): rejects a missing key before building an adapter.
+/// The app chooses between these and a
 /// CLI (`build_provider` in `app/src/services.rs`).
 pub fn create_agent_provider(target: &AgentTarget) -> Result<Arc<dyn AgentProvider>, String> {
     if target.api_key.is_empty() {
@@ -58,7 +58,8 @@ pub fn create_agent_provider(target: &AgentTarget) -> Result<Arc<dyn AgentProvid
     }
     match target.provider.as_str() {
         "openai" => Ok(Arc::new(OpenAiProvider::new(&target.api_key, &target.model, &target.base_url).with_service_tier(target.service_tier))),
-        other => Err(format!("The {other} agent provider is not available in this version. Choose openai.")),
+        "cursor" => Ok(Arc::new(crate::cursor::CursorProvider::new(&target.api_key, &target.model))),
+        other => Err(format!("The {other} agent provider is not available in this version. Choose openai or cursor.")),
     }
 }
 

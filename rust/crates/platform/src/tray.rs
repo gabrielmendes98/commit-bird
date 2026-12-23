@@ -1,9 +1,9 @@
-//! Notification-area icon with a context menu: the replacement for Electron `Tray` +
+//! Notification-area or menu-bar icon with a context menu: the replacement for Electron `Tray` +
 //! `Menu.buildFromTemplate(trayTemplate())` (`src/main.ts:686-720`).
 //!
 //! On Windows `tray-icon` owns a hidden window on the creating thread, so create, update, poll and
 //! drop the [`Tray`] on the thread that pumps the Win32 message loop (GPUI's main thread); `Tray`
-//! is `!Send`. Clicks are delivered through `muda`'s process-wide `MenuEvent::receiver()`, which
+//! is `!Send`. On macOS the menu-bar status item is also main-thread affine. Clicks are delivered through `muda`'s process-wide `MenuEvent::receiver()`, which
 //! only [`Tray::poll`] may drain. Left and right clicks both open the menu (on macOS, which the
 //! original targeted, any click opened it).
 
@@ -37,11 +37,13 @@ pub fn truncate_tooltip(tooltip: &str) -> String {
 
 pub use imp::Tray;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod imp {
-    use super::{TrayItem, truncate_tooltip};
+    use super::TrayItem;
+    #[cfg(windows)]
+    use super::truncate_tooltip;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent, TrayIconId};
 
     /// The tray icon and its menu. Dropping it removes the icon.
     pub struct Tray {
@@ -56,13 +58,16 @@ mod imp {
         Icon::from_rgba(image.into_raw(), width, height).map_err(|e| format!("Could not use the tray icon: {e}"))
     }
 
-    fn build_menu(items: &[TrayItem]) -> Result<(Menu, Vec<(String, MenuItem)>), String> {
+    fn build_menu(items: &[TrayItem], icon_id: &TrayIconId) -> Result<(Menu, Vec<(String, MenuItem)>), String> {
         let menu = Menu::new();
         let mut entries = Vec::new();
         for item in items {
             match item {
                 TrayItem::Item { id, label, enabled } => {
-                    let entry = MenuItem::with_id(id.as_str(), label, *enabled, None);
+                    // Native menu events can still be queued when an icon was removed in
+                    // stealth mode. IDs belong to this icon's lifetime, so recreating it
+                    // cannot replay a prior action against the new tray.
+                    let entry = MenuItem::with_id(format!("{}:{id}", icon_id.0), label, *enabled, None);
                     menu.append(&entry).map_err(|e| format!("Could not build the tray menu: {e}"))?;
                     entries.push((id.clone(), entry));
                 }
@@ -78,8 +83,9 @@ mod imp {
         /// `new Tray(icon)` + `setToolTip("Meeting Copilot")` + `setContextMenu(items)`.
         /// `icon_png` is any PNG (16x16 or 32x32 work best).
         pub fn new(icon_png: &[u8], items: &[TrayItem]) -> Result<Tray, String> {
-            let (menu, items) = build_menu(items)?;
-            let icon = TrayIconBuilder::new()
+            let builder = TrayIconBuilder::new();
+            let (menu, items) = build_menu(items, builder.id())?;
+            let icon = builder
                 .with_icon(decode_icon(icon_png)?)
                 .with_tooltip(crate::APP_NAME)
                 .with_menu(Box::new(menu))
@@ -97,7 +103,7 @@ mod imp {
 
         /// Replace the whole menu (`tray.setContextMenu(Menu.buildFromTemplate(..))`).
         pub fn set_items(&mut self, items: &[TrayItem]) -> Result<(), String> {
-            let (menu, items) = build_menu(items)?;
+            let (menu, items) = build_menu(items, self.icon.id())?;
             self.icon.set_menu(Some(Box::new(menu)));
             self.items = items;
             Ok(())
@@ -108,23 +114,27 @@ mod imp {
             let mut ids = Vec::new();
             while let Ok(event) = TrayIconEvent::receiver().try_recv() {
                 if let TrayIconEvent::Click { id, button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event
-                    && &id == self.icon.id()
+                    && id == self.icon.id()
                     && let Some(action) = &self.left_action
                 {
                     ids.push(action.clone());
                 }
             }
             while let Ok(event) = MenuEvent::receiver().try_recv() {
-                if self.items.iter().any(|(id, _)| event.id == id.as_str()) {
-                    ids.push(event.id.0);
+                if let Some((id, _)) = self.items.iter().find(|(_, item)| event.id == item.id()) {
+                    ids.push(id.clone());
                 }
             }
             ids
         }
 
         pub fn set_tooltip(&self, tooltip: &str) -> Result<(), String> {
+            #[cfg(windows)]
+            let tooltip = truncate_tooltip(tooltip);
+            #[cfg(target_os = "macos")]
+            let tooltip = tooltip.to_owned();
             self.icon
-                .set_tooltip(Some(truncate_tooltip(tooltip)))
+                .set_tooltip(Some(tooltip))
                 .map_err(|e| format!("Could not update the tray tooltip: {e}"))
         }
 
@@ -171,9 +181,12 @@ mod imp {
             self.icon.set_icon(Some(icon)).map_err(|e| e.to_string())
         }
 
-        /// Raw `HWND` of the tray's hidden window (diagnostics).
+        /// Raw `HWND` of the tray's hidden window (Windows diagnostics).
         pub fn window_handle(&self) -> isize {
-            self.icon.window_handle() as isize
+            #[cfg(windows)]
+            { self.icon.window_handle() as isize }
+            #[cfg(target_os = "macos")]
+            { 0 }
         }
 
         fn item(&self, id: &str) -> Option<&MenuItem> {
@@ -182,7 +195,7 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::TrayItem;
 

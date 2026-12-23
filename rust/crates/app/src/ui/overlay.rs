@@ -238,7 +238,7 @@ impl Render for OverlayView {
         let limit = if self.backdrop {
             f32::from(window.viewport_size().height)
         } else {
-            crate::win::hwnd_of(window).map_or(540., |hwnd| crate::windows::overlay_max_height(hwnd, window.scale_factor()))
+            crate::win::hwnd_of(window).map_or(540., |hwnd| crate::windows::overlay_max_height(hwnd, crate::win::desktop_scale(window)))
         };
         let room = (limit - 22.) - if cue { 108. } else { 54. };
         let available = room - if composer { 62. } else { 0. } - if actions || pages.len() > 1 { 40. } else { 0. };
@@ -312,7 +312,7 @@ fn drag_listeners(view: Entity<OverlayView>) -> impl IntoElement {
                 }
                 let Some(hwnd) = crate::win::hwnd_of(window) else { return };
                 let (x, y, _, _) = crate::win::client_rect(hwnd);
-                let (nx, ny) = dragged_origin((x, y), grab, event.position, window.scale_factor());
+                let (nx, ny) = dragged_origin((x, y), grab, event.position, crate::win::desktop_scale(window));
                 if (nx, ny) != (x, y) {
                     crate::win::move_client(hwnd, nx, ny);
                 }

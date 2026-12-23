@@ -3,6 +3,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::controller::Action;
+use copilot_platform::permissions::PermissionKind;
 use crate::model::AppState;
 use crate::ui::fields;
 use crate::ui::kit;
@@ -15,7 +16,8 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
         .flex()
         .items_center()
         .gap(px(8.))
-        .when(state.microphone_denied, |d| d.child(kit::button("allow-microphone", "Allow microphone").link().on_click(view.act(Action::OpenMicrophoneSettings))))
+        .when(state.microphone_denied, |d| d.child(kit::button("allow-microphone", "Allow microphone").link().on_click(view.act(Action::OpenPrivacy(PermissionKind::Microphone)))))
+        .when(cfg!(target_os = "macos"), |d| d.child(kit::button("screen-settings", "Screen access").link().on_click(view.act(Action::OpenPrivacy(PermissionKind::Screen)))))
         .child(kit::button("check-permissions", "Check").raised().probe("checkPermissions").on_click(view.act(Action::CheckPermissions)));
     let says = state.permission_status.clone().unwrap_or_else(|| "Whether this app may use the microphone, system audio and screen capture.".into());
     div()
@@ -33,5 +35,9 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
             )
             .child(kit::settings_row("Meeting audio language", "The language people speak in the meeting.").control(kit::select(&f.meeting_language)).width(super::CONTROL))
             .child(kit::settings_row("AI output language", "The language of answers and notes.").control(kit::select(&f.output_language)).width(super::CONTROL))
-            .child(kit::settings_row("Windows permissions", says).control(permissions).last()))
+            .when(cfg!(target_os = "macos"), |d| d.child(
+                kit::settings_row("Speech Recognition", "Allow Meeting Copilot Speech for on-device transcription. First use may download language assets.")
+                    .control(kit::button("speech-settings", "Speech access").link().on_click(view.act(Action::OpenPrivacy(PermissionKind::Speech)))),
+            ))
+            .child(kit::settings_row(if cfg!(target_os = "macos") { "macOS permissions" } else { "Windows permissions" }, says).control(permissions).last()))
 }

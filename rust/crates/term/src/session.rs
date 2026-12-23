@@ -25,7 +25,7 @@ use crate::launch::launch;
 use crate::screen::{CellPoint, Effects, Screen};
 use crate::shells::Shell;
 use crate::snapshot::{Palette, Snapshot};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::tree;
 
 /// Events come at most this often.
@@ -213,6 +213,8 @@ struct Shared {
     spoke: AtomicBool,
     #[cfg(windows)]
     job: Mutex<Option<Arc<tree::Job>>>,
+    #[cfg(target_os = "macos")]
+    mac_session: Mutex<Option<tree::MacSession>>,
 }
 
 impl Shared {
@@ -333,6 +335,8 @@ impl Session {
         command.cwd(&folder);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
+        #[cfg(target_os = "macos")]
+        command.env("PATH", copilot_core::paths::macos_command_path());
         for (name, value) in &start.env {
             let name_ok = !name.is_empty() && !has(name, '=');
             if !name_ok || has(name, '\0') || has(value, '\0') {
@@ -385,6 +389,8 @@ impl Session {
             spoke: AtomicBool::new(false),
             #[cfg(windows)]
             job: Mutex::new(Some(Arc::new(job))),
+            #[cfg(target_os = "macos")]
+            mac_session: Mutex::new(process.and_then(tree::MacSession::new)),
         });
         // From here on the session exists: if a thread cannot start, dropping it ends the shell.
         let session = Self { shared: Arc::clone(&shared), killer: Mutex::new(killer), process };
@@ -572,7 +578,7 @@ impl Session {
 
     /// Process numbers of the shell and everything started in it that still runs. More than
     /// one means that a program is open in the terminal: ask before closing it. Git Bash
-    /// itself is two. Empty on other systems than Windows.
+    /// itself is two. On macOS a pty session includes its job-control process groups.
     pub fn processes(&self) -> Vec<u32> {
         #[cfg(windows)]
         {
@@ -580,7 +586,9 @@ impl Session {
             let hosts = tree::console_hosts();
             job.map(|job| job.ids()).unwrap_or_default().into_iter().filter(|id| !hosts.contains(id)).collect()
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        return (*lock(&self.shared.mac_session)).map(tree::MacSession::ids).unwrap_or_default();
+        #[cfg(not(any(windows, target_os = "macos")))]
         Vec::new()
     }
 
@@ -593,7 +601,11 @@ impl Session {
         if let Some(job) = &*lock(&self.shared.job) {
             job.kill();
         }
-        #[cfg(unix)]
+        #[cfg(target_os = "macos")]
+        if let Some(session) = lock(&self.shared.mac_session).take() {
+            session.kill();
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
         if let Some(process) = self.process.filter(|_| self.is_running()) {
             // SAFETY: a signal to the process group the shell leads.
             unsafe {
@@ -761,6 +773,10 @@ fn finish(shared: &Shared, code: u32, all_read: &Receiver<()>) {
     #[cfg(windows)]
     if let Some(job) = lock(&shared.job).take() {
         job.kill();
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(session) = lock(&shared.mac_session).take() {
+        session.kill();
     }
     if !closed {
         let _: Result<(), RecvTimeoutError> = all_read.recv_timeout(CLOSING);

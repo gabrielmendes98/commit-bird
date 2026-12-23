@@ -17,6 +17,7 @@ use crate::ui::{home::Waveform, kit, workspace::WorkspaceView};
 pub(super) use screen::{check_wave, header, launchers, live_panel, prep, quick};
 
 const KINDS: [CaptureDevice; 2] = [Microphone, System];
+pub(super) const DEFAULT_DEVICE: &str = if cfg!(target_os = "macos") { "System default" } else { "Windows default" };
 
 #[derive(Clone, Default)]
 pub(super) struct Inputs {

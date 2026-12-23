@@ -125,12 +125,6 @@ const ALLOWED: &[Allowed] = &[
         reason: "JavaScript-only: fetch rejecting with a non-Error value",
     },
     Allowed {
-        fixture: "agent_config",
-        case: "createAgentProvider: cursor with key",
-        port: Port::Error("The cursor agent provider is not available in this version. Choose openai."),
-        reason: "the Cursor SDK adapter is not ported",
-    },
-    Allowed {
         fixture: "transcription_config",
         case: "createTranscriptionProvider: macos",
         port: Port::NotReplayable,
@@ -913,7 +907,7 @@ fn agent_config_create_provider_replays() {
             service_tier: config.service_tier,
             base_url: config.base_url,
         };
-        let actual = create_agent_provider(&target).map(|_| json!({ "adapter": "OpenAIProvider" }));
+        let actual = create_agent_provider(&target).map(|_| json!({ "adapter": if target.provider == "cursor" { "CursorProvider" } else { "OpenAIProvider" } }));
         replay.check(&case, actual);
     }
     replay.finish(53);

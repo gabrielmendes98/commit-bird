@@ -1,10 +1,11 @@
 // Run on Windows from a checkout with the root npm dependencies installed.
 // An optional checkout path lets the site preview the matching rust-app build.
 const { execFileSync } = require("node:child_process");
-const { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } = require("node:fs");
+const { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } = require("node:fs");
 const path = require("node:path");
 const { getMakeNsisPath } = require("app-builder-lib/out/toolsets/windows.js");
 const { checkSigning, sign } = require("./sign-windows.cjs");
+const { stageCursorHelper } = require("./stage-cursor-helper.cjs");
 
 async function main() {
   const args = process.argv.slice(2);
@@ -46,7 +47,9 @@ async function main() {
   const staged = path.join(folder, "app-" + process.pid + ".exe");
   const setup = path.join(folder, "setup-" + process.pid + ".exe");
   mkdirSync(folder, { recursive: true });
+  const cursor = mkdtempSync(path.join(folder, "cursor-helper-"));
   try {
+    stageCursorHelper(cursor);
     // Never sign Cargo's cached artifact or expose a half-signed installer.
     if (signed) {
       copyFileSync(app, staged);
@@ -60,6 +63,7 @@ async function main() {
         "/DAPP=" + (signed ? staged : app),
         "/DICON=" + icon,
         "/DOUTPUT=" + setup,
+        "/DCURSOR_HELPER=" + cursor,
         ...(signed
           ? [
               "/DNODE=" + process.execPath,
@@ -76,6 +80,7 @@ async function main() {
   } finally {
     if (signed) rmSync(staged, { force: true });
     rmSync(setup, { force: true });
+    rmSync(cursor, { force: true, recursive: true });
   }
 }
 

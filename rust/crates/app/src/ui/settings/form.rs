@@ -132,7 +132,7 @@ impl WorkspaceView {
             agent_key: fields::new_input("", key_prompt(state.has_agent_key), true, window, cx),
             stt_provider: fields::new_select(
                 vec![
-                    Opt::new("macos", "On-device · Not available on Windows yet"),
+                    Opt::new("macos", if cfg!(target_os = "macos") { "On-device · macOS 26+" } else { "On-device · Requires macOS 26+" }),
                     Opt::new("openai", "OpenAI · Cloud"),
                     Opt::new("groq", "Groq · Cloud"),
                     Opt::new("auto", "Automatic · Based on available API key"),

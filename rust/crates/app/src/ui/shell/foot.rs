@@ -127,7 +127,7 @@ fn user(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
     } else if state.focus_active() {
         (Status::Quiet, "Meeting focus is on")
     } else {
-        if view.onboarding.showing(state) || !state.agent_ready || !state.has_stt_key {
+        if view.onboarding.showing(state) || !state.agent_ready || !state.transcription_ready() {
             (Status::Quiet, "Setup in progress")
         } else {
             (Status::Ready, "Ready when you are")

@@ -2891,8 +2891,24 @@ mod tests {
 
     /// One of the fakes, as `cargo build -p copilot-mock` makes it.
     fn fake(name: &str) -> PathBuf {
-        let built = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        assert!(built.is_file(), "build it first: cargo build -p copilot-mock");
+        let exe = std::env::current_exe().unwrap();
+        let directory = exe.parent().unwrap();
+        // Cargo has used both <profile>/deps and <profile>/build/<package>/<hash>/out
+        // for unit-test executables. Resolve only these layouts, never search PATH.
+        let profile = match directory.file_name().and_then(|name| name.to_str()) {
+            Some("deps") => directory.parent(),
+            Some("out") => directory.parent().and_then(Path::parent).and_then(|package| {
+                let build = package.parent()?;
+                if package.file_name()?.to_str()? == env!("CARGO_PKG_NAME") && build.file_name()?.to_str()? == "build" {
+                    build.parent()
+                } else {
+                    None
+                }
+            }),
+            _ => None,
+        }.expect("expected a Cargo unit-test executable in the build profile");
+        let built = profile.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        assert!(built.is_file(), "build it first: cargo build -p copilot-mock ({})", built.display());
         built
     }
 
@@ -2988,6 +3004,20 @@ mod tests {
             self.run(&self.folder(name), &["add", "."]);
             self.run(&self.folder(name), &["commit", "--quiet", "-m", message]);
             self.run(&self.folder(name), &["rev-parse", "HEAD"])
+        }
+
+        /// A pre-push hook in the repository of `name`; returns where it is.
+        fn pre_push(&self, name: &str, script: &str) -> PathBuf {
+            let hooks = self.dir.join(name).join(".git").join("hooks");
+            std::fs::create_dir_all(&hooks).unwrap();
+            let hook = hooks.join("pre-push");
+            std::fs::write(&hook, format!("#!/bin/sh\n{script}\n")).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            hook
         }
 
         /// What GitHub has, changed as somebody else would.
@@ -3237,9 +3267,7 @@ mod tests {
         let commit = world.push(&job).unwrap();
         assert_eq!(world.run(&world.dir.join("api.git"), &["rev-parse", BRANCH]), commit);
         // It is there: a push would run this hook and fail.
-        let hooks = world.dir.join("api/.git/hooks");
-        std::fs::create_dir_all(&hooks).unwrap();
-        std::fs::write(hooks.join("pre-push"), "#!/bin/sh\necho stopped >&2\nexit 1\n").unwrap();
+        world.pre_push("api", "echo stopped >&2\nexit 1");
         assert_eq!(world.push(&job).unwrap(), commit);
         // With a new commit it is sent again, and the hook says no.
         world.commit("api", "more.txt", "more\n", "More");
@@ -3341,9 +3369,7 @@ mod tests {
     fn nothing_of_the_meeting_no_folder_and_no_token_gets_into_a_text() {
         let mut world = World::with_work(true);
         // A hook that names a folder, and a remote in one.
-        let hooks = world.dir.join("api/.git/hooks");
-        std::fs::create_dir_all(&hooks).unwrap();
-        std::fs::write(hooks.join("pre-push"), "#!/bin/sh\necho \"look at $(pwd)/secret plan.txt\" >&2\nexit 1\n").unwrap();
+        let hook = world.pre_push("api", "echo \"look at $(pwd)/secret plan.txt\" >&2\nexit 1");
         world.run(&world.folder("web"), &["remote", "set-url", "origin", world.dir.join("nowhere").to_str().unwrap()]);
         let mut dialog = world.dialog();
         for (name, _) in IDS {
@@ -3351,7 +3377,7 @@ mod tests {
             world.assert_clean("the error of the push", &failed.text);
             dialog.part_mut(name).unwrap().step = CreateStep::Failed { text: failed.text, retry: failed.retry };
         }
-        std::fs::remove_file(hooks.join("pre-push")).unwrap();
+        std::fs::remove_file(hook).unwrap();
         let job = world.job(&dialog, "api", false);
         world.push(&job).unwrap();
         world.create(&job).unwrap();

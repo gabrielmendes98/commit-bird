@@ -94,7 +94,7 @@ pub enum Action {
     SaveContextText(String),
     // Permissions (`app-permissions`, `app-request-microphone`).
     CheckPermissions,
-    OpenMicrophoneSettings,
+    OpenPrivacy(copilot_platform::permissions::PermissionKind),
     /// Meeting focus, projects and the ticket board.
     Workbench(WorkbenchAction),
     Quit,
@@ -137,7 +137,6 @@ pub enum StoreEvent {
     MoveOverlay(i32, i32),
     ResetOverlay,
     StealthChanged(bool),
-    ProtectionChanged(bool),
     SettingsSaved,
     /// A key while the shortcut of this setting is recorded.
     ShortcutPressed(&'static str, crate::recorder::Press),
@@ -170,6 +169,8 @@ pub struct Store {
     pub state: AppState,
     pub services: Option<Services>,
     pub audio_devices: copilot_platform::audio::Selection,
+    #[cfg(target_os = "macos")]
+    audio_start: Option<CancellationToken>,
     /// Automatic jobs still allowed to fill empty notes. An edit or an
     /// explicit rewrite wins even if the user later clears the notes.
     pub(crate) pending_auto_notes: std::collections::HashSet<String>,
@@ -208,6 +209,8 @@ impl Store {
             state,
             services: None,
             audio_devices: Default::default(),
+            #[cfg(target_os = "macos")]
+            audio_start: None,
             pending_auto_notes: Default::default(),
             rewriting_notes: None,
             failed_notes: Default::default(),
@@ -372,8 +375,13 @@ impl Store {
                 }
             }
             Action::ToggleScreenShareProtection => {
-                self.state.screen_share_protection = !self.state.screen_share_protection;
-                self.apply_protection(cx);
+                if !self.state.stealth {
+                    let enabled = !self.state.screen_share_protection;
+                    match crate::windows::set_protection(enabled, cx) {
+                        Ok(()) => self.state.screen_share_protection = enabled,
+                        Err(e) => self.notify_user(e, true, cx),
+                    }
+                }
             }
             Action::OpenPage(page) => {
                 if self.state.stealth || (page.is_work() && self.state.focus_active()) {
@@ -419,21 +427,39 @@ impl Store {
             }
             Action::Quit => self.ask_quit(cx),
             Action::CheckPermissions => {
-                use copilot_platform::permissions::{microphone_status, PermissionStatus};
-                let status = microphone_status();
-                let label = match status {
+                use copilot_platform::permissions::{status, PermissionKind, PermissionStatus};
+                let label = |permission| match permission {
                     PermissionStatus::Granted => "Allowed",
-                    PermissionStatus::Denied => "Access denied · enable in Windows Settings",
-                    PermissionStatus::Restricted => "Restricted by Windows",
+                    PermissionStatus::Denied => "Access denied",
+                    PermissionStatus::Restricted => "Restricted",
                     PermissionStatus::NotDetermined => "Permission needed",
-                    _ => "Could not verify access",
+                    PermissionStatus::Unknown => "Could not verify access",
                 };
-                self.state.microphone_denied = !matches!(status, PermissionStatus::Granted);
-                self.state.permission_status = Some(format!("System audio: Allowed · Screen capture: Allowed · Microphone: {label}"));
+                let mic = status(PermissionKind::Microphone);
+                let screen = label(status(PermissionKind::Screen));
+                self.state.microphone_denied = mic != PermissionStatus::Granted;
+                let summary = format!("System audio: {screen} · Screen capture: {screen} · Microphone: {}", label(mic));
+                self.state.permission_status = Some(summary.clone());
+                #[cfg(target_os = "macos")]
+                {
+                    // The speech helper owns the authorization. It has its own
+                    // event loop and may take a few seconds to report a status.
+                    let read = cx.background_executor().spawn(async {
+                        status(PermissionKind::Speech)
+                    });
+                    cx.spawn(async move |this, cx| {
+                        let speech = label(read.await);
+                        let _ = this.update(cx, |store, cx| {
+                            if store.state.permission_status.as_deref() == Some(summary.as_str()) {
+                                store.state.permission_status = Some(format!("{summary} · Speech: {speech}"));
+                                cx.notify();
+                            }
+                        });
+                    }).detach();
+                }
             }
-            Action::OpenMicrophoneSettings => {
-                use copilot_platform::permissions::{open_privacy_settings, PermissionKind};
-                if let Err(e) = open_privacy_settings(PermissionKind::Microphone) {
+            Action::OpenPrivacy(kind) => {
+                if let Err(e) = copilot_platform::permissions::open_privacy_settings(kind) {
                     self.notify_user(e, true, cx);
                 }
             }
@@ -773,6 +799,8 @@ impl Store {
 
     /// `toggleCapture` + `toggleLiveListening`.
     fn toggle_capture(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if self.cancel_capture_start(cx) { return; }
         if self.state.busy {
             return;
         }
@@ -791,7 +819,7 @@ impl Store {
             if source != AudioSource::System {
                 let status = copilot_platform::permissions::microphone_status();
                 if matches!(status, copilot_platform::permissions::PermissionStatus::Denied | copilot_platform::permissions::PermissionStatus::Restricted) {
-                    return Err("Allow microphone access in Windows Settings → Privacy & security → Microphone.".into());
+                    return Err(copilot_platform::permissions::MICROPHONE_DENIED_MESSAGE.into());
                 }
             }
             Ok((s.transcriber()?, source))
@@ -801,14 +829,6 @@ impl Store {
             Err(e) => return self.listening_failed(e, cx),
         };
         self.state.listen_problem.clear();
-        let previous = (self.state.transcript.clone(), self.state.heard_at.clone());
-        let paused = self.svc().paused_transcript.clone();
-        self.quiet.cancel();
-        self.answered_through = if self.state.session_started_at.is_none() { 0 } else { paused.len() };
-        self.state.transcript = if self.state.session_started_at.is_none() { String::new() } else { paused };
-        if self.state.transcript.is_empty() {
-            self.state.heard_at.clear();
-        }
         let hint = self.listening_hint();
         self.send_state(Status::Recording, format!("Listening… {hint}"), None, cx);
         self.state.busy = true;
@@ -816,22 +836,74 @@ impl Store {
 
         let (tx, rx) = std::sync::mpsc::channel();
         crate::timing::listening(&tx);
-        let capture = copilot_platform::audio::start_selected(source, &self.audio_devices, tx);
+        #[cfg(target_os = "macos")]
+        {
+            let selection = self.audio_devices.clone();
+            let cancel = CancellationToken::new();
+            self.audio_start = Some(cancel.clone());
+            let worker_cancel = cancel.clone();
+            let preparing = transcriber.clone();
+            let prepare_cancel = cancel.clone();
+            let ready = self.svc().runtime.spawn(async move { preparing.prepare(prepare_cancel).await });
+            // ScreenCaptureKit can wait for a native permission prompt. Keep the
+            // application responsive while SpeechAnalyzer prepares local assets
+            // and ScreenCaptureKit starts, including the hotkey that cancels startup.
+            let opening = cx.background_executor().spawn(async move {
+                ready.await.map_err(|e| format!("Could not prepare transcription: {e}"))??;
+                copilot_platform::audio::start_selected_cancellable(source, &selection, tx, || worker_cancel.is_cancelled())
+            });
+            cx.spawn(async move |this, cx| {
+                let capture = opening.await;
+                if cancel.is_cancelled() { return; }
+                let _ = this.update(cx, |store, cx| {
+                    store.audio_start = None;
+                    store.capture_started(capture, rx, source, transcriber, cx);
+                });
+            }).detach();
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let capture = copilot_platform::audio::start_selected(source, &self.audio_devices, tx);
+            self.capture_started(capture, rx, source, transcriber, cx);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn cancel_capture_start(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(cancel) = self.audio_start.take() else { return false; };
+        cancel.cancel();
+        self.state.busy = false;
+        self.show_stopped_recording(cx);
+        true
+    }
+
+    fn capture_started(&mut self, capture: Result<copilot_platform::audio::CaptureHandle, String>,
+        rx: std::sync::mpsc::Receiver<copilot_core::AudioFrame>, source: AudioSource,
+        transcriber: Arc<dyn copilot_ai::live::Transcribe>, cx: &mut Context<Self>) {
+        if self.state.workbench.room.active().is_some() {
+            self.state.busy = false;
+            return self.listening_failed(crate::rooms::IN_A_ROOM.into(), cx);
+        }
         let capture = match capture {
             Ok(c) => c,
             Err(e) => {
                 self.state.busy = false;
-                (self.state.transcript, self.state.heard_at) = previous;
                 return self.listening_failed(e, cx);
             }
         };
+        let paused = self.svc().paused_transcript.clone();
+        self.quiet.cancel();
+        self.answered_through = if self.state.session_started_at.is_none() { 0 } else { paused.len() };
+        self.state.transcript = if self.state.session_started_at.is_none() { String::new() } else { paused };
+        if self.state.transcript.is_empty() { self.state.heard_at.clear(); }
         let auto_answer = self.auto_answer_enabled();
         let (session, mut events) = {
             let _guard = self.svc().runtime.enter();
             let options = LiveOptions { monitor_activity: auto_answer, ..LiveOptions::default() };
-            LiveSession::start_with(rx, source, Arc::new(transcriber), options)
+            LiveSession::start_with(rx, source, transcriber, options)
         };
         let session = Arc::new(session);
+        let current = Arc::downgrade(&session);
         let s = self.svc();
         s.capture = Some(capture);
         s.live = Some(session);
@@ -851,6 +923,9 @@ impl Store {
         cx.spawn(async move |this, cx| {
             while let Ok(event) = erx.recv().await {
                 let alive = this.update(cx, |store, cx| {
+                    if !store.services.as_ref().and_then(|s| s.live.as_ref()).is_some_and(|live| current.ptr_eq(&Arc::downgrade(live))) {
+                        return;
+                    }
                     match event {
                         LiveEvent::Transcript(text) => store.update_transcript(&text),
                         LiveEvent::Activity => return store.heard_activity(cx),
@@ -887,6 +962,8 @@ impl Store {
     /// The window stays open until the transcription worker has flushed and
     /// the meeting has actually been saved. Terminal confirmation still applies.
     pub(crate) fn finish_and_quit(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        self.cancel_capture_start(cx);
         if self.state.busy && self.state.session_open() {
             self.notify_user("Wait for the current action to finish before quitting.", false, cx);
         } else if self.listening() {
@@ -901,6 +978,11 @@ impl Store {
     }
 
     fn finish_audio(&mut self, pause: bool, quitting: bool, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if self.cancel_capture_start(cx) {
+            if !pause { self.end_paused_session(cx); }
+            return;
+        }
         self.quiet.cancel();
         if self.state.busy {
             return;
@@ -958,6 +1040,8 @@ impl Store {
     }
 
     fn end_paused_session(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        self.cancel_capture_start(cx);
         if self.state.busy || self.state.session_started_at.is_none() {
             return;
         }
@@ -1023,6 +1107,8 @@ impl Store {
     /// The last step of the app, also when Windows shuts down: the open meeting first, then the
     /// terminals with everything that runs in them.
     pub fn end_on_quit(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Some(cancel) = self.audio_start.take() { cancel.cancel(); }
         self.save_on_quit();
         self.save_room_on_quit();
         self.save_sessions();
@@ -1185,7 +1271,13 @@ impl Store {
                 let restore = cx.update(hide_windows_for_capture);
                 cx.background_executor().timer(Duration::from_millis(100)).await;
                 win::flush_composition();
-                let shot = context_display_png();
+                // AppKit display enumeration stays on the foreground thread.
+                // The utility, decoding and PNG scaling run off the event loop.
+                let bounds = context_display_bounds();
+                let shot = cx.background_executor().spawn(async move {
+                    let image = copilot_platform::screen::capture_rect_rgba(bounds?)?;
+                    copilot_platform::screen::scaled_png(&image, copilot_platform::screen::CONTEXT_MAX_SIDE)
+                }).await;
                 cx.update(|cx| restore_windows_after_capture(restore, cx));
                 match shot {
                     Ok(png) => screenshot = Some(png),
@@ -1326,6 +1418,11 @@ impl Store {
             // The original's capture starts a process, which gives the windows time to go.
             cx.background_executor().timer(Duration::from_millis(100)).await;
             win::flush_composition();
+            #[cfg(target_os = "macos")]
+            let png = cx.background_executor().spawn(async move {
+                copilot_platform::screen::capture_screenshot(full)
+            }).await;
+            #[cfg(not(target_os = "macos"))]
             let png: Result<Option<Vec<u8>>, String> = if full {
                 copilot_platform::screen::primary_display_png().map(Some).map_err(|_| "Could not capture the primary display. Check Screen Recording permission.".to_string())
             } else {
@@ -1420,11 +1517,6 @@ impl Store {
 
     // ---------- stealth and protection ----------
 
-    fn apply_protection(&mut self, cx: &mut Context<Self>) {
-        let protect = self.state.stealth || self.state.screen_share_protection;
-        cx.emit(StoreEvent::ProtectionChanged(protect));
-    }
-
     /// `setStealthMode`.
     fn toggle_stealth(&mut self, cx: &mut Context<Self>) {
         if self.stealth_transition {
@@ -1435,8 +1527,33 @@ impl Store {
             return self.send_state(Status::Error, "Configure an available stealth shortcut in Settings before enabling stealth mode.", None, cx);
         }
         self.stealth_transition = true;
+        let protect = !self.state.screen_share_protection;
+        if enable {
+            if protect && let Err(e) = crate::windows::set_protection(true, cx) {
+                self.stealth_transition = false;
+                return self.notify_user(e, true, cx);
+            }
+            if let Err(mut e) = crate::windows::configure_stealth(true, cx) {
+                if let Err(restore) = crate::windows::configure_stealth(false, cx) {
+                    e.push_str(&format!(" {restore}"));
+                }
+                if protect && let Err(restore) = crate::windows::set_protection(false, cx) {
+                    e.push_str(&format!(" {restore}"));
+                }
+                self.stealth_transition = false;
+                return self.notify_user(e, true, cx);
+            }
+        } else {
+            // A native failure must never lock the person out of their workspace.
+            if let Err(e) = crate::windows::configure_stealth(false, cx) {
+                self.notify_user(e, true, cx);
+            }
+            if protect && let Err(e) = crate::windows::set_protection(false, cx) {
+                self.state.screen_share_protection = true;
+                self.notify_user(e, true, cx);
+            }
+        }
         self.state.stealth = enable;
-        self.apply_protection(cx);
         cx.emit(StoreEvent::StealthChanged(enable));
         if enable {
             if self.state.overlay.status == Status::Hidden {
@@ -1503,13 +1620,16 @@ impl Store {
         s.reset_provider();
         s.startup_error.clear();
         let auto = s.env.get("AUTO_LAUNCH").cloned().unwrap_or_default();
-        if auto != previous.get("AUTO_LAUNCH").cloned().unwrap_or_else(|| "off".into()) {
-            if let Ok(exe) = std::env::current_exe() {
-                if let Err(e) = copilot_platform::autostart::set_auto_launch(auto == "on", &exe) {
-                    self.notify_user(e, true, cx);
-                }
-            }
-        }
+        // Isolated automation profiles must not change the user's login items.
+        let login_error = if std::env::var_os("COPILOT_DATA_DIR").is_none()
+            && auto != previous.get("AUTO_LAUNCH").map_or("off", String::as_str)
+        {
+            std::env::current_exe().map_err(|e| e.to_string())
+                .and_then(|exe| copilot_platform::autostart::set_auto_launch(auto == "on", &exe))
+                .err()
+        } else {
+            None
+        };
         let previous_audio = self.state.setting("AUDIO_SOURCE");
         self.refresh_from_services();
         if !self.state.session_open() && self.state.setting("AUDIO_SOURCE") != previous_audio {
@@ -1525,7 +1645,11 @@ impl Store {
                 if choice != crate::theme::appearance() {
                     crate::apply_theme(choice, cx);
                 }
-                self.notify_user("Settings saved. Your copilot is ready to use them.", false, cx);
+                if let Some(error) = login_error {
+                    self.notify_user(format!("Settings saved. Could not update the login item. {error}"), true, cx);
+                } else {
+                    self.notify_user("Settings saved. Your copilot is ready to use them.", false, cx);
+                }
             }
             Err(e) => self.notify_user(e, true, cx),
         }
@@ -1556,7 +1680,7 @@ impl Store {
             if value.is_empty() {
                 continue;
             }
-            if shortcuts::is_contextual(&value) {
+            if shortcuts::register_contextually(key, &value) {
                 s.contextual.push(key.to_string());
                 if !overlay_visible {
                     continue;
@@ -1598,7 +1722,7 @@ impl Store {
             if value.is_empty() {
                 continue;
             }
-            if shortcuts::is_contextual(&value) {
+            if shortcuts::register_contextually(key, &value) {
                 s.contextual.push(key.to_string());
                 continue;
             }
@@ -1616,7 +1740,7 @@ impl Store {
         failures
     }
 
-    /// Windows: everyday Ctrl combinations are global only while the overlay shows.
+    /// Retry unavailable shortcuts on the next visibility transition, never per poll.
     pub fn sync_contextual_hotkeys(&mut self, visible: bool) {
         if self.shortcuts_off() {
             return;
@@ -1634,7 +1758,9 @@ impl Store {
         for key in contextual {
             if visible {
                 let value = env.get(&key).cloned().unwrap_or_else(|| copilot_core::settings::setting_default(&key).unwrap_or("").into());
-                let _ = hotkeys.register(&key, &value);
+                if let Err(error) = hotkeys.register(&key, &value) {
+                    eprintln!("Could not enable shortcut {key}: {error}");
+                }
             } else {
                 hotkeys.unregister(&key);
             }
@@ -1846,11 +1972,10 @@ fn meeting_item(m: copilot_core::history::MeetingListItem) -> MeetingItem {
     MeetingItem { id: m.id, title: m.title, started_at: m.started_at, ended_at: m.ended_at, has_notes: m.has_notes, line: m.line }
 }
 
-/// The display under the cursor, scaled to 2048 px on the long side (`captureContextDisplay`).
-fn context_display_png() -> Result<Vec<u8>, String> {
+/// Select the display under the cursor before passing its bounds to a worker.
+fn context_display_bounds() -> Result<copilot_core::Rect, String> {
     let (x, y) = win::cursor_position();
-    let index = copilot_platform::screen::display_index_at(x, y).unwrap_or(0);
-    copilot_platform::screen::display_png_scaled(index, 2048).map_err(|_| "Could not read this display. Check that screen capture is allowed in Windows Settings.".to_string())
+    copilot_platform::screen::nearest_display(x, y).map(|display| display.bounds)
 }
 
 /// `liveTranscript.slice(contextStartsAt)`, on a char boundary.
@@ -1887,7 +2012,7 @@ fn utf16_prefix(text: &str, units: usize) -> &str {
 }
 
 fn dirs_documents() -> std::path::PathBuf {
-    std::env::var_os("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Documents")).unwrap_or_else(|| ".".into())
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|p| std::path::PathBuf::from(p).join("Documents")).unwrap_or_else(|| ".".into())
 }
 
 /// Hides the overlay and workspace for a capture; returns what was visible.

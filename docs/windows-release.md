@@ -7,11 +7,11 @@ Build the integrated `rust-app` commit on Windows x64. Use the Rust MSVC toolcha
 Use a trusted Windows code-signing certificate backed by its private key in the Personal store. Set `MEETING_COPILOT_CERT_SHA1` to its 40-character thumbprint in the build shell. The default store is `CurrentUser`. For the machine store also set `MEETING_COPILOT_CERT_STORE=LocalMachine`. Keep keys, passwords and binaries out of the repository.
 
 ```powershell
-npm ci --ignore-scripts
+npm ci
 node scripts/package-windows.cjs --sign
 ```
 
-The packager signs a copy of the desktop executable, the NSIS uninstaller before embedding it, and the final setup. It uses SHA-256 and RFC 3161 timestamps. Each [SignTool](https://learn.microsoft.com/windows/win32/seccrypto/using-signtool-to-sign-a-file) check must succeed. The output goes to `rust/target/release/signed/MeetingCopilot-<version>-Setup.exe`. Stop on any build error, even if an older file exists there.
+The packager signs a copy of the desktop executable, the NSIS uninstaller before embedding it, and the final setup. It uses SHA-256 and RFC 3161 timestamps. Each [SignTool](https://learn.microsoft.com/windows/win32/seccrypto/using-signtool-to-sign-a-file) check must succeed. The installer also includes the optional Cursor SDK runtime from the locked npm dependencies and the Node binary used for packaging. Use an official Node distribution that includes its license. The output goes to `rust/target/release/signed/MeetingCopilot-<version>-Setup.exe`. Stop on any build error, even if an older file exists there.
 
 ## Check the exact file on a fresh Windows desktop
 

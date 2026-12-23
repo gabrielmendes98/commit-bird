@@ -16,7 +16,10 @@
     "dev": "tsc && npm run copy:static && node scripts/run-app.cjs",
     "prepare:app": "node scripts/run-app.cjs --prepare",
     "package:mac": "node scripts/package-mac.cjs",
-    "package:mac:local": "node scripts/package-mac.cjs --temporary-signing"
+    "package:mac:local": "node scripts/package-mac.cjs --temporary-signing",
+    "build:rust:mac:helpers": "bash scripts/build-rust-mac-helpers.sh",
+    "package:rust:mac": "node scripts/package-rust-mac.cjs",
+    "package:rust:mac:local": "node scripts/package-rust-mac.cjs --temporary-signing"
   },
   "engines": {
     "node": ">=20.16.0 <21 || >=22.3.0"

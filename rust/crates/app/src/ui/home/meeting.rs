@@ -90,7 +90,7 @@ fn top(state: &AppState) -> Option<Top> {
     let open = state.session_open();
     if !state.listen_problem.is_empty() {
         let title = if open { "Listening stopped" } else { "Listening did not start" };
-        let listen = (!state.listening && state.has_stt_key).then_some(if open { "Resume audio" } else { "Listen" });
+        let listen = (!state.listening && state.transcription_ready()).then_some(if open { "Resume audio" } else { "Listen" });
         Some(Top::Stopped { title, text: state.listen_problem.clone(), listen })
     } else if waits(state) {
         None
@@ -104,7 +104,7 @@ fn top(state: &AppState) -> Option<Top> {
 /// "Listen" is among the tools of the header while no bar at the top has it: something is missing
 /// in Settings, but not the key for speech.
 fn listen_in_header(state: &AppState) -> bool {
-    state.has_stt_key && !state.session_open() && (waits(state) || !state.configuration_error.is_empty()) && state.listen_problem.is_empty()
+    state.transcription_ready() && !state.session_open() && (waits(state) || !state.configuration_error.is_empty()) && state.listen_problem.is_empty()
 }
 
 /// What may be sent now, and if "Ask AI" is the one main button of the page. Before a session
@@ -176,7 +176,7 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
 
     let ask_first = ask_first(view, state, cx);
     let top = top(state).filter(|bar| messages || *bar != Top::Ready)
-        .map(|top| top_bar(view, state, top, !ask_first && (messages || !state.has_stt_key), wide));
+        .map(|top| top_bar(view, state, top, !ask_first && (messages || !state.transcription_ready()), wide));
     let content = if (messages || state.session_open()) && super::layout::split(state) {
         super::layout::panes(view, state, window, cx)
     } else if messages {
@@ -489,7 +489,7 @@ pub(in crate::ui) fn kite_wave(meter: Option<Entity<Waveform>>) -> Div {
 
 fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<WorkspaceView>) -> Div {
     let open = state.session_open();
-    let ready = !open && state.listen_problem.is_empty() && state.has_stt_key;
+    let ready = !open && state.listen_problem.is_empty() && state.transcription_ready();
     let (title, detail) = if state.listening && state.live {
         ("Listening", if state.audio_source() == AudioSource::Both { "Microphone on the left · System audio on the right" }
             else { "Open Transcript to follow along, or ask about the conversation below." })
@@ -497,7 +497,7 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
         ("Recording", "Pause or end the session to transcribe this clip.")
     } else if open {
         ("Listening paused", "Resume or end this meeting from the sidebar.")
-    } else if !state.has_stt_key {
+    } else if !state.transcription_ready() {
         ("Set up listening", "Add a transcription key in Settings to capture meeting audio.")
     } else if !state.listen_problem.is_empty() {
         ("Check your audio", "Choose an audio source and try listening again.")
@@ -519,11 +519,11 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
             });
             d.child(actions)
                 .child(div().mt(px(7.)).flex().items_center().justify_center().flex_wrap().gap(px(5.))
-                    .when(state.has_stt_key, |d| d.child(audio_control(view, state))).child(audio::launchers(cx)))
+                    .when(state.transcription_ready(), |d| d.child(audio_control(view, state))).child(audio::launchers(cx)))
                 .when(ready, |d| d.child(kit::small("Let everyone know before you start.").mt(px(9.))))
         })
         .when(open, |d| d.child(div().mt(px(8.)).child(audio_control(view, state))))
-        .when(state.has_stt_key || open, |d| d.child(super::after::destination(view, state).mt(px(6.))).children(super::after::line(view, state)))
+        .when(state.transcription_ready() || open, |d| d.child(super::after::destination(view, state).mt(px(6.))).children(super::after::line(view, state)))
 }
 
 /// What the question goes with at the left, the field, the mode and "Ask AI" at the right. Where

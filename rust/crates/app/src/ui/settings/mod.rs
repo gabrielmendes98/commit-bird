@@ -78,7 +78,7 @@ impl Section {
                 "Transcription",
                 icons::AUDIO,
                 "Turns speech into text, on this PC or with a service that gets short pieces of audio.",
-                "speech provider api key audio source microphone system audio auto-answer language windows permissions groq",
+                "speech provider api key audio source microphone system audio auto-answer language windows macos on-device permissions groq",
             ),
             Self::MeetingAgent => (
                 "meeting-agent",
@@ -103,7 +103,17 @@ impl Section {
                 "They work while another app is in front, and while the copilot is busy.",
                 "keyboard keys hotkey show hide center move scroll opacity",
             ),
-            Self::Stealth => ("stealth", "Stealth mode", icons::STEALTH, "Hides the app from the taskbar, Alt+Tab and the tray. Clicks go through the overlay.", "screen-share protection hide"),
+            Self::Stealth => (
+                "stealth",
+                "Stealth mode",
+                icons::STEALTH,
+                if cfg!(target_os = "macos") {
+                    "Hides the app from the Dock, Cmd+Tab and the menu bar. Clicks go through the overlay."
+                } else {
+                    "Hides the app from the taskbar, Alt+Tab and the tray. Clicks go through the overlay."
+                },
+                "screen-share protection hide dock menu bar",
+            ),
             Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Choose a theme and how the app opens on this PC.", "overlay display screen monitor open at login start theme appearance color colour white original dark kite icon"),
             Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your GitHub sign-in on this PC and stores no password. It changes nothing there by itself.", "connect add workspace gh cli sign in"),
             Self::People => ("members", "Members", icons::MEMBERS, "See who is in this workspace and invite more people.", "people invite invitation team role collaborators"),
@@ -192,7 +202,7 @@ fn field(control: impl IntoElement, help: impl Into<SharedString>) -> Div {
 
 /// Under the field of a key that is kept outside the settings file.
 fn key_help(saved: bool) -> &'static str {
-    if saved { "Type a new key to replace the saved one." } else { "Windows Credential Manager keeps it on this PC." }
+    if saved { "Type a new key to replace the saved one." } else if cfg!(target_os = "macos") { "Your Mac stores this key in Keychain." } else { "Windows Credential Manager keeps it on this PC." }
 }
 
 /// Rows with their control at the right, under fields or on their own.

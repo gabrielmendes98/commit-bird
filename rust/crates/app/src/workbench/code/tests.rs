@@ -149,7 +149,13 @@ impl Lab {
 
     /// A shell script that git runs after every checkout of this repository.
     fn after_checkout(&self, name: &str, script: &str) {
-        std::fs::write(self.root.join("code").join(name).join(".git").join("hooks").join("post-checkout"), format!("#!/bin/sh\n{script}\n")).unwrap();
+        let hook = self.root.join("code").join(name).join(".git").join("hooks").join("post-checkout");
+        std::fs::write(&hook, format!("#!/bin/sh\n{script}\n")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
     }
 
     /// The ticket on the page with its checked plan.

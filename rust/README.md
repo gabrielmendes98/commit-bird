@@ -1,6 +1,6 @@
 # Meeting Copilot (Rust + GPUI)
 
-A pure-Rust port of the Electron Meeting Copilot in `../src`. Press a hotkey to transcribe the meeting's audio, ask AI about the conversation or your screen, and read the answer in a floating overlay. Windows first; the UI is GPUI (`gpui-kit` 0.11).
+A Rust/GPUI port of the Electron Meeting Copilot in `../src`. Press a hotkey to transcribe the meeting's audio, ask AI about the conversation or your screen, and read the answer in a floating overlay. Windows and macOS share the Rust application and use their own native platform services. macOS reuses the Swift audio and SpeechAnalyzer helpers; the optional Cursor provider uses the official Node SDK in a separate process.
 
 Start listening on your PC during a call, join a voice room, or import an existing transcript. Voice rooms and attributed transcript files can identify speakers. See [Meetings with names](#meetings-with-names).
 
@@ -8,26 +8,48 @@ It also carries a meeting on to the work: tickets from a saved meeting, a Board,
 
 ## Build and run
 
-Requirements: Windows 10/11, Rust 1.99+ with the MSVC toolchain.
+Requirements on Windows: Windows 10/11 and Rust 1.99+ with the MSVC toolchain.
 
 ```powershell
 cd rust
 cargo run -p meeting-copilot --release
 ```
 
+On macOS, install Rust 1.99+ and Xcode with the macOS 26 SDK. The app targets macOS 13+ (microphone capture requires macOS 15+; local SpeechAnalyzer transcription requires macOS 26+). From the repository root:
+
+```sh
+npm ci
+npm run build:rust:mac:helpers
+cd rust
+MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p meeting-copilot
+```
+
+For a normal signed application bundle, use the repository root:
+
+```sh
+npm ci
+npm run package:rust:mac
+```
+
+The bundle is `rust/target/release/mac/Meeting Copilot.app`. The package includes the Swift helpers and a separate Cursor SDK runtime; other providers never launch Node. Choose your existing Apple Development or Developer ID signing identity using `MEETING_COPILOT_SIGNING_IDENTITY` if several are installed. For an explicitly temporary ad-hoc signed local preview, use `npm run package:rust:mac:local`. Both commands leave the original Electron package intact. Distribution beyond the test Mac requires appropriate signing and notarization. Use a disposable `COPILOT_DATA_DIR` when evaluating the port side by side with the original app.
+
+To include the optional voice-room helper in the signed Mac bundle, pass `--with-rooms` to either packaging command (`npm run package:rust:mac:local -- --with-rooms`). It builds the separate LiveKit workspace before signing the final bundle.
+
 On first launch, [try a sample meeting and set up your audio](../docs/kite-onboarding.md). You can skip setup and resume from the workspace checklist.
 
-Configuration comes from a `.env` file in the working directory or next to the executable (same keys as the original, see `../.env.example`), overridden by what you save in Settings. API keys saved in Settings are stored in Windows Credential Manager under "Meeting Copilot".
+Configuration comes from a `.env` file in the working directory or next to the executable (same keys as the original, see `../.env.example`), overridden by what you save in Settings. API keys saved in Settings are stored in Windows Credential Manager or macOS Keychain under "Meeting Copilot".
 
 | Key | Meaning |
 | --- | --- |
-| `AGENT_PROVIDER` | `openai`, or `codex` for the Codex CLI on this PC with its own sign-in (Cursor is not available in the Rust version) |
+| `AGENT_PROVIDER` | `openai`, `cursor` (Cursor SDK helper), or `codex` for the Codex CLI on this computer with its own sign-in |
 | `AGENT_MODEL` | e.g. `gpt-4.1-mini`, `gpt-6.2-sol`, or its paid tiers `gpt-6.2-sol-fast` and `gpt-6.2-sol-ultrafast` |
-| `AGENT_API_KEY` | OpenAI key; not used with `codex` |
-| `STT_PROVIDER` | `openai` or `groq` (on-device speech is not available on Windows) |
-| `STT_PROVIDER_API_KEY` | key for the transcription service |
+| `AGENT_API_KEY` | OpenAI or Cursor key; not used with `codex` |
+| `STT_PROVIDER` | `openai`, `groq`, or `macos` for local SpeechAnalyzer on a supported Mac |
+| `STT_PROVIDER_API_KEY` | key for the cloud transcription service; unnecessary with macOS on-device speech |
 | `AUTO_ANSWER` | `on` answers interview questions about 1.2 s after the speaker stops (System audio, in an interview template or a custom mode) |
 | `COPILOT_OPENAI_BASE_URL`, `COPILOT_GROQ_BASE_URL` | point the app at another endpoint, such as the mock below |
+
+The Cursor SDK helper runs only for requests to Cursor. It uses a temporary workspace and session store, requests SDK sandboxing, and streams replies back through a private pipe. The SDK itself is an agent runtime; its sandbox and tool behaviour are controlled by Cursor. A development checkout uses the locked SDK in the root `node_modules` and Node on `PATH`. For packaged builds, the runtime and SDK are included in `cursor-helper`.
 
 ### Working directly in a project
 
@@ -47,7 +69,7 @@ Use **New ticket** for optional tracking, or **View board** to see the project's
 
 ### The program for voice rooms
 
-Voice rooms need a second program, `copilot-room.exe`. Without it the app works as before and has no rooms. It is built on its own, because the call library is large: the first build downloads 114 MB, takes about 5 minutes and needs 2 GB.
+Voice rooms need a second program, `copilot-room.exe` on Windows or `copilot-room` on macOS. Without it the app works as before and has no rooms. It is built on its own, because the call library is large: the first build downloads 114 MB, takes about 5 minutes and needs 2 GB. The macOS voice-room build and physical room audio need separate validation.
 
 ```powershell
 Set-Location rust\room-helper
@@ -176,14 +198,14 @@ How it works: [docs/WORKBENCH.md](docs/WORKBENCH.md), [docs/CODE_PANEL.md](docs/
 | Focus view, which hides navigation | Shift+F11 |
 | Find a page, project, workspace or layout command | Ctrl+K |
 
-Ctrl+Enter, Ctrl+R, Ctrl+comma, Ctrl+Arrows and Ctrl+Shift+Up/Down are registered system-wide only while the overlay is visible or a Meeting Copilot window is in front, so they don't break other apps. They are also free while the cursor is in a terminal of the Code page. If another app already holds a shortcut, the app says so and Settings will not save until you choose a different one.
+Ctrl+Enter, Ctrl+R, Ctrl+comma, Ctrl+Arrows and Ctrl+Shift+Up/Down are registered system-wide only while the overlay is visible or a Meeting Copilot window is in front, so they don't break other apps. They are also free while the cursor is in a terminal of the Code page. If another app already holds a shortcut, the app says so and Settings will not save until you choose a different one. On macOS, `CommandOrControl` defaults use `Cmd` instead of `Ctrl` (for example `Cmd+Shift+\`, `Cmd+\`, `Cmd+Enter`, `Cmd+R`, `Cmd+,`, `Cmd+Arrows`, `Cmd+K`), and `Alt` corresponds to `Option`.
 
 ## Workspace layout
 
 ```
 crates/core      copilot-core       settings, config, history, modes, context library (PDF/DOCX/PPTX/text)
-crates/ai        copilot-ai         prompts, OpenAI streaming, cloud transcription, audio mixer/chunker, live session, notes
-crates/platform  copilot-platform   WASAPI loopback + microphone, screen capture, hotkeys, Credential Manager, window control, tray, autostart, single instance
+crates/ai        copilot-ai         prompts, OpenAI streaming, Cursor SDK bridge, cloud and macOS SpeechAnalyzer transcription, audio mixer/chunker, live session, notes
+crates/platform  copilot-platform   Windows (WASAPI, Win32, Credential Manager, GDI, tray) and macOS (ScreenCaptureKit, AppKit, Keychain, screencapture, menu bar) platform services: audio, screen, hotkeys, secrets, window control, tray, autostart, single instance
 crates/term      copilot-term       the terminal of the Code page: pseudo console, screen, keys, and the review run of a CLI
 crates/rooms     copilot-rooms      voice rooms without the call itself: messages to the helper, tokens, guest passes
 crates/mock      copilot-mock       OpenAI/Groq mock server (also in Docker) with both agent services, a fake GitHub (`copilot-fake-gh`), a fake coding CLI (`copilot-fake-cli`) and a fake helper for rooms (`copilot-fake-room`)
@@ -191,7 +213,7 @@ crates/app       meeting-copilot    the GPUI app: workspace window, overlay, reg
 room-helper/     copilot-room       the call of a voice room: a program and a cargo workspace of its own
 parity/          recordings of the original TypeScript's behaviour (1,184 cases) used by replay tests
 docs/            ARCHITECTURE.md, PARITY.md, MEETINGS.md, ROOMS.md, WORKBENCH.md, CODE_PANEL.md, PULL_REQUESTS.md, UI.md, spec/ (evidence spec with file:line citations)
-e2e/             checks that drive the built app on a hidden Windows desktop
+e2e/             Windows hidden-desktop checks (`hidden_desktop*.py`) and the opt-in macOS desktop smoke test (`macos_desktop.py`)
 ```
 
 The landing page that presents this app is in [`../site`](../site/README.md). Its build reads the shortcut defaults, mode names and button labels from these crates and fails when the page says something else.
@@ -229,8 +251,10 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 
 Other end-to-end checks (need the mock running) live outside the repo's product code in `../cook/tools/`: `flows.py` drives every flow through a test-only automation hook (`COPILOT_AUTOMATION`, `COPILOT_DATA_DIR`), and `e2e.py` uses real hotkeys and loopback audio.
 
+On macOS, `e2e/macos_desktop.py` runs an opt-in smoke test against a debug binary or packaged `.app` using an isolated profile. See [TESTING.md](TESTING.md) for the full macOS and Windows verification steps.
+
 ## Data
 
-`%APPDATA%\Meeting Copilot`: `settings.json`, `meetings\*.json`, `meeting-modes.json`, `context-files.json`, `context-text.json`: the same formats as the Electron app (API keys excepted).
+The app data directory is `%APPDATA%\Meeting Copilot` on Windows and `~/Library/Application Support/Meeting Copilot` on macOS. Meeting, mode and context files use the same formats as the Electron app. Electron's encrypted API keys must be entered once in Rust. If its `settings.json` contains encrypted keys or cannot be safely parsed, Rust reads the available preferences and writes its own `settings.rust.json`, preserving the original file for rollback. Do not run both versions against the same live data directory at the same time. Use `COPILOT_DATA_DIR` for isolated testing.
 
 The workbench has its own files there and changes none of these: `workspaces.json`, `projects.json`, `workbench-settings.json`, `meeting-workspaces.json`, `meeting-extras.json` (who spoke), `agent-runs.json`, `ignored-issues.json`, and the folders `tickets`, `sessions` and `reviews`. No token is in any of them. The folders with the worktrees are in `Meeting Copilot\sessions` in your home folder, or where Settings says.

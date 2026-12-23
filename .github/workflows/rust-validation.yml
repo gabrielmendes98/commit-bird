@@ -1,0 +1,75 @@
+name: Rust desktop validation
+
+on:
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'native/**'
+      - 'scripts/**'
+      - 'package*.json'
+      - '.github/workflows/rust-validation.yml'
+  workflow_dispatch:
+    inputs:
+      windows_desktop:
+        description: Run the full Windows hidden-desktop regression suite
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup update stable
+      - run: rustup default stable
+      - run: rustup component add clippy rustfmt
+      - run: cargo check --manifest-path rust/Cargo.toml --workspace --locked --all-targets
+      - run: cargo clippy --manifest-path rust/Cargo.toml --workspace --locked --all-targets
+      - run: cargo build --manifest-path rust/Cargo.toml --locked -p copilot-mock --bins
+      - run: cargo test --manifest-path rust/Cargo.toml --workspace --locked --no-fail-fast
+      - name: Cursor bridge contract (fake SDK, no account)
+        run: node --test tests/rust-cursor-bridge.test.cjs
+      - if: runner.os == 'macOS'
+        name: Compile and verify native helpers
+        run: bash scripts/build-rust-mac-helpers.sh
+      - if: runner.os == 'Windows' && inputs.windows_desktop
+        name: Desktop regression (local mock services)
+        working-directory: rust
+        run: |
+          cargo build --workspace --locked
+          python e2e/run_regression.py target/debug target/regression-ci
+
+  mac-package:
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup update stable
+      - run: rustup default stable
+      - run: npm ci
+      - run: npm run package:rust:mac:local
+      - name: Verify preview bundle and included helper
+        run: |
+          app='rust/target/release/mac/Meeting Copilot.app'
+          codesign --verify --deep --strict "$app"
+          plutil -lint "$app/Contents/Info.plist"
+          cd "$app/Contents/Resources/cursor-helper"
+          ./node -e 'const s = require("@cursor/sdk"); if (typeof s.Agent.create !== "function" || !s.JsonlLocalAgentStore) process.exit(1)'

@@ -63,7 +63,7 @@ pub fn keystroke_accelerator(keystroke: &Keystroke) -> Option<String> {
     }
     let mut parts = Vec::new();
     if m.platform {
-        parts.push("super");
+        parts.push(if cfg!(target_os = "macos") { "cmd" } else { "super" });
     }
     if m.control {
         parts.push("ctrl");
@@ -84,7 +84,7 @@ pub fn keystroke_accelerator(keystroke: &Keystroke) -> Option<String> {
     }
     .to_string();
     let joined = parts.iter().map(|s| s.to_string()).chain(std::iter::once(key)).collect::<Vec<_>>().join("+");
-    Some(normalize_shortcut(&joined, Platform::Win32))
+    Some(normalize_shortcut(&joined, Platform::current()))
 }
 
 /// In-window shortcuts (`attachLocalShortcuts`): runs the matching action and reports
@@ -125,25 +125,30 @@ fn local_action(accelerator: &str, settings: &std::collections::BTreeMap<String,
 
 /// Whether two stored shortcuts are the same keys: "Alt+Ctrl+Space" and "Ctrl+Alt+Space".
 pub fn same_keys(a: &str, b: &str) -> bool {
-    normalize_shortcut(a, Platform::Win32) == normalize_shortcut(b, Platform::Win32)
+    normalize_shortcut(a, Platform::current()) == normalize_shortcut(b, Platform::current())
 }
 
 /// The setting whose binding matches a key press.
 pub fn match_binding<'a>(accelerator: &str, bindings: impl Iterator<Item = (&'a str, &'a str)>) -> Option<&'a str> {
     bindings
         .filter(|(_, value)| !value.trim().is_empty())
-        .find(|(_, value)| normalize_shortcut(value, Platform::Win32) == accelerator)
+        .find(|(_, value)| normalize_shortcut(value, Platform::current()) == accelerator)
         .map(|(key, _)| key)
 }
 
-/// Ctrl combinations that other Windows apps rely on (send, refresh, settings, word
-/// navigation). They are registered system-wide only while the overlay is visible.
+/// The recovery shortcut must stay global even when the overlay disappears.
+pub fn register_contextually(key: &str, accelerator: &str) -> bool {
+    key != "STEALTH_HOTKEY" && is_contextual(accelerator)
+}
+
+/// Primary-modifier combinations that other apps rely on for navigation and sending.
 pub fn is_contextual(accelerator: &str) -> bool {
-    let normalized = normalize_shortcut(accelerator, Platform::Win32);
+    let normalized = normalize_shortcut(accelerator, Platform::current());
     let parts: Vec<&str> = normalized.split('+').collect();
     let Some((key, mods)) = parts.split_last() else { return false };
-    let ctrl_only = mods.contains(&"ctrl") && !mods.contains(&"alt") && !mods.contains(&"super");
-    ctrl_only && matches!(*key, "enter" | "r" | "," | "left" | "right" | "up" | "down")
+    let primary = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+    let contextual = mods.contains(&primary) && mods.iter().all(|m| *m == primary || *m == "shift");
+    contextual && matches!(*key, "enter" | "r" | "," | "left" | "right" | "up" | "down")
 }
 
 #[cfg(test)]
@@ -185,6 +190,15 @@ mod tests {
         for value in ["CommandOrControl+Shift+\\", "CommandOrControl+\\", "Alt+Shift+Space", "Alt+Shift+S", "Alt+Shift+M"] {
             assert!(!belongs_to_terminal(value, true), "{value}");
         }
+    }
+
+    #[test]
+    fn primary_modifier_matches_the_native_key_but_not_both() {
+        assert_eq!(same_keys("CommandOrControl+K", "Cmd+K"), cfg!(target_os = "macos"));
+        assert_eq!(same_keys("CommandOrControl+K", "Ctrl+K"), !cfg!(target_os = "macos"));
+        assert!(!is_contextual("Cmd+Ctrl+R"));
+        assert!(register_contextually("HOTKEY", "CommandOrControl+R"));
+        assert!(!register_contextually("STEALTH_HOTKEY", "CommandOrControl+R"));
     }
 
     #[test]

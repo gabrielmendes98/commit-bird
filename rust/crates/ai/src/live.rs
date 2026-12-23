@@ -30,6 +30,11 @@ const PROMPT_CHARS: usize = 200;
 
 /// Transcribes one chunk. `cancel` is cancelled when the session stops.
 pub trait Transcribe: Send + Sync {
+    /// Prepare local assets and permissions before transcribing the first chunk.
+    fn prepare(&self, _cancel: CancellationToken) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+
     fn transcribe<'a>(
         &'a self,
         wav: Vec<u8>,
@@ -360,6 +365,15 @@ impl Drop for LiveSession {
 }
 
 async fn run_worker(mut jobs: mpsc::UnboundedReceiver<Job>, shared: Arc<Shared>, transcriber: Arc<dyn Transcribe>) {
+    let ready = tokio::select! {
+        biased;
+        _ = shared.cancel.cancelled() => return,
+        ready = transcriber.prepare(shared.cancel.child_token()) => ready,
+    };
+    if let Err(error) = ready {
+        shared.fail(error);
+        return;
+    }
     while let Some(job) = jobs.recv().await {
         let result = shared.process(&job, transcriber.as_ref()).await;
         if let Some(done) = job.done {

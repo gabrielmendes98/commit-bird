@@ -9,6 +9,120 @@ use std::path::{Path, PathBuf};
 /// from the product name.
 pub const APP_DIR_NAME: &str = "Meeting Copilot";
 
+/// Finder launches GUI programs with a shorter PATH than a login shell. Keep the inherited
+/// absolute entries and add the usual native, Homebrew and per-user CLI installation locations.
+/// Reads no shell startup files and runs no commands.
+#[cfg(target_os = "macos")]
+pub fn macos_command_folders(
+    path: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    let mut add = |folder: PathBuf| {
+        if folder.is_absolute() && !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    };
+    if let Some(path) = path {
+        for folder in std::env::split_paths(&path) {
+            add(folder);
+        }
+    }
+    if let Some(home) = home.map(PathBuf::from).filter(|dir| dir.is_absolute()) {
+        for relative in [".local/bin", ".cargo/bin", ".volta/bin", ".npm-global/bin"] {
+            add(home.join(relative));
+        }
+        // npm CLIs installed under nvm are found even when Finder did not inherit nvm's PATH.
+        let mut nvm = fs::read_dir(home.join(".nvm/versions/node"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let version = entry.file_name();
+                let mut parts = version.to_str()?.strip_prefix('v')?.split('.');
+                let version = (
+                    parts.next()?.parse::<u32>().ok()?,
+                    parts.next()?.parse::<u32>().ok()?,
+                    parts.next()?.parse::<u32>().ok()?,
+                );
+                if parts.next().is_some() {
+                    return None;
+                }
+                Some((version, entry.path().join("bin")))
+            })
+            .collect::<Vec<_>>();
+        nvm.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+        for (_, folder) in nvm {
+            add(folder);
+        }
+    }
+    for directory in [
+        "/opt/homebrew/bin",
+        "/opt/homebrew/sbin",
+        "/usr/local/bin",
+        "/usr/local/sbin",
+        "/opt/local/bin",
+        "/opt/local/sbin",
+        "/usr/bin",
+        "/bin",
+        "/usr/sbin",
+        "/sbin",
+    ] {
+        add(PathBuf::from(directory));
+    }
+    folders
+}
+
+/// PATH for child processes (including npm shebangs and git helpers) started by the app.
+#[cfg(target_os = "macos")]
+pub fn macos_command_path() -> std::ffi::OsString {
+    let path = std::env::var_os("PATH");
+    std::env::join_paths(macos_command_folders(
+        path.clone(),
+        std::env::var_os("HOME"),
+    ))
+    .unwrap_or_else(|_| path.unwrap_or_default())
+}
+
+/// Locate the native helpers in a developer build or a signed macOS app.
+/// Never interpret an empty override or the working directory as a trusted source.
+pub fn native_helper(name: &str) -> Result<PathBuf, String> {
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let override_dir = std::env::var_os("COPILOT_HELPERS_DIR").map(PathBuf::from);
+    helper_path(name, &executable, override_dir.as_deref())
+}
+
+fn helper_path(
+    name: &str,
+    executable: &Path,
+    override_dir: Option<&Path>,
+) -> Result<PathBuf, String> {
+    let relative = match name {
+        "audio-capture" => Path::new("audio-capture"),
+        "speech-transcribe" => {
+            Path::new("Meeting Copilot Speech.app/Contents/MacOS/SpeechTranscribe")
+        }
+        _ => return Err(format!("Unknown native helper {name}.")),
+    };
+    let mut candidates = Vec::new();
+    if let Some(directory) = override_dir {
+        if !directory.is_absolute() {
+            return Err("COPILOT_HELPERS_DIR must be an absolute path.".into());
+        }
+        candidates.push(directory.to_owned());
+    }
+    if let Some(directory) = executable.parent() {
+        candidates.push(directory.to_owned());
+        if directory.ends_with("Contents/MacOS")
+            && let Some(contents) = directory.parent()
+        {
+            candidates.push(contents.join("Helpers"));
+        }
+    }
+    candidates.into_iter().map(|dir| dir.join(relative)).find(|path| path.is_file())
+        .ok_or_else(|| format!("Native helper {name} is missing. Build the macOS helpers and set COPILOT_HELPERS_DIR, or reinstall Meeting Copilot."))
+}
+
 /// The per-user data folder, created on demand: `%APPDATA%\Meeting Copilot` on
 /// Windows (Roaming AppData, the folder Electron used for `userData`),
 /// `~/Library/Application Support/Meeting Copilot` on macOS and
@@ -85,7 +199,9 @@ pub(crate) fn prepare_write(file: &Path, contents: &[u8]) -> Result<PreparedWrit
         options.mode(0o600);
     }
     let file = file.to_owned();
-    let mut handle = options.open(&temporary).map_err(|error| error.to_string())?;
+    let mut handle = options
+        .open(&temporary)
+        .map_err(|error| error.to_string())?;
     let pending = PreparedWrite { temporary, file };
     let result = handle.write_all(contents).and_then(|()| handle.sync_all());
     drop(handle);
@@ -95,6 +211,33 @@ pub(crate) fn prepare_write(file: &Path, contents: &[u8]) -> Result<PreparedWrit
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_helpers_are_restricted_to_known_names_and_locations() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let exe = root.join("Contents/MacOS/meeting-copilot");
+        let audio = root.join("Contents/MacOS/audio-capture");
+        let speech = root
+            .join("Contents/Helpers/Meeting Copilot Speech.app/Contents/MacOS/SpeechTranscribe");
+        for helper in [&audio, &speech] {
+            fs::create_dir_all(helper.parent().unwrap()).unwrap();
+            fs::write(helper, b"fixture").unwrap();
+        }
+        assert_eq!(helper_path("audio-capture", &exe, None), Ok(audio));
+        assert_eq!(helper_path("speech-transcribe", &exe, None), Ok(speech));
+        assert!(helper_path("speech-transcribe", &root.join("Contents/debug/app"), None).is_err());
+        assert!(helper_path("../audio-capture", &exe, None).is_err());
+        assert!(helper_path("audio-capture", &exe, Some(Path::new(""))).is_err());
+        assert!(helper_path("audio-capture", &exe, Some(Path::new("relative"))).is_err());
+        let debug = root.join("debug");
+        fs::create_dir_all(&debug).unwrap();
+        fs::write(debug.join("audio-capture"), b"fixture").unwrap();
+        assert_eq!(
+            helper_path("audio-capture", &exe, Some(&debug)),
+            Ok(debug.join("audio-capture"))
+        );
+    }
 
     #[test]
     fn atomic_write_replaces_the_file_and_leaves_no_temporary_files() {

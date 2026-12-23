@@ -117,7 +117,7 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState) -> Div {
         .child(
             super::fields().child(
                 kit::labelled("Sessions folder", div().flex().gap(px(8.)).child(div().flex_1().min_w_0().child(kit::text_field(&f.folder).probe("sessionsFolder"))).child(div().flex_none().child(choose))).help(
-                    "Each session gets its own copy of the repositories here. A short folder such as C:\\mc avoids the path limit of Windows. Empty means the folder shown in grey.",
+                    "Each session gets its own copy of the repositories here. Choose a short folder to keep paths manageable. Empty means the folder shown in grey.",
                 ),
             ),
         )

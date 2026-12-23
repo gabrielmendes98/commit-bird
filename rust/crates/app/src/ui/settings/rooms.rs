@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use crate::controller::Action;
 use crate::model::AppState;
-use crate::rooms::{HEADPHONES, RoomAction};
+use crate::rooms::{HEADPHONES, ROOM_PROGRAM, RoomAction};
 use crate::ui::fields;
 use crate::ui::kit::{self, Tone};
 use crate::ui::workspace::WorkspaceView;
@@ -61,8 +61,9 @@ impl RoomsForm {
 pub(super) fn section(view: &WorkspaceView, state: &AppState) -> Div {
     let (f, room) = (&view.settings.rooms, &state.workbench.room);
     let passphrase = if room.has_passphrase { "It is saved. People whose app has another one or none are not heard." } else { "Optional. With it the server passes on what is said and cannot hear it. Everybody in the team enters the same one." };
+    let computer = if cfg!(target_os = "macos") { "Mac" } else { "PC" };
     div()
-        .when(!room.helper, |d| d.child(div().mb(px(24.)).child(kit::banner(Tone::Warn, "The program for rooms (copilot-room.exe) is not beside this app, so there are no rooms on this PC."))))
+        .when(!room.helper, |d| d.child(div().mb(px(24.)).child(kit::banner(Tone::Warn, format!("The program for rooms ({ROOM_PROGRAM}) is not beside this app, so there are no rooms on this {computer}.")))))
         .child(
             super::fields()
                 .child(kit::text_field(&f.address).label("Address of your LiveKit server").help("A project of your team at LiveKit Cloud, or a server that you run. This app has none of its own. LiveKit charges your own account there.").probe("roomAddress"))

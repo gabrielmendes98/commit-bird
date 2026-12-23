@@ -190,7 +190,7 @@ async fn factory_rejects_missing_credentials() {
     let service = AgentService::for_target(missing);
     assert_eq!(service.warm().await.unwrap_err(), "AGENT_API_KEY is not set. See .env.example.");
     let cursor = AgentTarget { provider: "cursor".into(), api_key: "key".into(), ..AgentTarget::default() };
-    assert!(create_agent_provider(&cursor).is_err());
+    assert!(create_agent_provider(&cursor).is_ok());
 }
 
 #[tokio::test]

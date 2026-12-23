@@ -343,6 +343,12 @@ pub(super) fn run(call: &Call, cancel: &Cancel) -> Result<Output, RunError> {
     }
     let command = call.command;
     let mut process = std::process::Command::new(call.program);
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::process::CommandExt;
+        process.env("PATH", copilot_core::paths::macos_command_path());
+        process.process_group(0);
+    }
     for (name, _) in std::env::vars_os().filter(|(name, _)| is_removed(name)) {
         process.env_remove(name);
     }
@@ -406,6 +412,9 @@ pub(super) fn run(call: &Call, cancel: &Cancel) -> Result<Output, RunError> {
         if let Some(job) = &job {
             job.kill();
         }
+        #[cfg(target_os = "macos")]
+        // The process was started as a separate group, so its helpers end with it.
+        unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
         let _ = child.kill();
         let _ = child.wait();
     };
@@ -443,6 +452,8 @@ pub(super) fn run(call: &Call, cancel: &Cancel) -> Result<Output, RunError> {
     if let Some(job) = &job {
         job.kill();
     }
+    #[cfg(target_os = "macos")]
+    unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
     let stdout = stdout.map(|p| p.finish(wait)).unwrap_or_default();
     let stderr = stderr.map(|p| p.finish(wait)).unwrap_or_default();
     let cut = exceeded.load(Ordering::SeqCst);

@@ -204,7 +204,7 @@ mod tests {
     fn recorded_keys_of_the_saved_shortcut_or_the_default_keep_their_stored_form() {
         let mut s = Shortcut::new("FULL_SCREENSHOT_HOTKEY", "Full screenshot", "CmdOrCtrl+Alt+P".into(), "Alt+Ctrl+Space".into());
         assert!(!s.is_default());
-        for (recorded, kept, default) in [("Ctrl+Alt+Space", "Alt+Ctrl+Space", true), ("Ctrl+Alt+P", "CmdOrCtrl+Alt+P", false), ("Ctrl+Alt+Q", "Ctrl+Alt+Q", false), ("", "", false)] {
+        for (recorded, kept, default) in [("Ctrl+Alt+Space", "Alt+Ctrl+Space", true), (if cfg!(target_os = "macos") { "Cmd+Alt+P" } else { "Ctrl+Alt+P" }, "CmdOrCtrl+Alt+P", false), ("Ctrl+Alt+Q", "Ctrl+Alt+Q", false), ("", "", false)] {
             s.set(recorded);
             assert_eq!((s.stored().as_str(), s.is_default()), (kept, default), "{recorded}");
         }

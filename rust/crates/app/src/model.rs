@@ -314,6 +314,21 @@ impl AppState {
         self.settings.get(key).cloned().unwrap_or_default()
     }
 
+    /// A saved key can coexist with an explicit on-device selection. Keep
+    /// secret presence separate from whether the current provider needs it.
+    pub fn local_transcription(&self) -> bool {
+        cfg!(target_os = "macos") && match self.settings.get("STT_PROVIDER").map(String::as_str) {
+            Some("macos") => true,
+            Some("auto") | None => !self.has_stt_key,
+            _ => false,
+        }
+    }
+
+    pub fn transcription_ready(&self) -> bool {
+        self.local_transcription()
+            || (self.has_stt_key && self.settings.get("STT_PROVIDER").is_none_or(|v| v != "macos"))
+    }
+
     pub fn audio_source(&self) -> copilot_core::AudioSource {
         self.meeting_audio
             .or_else(|| self.settings.get("AUDIO_SOURCE").and_then(|s| copilot_core::AudioSource::parse(s)))

@@ -102,7 +102,8 @@ impl SecretStore for MemorySecretStore {
     }
 }
 
-/// Window or display rectangle in physical pixels.
+/// Window or display rectangle in desktop units (points on macOS, physical pixels on Windows).
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Rect {
     pub x: i32,

@@ -3,12 +3,12 @@
 #[path = "common/mod.rs"]
 mod common;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn main() {
-    println!("SKIP probe_single_instance: Windows only");
+    println!("SKIP probe_single_instance: Windows and macOS only");
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn main() {
     use copilot_platform::single_instance::acquire;
     use std::process::Command;

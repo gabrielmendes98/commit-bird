@@ -5,8 +5,8 @@
 #![allow(dead_code)]
 use gpui_kit::{FontWeight, Hsla, Pixels, Rgba, Styled, px, rgb};
 
-pub const FONT: &str = "Segoe UI";
-pub const MONO: &str = "Consolas";
+pub const FONT: &str = if cfg!(target_os = "macos") { ".SystemUIFont" } else { "Segoe UI" };
+pub const MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" };
 
 /// A colour at a strength between 0 and 1.
 fn at(hex: u32, strength: f32) -> Rgba {

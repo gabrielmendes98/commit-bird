@@ -122,13 +122,14 @@ impl Tone {
     }
 }
 
-/// Windows labels for a stored shortcut, with spaces: "Ctrl Shift K".
+/// Native labels for a stored shortcut, with spaces: "Ctrl Shift K".
 pub fn shortcut_label(value: &str) -> String {
     value
         .split('+')
         .map(str::trim)
         .filter(|part| !part.is_empty())
         .map(|part| match part.to_ascii_lowercase().as_str() {
+            "commandorcontrol" | "cmdorctrl" | "command" | "cmd" | "super" | "meta" if cfg!(target_os = "macos") => "Cmd".into(),
             "commandorcontrol" | "cmdorctrl" | "control" | "ctrl" => "Ctrl".to_string(),
             "command" | "cmd" | "super" | "meta" => "Win".to_string(),
             "option" | "alt" => "Alt".to_string(),
@@ -236,6 +237,6 @@ mod tests {
     fn shortcut_labels_ignore_spaces_around_plus() {
         assert_eq!(shortcut_label("Shift + Tab"), "Shift Tab");
         assert_eq!(shortcut_chip("Shift + Tab"), "Shift+Tab");
-        assert_eq!(shortcut_chip("CommandOrControl+Shift+\\"), "Ctrl+Shift+\\");
+        assert_eq!(shortcut_chip("CommandOrControl+Shift+\\"), if cfg!(target_os = "macos") { "Cmd+Shift+\\" } else { "Ctrl+Shift+\\" });
     }
 }

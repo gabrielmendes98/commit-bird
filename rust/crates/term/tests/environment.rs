@@ -58,8 +58,8 @@ fn the_variables_of_the_app_reach_neither_shell_nor_cli_nor_review() {
         open.ready(&shell, 41);
         open.type_line(match shell.id {
             "cmd" => "if defined AGENT_API_KEY (echo it leaked) else echo it is%NOTHING:~0,0% missing",
-            "git-bash" | "bash" => "echo \"it is ${AGENT_API_KEY:-missing}\"",
-            _ => "if (Test-Path Env:AGENT_API_KEY) {'it ' + 'leaked'} else {'it is ' + 'missing'}",
+            "powershell" | "pwsh" => "if (Test-Path Env:AGENT_API_KEY) {'it ' + 'leaked'} else {'it is ' + 'missing'}",
+            _ => "echo \"it is ${AGENT_API_KEY:-missing}\"",
         });
         open.see("the answer of the shell", |s| {
             s.rows.iter().any(|r| r.text().starts_with("it is") && r.text().ends_with("missing"))

@@ -1,4 +1,5 @@
-//! Audio capture: the replacement for `native/audio-capture/main.swift`.
+//! Audio capture. macOS streams from `native/audio-capture/main.swift` via
+//! ScreenCaptureKit, and Windows uses WASAPI through cpal.
 //!
 //! On Windows (WASAPI, through cpal) `System` is a loopback capture of the default render device
 //! (what the meeting participants say) and `Microphone` the default capture device. `Both` opens
@@ -23,12 +24,20 @@ use std::time::Duration;
 use copilot_core::{AudioFrame, AudioSource, CaptureDevice};
 
 /// Swift `CaptureError.noAudio`, Windows wording: for when a session ends without any frame.
+#[cfg(not(target_os = "macos"))]
 pub const NO_AUDIO_MESSAGE: &str =
     "No audio reached the capture. Check the selected source and its Windows privacy setting.";
+#[cfg(target_os = "macos")]
+pub const NO_AUDIO_MESSAGE: &str =
+    "No audio reached the capture. Check the selected source and its macOS permission.";
 
 /// Swift `CaptureError.microphoneDenied`, Windows wording.
+#[cfg(not(target_os = "macos"))]
 pub const MICROPHONE_DENIED_MESSAGE: &str =
     "Microphone access is unavailable. Allow desktop apps in Windows Settings → Privacy → Microphone.";
+#[cfg(target_os = "macos")]
+pub const MICROPHONE_DENIED_MESSAGE: &str =
+    "Microphone access is unavailable. Allow Meeting Copilot in Privacy & Security → Microphone.";
 
 /// A capture timestamp further than this from the callback time is treated as bogus
 /// (`abs(presentation - now) < 2` in `main.swift` `mix`).
@@ -139,7 +148,7 @@ struct InputStream {
 }
 
 #[derive(Default)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 struct Shared {
     error: Mutex<Option<String>>,
     frames: AtomicU64,
@@ -147,7 +156,7 @@ struct Shared {
     active: std::sync::atomic::AtomicBool,
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 impl Shared {
     fn deliver(&self, frame: AudioFrame, tx: &Sender<AudioFrame>) {
         if !self.active.load(Ordering::Acquire) { return; }
@@ -239,11 +248,30 @@ pub fn synthetic_inputs() -> bool {
 }
 
 pub fn start_selected(source: AudioSource, selection: &Selection, tx: Sender<AudioFrame>) -> Result<CaptureHandle, String> {
-    let mut capture = CaptureHandle {
+    let mut capture = empty_capture(tx);
+    capture.switch(source, selection, None)?;
+    Ok(capture)
+}
+
+fn empty_capture(tx: Sender<AudioFrame>) -> CaptureHandle {
+    CaptureHandle {
         origin: imp::qpc_now_ns(), tx: Some(tx), streams: Vec::new(), devices: Vec::new(),
         selection: Selection::default(), delivered: 0, stopped_error: None,
-    };
-    capture.switch(source, selection, None)?;
+    }
+}
+
+/// Let the desktop cancel an in-progress native permission prompt without waiting
+/// for the helper's startup timeout. No streams are published until all are ready.
+#[cfg(target_os = "macos")]
+pub fn start_selected_cancellable(source: AudioSource, selection: &Selection, tx: Sender<AudioFrame>, cancelled: impl Fn() -> bool) -> Result<CaptureHandle, String> {
+    if synthetic_inputs() {
+        return start_selected(source, selection, tx);
+    }
+    let mut capture = empty_capture(tx);
+    capture.switch_with(source, selection, None, |kind, tx, origin, endpoint| {
+        imp::start_cancellable(kind, tx, origin, endpoint, &cancelled)
+    })?;
+    if cancelled() { return Err("Audio capture was cancelled.".into()); }
     Ok(capture)
 }
 
@@ -583,7 +611,11 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "audio/macos.rs"]
+mod imp;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::*;
 

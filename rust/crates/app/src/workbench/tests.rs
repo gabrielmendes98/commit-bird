@@ -375,9 +375,12 @@ fn the_provider_is_the_workbenchs_own_and_is_built_again_after_a_save() {
     w.provider = None;
     changed.insert("AGENT_API_KEY".into(), " ".into());
     assert!(w.provider(&changed).is_err_and(|e| e.contains("AGENT_API_KEY")));
-    changed.insert("AGENT_API_KEY".into(), "mock".into());
     changed.insert("AGENT_PROVIDER".into(), "cursor".into());
-    assert!(w.provider(&changed).is_err_and(|e| e.contains("Cursor")));
+    assert!(w.provider(&changed).is_err_and(|e| e.contains("AGENT_API_KEY")));
+    changed.insert("AGENT_API_KEY".into(), "mock".into());
+    let cursor = w.provider(&changed).unwrap();
+    assert!(!Arc::ptr_eq(&b, &cursor) && Arc::ptr_eq(&cursor, &w.provider(&changed).unwrap()));
+    w.provider = None;
     // Codex has its own sign-in: no key is asked for, and none is needed to create tickets.
     changed.insert("AGENT_PROVIDER".into(), "codex".into());
     changed.remove("AGENT_API_KEY");

@@ -124,8 +124,17 @@ pub(crate) fn run_args(run: &Run) -> Vec<&'static str> {
 
 /// Whether a program is in a folder of [`desktop_app_folders`].
 fn is_of_the_desktop_app(program: &Path) -> bool {
-    let folders: Vec<_> = program.ancestors().skip(2).take(3).filter_map(|f| f.file_name()).collect();
-    cfg!(windows) && folders.len() == 3 && folders.iter().zip(["bin", "Codex", "OpenAI"]).all(|(folder, name)| folder.eq_ignore_ascii_case(name))
+    #[cfg(target_os = "macos")]
+    {
+        let resolved = program.canonicalize().unwrap_or_else(|_| program.to_owned());
+        ["ChatGPT.app/Contents/Resources/codex-cli/bin/codex", "Codex.app/Contents/Resources/codex-cli/bin/codex", "Codex.app/Contents/Resources/codex"]
+            .iter().any(|suffix| resolved.ends_with(suffix))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let folders: Vec<_> = program.ancestors().skip(2).take(3).filter_map(|f| f.file_name()).collect();
+        cfg!(windows) && folders.len() == 3 && folders.iter().zip(["bin", "Codex", "OpenAI"]).all(|(folder, name)| folder.eq_ignore_ascii_case(name))
+    }
 }
 
 /// The arguments of a review without a terminal. `answer` is the file Codex writes its last
@@ -327,8 +336,22 @@ fn install_folders(cli: Cli, env: Lookup) -> Vec<PathBuf> {
     folders.into_iter().flatten().filter(|folder| folder.is_absolute()).collect()
 }
 
-/// Windows desktop installations keep a CLI per build. Search only the known
+/// Desktop installations keep a CLI per build. Search only the known
 /// layout, after PATH and standalone installers. Never start the GUI executable.
+#[cfg(target_os = "macos")]
+fn desktop_app_folders(cli: Cli, env: Lookup) -> Vec<PathBuf> {
+    if cli != Cli::Codex { return Vec::new(); }
+    let mut roots = vec![PathBuf::from("/Applications")];
+    if let Some(home) = env("HOME").map(PathBuf::from).filter(|p| p.is_absolute()) {
+        roots.push(home.join("Applications"));
+    }
+    roots.into_iter().flat_map(|root| {
+        ["ChatGPT.app/Contents/Resources/codex-cli/bin", "Codex.app/Contents/Resources/codex-cli/bin", "Codex.app/Contents/Resources"]
+            .map(|path| root.join(path))
+    }).collect()
+}
+
+#[cfg(not(target_os = "macos"))]
 fn desktop_app_folders(cli: Cli, env: Lookup) -> Vec<PathBuf> {
     if !cfg!(windows) {
         return Vec::new();

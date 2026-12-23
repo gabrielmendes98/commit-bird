@@ -456,8 +456,10 @@ fn close_tree(git: &Git, tree: &SessionTree, now: TreeState, seen: &[TreeCheck],
             // The entry in the original repository is all that is left. Without that repository
             // there is nothing to do.
             let known = git.worktrees(&tree.original, cancel).unwrap_or_default();
-            if known.iter().any(|known| same_path(&known.path, &tree.path)) {
-                let _ = git.remove_worktree(&tree.original, &tree.path, cancel);
+            if let Some(known) = known.iter().find(|known| same_path(&known.path, &tree.path)) {
+                // When a worktree was deleted, Git may only know its canonical path (for
+                // example /private/var/... on macOS). Use the registered path for the removal.
+                let _ = git.remove_worktree(&tree.original, &known.path, cancel);
             }
             return Ok(());
         }
@@ -493,7 +495,44 @@ fn is_in_use(folder: &Path) -> bool {
         let opened = fs::OpenOptions::new().access_mode(DELETE).share_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(folder);
         opened.is_err_and(|error| error.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+        let Ok(folder) = folder.canonicalize() else { return false };
+        let Ok(folder_info) = fs::metadata(&folder) else { return false };
+        let (device, inode) = (folder_info.dev(), folder_info.ino());
+        // On Unix an open cwd does not prevent removal. Query the native process table to
+        // preserve a worktree if a shell or another process still works in it.
+        let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+        if count <= 0 { return false; }
+        let mut pids = vec![0i32; count as usize + 128];
+        let bytes = (pids.len() * std::mem::size_of::<i32>()) as i32;
+        let read = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+        if read <= 0 { return false; }
+        pids.truncate(read as usize);
+        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as i32;
+        pids.into_iter().filter(|pid| *pid > 0).any(|pid| {
+            let mut info = std::mem::MaybeUninit::<libc::proc_vnodepathinfo>::uninit();
+            // SAFETY: the structure is initialized when libproc returns its full size.
+            let read = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, info.as_mut_ptr().cast(), size) };
+            if read != size { return false; }
+            let info = unsafe { info.assume_init() };
+            let cwd_info = &info.pvi_cdir.vip_vi.vi_stat;
+            if cwd_info.vst_dev == device as u32 && cwd_info.vst_ino == inode { return true; }
+            let path = &info.pvi_cdir.vip_path;
+            // vip_path is a contiguous fixed-size C character buffer.
+            let bytes = unsafe { std::slice::from_raw_parts(path.as_ptr().cast::<u8>(), std::mem::size_of_val(path)) };
+            let end = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
+            let cwd = Path::new(std::ffi::OsStr::from_bytes(&bytes[..end]));
+            let Ok(cwd) = cwd.canonicalize() else { return false };
+            // Compare whole components; a sibling called `folder-copy` is not inside `folder`.
+            // The filesystem identity check also handles case-insensitive volumes and aliases.
+            cwd.starts_with(&folder) || cwd.ancestors().any(|ancestor| {
+                fs::metadata(ancestor).is_ok_and(|meta| meta.dev() == device && meta.ino() == inode)
+            })
+        })
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = folder;
         false
@@ -997,6 +1036,27 @@ mod tests {
         let path = &session.worktrees[0].path;
         // The way a program holds its working folder: shared for reading and writing only.
         let held = fs::OpenOptions::new().read(true).share_mode(3).custom_flags(0x0200_0000).open(path).unwrap();
+        let closed = desk.close(&session);
+        assert_eq!(closed.kept, [("api".to_string(), "Another program works in the folder. Close it and try again.".to_string())]);
+        assert!(path.join("a.txt").exists() && session.worktrees[0].is_on_disk());
+        drop(held);
+        assert!(desk.close(&session).session.closed);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_folder_that_a_program_works_in_stays_whole() {
+        struct Running(std::process::Child);
+        impl Drop for Running {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let desk = Desk::with(&["api"]);
+        let session = desk.start();
+        let path = &session.worktrees[0].path;
+        let held = Running(std::process::Command::new("/bin/sleep").arg("30").current_dir(path).spawn().unwrap());
         let closed = desk.close(&session);
         assert_eq!(closed.kept, [("api".to_string(), "Another program works in the folder. Close it and try again.".to_string())]);
         assert!(path.join("a.txt").exists() && session.worktrees[0].is_on_disk());

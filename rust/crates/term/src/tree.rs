@@ -4,6 +4,72 @@
 #[cfg(windows)]
 pub(crate) use windows_tree::*;
 
+/// The Unix pty creates a new login session. Interactive job control can move a program into
+/// a different process group, while its session ID continues to identify the terminal it owns.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy)]
+pub(crate) struct MacSession {
+    leader: u32,
+    born: (u64, u64),
+}
+
+#[cfg(target_os = "macos")]
+impl MacSession {
+    pub(crate) fn new(leader: u32) -> Option<Self> {
+        let born = Self::created(leader)?;
+        Some(Self { leader, born })
+    }
+
+    fn created(pid: u32) -> Option<(u64, u64)> {
+        let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+        // SAFETY: libproc initializes the structure only when it returns its size.
+        let read = unsafe { libc::proc_pidinfo(pid as i32, libc::PROC_PIDTBSDINFO, 0, info.as_mut_ptr().cast(), size) };
+        if read != size { return None; }
+        let info = unsafe { info.assume_init() };
+        Some((info.pbi_start_tvsec, info.pbi_start_tvusec))
+    }
+
+    fn leader_replaced(self) -> bool {
+        Self::created(self.leader).is_some_and(|birth| birth != self.born)
+    }
+
+    pub(crate) fn ids(self) -> Vec<u32> {
+        if self.leader_replaced() { return Vec::new(); }
+        // SAFETY: asking for the count with a null buffer is supported by libproc.
+        let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+        if count <= 0 { return Vec::new(); }
+        let mut pids = vec![0i32; count as usize + 128];
+        let bytes = (pids.len() * std::mem::size_of::<i32>()) as i32;
+        let read = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+        if read <= 0 { return Vec::new(); }
+        pids.truncate(read as usize);
+        pids.into_iter().filter(|&pid| {
+            pid > 0 && (unsafe { libc::getsid(pid) }) == self.leader as i32
+                && Self::created(pid as u32).is_some_and(|birth| birth >= self.born)
+        }).map(|pid| pid as u32).collect()
+    }
+
+    pub(crate) fn kill(self) {
+        if self.leader_replaced() { return; }
+        // Stop the leader first, then processes from any group in its session. A second pass
+        // catches a child that was started just before its parent was stopped.
+        for _ in 0..2 {
+            let mut ids = self.ids();
+            ids.sort_by_key(|&id| id != self.leader);
+            for id in ids {
+                // Recheck ownership immediately before signalling in case a PID was reused.
+                if (unsafe { libc::getsid(id as i32) }) == self.leader as i32
+                    && Self::created(id).is_some_and(|birth| birth >= self.born)
+                    && !self.leader_replaced()
+                {
+                    unsafe { libc::kill(id as i32, libc::SIGKILL); }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(windows)]
 mod windows_tree {
     use std::ffi::c_void;

@@ -88,6 +88,10 @@ fn program_name() -> &'static str {
 }
 
 fn default_dirs() -> Vec<PathBuf> {
+    #[cfg(target_os = "macos")]
+    return copilot_core::paths::macos_command_folders(None, std::env::var_os("HOME"));
+    #[cfg(not(target_os = "macos"))]
+    {
     if !cfg!(windows) {
         return ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from).into();
     }
@@ -95,6 +99,7 @@ fn default_dirs() -> Vec<PathBuf> {
         .into_iter()
         .filter_map(|(variable, sub)| Some(PathBuf::from(std::env::var_os(variable)?).join(sub)))
         .collect()
+    }
 }
 
 impl Git {

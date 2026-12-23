@@ -1,4 +1,4 @@
-//! The Windows notification-area panel. It controls the existing meeting.
+//! The menu bar or notification-area panel controls the existing meeting.
 //! Meters only read handles owned by the live transcription session.
 use super::{
     audio, home,
@@ -26,7 +26,15 @@ fn position(
     width: i32,
     height: i32,
     margin: i32,
+    menu_x: Option<i32>,
 ) -> (i32, i32) {
+    if let Some(cursor) = menu_x {
+        let right = x + (w - width - margin).max(0);
+        return (
+            (cursor - width / 2).clamp((x + margin).min(right), right),
+            y + margin.min((h - height).max(0)),
+        );
+    }
     (
         x + (w - width - margin).max(0),
         y + (h - height - margin).max(0),
@@ -101,16 +109,20 @@ pub fn show(cx: &mut App) {
         win::make_popup(hwnd);
         let _ = copilot_platform::window::set_tool_window(hwnd, true);
         let (_, _, w, h) = win::client_rect(hwnd);
-        let (x, y) = position(area, w, h, (12. * window.scale_factor()) as i32);
+        let menu_x = cfg!(target_os = "macos").then_some(mx);
+        let (x, y) = position(area, w, h, (12. * crate::win::desktop_scale(window)) as i32, menu_x);
         win::move_client(hwnd, x, y);
         Some(hwnd)
     }) else {
         return crate::windows::open_workspace(cx);
     };
-    let _ = copilot_platform::window::set_exclude_from_capture(
-        hwnd,
-        store.read(cx).state.screen_share_protection,
-    );
+    if store.read(cx).state.screen_share_protection
+        && let Err(e) = copilot_platform::window::set_exclude_from_capture(hwnd, true)
+    {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+        store.update(cx, |s, cx| s.notify_user(format!("Could not protect the companion window. {e}"), true, cx));
+        return crate::windows::open_workspace(cx);
+    }
     cx.global_mut::<tray::TrayState>().panel = Some((handle, hwnd));
     win::show_and_focus(hwnd);
 }
@@ -253,7 +265,7 @@ impl Render for Companion {
                 .get(kind)
                 .as_ref()
                 .map(|e| e.name.as_str())
-                .unwrap_or("Windows default");
+                .unwrap_or(audio::DEFAULT_DEVICE);
             let right = if s.listening {
                 let meter = store
                     .services
@@ -301,7 +313,7 @@ impl Render for Companion {
         } else {
             kit::small("No bot joins. Let everyone know before starting.")
         });
-        let primary = if !s.has_stt_key {
+        let primary = if !s.transcription_ready() {
             kit::button("tray-setup", "Set up transcription")
                 .primary()
                 .full()
@@ -375,9 +387,13 @@ mod tests {
     #[test]
     fn positions_remain_inside_the_work_area() {
         assert_eq!(
-            super::position((-1920, 0, 1920, 1032), 356, 354, 12),
+            super::position((-1920, 0, 1920, 1032), 356, 354, 12, None),
             (-368, 666)
         );
-        assert_eq!(super::position((30, 20, 330, 340), 356, 354, 12), (30, 20));
+        for menu_x in [None, Some(100)] {
+            assert_eq!(super::position((30, 20, 330, 340), 356, 354, 12, menu_x), (30, 20));
+        }
+        assert_eq!(super::position((-1920, 24, 1920, 1010), 356, 354, 12, Some(-10)), (-368, 36));
+        assert_eq!(super::position((0, 24, 1920, 1010), 356, 354, 12, Some(960)), (782, 36));
     }
 }

@@ -16,6 +16,7 @@ pub mod people;
 pub mod probe;
 pub mod projects;
 pub mod pulls;
+#[cfg(not(target_os = "macos"))]
 pub mod region;
 pub mod repositories;
 pub mod settings;

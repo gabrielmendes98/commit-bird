@@ -84,16 +84,21 @@ fn assistant(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) -> D
         .child(choice("setupOpenAI", "OpenAI API", "Connect with your own OpenAI key.", icons::LOCK, !codex, Event::ChooseCodex(false), cx))
         .when(!codex, |d| d.child(key(o, state, Assistant, "OpenAI API key", "setupAgentKey")))
         .when(codex && o.codex == Some(false), |d| d.child(button("checkCodex", "Check again", Event::Detect, cx).icon(icons::REFRESH)))
-        .child(note(if codex { "Codex uses your existing plan. Listening needs a separate transcription key." }
+        .child(note(if codex { "Codex uses your existing plan. Cloud transcription needs a separate key." }
             else { "Your key goes into the system credential store. The first request checks access." }))
 }
 
 fn transcription(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) -> Div {
     col().gap(px(11.)).child(heading("Set up transcription", "Choose a service to turn meeting audio into text."))
-        .child(choice("sttOpenAI", "OpenAI", "Use an OpenAI transcription key.", icons::AUDIO, !o.groq, Event::ChooseGroq(false), cx))
-        .child(choice("sttGroq", "Groq", "Use a Groq transcription key.", icons::MIC, o.groq, Event::ChooseGroq(true), cx))
-        .child(key(o, state, Transcription, if o.groq { "Groq API key" } else { "OpenAI API key" }, "setupSpeechKey"))
-        .child(note("When you start listening, the selected service receives meeting audio. The audio test stays on this PC."))
+        .when(cfg!(target_os = "macos"), |d| d.child(choice("sttMac", "On-device", "Apple SpeechAnalyzer on macOS 26 or later.", icons::LISTEN, o.on_device, Event::OnDevice, cx)))
+        .child(choice("sttOpenAI", "OpenAI", "Use an OpenAI transcription key.", icons::AUDIO, !o.on_device && !o.groq, Event::ChooseGroq(false), cx))
+        .child(choice("sttGroq", "Groq", "Use a Groq transcription key.", icons::MIC, !o.on_device && o.groq, Event::ChooseGroq(true), cx))
+        .when(!o.on_device, |d| d.child(key(o, state, Transcription, if o.groq { "Groq API key" } else { "OpenAI API key" }, "setupSpeechKey")))
+        .child(note(if o.on_device {
+            "Audio stays on this Mac. The first session may download language assets. Your assistant receives text when you ask for help or notes."
+        } else {
+            "When you start listening, the selected service receives meeting audio. The audio test stays on this computer."
+        }))
 }
 
 fn audio_options(o: &Onboarding, audio: &crate::ui::audio::Readiness, cx: &Context<WorkspaceView>) -> Div {
@@ -126,10 +131,12 @@ fn audio_label(source: AudioSource) -> &'static str {
     }
 }
 
-fn details(s: &AppState, step: Step) -> &'static str {
+pub(super) fn details(s: &AppState, step: Step) -> &'static str {
     match step {
         Assistant if s.setting("AGENT_PROVIDER") == "codex" => "Codex CLI",
+        Assistant if s.setting("AGENT_PROVIDER") == "cursor" => "Cursor",
         Assistant => "OpenAI API",
+        Transcription if s.local_transcription() => "On-device",
         Transcription if s.setting("STT_PROVIDER") == "groq" => "Groq",
         Transcription => "OpenAI",
         _ => audio_label(s.audio_source()),

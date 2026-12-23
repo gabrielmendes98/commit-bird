@@ -56,6 +56,14 @@ try {
     if ($link.TargetPath -ne $app -or !(Test-Path -LiteralPath (Join-Path $folder 'kite.ico'))) {
         throw 'Missing Start menu shortcut or application icon.'
     }
+    $cursor = Join-Path $folder 'cursor-helper'
+    Push-Location -LiteralPath $cursor
+    try {
+        & (Join-Path $cursor 'node.exe') -e 'const s = require("@cursor/sdk"); if (typeof s.Agent.create !== "function" || !s.JsonlLocalAgentStore) process.exit(1)'
+        if ($LASTEXITCODE -ne 0) { throw 'The packaged Cursor SDK failed to load.' }
+    } finally {
+        Pop-Location
+    }
     # Fixed sample data. No credentials, microphone or live meeting.
     $shot = Join-Path $env:TEMP ("copilot-" + [guid]::NewGuid() + '.png')
     Invoke-TestProcess $app "--shot ONBOARD-ASSISTANT --size 960x640 --out `"$shot`""

@@ -1,0 +1,256 @@
+"""Opt-in smoke test of the Rust GPUI app on a logged-in macOS desktop.
+
+Usage: python3 rust/e2e/macos_desktop.py /path/to/meeting-copilot --run
+The app's workspace, overlay, and menu bar item will appear briefly. The script
+uses file automation only, an isolated profile, and a temporary global shortcut.
+It never captures sound/screens, starts transcription, or contacts providers.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+
+SHORTCUTS = (
+    "HOTKEY", "SCREENSHOT_HOTKEY", "FULL_SCREENSHOT_HOTKEY", "SCREEN_ASSIST_HOTKEY",
+    "IMPROVE_SOLUTION_HOTKEY", "CLEAR_CHAT_HOTKEY", "SETTINGS_HOTKEY", "STEALTH_HOTKEY",
+    *(f"OVERLAY_{name}_HOTKEY" for name in (
+        "TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN",
+        "OPACITY_DOWN", "OPACITY_UP", "RESET",
+    )),
+)
+
+
+def initial_settings(stealth_hotkey):
+    return {
+        **dict.fromkeys(SHORTCUTS, ""),
+        "STEALTH_HOTKEY": stealth_hotkey,
+        "AGENT_PROVIDER": "openai",
+        "AGENT_MODEL": "gpt-4.1-mini",
+        "STT_PROVIDER": "openai",
+        "OVERLAY_OPACITY": "100",
+        "MEETING_AUDIO_LANGUAGE": "en-US",
+        "OUTPUT_LANGUAGE": "en-US",
+        "AUDIO_SOURCE": "system",
+        "AUTO_ANSWER": "off",
+        "OVERLAY_DISPLAY": "primary",
+        "AUTO_LAUNCH": "off",
+    }
+
+
+def child_environment(auto, data):
+    # Do not inherit provider credentials, executable overrides, or proxy URLs.
+    env = {key: os.environ[key] for key in ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")
+           if key in os.environ}
+    env.update(
+        PATH="/usr/bin:/bin:/usr/sbin:/sbin",
+        COPILOT_AUTOMATION=str(auto),
+        COPILOT_DATA_DIR=str(data),
+        AGENT_API_KEY="",
+        STT_PROVIDER_API_KEY="",
+        OPENAI_API_KEY="",
+        GROQ_API_KEY="",
+        CURSOR_API_KEY="",
+        COPILOT_OPENAI_BASE_URL="http://127.0.0.1:1/v1",
+        COPILOT_GROQ_BASE_URL="http://127.0.0.1:1/openai/v1",
+        NO_PROXY="127.0.0.1,localhost",
+    )
+    return env
+
+
+def check(name, condition, detail=""):
+    if not condition:
+        raise AssertionError(f"{name}: {detail}")
+    print(f"PASS {name}", flush=True)
+
+
+class Desktop:
+    def __init__(self, app, work, timeout, stealth_hotkey):
+        self.app = app
+        self.work = work
+        self.timeout = timeout
+        self.auto = work / "automation"
+        self.data = work / "data"
+        self.log = work / "app.log"
+        self.auto.mkdir(mode=0o700)
+        self.data.mkdir(mode=0o700)
+        self.settings = initial_settings(stealth_hotkey)
+        self.write_json("settings.json", dict(self.settings, shortcutVersion="2"))
+        self.write_json("workbench-settings.json", {"focusHotkey": "", "repoFolders": []})
+        self.process = None
+        self.last_state = {}
+
+    def write_json(self, name, value):
+        (self.data / name).write_text(json.dumps(value), encoding="utf-8")
+
+    def start(self):
+        with self.log.open("wb") as output:
+            self.process = subprocess.Popen(
+                [str(self.app)], cwd=self.work, env=child_environment(self.auto, self.data),
+                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        return self.wait("GPUI desktop starts", lambda s: s.get("workspaceShown") is True
+                         and isinstance(s.get("overlayRect"), list) and len(s["overlayRect"]) == 4
+                         and s["overlayRect"][2] > 0 and s["overlayRect"][3] > 0
+                         and isinstance(s.get("settings"), dict)
+                         and (self.auto / "commands.txt").is_file())
+
+    def state(self):
+        try:
+            value = json.loads((self.auto / "state.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            # The app writes the snapshot in place; a read can race a partial write.
+            return None
+        if not isinstance(value, dict):
+            return None
+        self.last_state = value
+        return value
+
+    def wait(self, name, predicate):
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            if self.process.poll() is not None:
+                raise AssertionError(f"{name}: app exited with code {self.process.returncode}")
+            state = self.state()
+            if state is not None:
+                if state.get("listening") or state.get("session"):
+                    raise AssertionError(f"{name}: unexpected live audio session")
+                if predicate(state):
+                    print(f"PASS {name}", flush=True)
+                    return state
+            time.sleep(0.1)
+        raise AssertionError(f"{name}: no matching state within {self.timeout:g}s; {self.diagnostic()}")
+
+    def command(self, line):
+        if "\n" in line or "\r" in line:
+            raise ValueError("Automation commands must occupy one line")
+        with (self.auto / "commands.txt").open("a", encoding="utf-8") as commands:
+            commands.write(line + "\n")
+
+    def diagnostic(self):
+        keys = ("page", "status", "overlayVisible", "overlayShown", "workspaceShown", "trayAvailable",
+                "stealth", "stealthAvailable", "busy", "configurationError", "notice")
+        return {key: self.last_state.get(key) for key in keys}
+
+    def quit(self):
+        self.command("quit")
+        try:
+            code = self.process.wait(timeout=self.timeout)
+        except subprocess.TimeoutExpired as error:
+            raise AssertionError("Desktop did not quit through its own controller") from error
+        check("desktop quits normally", code == 0, code)
+
+    def close(self):
+        if self.process is None or self.process.poll() is not None:
+            return
+        # Prefer the application's own shutdown path, even following a failed check.
+        try:
+            self.command("quit")
+            self.process.wait(timeout=3)
+            return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        # Signal only the process group created by this script, then reap it.
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            if self.process.poll() is not None:
+                return
+            try:
+                os.killpg(self.process.pid, sig)
+            except ProcessLookupError:
+                pass
+            try:
+                self.process.wait(timeout=3)
+                return
+            except subprocess.TimeoutExpired:
+                continue
+        raise RuntimeError("Could not stop the isolated desktop process")
+
+    def exercise(self):
+        state = self.start()
+        check("isolated profile has no provider credentials", state.get("hasAgentKey") is False
+              and state.get("hasSttKey") is False, self.diagnostic())
+        check("menu bar item is available", state.get("trayAvailable") is True, self.diagnostic())
+        check("temporary stealth shortcut is registered", state.get("stealthAvailable") is True,
+              f"{self.settings['STEALTH_HOTKEY']} may be unavailable; {self.diagnostic()}")
+        check("overlay begins hidden", state.get("overlayShown") is False and state.get("overlayVisible") is False,
+              self.diagnostic())
+        self.command("toggle-overlay")
+        self.wait("overlay appears", lambda s: s.get("overlayShown") is True and s.get("overlayVisible") is True)
+        self.command("toggle-overlay")
+        self.wait("overlay hides", lambda s: s.get("overlayShown") is False and s.get("overlayVisible") is False)
+        self.command("page settings")
+        self.wait("Settings page opens", lambda s: s.get("page") == "Settings" and s.get("workspaceShown") is True)
+
+        changed = dict(self.settings, STT_PROVIDER="macos", MEETING_AUDIO_LANGUAGE="pt-BR", OVERLAY_OPACITY="73")
+        self.command("save-settings " + ";".join(f"{key}={value}" for key, value in changed.items()))
+        self.wait("controller saves local speech selection and overlay opacity", lambda s:
+                  s.get("settings", {}).get("STT_PROVIDER") == "macos"
+                  and s.get("settings", {}).get("MEETING_AUDIO_LANGUAGE") == "pt-BR"
+                  and abs(s.get("opacity", 0) - 0.73) < 0.001
+                  and not s.get("hasSttKey"))
+        persisted = json.loads((self.data / "settings.json").read_text(encoding="utf-8"))
+        check("settings persisted only in isolated profile", persisted.get("STT_PROVIDER") == "macos"
+              and persisted.get("MEETING_AUDIO_LANGUAGE") == "pt-BR" and persisted.get("OVERLAY_OPACITY") == "73"
+              and all(key not in persisted for key in ("AGENT_API_KEY", "STT_PROVIDER_API_KEY")))
+
+        self.command("toggle-overlay")
+        self.wait("overlay is shown before stealth", lambda s: s.get("overlayShown") is True)
+        self.command("stealth")
+        self.wait("stealth hides workspace and menu bar item", lambda s: s.get("stealth") is True
+                  and s.get("workspaceShown") is False and s.get("trayAvailable") is False
+                  and s.get("overlayShown") is True)
+        self.command("stealth")
+        self.wait("leaving stealth restores workspace and menu bar item", lambda s: s.get("stealth") is False
+                  and s.get("workspaceShown") is True and s.get("trayAvailable") is True)
+        self.quit()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path, help="Rust binary or Meeting Copilot.app bundle")
+    parser.add_argument("--run", action="store_true", help="opt in to opening windows on the current desktop")
+    parser.add_argument("--timeout", type=float, default=20, help="maximum seconds per assertion or graceful quit")
+    parser.add_argument("--stealth-hotkey", default="Command+Ctrl+Alt+Shift+F19",
+                        help="rare temporary shortcut, used only while this isolated process runs")
+    args = parser.parse_args()
+    if not args.run:
+        parser.error("pass --run to opt in to visible desktop automation")
+    if sys.platform != "darwin":
+        parser.error("this smoke test needs a logged-in macOS desktop")
+    if not 0 < args.timeout < float("inf"):
+        parser.error("--timeout must be positive and finite")
+    if any(char in args.stealth_hotkey for char in ";=\r\n") or not args.stealth_hotkey.strip():
+        parser.error("invalid --stealth-hotkey")
+    app = args.app.expanduser().resolve()
+    if app.suffix == ".app":
+        app = app / "Contents" / "MacOS" / "meeting-copilot"
+    if not app.is_file() or not os.access(app, os.X_OK):
+        parser.error(f"cannot execute {app}")
+
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory(prefix="copilot-macos-desktop-") as folder:
+        desktop = Desktop(app, Path(folder), args.timeout, args.stealth_hotkey)
+        try:
+            desktop.exercise()
+        except (AssertionError, OSError, ValueError) as error:
+            print(f"FAIL {error}", file=sys.stderr, flush=True)
+            if desktop.log.is_file():
+                print("App output (tail):", file=sys.stderr)
+                with desktop.log.open("rb") as output:
+                    output.seek(max(0, desktop.log.stat().st_size - 4000))
+                    print(output.read().decode("utf-8", "replace"), file=sys.stderr)
+            return 1
+        finally:
+            desktop.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

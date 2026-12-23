@@ -144,7 +144,11 @@ pub fn request_close(window: &mut Window, cx: &mut App) {
 pub fn overlay_max_height(hwnd: isize, scale: f32) -> f32 {
     let (x, y, _, _) = win::window_rect(hwnd);
     let (_, _, _, ah) = win::work_area_at(x, y);
-    (ah as f32 / scale * 0.55).round()
+    max_height_for_work_area(ah, scale)
+}
+
+fn max_height_for_work_area(height: i32, scale: f32) -> f32 {
+    (height as f32 / scale * 0.55).round()
 }
 
 /// Resizes the overlay to its content (`resizeOverlay`) and keeps it on the work area.
@@ -154,11 +158,11 @@ pub fn fit_overlay(window: &mut Window, width: f32, content: f32) {
     if content <= 0. || !win::visible(hwnd) {
         return;
     }
-    let scale = window.scale_factor();
+    let scale = crate::win::desktop_scale(window);
     let (x, y, w, h) = win::client_rect(hwnd);
     let (ax, ay, aw, ah) = win::work_area_at(x, y);
     let width = width.min((aw as f32 / scale).floor());
-    let height = content.min(overlay_max_height(hwnd, scale)).ceil();
+    let height = content.min(max_height_for_work_area(ah, scale)).ceil();
     let target = ((width * scale).round() as i32, (height * scale).round() as i32);
     if (target.0 - w).abs() <= 1 && (target.1 - h).abs() <= 1 {
         return;
@@ -213,6 +217,59 @@ pub fn hide_overlay(cx: &mut App) {
     }
 }
 
+/// Apply protection to all our windows before publishing the new UI state.
+/// A failed call can still change a window, so roll it back as well.
+fn apply_to_windows(
+    handles: &[isize],
+    enabled: bool,
+    mut set: impl FnMut(isize, bool) -> Result<(), String>,
+) -> Result<(), String> {
+    for (index, &handle) in handles.iter().enumerate() {
+        if let Err(cause) = set(handle, enabled) {
+            let mut error = format!("Could not change screen-share protection. {cause}");
+            for &prior in handles[..=index].iter().rev() {
+                if let Err(rollback) = set(prior, !enabled) {
+                    error.push_str(&format!(" Could not restore a window. {rollback}"));
+                }
+            }
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+pub fn set_protection(enabled: bool, cx: &App) -> Result<(), String> {
+    let windows = cx.global::<AppWindows>();
+    let panel = cx.try_global::<crate::tray::TrayState>().and_then(|s| s.panel).map(|p| p.1);
+    let handles = [windows.overlay.as_ref().map(|o| o.2), windows.workspace.as_ref().map(|w| w.2), panel];
+    let handles: Vec<_> = handles.into_iter().flatten().collect();
+    apply_to_windows(&handles, enabled, copilot_platform::window::set_exclude_from_capture)
+}
+
+/// Always attempt every restore operation, even if the previous one failed.
+pub fn configure_stealth(enabled: bool, cx: &App) -> Result<(), String> {
+    use copilot_platform::window;
+    let windows = cx.global::<AppWindows>();
+    let mut result = Ok(());
+    if let Some((_, _, hwnd)) = &windows.overlay {
+        result = result.and(window::set_click_through(*hwnd, enabled));
+        result = result.and(window::set_no_activate(*hwnd, enabled));
+    } else if enabled {
+        return Err("The floating overlay could not be created.".into());
+    }
+    if let Some((_, _, hwnd)) = &windows.workspace {
+        result = result.and(window::set_tool_window(*hwnd, enabled));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        result = result.and(window::set_accessory(enabled));
+    }
+    if enabled && result.is_ok() && let Some((_, _, hwnd)) = &windows.workspace {
+        window::hide(*hwnd)?;
+    }
+    result
+}
+
 /// Handles window-level store events.
 pub fn on_store_event(event: &StoreEvent, cx: &mut App) {
     match event {
@@ -243,29 +300,7 @@ pub fn on_store_event(event: &StoreEvent, cx: &mut App) {
             }
         }
         StoreEvent::WorkspaceRequested | StoreEvent::OpenPage(_) => open_workspace(cx),
-        StoreEvent::ProtectionChanged(protect) => {
-            if let Some((_, hwnd)) = cx.try_global::<crate::tray::TrayState>().and_then(|s| s.panel) {
-                let _ = copilot_platform::window::set_exclude_from_capture(hwnd, *protect);
-            }
-            let windows = cx.global::<AppWindows>();
-            for hwnd in [windows.overlay.as_ref().map(|o| o.2), windows.workspace.as_ref().map(|w| w.2)].into_iter().flatten() {
-                let _ = copilot_platform::window::set_exclude_from_capture(hwnd, *protect);
-            }
-        }
-        StoreEvent::StealthChanged(enabled) => {
-            let windows = cx.global::<AppWindows>();
-            if let Some((_, _, hwnd)) = windows.overlay.clone() {
-                let _ = copilot_platform::window::set_click_through(hwnd, *enabled);
-                let _ = copilot_platform::window::set_no_activate(hwnd, *enabled);
-            }
-            if let Some((_, _, hwnd)) = windows.workspace.clone() {
-                if *enabled {
-                    win::hide(hwnd);
-                }
-                let _ = copilot_platform::window::set_tool_window(hwnd, *enabled);
-            }
-            crate::tray::set_visible(!enabled, cx);
-        }
+        StoreEvent::StealthChanged(enabled) => crate::tray::set_visible(!enabled, cx),
         StoreEvent::Quit => {
             if let Some((_, v, _)) = cx.global::<AppWindows>().workspace.clone() {
                 v.update(cx, |v, cx| {
@@ -352,5 +387,31 @@ pub fn overlay_work_area(cx: &App) -> (i32, i32, i32, i32) {
             }
             win::work_area_at(0, 0)
         }
+    }
+}
+
+#[cfg(test)]
+mod protection_tests {
+    use super::apply_to_windows;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn rollback_includes_partial_failure_and_stops_before_other_windows() {
+        let mut attempts = Vec::new();
+        let result = apply_to_windows(&[11, 22, 33], true, |handle, on| {
+            attempts.push((handle, on));
+            if handle == 22 && on { Err("rejected".into()) } else { Ok(()) }
+        });
+        assert!(result.unwrap_err().contains("rejected"));
+        assert_eq!(attempts, [(11, true), (22, true), (22, false), (11, false)]);
+    }
+
+    #[test]
+    fn failed_restore_is_reported() {
+        let result = apply_to_windows(&[11], false, |_, on| {
+            Err(if on { "restore failed" } else { "update failed" }.into())
+        });
+        let message = result.unwrap_err();
+        assert!(message.contains("update failed") && message.contains("restore failed"));
     }
 }

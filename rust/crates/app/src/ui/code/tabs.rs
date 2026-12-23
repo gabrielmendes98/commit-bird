@@ -422,7 +422,7 @@ fn add_menu(view: &WorkspaceView, c: &CodeState, session: &str) -> impl Fn(&mut 
             }
         };
         let there = |kind: CliKind| clis.iter().any(|c| c.kind == kind && c.path.is_some());
-        let mut rows: Vec<MenuEntry> = vec![menu_row("New terminal").icon(icons::CODE).hint("Ctrl+Shift+T").probe("menuNewTerminal").on_pick(act(CodeAction::OpenShell(id.clone()))).into()];
+        let mut rows: Vec<MenuEntry> = vec![menu_row("New terminal").icon(icons::CODE).hint(if cfg!(target_os = "macos") { "Cmd+T" } else { "Ctrl+Shift+T" }).probe("menuNewTerminal").on_pick(act(CodeAction::OpenShell(id.clone()))).into()];
         for kind in CliKind::ALL {
             let why = (!there(kind)).then_some("It is not installed on this PC.");
             rows.push(menu_row(format!("Start {}", kind.label())).icon(kind).blocked(why).probe(format!("menuOpen-{}", kind.id())).on_pick(tool(kind, false)).into());

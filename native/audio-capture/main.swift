@@ -71,6 +71,11 @@ enum AudioSource: String {
     }
 }
 
+func availableMicrophones() -> [AVCaptureDevice] {
+    guard #available(macOS 14, *) else { return [] }
+    return AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+}
+
 final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate {
     private var stream: SCStream?
     private var fileHandle: FileHandle?
@@ -86,9 +91,14 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate {
     private var mixStart: Double = 0
     private var mixedSamples: [Int32] = []
     private var rotating = false
+    private let streamFrames: Bool
+    private let microphoneID: String?
+    private var framesReady = false
 
-    init(source: AudioSource, onStreamError: @escaping () -> Void) {
+    init(source: AudioSource, streamFrames: Bool = false, microphoneID: String? = nil, onStreamError: @escaping () -> Void) {
         self.source = source
+        self.streamFrames = streamFrames
+        self.microphoneID = microphoneID
         self.onStreamError = onStreamError
     }
 
@@ -100,6 +110,9 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate {
                 guard await AVCaptureDevice.requestAccess(for: .audio) else { throw CaptureError.microphoneDenied }
             } else if status != .authorized {
                 throw CaptureError.microphoneDenied
+            }
+            if let microphoneID, !availableMicrophones().contains(where: { $0.uniqueID == microphoneID }) {
+                throw NSError(domain: "Meeting Copilot", code: 1, userInfo: [NSLocalizedDescriptionKey: "The selected microphone is unavailable. Choose another audio device."])
             }
         }
         if !CGPreflightScreenCaptureAccess() {
@@ -115,7 +128,10 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate {
         let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
         let config = SCStreamConfiguration()
         config.capturesAudio = source != .microphone
-        if #available(macOS 15, *) { config.captureMicrophone = source != .system }
+        if #available(macOS 15, *) {
+            config.captureMicrophone = source != .system
+            if let microphoneID { config.microphoneCaptureDeviceID = microphoneID }
+        }
         config.excludesCurrentProcessAudio = true
         config.sampleRate = sampleRate
         config.channelCount = channels
@@ -186,6 +202,15 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate {
         try? await Task.sleep(nanoseconds: 200_000_000)
     }
 
+    /// Rust's live pipeline mixes, meters and rotates these independent sources.
+    /// Each packet is a line header followed by its exact number of PCM bytes.
+    func beginFrames() {
+        lock.lock()
+        defer { lock.unlock() }
+        writeStdout("RECORDING")
+        framesReady = true
+    }
+
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard sampleBuffer.isValid else { return }
         let microphone: Bool
@@ -203,6 +228,25 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate {
 
         lock.lock()
         defer { lock.unlock() }
+        if streamFrames {
+            guard framesReady else { return }
+            let frames = sampleBuffer.numSamples
+            guard frames > 0 else { return }
+            // The extractor returns at most two channels for planar buffers.
+            let actualChannels = pcm.count / (frames * MemoryLayout<Int16>.size)
+            guard actualChannels > 0 else { return }
+            let data = converted(pcm, inputChannels: actualChannels, inputRate: inputRate)
+            guard !data.isEmpty else { return }
+            let presentation = sampleBuffer.presentationTimeStamp.seconds
+            let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+            func nanos(_ seconds: Double) -> UInt64 {
+                guard seconds.isFinite, seconds > 0, seconds < Double(UInt64.max) / 1e9 else { return 0 }
+                return UInt64(seconds * 1e9)
+            }
+            writeStdout("FRAME \(nanos(presentation)) \(nanos(now)) \(data.count)")
+            FileHandle.standardOutput.write(data)
+            return
+        }
         guard let fileHandle else { return }
         if monitorActivity && rotating && source == .system {
             let now = ProcessInfo.processInfo.systemUptime
@@ -486,6 +530,14 @@ func readStdin(flush: (() -> Void)?, stop: @escaping () -> Void) {
 struct AudioCaptureApp {
     static func main() async {
         let args = CommandLine.arguments
+        if args.count == 2, args[1] == "--inventory" {
+            inventory()
+            return
+        }
+        if (2...3).contains(args.count), args[1] == "--frames" {
+            await runFrames(microphoneID: args.count == 3 ? args[2] : nil)
+            return
+        }
         if (3...4).contains(args.count), args[1] == "--rotate" {
             let requestedInterval = args.count == 4 ? Double(args[3]) ?? 15 : 15
             let interval = requestedInterval.isFinite ? min(30, max(3, requestedInterval)) : 15
@@ -497,6 +549,41 @@ struct AudioCaptureApp {
             exit(1)
         }
         await runSingle(url: URL(fileURLWithPath: args[1]))
+    }
+
+    static func inventory() {
+        let devices = availableMicrophones().map { ["id": $0.uniqueID, "name": $0.localizedName] }
+        let selected = AVCaptureDevice.default(for: .audio).map { ["id": $0.uniqueID, "name": $0.localizedName] }
+        let payload: [String: Any] = ["microphones": devices, "default": selected as Any? ?? NSNull()]
+        do {
+            let json = try JSONSerialization.data(withJSONObject: payload)
+            FileHandle.standardOutput.write(json)
+        } catch {
+            fputs("\(error.localizedDescription)\n", stderr)
+            exit(2)
+        }
+    }
+
+    static func runFrames(microphoneID: String?) async {
+        let source = AudioSource.configured
+        guard source != .both else {
+            fputs("Choose a single source for frame streaming.\n", stderr)
+            exit(1)
+        }
+        let gate = StopGate()
+        let session = CaptureSession(source: source, streamFrames: true, microphoneID: microphoneID, onStreamError: { gate.signal() })
+        let signals = installStopSignals(gate)
+        _ = signals
+        readStdin(flush: nil, stop: { gate.signal() })
+        do {
+            try await session.startCapture()
+        } catch {
+            fputs("\(error.localizedDescription)\n", stderr)
+            exit(2)
+        }
+        session.beginFrames()
+        await gate.wait()
+        await session.stopCapture()
     }
 
     static func runSingle(url: URL) async {

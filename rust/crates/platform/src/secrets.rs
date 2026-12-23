@@ -2,6 +2,7 @@
 //!
 //! On Windows each key is a generic credential in the Windows Credential Manager with target
 //! name `{key}.{service}` (keyring's default), e.g. `AGENT_API_KEY.Meeting Copilot`.
+//! macOS uses a generic password in Keychain identified by service and account (key).
 
 use copilot_core::SecretStore;
 
@@ -33,14 +34,17 @@ impl KeyringSecretStore {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod imp {
     use keyring::{Entry, Error};
 
-    /// The original said "macOS credential encryption is unavailable. Settings were not saved."
-    /// (`src/settings.ts:50`); this is the Windows wording.
+    #[cfg(windows)]
+    const STORE: &str = "Windows Credential Manager";
+    #[cfg(target_os = "macos")]
+    const STORE: &str = "macOS Keychain";
+
     fn unavailable(error: Error) -> String {
-        format!("Windows Credential Manager is unavailable ({error}). Settings were not saved.")
+        format!("{STORE} is unavailable ({error}). Settings were not saved.")
     }
 
     fn entry(service: &str, key: &str) -> Result<Entry, String> {
@@ -51,7 +55,7 @@ mod imp {
         match entry(service, key)?.get_password() {
             Ok(value) => Ok(Some(value)),
             Err(Error::NoEntry) => Ok(None),
-            Err(error) => Err(format!("Could not read {key} from Windows Credential Manager: {error}")),
+            Err(error) => Err(format!("Could not read {key} from {STORE}: {error}")),
         }
     }
 
@@ -62,12 +66,12 @@ mod imp {
     pub fn delete(service: &str, key: &str) -> Result<(), String> {
         match entry(service, key)?.delete_credential() {
             Ok(()) | Err(Error::NoEntry) => Ok(()),
-            Err(error) => Err(format!("Could not delete {key} from Windows Credential Manager: {error}")),
+            Err(error) => Err(format!("Could not delete {key} from {STORE}: {error}")),
         }
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     fn unsupported<T>() -> Result<T, String> {
         Err(crate::not_supported("Secure key storage"))

@@ -6,7 +6,7 @@ edition.workspace = true
 [dependencies]
 copilot-core.workspace = true
 # `parse_accelerator` returns `global_hotkey::hotkey::HotKey` on every target (the app links the
-# same version), so this stays unconditional; it is pure on non-Windows targets until registered.
+# same version), so this stays unconditional; only Windows and macOS register with the OS.
 global-hotkey = "0.10"
 serde_json.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -32,3 +32,13 @@ windows = { version = "0.62", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The default v1 feature selects the native macOS Keychain store.
+keyring = "4"
+tray-icon = { version = "0.27", default-features = false }
+libc = "0.2"
+tempfile = "3"
+
+[build-dependencies]
+cc = "1"

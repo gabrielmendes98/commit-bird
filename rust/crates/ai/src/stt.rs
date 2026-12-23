@@ -11,6 +11,11 @@ use tokio_util::sync::CancellationToken;
 use crate::js;
 use crate::live::Transcribe;
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::MacosTranscriber;
+
 pub const CANCELLED_MESSAGE: &str = "Transcription was cancelled.";
 pub const ABORTED_MESSAGE: &str = "Transcription was cancelled or timed out.";
 pub const EMPTY_AUDIO_MESSAGE: &str = "Captured audio is empty.";

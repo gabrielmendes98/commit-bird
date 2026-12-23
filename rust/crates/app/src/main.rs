@@ -1,4 +1,4 @@
-//! Meeting Copilot: pure-Rust port of the Electron app, UI in GPUI.
+//! Meeting Copilot desktop application. Rust and GPUI with native platform services.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agents;
@@ -68,7 +68,9 @@ fn main() {
         match copilot_platform::single_instance::acquire(&instance_name(std::env::var_os("COPILOT_DATA_DIR").as_deref())) {
             Ok(instance) => Some(instance),
             Err(running) => {
-                let _ = running.signal();
+                if let Err(e) = running.signal() {
+                    eprintln!("{e}");
+                }
                 return;
             }
         }
@@ -158,6 +160,9 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
             Err(e) => s.notify_user(e, true, cx),
         }
         s.register_hotkeys(cx);
+        if let Some(error) = instance.as_ref().and_then(|i| i.error()) {
+            s.notify_user(error, true, cx);
+        }
         s.refresh_from_services();
         s.read_recent_meetings();
         s.workbench_started(cx);

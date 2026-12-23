@@ -73,7 +73,7 @@ fn account(view: &WorkspaceView, state: &AppState) -> Div {
                 .gap(px(8.))
                 .child(kit::help("Codex uses its own sign-in, so no API key is needed. If you have not signed in yet, open Codex once and do it there. Answers count against your Codex plan and come all at once, after some seconds."))
                 .child(kit::help("Your questions, the conversation, screenshots and the files you add go to OpenAI under that account. Codex gets no tools here: it cannot run commands or open your files."))
-                .child(kit::help("Listening still needs its own key, under Transcription.")),
+                .child(kit::help("Cloud transcription needs its own key under Transcription.")),
         )
 }
 
