@@ -13,10 +13,10 @@ export const windowsDownload = {
     labelKey: env.downloadUrl ? "site.action.download" : "site.download.source",
 } as const;
 
-/** Where the build steps of each system are. The two apps live on two branches. */
+/** Where the build steps of each system are. Both platforms share the Rust app. */
 export const buildLinks = {
     windows: `${REPOSITORY}/tree/rust-app/rust#build-and-run`,
-    mac: `${REPOSITORY}/tree/main#setup`,
+    mac: `${REPOSITORY}/tree/rust-app/rust#build-and-run`,
 } as const;
 
 export const links = {

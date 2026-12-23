@@ -6,7 +6,7 @@ How each part of the original is reproduced, how it was checked, and where the p
 
 ## Current migration
 
-See the [migration tracker](../../docs/rust-migration-plan.md) for the current builds, tests and remaining release gates. The Windows-only scope, provider omissions and screenshots below describe the original port. macOS now has native adapters for desktop services, display capture and audio, plus a SpeechAnalyzer helper and macOS permission controls. Cursor uses the official SDK bridge on demand on either platform. The Electron checkout is retained for comparison and rollback.
+See the [migration tracker](../../docs/rust-migration-plan.md) for the current builds, tests and remaining release gates. The Windows-only scope, provider omissions and screenshots below describe the original port. macOS now has native adapters for desktop services, display capture and audio, plus a SpeechAnalyzer helper and macOS permission controls. Cursor uses the official SDK bridge on demand on either platform. The legacy Electron app has since been removed; the parity replay fixtures under `rust/parity/` remain as regression tests.
 
 ## Checks that ran
 

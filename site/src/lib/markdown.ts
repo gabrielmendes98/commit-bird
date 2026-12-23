@@ -1,17 +1,18 @@
 /*
- * The overlay's own Markdown renderer, read from the app's sources and run while
- * the page is rendered (README.md › The overlay on the page). It is a plain
- * script that assigns `module.exports`, so it is evaluated rather than imported:
- * that works the same in the dev server and in the build.
+ * The overlay Markdown renderer, vendored in src/vendor/overlay-markdown.js and
+ * run while the page is rendered (README.md › The interactive product tour and
+ * meeting timeline). It is a plain script that assigns `module.exports`, so it
+ * is evaluated rather than imported: that works the same in the dev server and
+ * in the build.
  */
-import source from "../../../src/overlay/markdown.js?raw";
+import source from "../vendor/overlay-markdown.js?raw";
 
 type RenderMarkdown = (text: string) => string;
 
 const holder: { exports: unknown } = { exports: {} };
 new Function("module", source)(holder);
 if (typeof holder.exports !== "function") {
-    throw new Error("src/overlay/markdown.js no longer exports renderMarkdown.");
+    throw new Error("src/vendor/overlay-markdown.js no longer exports renderMarkdown.");
 }
 
 /** Markdown → the HTML the overlay shows. */

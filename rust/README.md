@@ -1,6 +1,6 @@
 # Meeting Copilot (Rust + GPUI)
 
-A Rust/GPUI port of the Electron Meeting Copilot in `../src`. Press a hotkey to transcribe the meeting's audio, ask AI about the conversation or your screen, and read the answer in a floating overlay. Windows and macOS share the Rust application and use their own native platform services. macOS reuses the Swift audio and SpeechAnalyzer helpers; the optional Cursor provider uses the official Node SDK in a separate process.
+A native Rust/GPUI desktop application for Windows and macOS. Press a hotkey to transcribe the meeting's audio, ask AI about the conversation or your screen, and read the answer in a floating overlay. Windows and macOS share the Rust application and use their own native platform services. macOS uses the Swift audio and SpeechAnalyzer helpers in `../native/`; the optional Cursor provider uses the official Node SDK in a separate process.
 
 Start listening on your PC during a call, join a voice room, or import an existing transcript. Voice rooms and attributed transcript files can identify speakers. See [Meetings with names](#meetings-with-names).
 
@@ -31,7 +31,7 @@ npm ci
 npm run package:rust:mac
 ```
 
-The bundle is `rust/target/release/mac/Meeting Copilot.app`. The package includes the Swift helpers and a separate Cursor SDK runtime; other providers never launch Node. Choose your existing Apple Development or Developer ID signing identity using `MEETING_COPILOT_SIGNING_IDENTITY` if several are installed. For an explicitly temporary ad-hoc signed local preview, use `npm run package:rust:mac:local`. Both commands leave the original Electron package intact. Distribution beyond the test Mac requires appropriate signing and notarization. Use a disposable `COPILOT_DATA_DIR` when evaluating the port side by side with the original app.
+The bundle is `rust/target/release/mac/Meeting Copilot.app`. The package includes the Swift helpers and a separate Cursor SDK runtime; other providers never launch Node. Choose your existing Apple Development or Developer ID signing identity using `MEETING_COPILOT_SIGNING_IDENTITY` if several are installed. For an explicitly temporary ad-hoc signed local preview, use `npm run package:rust:mac:local`. Distribution beyond the test Mac requires appropriate signing and notarization. Use a disposable `COPILOT_DATA_DIR` for isolated testing.
 
 To include the optional voice-room helper in the signed Mac bundle, pass `--with-rooms` to either packaging command (`npm run package:rust:mac:local -- --with-rooms`). It builds the separate LiveKit workspace before signing the final bundle.
 
@@ -255,6 +255,6 @@ On macOS, `e2e/macos_desktop.py` runs an opt-in smoke test against a debug binar
 
 ## Data
 
-The app data directory is `%APPDATA%\Meeting Copilot` on Windows and `~/Library/Application Support/Meeting Copilot` on macOS. Meeting, mode and context files use the same formats as the Electron app. Electron's encrypted API keys must be entered once in Rust. If its `settings.json` contains encrypted keys or cannot be safely parsed, Rust reads the available preferences and writes its own `settings.rust.json`, preserving the original file for rollback. Do not run both versions against the same live data directory at the same time. Use `COPILOT_DATA_DIR` for isolated testing.
+The app data directory is `%APPDATA%\Meeting Copilot` on Windows and `~/Library/Application Support/Meeting Copilot` on macOS. Meeting, mode and context files remain compatible with data created by the former Electron app. Legacy Electron-encrypted API keys must be entered once in Rust; if an existing `settings.json` contains encrypted keys or cannot be safely parsed, Rust reads the available preferences and writes its own `settings.rust.json`, leaving the original file untouched. Use `COPILOT_DATA_DIR` for isolated testing.
 
 The workbench has its own files there and changes none of these: `workspaces.json`, `projects.json`, `workbench-settings.json`, `meeting-workspaces.json`, `meeting-extras.json` (who spoke), `agent-runs.json`, `ignored-issues.json`, and the folders `tickets`, `sessions` and `reviews`. No token is in any of them. The folders with the worktrees are in `Meeting Copilot\sessions` in your home folder, or where Settings says.

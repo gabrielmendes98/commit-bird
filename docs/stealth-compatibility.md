@@ -15,9 +15,9 @@ A successful flag change proves only that the system accepted the request. A rec
 - Non-focusable, click-through reply overlay; global show/hide, movement, scrolling, opacity and reset shortcuts.
 - Explicit hiding survives streaming updates. Exiting stealth remains available while an agent is busy.
 
-## Local display-capture results
+## Historical Electron display-capture results
 
-The native diagnostic in `native/screen-protection-check/main.swift`, driven by `scripts/verify-screen-protection.cjs`, uses a display filter with **no excluded windows or applications**. It samples the test-window region, returning only red/gray pixel ratios; no screen images are saved. An unprotected gray window sits beneath the red marker. The gray baseline and unprotected red marker verify that the test is actually capturing the target region.
+The former Electron diagnostic (`native/screen-protection-check/main.swift` driven by `scripts/verify-screen-protection.cjs`, removed alongside the Electron app) used a display filter with **no excluded windows or applications**. It sampled the test-window region, returning only red/gray pixel ratios; no screen images were saved. An unprotected gray window sat beneath the red marker. The gray baseline and unprotected red marker verified that the test was actually capturing the target region.
 
 On the development Mac, all three paths returned 100% gray for the baseline, 100% red for the unprotected marker, and 100% gray / 0% red after content protection was enabled:
 
@@ -27,14 +27,7 @@ On the development Mac, all three paths returned 100% gray for the baseline, 100
 | Newly started SCStream | Protected marker excluded |
 | SCStream already running while protection toggles | Protected marker excluded |
 
-These are local observations, not an end-to-end Meet, Slack or Teams compatibility guarantee. The source filter models display capture, with a cropped source rectangle covering only the test marker. It does not request explicit exclusion of the app or marker.
-
-To reproduce, compile the helper (macOS 14+ with screen recording access):
-
-```sh
-swiftc -parse-as-library -module-cache-path /tmp/meeting-copilot-swift-cache -o /tmp/meeting-copilot-capture-check native/screen-protection-check/main.swift -framework Foundation -framework CoreGraphics -framework ScreenCaptureKit -framework CoreMedia -framework CoreImage
-node_modules/.bin/electron scripts/verify-screen-protection.cjs /tmp/meeting-copilot-capture-check
-```
+These are historical local observations, not an end-to-end Meet, Slack or Teams compatibility guarantee. For the current Rust app, use the AppKit window-state probe in `rust/crates/platform/examples/probe_appkit.m` and validate receiver-side sharing independently on a second device.
 
 ## Documentation caveats
 

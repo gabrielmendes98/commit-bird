@@ -392,13 +392,13 @@ const en: Record<string, string> = {
     "site.download.choose": "Choose your",
     "site.download.platform": "platform.",
     "site.download.macBuild": "Build from source",
-    "site.download.macNeeds": "Requires Node.js and npm",
+    "site.download.macNeeds": "Requires Rust 1.99+ and Xcode",
     "site.download.view": "View build steps",
     "site.download.key": "Bring an OpenAI or Groq key for transcription.",
     "site.download.build": "Build on",
     "site.download.macTitle": "macOS.",
     "site.download.macIntro":
-        "Get the main branch from GitHub. Follow the setup instructions to configure your provider, then run these commands in the project folder.",
+        "Get the rust-app branch from GitHub. With Rust 1.99+, Xcode and Node.js installed, run these commands in the project folder.",
     "site.download.instructions": "Full steps on GitHub",
     "site.download.progress": "Windows setup",
     "site.download.step.source": "Build",
@@ -441,7 +441,7 @@ const en: Record<string, string> = {
     "site.setup.key.body":
         "Use an OpenAI or Groq key for transcription. Choose OpenAI for meeting answers, or sign in to Codex CLI on Windows.",
     "site.setup.key.kept": "Kept",
-    "site.setup.key.place": "in Credential Manager, or encrypted on a Mac",
+    "site.setup.key.place": "in Credential Manager or macOS Keychain",
     "site.setup.start.title": "Start a session",
     "site.setup.start.body":
         "Join your call in any call app, then start a session. On a Mac, press Cmd for Ctrl, and allow recording when macOS asks.",
@@ -464,7 +464,7 @@ const en: Record<string, string> = {
     "site.where.stays.history": "Transcripts and meeting notes",
     "site.where.stays.documents": "Your documents and modes",
     "site.where.stays.settings": "Your settings",
-    "site.where.stays.key": "Your API key: in Credential Manager, or encrypted on a Mac",
+    "site.where.stays.key": "Your API key: in Credential Manager or macOS Keychain",
     "site.where.goes.title": "Goes to the AI provider you choose",
     "site.where.goes.audio": "Short clips of the call’s audio",
     "site.where.goes.question":
@@ -480,7 +480,7 @@ const en: Record<string, string> = {
     "site.where.provider.codex": "Codex CLI",
     "site.where.provider.codex.does": "Answers and notes with your Codex sign-in on Windows",
     "site.where.provider.cursor": "Cursor",
-    "site.where.provider.cursor.does": "Answers and meeting notes, on a Mac only",
+    "site.where.provider.cursor.does": "Answers and meeting notes",
     "site.where.back.to": "Comes back as:",
     "site.where.back.audio": "The words that were said",
     "site.where.back.question": "An answer",

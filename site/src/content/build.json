@@ -1,4 +1,9 @@
 {
     "windows": ["cd rust", "cargo run -p meeting-copilot --release"],
-    "mac": ["npm install", "npm start"]
+    "mac": [
+        "npm ci",
+        "npm run build:rust:mac:helpers",
+        "cd rust",
+        "MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p meeting-copilot"
+    ]
 }

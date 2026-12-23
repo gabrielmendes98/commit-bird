@@ -41,8 +41,8 @@ jobs:
       - run: cargo clippy --manifest-path rust/Cargo.toml --workspace --locked --all-targets
       - run: cargo build --manifest-path rust/Cargo.toml --locked -p copilot-mock --bins
       - run: cargo test --manifest-path rust/Cargo.toml --workspace --locked --no-fail-fast
-      - name: Cursor bridge contract (fake SDK, no account)
-        run: node --test tests/rust-cursor-bridge.test.cjs
+      - name: Cursor bridge and packaging tests (offline, no account)
+        run: npm test
       - if: runner.os == 'macOS'
         name: Compile and verify native helpers
         run: bash scripts/build-rust-mac-helpers.sh

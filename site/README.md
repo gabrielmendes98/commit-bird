@@ -1,12 +1,12 @@
 # Meeting Copilot: the landing page
 
-The public page that says what Meeting Copilot does and sends a visitor to get it. It presents the Windows app in [`../rust`](../rust/README.md) and the macOS app in [`../src`](../README.md). The pictures on the page are of the Windows app, and the page says so.
+The public page that says what Meeting Copilot does and sends a visitor to get it. It presents the Rust desktop app in [`../rust`](../rust/README.md) for Windows and macOS. The pictures on the page are of the Windows app, and the page says so.
 
 The page itself is specified in [docs/landing.md](docs/landing.md). This file holds the rules every page of the site follows.
 
 ## Run and build
 
-Requirements: Node 20 or newer. The site is its own npm package; the repository root pins yarn for the Electron app, and the two don't share dependencies.
+Requirements: Node 20 or newer. The site is its own npm package and does not share dependencies with the repository root.
 
 ```sh
 cd site
@@ -44,11 +44,11 @@ Every user-facing string, the page title and description included, goes through 
 
 ### The interactive product tour and meeting timeline
 
-The overlay shown on the page is drawn with the product's own stylesheet, not a copy of it.
+The overlay shown on the page is drawn with the vendored overlay stylesheet in `src/vendor/overlay.css`.
 
-- `scripts/overlay-css.mjs` reads `../src/overlay/overlay.css` and writes `src/generated/overlay.css`, with every rule scoped under `.mc-overlay`. It drops the page-level rules (`html, body`), turns `:root` into the wrapper, and turns element ids into classes, because the page shows the overlay several times. The generated file is not committed.
-- `src/components/OverlayDemo.tsx` uses the structure and class names of `../src/overlay/index.html`, with the key labels and status names the Windows app shows.
-- Answers are rendered by `../src/overlay/markdown.js`, at build time.
+- `scripts/overlay-css.mjs` reads `src/vendor/overlay.css` and writes `src/generated/overlay.css`, with every rule scoped under `.mc-overlay`. It drops the page-level rules (`html, body`), turns `:root` into the wrapper, and turns element ids into classes, because the page shows the overlay several times. The generated file is not committed.
+- `src/components/OverlayDemo.tsx` renders the overlay structure with the key labels and status names the app shows.
+- Answers are rendered by `src/vendor/overlay-markdown.js`, at build time.
 - The overlay is a picture of the interface: its buttons and input are `inert`, so they are not tab stops. The answer text stays readable by screen readers, and every example is labelled as an example.
 - It leaves out the Stealth key and the Protect button (see Copy).
 - On narrow screens it keeps its status, answer and composer and drops the key row and toolbar. The real overlay is 840 px wide and would be unreadable scaled down.
@@ -107,10 +107,9 @@ Use a fresh shell for a normal build. Follow the [Windows release guide](../docs
 
 - a shortcut in `src/content/shortcuts.json` differs from `SETTING_DEFAULTS` in `../rust/crates/core/src/settings.rs`;
 - `src/content/modes.json` differs from `BUILT_IN_MODES` in `../rust/crates/core/src/modes.rs`, in name, group or order;
-- the app lost a button or an audio source that a sentence of the page relies on (Copy Markdown; the PC, the microphone, both);
-- the commands in `src/content/build.json` are not the "Build and run" block of `../rust/README.md` (Windows) and the end of the Setup block of `../README.md` (macOS);
-- the Mac app in `../src` has other default shortcuts or modes, or lacks something a sentence about both systems relies on;
-- the card, provider, label or placeholder in `src/content/key-field.json` differs from the agent key field in [the Windows settings](../rust/crates/app/src/ui/settings/).
+- the app lost a button, provider, document format, credential store, or audio source that a sentence of the page relies on (Copy Markdown; OpenAI/Codex/Cursor; PDF/DOCX/PPTX/TXT; Credential Manager/Keychain; the PC, the microphone, both);
+- the commands in `src/content/build.json` are not the Windows and macOS "Build and run" blocks of `../rust/README.md`;
+- the card, provider, label or placeholder in `src/content/key-field.json` differs from the agent key field in [the Rust settings](../rust/crates/app/src/ui/settings/).
 
 ### Identity
 

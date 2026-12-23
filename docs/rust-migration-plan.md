@@ -1,6 +1,6 @@
 # Rust migration tracker
 
-This page tracks integration of the macOS and Windows desktop clients. The reference is the Electron/TypeScript application at `d5c431d`. It and the native helpers remain available until the replacement has passed real desktop validation. Historical [parity](../rust/docs/PARITY.md), [Windows measurements](rust-app-readiness.md) and [capture observations](stealth-compatibility.md) describe earlier builds. They cannot certify changes on this branch.
+This page tracks integration of the macOS and Windows desktop clients. The historical baseline was the Electron/TypeScript application at `d5c431d`, which has now been removed in favor of the Rust/GPUI app while preserving the macOS Swift helpers in `native/`. Historical [parity](../rust/docs/PARITY.md), [Windows measurements](rust-app-readiness.md) and [capture observations](stealth-compatibility.md) describe earlier builds. They cannot certify changes on this branch.
 
 ## Integration order
 
@@ -53,10 +53,9 @@ Run from `rust/` for Cargo commands. Record command, date and observed outcome. 
 
 ## Remaining before release
 
-These need hardware, accounts or another machine. Keep the Electron app and native helpers until they pass.
+These need hardware, accounts or another machine.
 
 - Build, test and package natively on Windows, or run `.github/workflows/rust-validation.yml`. Run the Windows desktop regression and the installer test.
 - Check stealth from a second device for each meeting app and share target in [the compatibility matrix](stealth-compatibility.md).
 - With consent, record microphone and system audio, switch devices, deny and restore permissions, and test local transcription on macOS 26+.
 - Sign with Developer ID and notarize. Test Keychain and login items in a disposable account. Make one authenticated call to each provider.
-- Measure Electron idle memory in a disposable macOS account for the comparison.

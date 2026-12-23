@@ -18,7 +18,13 @@ swiftc -parse-as-library -O -target "$target" -module-cache-path "$stage/cache" 
 
 speech="$stage/Meeting Copilot Speech.app"
 cp "$root/native/speech-transcribe/Info.plist" "$speech/Contents/Info.plist"
-cp "$root/build/icon.icns" "$speech/Contents/Resources/AppIcon.icns"
+iconset="$stage/AppIcon.iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+  cp "$root/brand/kite/icons/kite-${size}.png" "$iconset/icon_${size}x${size}.png"
+  cp "$root/brand/kite/icons/kite-$((size * 2)).png" "$iconset/icon_${size}x${size}@2x.png"
+done
+/usr/bin/iconutil -c icns "$iconset" -o "$speech/Contents/Resources/AppIcon.icns"
 swiftc -parse-as-library -O -target "$target" -module-cache-path "$stage/cache" \
   -o "$speech/Contents/MacOS/SpeechTranscribe" "$root/native/speech-transcribe/main.swift" \
   -framework AppKit -framework AVFoundation -framework Foundation -framework Speech

@@ -1,77 +1,22 @@
 {
   "name": "meeting-copilot",
   "version": "0.1.0",
-  "description": "Meeting copilot: hotkey captures system audio, transcribes it, and answers via configurable AI providers.",
-  "main": "dist/main.js",
+  "description": "Meeting Copilot: native Rust desktop assistant for live meeting transcription, AI answers, notes, and coding workflows.",
   "private": true,
   "scripts": {
-    "test": "tsc && node --test tests/*.test.cjs",
-    "copy:static": "mkdir -p dist/overlay dist/application dist/bin dist/assets && cp src/overlay/index.html src/overlay/overlay.css src/overlay/overlay.js src/overlay/markdown.js dist/overlay/ && cp src/application/index.html src/application/app.css src/application/app.js src/application/workflows.js src/application/permissions.js dist/application/ && cp src/assets/trayTemplate*.png dist/assets/ && cp build/icon.png dist/assets/app.png",
-    "build:native:capture": "swiftc -parse-as-library -O -o dist/bin/audio-capture native/audio-capture/main.swift -framework Foundation -framework ScreenCaptureKit -framework AVFoundation -framework CoreMedia -framework CoreAudio -framework CoreGraphics -framework CoreVideo -framework AudioToolbox -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker native/audio-capture/Info.plist",
-    "build:native:speech": "bash scripts/build-speech-app.sh",
-    "build:native": "mkdir -p dist/bin && npm run build:native:capture && npm run build:native:speech",
-    "icons": "swift scripts/generate-icons.swift",
-    "build": "tsc && npm run copy:static && npm run build:native",
-    "start": "npm run build && node scripts/run-app.cjs",
-    "dev": "tsc && npm run copy:static && node scripts/run-app.cjs",
-    "prepare:app": "node scripts/run-app.cjs --prepare",
-    "package:mac": "node scripts/package-mac.cjs",
-    "package:mac:local": "node scripts/package-mac.cjs --temporary-signing",
+    "test": "node --test tests/*.test.cjs",
     "build:rust:mac:helpers": "bash scripts/build-rust-mac-helpers.sh",
     "package:rust:mac": "node scripts/package-rust-mac.cjs",
-    "package:rust:mac:local": "node scripts/package-rust-mac.cjs --temporary-signing"
+    "package:rust:mac:local": "node scripts/package-rust-mac.cjs --temporary-signing",
+    "package:rust:windows": "node scripts/package-windows.cjs"
   },
   "engines": {
     "node": ">=20.16.0 <21 || >=22.3.0"
   },
-  "build": {
-    "appId": "dev.gabrielocc.meeting-copilot",
-    "productName": "Meeting Copilot",
-    "files": [
-      "dist/**/*",
-      "agent-home/**/*",
-      "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "dist/bin/audio-capture",
-        "to": "audio-capture"
-      },
-      {
-        "from": "dist/bin/Meeting Copilot Speech.app",
-        "to": "Meeting Copilot Speech.app"
-      }
-    ],
-    "mac": {
-      "icon": "build/icon.icns",
-      "category": "public.app-category.productivity",
-      "extendInfo": {
-        "LSUIElement": false,
-        "NSMicrophoneUsageDescription": "Meeting Copilot transcribes your microphone when you select it as an audio source.",
-        "NSScreenCaptureUsageDescription": "Meeting Copilot needs to capture system audio to transcribe meeting clips.",
-        "NSSpeechRecognitionUsageDescription": "Meeting Copilot uses macOS speech recognition to transcribe English meeting audio."
-      },
-      "entitlements": "build/entitlements.mac.plist",
-      "entitlementsInherit": "build/entitlements.mac.plist",
-      "target": [
-        "dir"
-      ]
-    }
-  },
   "dependencies": {
-    "@cursor/sdk": "^1.0.18",
-    "dotenv": "^17.4.2",
-    "@xmldom/xmldom": "^0.9.12",
-    "jszip": "^3.10.2",
-    "openai": "^6.49.0",
-    "pdf-parse": "^2.4.5"
+    "@cursor/sdk": "^1.0.18"
   },
   "devDependencies": {
-    "@types/node": "^26.2.0",
-    "electron-builder": "^26.15.3",
-    "typescript": "^7.0.2",
-    "electron": "^41.7.1"
-  },
-  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e",
-  "productName": "Meeting Copilot"
+    "app-builder-lib": "^26.15.3"
+  }
 }

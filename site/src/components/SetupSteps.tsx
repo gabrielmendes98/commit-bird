@@ -24,7 +24,7 @@ function Foot({ label, children }: { label: string; children: ReactNode }) {
 /*
  * A real sequence, so it is a numbered list (docs/landing.md › Set up). Each step
  * shows the thing itself: the commands that build the app on each system (checked
- * against rust/README.md and ../README.md by check-facts), the AI agent card of the app's Settings
+ * against rust/README.md by check-facts), the AI agent card of the app's Settings
  * page (drawn, with the app's own words), and the keys that start a
  * session.
  */

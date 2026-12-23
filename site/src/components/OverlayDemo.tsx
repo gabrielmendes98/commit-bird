@@ -6,9 +6,9 @@ import { shortcutLabel, type ShortcutName } from "@/lib/keys";
 import { renderMarkdown, streamWords } from "@/lib/markdown";
 
 /*
- * The app's overlay, drawn by its own stylesheet (README.md › The overlay on the
- * page). The structure and class names follow ../../../src/overlay/index.html;
- * the labels are the ones the Windows app shows.
+ * The app's overlay, drawn by the vendored stylesheet in src/vendor/overlay.css
+ * (README.md › The interactive product tour and meeting timeline). The labels
+ * are the ones the app shows.
  *
  * It is a picture of the interface, so its controls are `inert`: not tab stops,
  * and not announced. The status and the answer are real text.

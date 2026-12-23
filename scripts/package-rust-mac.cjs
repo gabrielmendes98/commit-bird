@@ -1,12 +1,25 @@
-// Build a standalone Rust/GPUI app. The legacy Electron packaging command is separate.
+// Build a standalone Rust/GPUI macOS app.
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { signingPlan } = require('./package-mac.cjs');
 const { stageCursorHelper } = require('./stage-cursor-helper.cjs');
 
 const root = path.resolve(__dirname, '..');
 const rust = path.join(root, 'rust');
+
+function signingPlan(output, requested, temporary = false) {
+  if (temporary) return { identity: '-', type: 'distribution', temporary: true };
+  const identities = [...output.matchAll(/^\s*\d+\)\s+([A-Fa-f0-9]{40})\s+"([^"]+)"/gm)]
+    .map(([, hash, name]) => ({ hash, name }))
+    .filter(({ name }) => /^(Developer ID Application|Apple Development|Mac Developer):/.test(name));
+  const matches = requested ? identities.filter(({ hash, name }) => hash.toLowerCase() === requested.toLowerCase() || name === requested) : identities;
+  if (!matches.length) throw new Error(requested
+    ? 'The requested signing certificate is unavailable. Install it with its private key, or choose another certificate with MEETING_COPILOT_SIGNING_IDENTITY.'
+    : 'No stable signing certificate is installed. In Xcode Settings → Accounts → Manage Certificates, create an Apple Development certificate, then retry. Temporary signing changes the app identity on updates and can leave Screen Recording enabled but unusable. To explicitly accept that limitation, use npm run package:rust:mac:local.');
+  if (matches.length > 1) throw new Error('Multiple signing certificates are available. Set MEETING_COPILOT_SIGNING_IDENTITY to the exact certificate name or SHA-1 hash so updates keep the same identity.');
+  const selected = matches[0];
+  return { identity: selected.hash, type: selected.name.startsWith('Developer ID Application:') ? 'distribution' : 'development', temporary: false };
+}
 
 function appPlist(version) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected a numeric application version.');
@@ -130,7 +143,7 @@ function main() {
   }
 }
 
-module.exports = { appPlist };
+module.exports = { appPlist, signingPlan };
 if (require.main === module) {
   try { main(); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
