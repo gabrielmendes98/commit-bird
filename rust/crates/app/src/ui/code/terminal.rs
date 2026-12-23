@@ -98,6 +98,11 @@ fn bind_keys(cx: &mut App) {
 }
 
 impl TerminalView {
+    /// The focused grid owns control sequences even before its cursor event reaches the store.
+    pub(in crate::ui) fn has_keyboard(window: &Window) -> bool {
+        window.context_stack().iter().any(|context| context.contains(CONTEXT))
+    }
+
     /// The view of a tab of the store: it hears of output, says when it has the keyboard, and asks
     /// before it pastes several lines. `None` while the terminal is being started. A tab that was
     /// started again has another session and needs a new view.

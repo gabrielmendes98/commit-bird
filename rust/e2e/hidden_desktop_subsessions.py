@@ -233,6 +233,15 @@ def exercise(a, folder, log):
     a.kill()
     a.start()
     assert shown("newSubSession")
+    restored = a.wait(lambda s: len(s["code"]["clis"]) == 2 and bool(s["code"]["shells"]))
+    check(
+        "Restart rediscovers both project tools and shells without starting a program",
+        {cli["cli"] for cli in restored["code"]["clis"] if cli["path"]} == {"codex", "claude"}
+        and restored["code"]["shells"]
+        and {"projectStart-codex", "projectStart-claude"} <= set(restored["probes"])
+        and len(starts()) == 2,
+        restored["code"]["clis"],
+    )
     check(
         "Restart restores the empty session and stopped tabs",
         current() == empty

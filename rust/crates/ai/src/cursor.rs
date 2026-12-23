@@ -1,7 +1,7 @@
 //! Streaming adapter for the official Cursor SDK, through an on-demand Node helper.
 //! Secrets and images go through a private pipe. No Cursor process runs for other providers.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -25,6 +25,15 @@ struct Bridge {
 }
 
 impl Bridge {
+    fn development_folder(folder: &Path, root: &Path) -> bool {
+        // current_exe() and canonicalize() can use different Windows path
+        // prefixes. Compare both canonical paths, never the working directory.
+        let (Ok(folder), Ok(target)) = (folder.canonicalize(), root.join("rust/target").canonicalize()) else {
+            return false;
+        };
+        folder == target.join("debug") || folder == target.join("release")
+    }
+
     fn find() -> Result<Self, String> {
         let exe = std::env::current_exe().map_err(|_| "Could not locate the Cursor helper.")?;
         let folder = exe.parent().ok_or("Could not locate the Cursor helper.")?;
@@ -57,10 +66,7 @@ impl Bridge {
         // The compile-time checkout is only used by the developer build, never a
         // packaged app. Do not load code from arbitrary working directories.
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let development_target = root.join("rust/target").canonicalize().ok();
-        if development_target.as_ref().is_some_and(|target| {
-            folder == target.join("debug") || folder == target.join("release")
-        }) {
+        if Self::development_folder(folder, &root) {
             let script = root.join("scripts/cursor-bridge.cjs");
             if script.is_file() && root.join("node_modules/@cursor/sdk/package.json").is_file() {
                 return Ok(Self {
@@ -266,6 +272,21 @@ impl AgentProvider for CursorProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn development_bridge_matches_only_the_checkout_build_directories() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["debug", "release"] {
+            let build = root.path().join("rust/target").join(name);
+            std::fs::create_dir_all(&build).unwrap();
+            assert!(Bridge::development_folder(&build, root.path()));
+            assert!(Bridge::development_folder(&build.canonicalize().unwrap(), root.path()));
+        }
+        let unrelated = root.path().join("other/release");
+        std::fs::create_dir_all(&unrelated).unwrap();
+        assert!(!Bridge::development_folder(&unrelated, root.path()));
+        assert!(!Bridge::development_folder(root.path(), root.path()));
+    }
 
     #[tokio::test]
     async fn cursor_protocol_accumulates_text_and_ignores_sdk_logs() {

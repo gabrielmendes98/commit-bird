@@ -2,6 +2,8 @@
 
 Build the integrated `rust-app` commit on Windows x64. Use the Rust MSVC toolchain, Windows SDK signing tools, Node and the root npm dependencies. The separate voice room helper is outside this package.
 
+The installer bundles Node with the Cursor helper and needs the matching Node license. Some Windows installations omit `LICENSE` beside `node.exe`. If packaging reports a missing runtime license, extract the official Windows x64 ZIP for your Node version, verify it against the release checksums, and run the packager with the extracted executable. Keep `LICENSE` beside it. For example, after `npm ci` in the repository root, run `& 'C:\tools\node-v24.11.1-win-x64\node.exe' scripts/package-windows.cjs` with your extracted path. Add `--sign` for a signed build.
+
 ## Sign the package
 
 Use a trusted Windows code-signing certificate backed by its private key in the Personal store. Set `MEETING_COPILOT_CERT_SHA1` to its 40-character thumbprint in the build shell. The default store is `CurrentUser`. For the machine store also set `MEETING_COPILOT_CERT_STORE=LocalMachine`. Keep keys, passwords and binaries out of the repository.

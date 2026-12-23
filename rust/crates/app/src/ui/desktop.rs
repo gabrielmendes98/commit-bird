@@ -299,8 +299,14 @@ pub fn key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
         {
             Command::Full
         }
-        "k" if !m.alt && !m.shift && !kit::dialog_is_open(cx)
-            && (m.control, m.platform) == (!cfg!(target_os = "macos"), cfg!(target_os = "macos")) => Command::Palette,
+        "k" if !m.alt
+            && !m.shift
+            && !kit::dialog_is_open(cx)
+            && (m.control, m.platform) == (!cfg!(target_os = "macos"), cfg!(target_os = "macos"))
+            && (!m.control || !super::code::TerminalView::has_keyboard(window)) =>
+        {
+            Command::Palette
+        }
         "f11" if m.shift && !m.control && !m.alt => Command::Focus,
         _ => return false,
     };

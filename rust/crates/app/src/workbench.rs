@@ -1138,6 +1138,11 @@ impl Store {
     /// Says what went wrong at startup, once.
     pub fn workbench_started(&mut self, cx: &mut Context<Self>) {
         self.check_repositories(cx);
+        // A restored Code page bypasses OpenPage. Discover tools just as on
+        // normal navigation, leaving all restored terminal tabs stopped.
+        if self.state.page == Page::Code {
+            self.code_opened(cx);
+        }
         let problems = self.workbench.as_mut().map(|w| std::mem::take(&mut w.problems)).unwrap_or_default();
         if !problems.is_empty() {
             self.workbench_message(Message::error(problems.join(" ")), cx);

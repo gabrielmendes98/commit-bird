@@ -682,7 +682,10 @@ def main():
         free = sx + sw / 2, probes()["userPanel"][1] - 40
         lowest = max(p[1] + p[3] for name, p in probes().items() if name.startswith(("nav-", "recentMeeting")))
         check("the sidebar has a free part", lowest < free[1] < sy + sh, (lowest, free))
-        check("the sidebar moves the window, the Leave button does not", (hit_test(*free), hit_test(lx, ly)) == (2, 1), (hit_test(*free), hit_test(lx, ly)))
+        # HTCAPTION (2) belongs on the title bar. The sidebar must stay HTCLIENT (1)
+        # so a resize gesture cannot restore or move a maximized window.
+        hits = hit_test(*middle("titleBar")), hit_test(*free), hit_test(lx, ly)
+        check("the title bar moves the window and the sidebar and Leave stay interactive", hits == (2, 1, 1), hits)
         before = snapshot(state())
         click(lx, ly)
         s = wait(lambda s: not s["focusActive"], 4)
