@@ -46,6 +46,13 @@ jobs:
       - run: cargo check --manifest-path rust/Cargo.toml --workspace --locked --all-targets
       - run: cargo clippy --manifest-path rust/Cargo.toml --workspace --locked --all-targets
       - run: cargo build --manifest-path rust/Cargo.toml --locked -p copilot-mock --bins
+      # Git expands the hosted Windows profile's RUNNER~1 alias in worktree paths.
+      # Use a single path spelling for Git, PowerShell and Rust test fixtures.
+      - if: runner.os == 'Windows'
+        name: Use the runner temporary directory for desktop tests
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - run: cargo test --manifest-path rust/Cargo.toml --workspace --locked --no-fail-fast
       - name: Cursor bridge and packaging tests (offline, no account)
         run: npm test
