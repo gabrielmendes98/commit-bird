@@ -21,12 +21,12 @@ The source baseline is `4adae13`. Use the acceptance IDs for launch sign-off. Re
 | Task | Scope | State | Evidence or next check |
 | --- | --- | --- | --- |
 | BRAND-01 | Inventory and naming | In progress | Source and filename audit complete. Company owner to confirm the launch-market name review. |
-| BRAND-02 | Artwork and exports | In progress | Reviewed the [wordmark and palette](../../brand/commit-bird/identity.png) and [social preview](../../site/public/commit-bird.png). Refresh native theme captures and verify tray rendering on each OS. |
-| BRAND-03 | Desktop and helpers | In progress | Rust tests, Mac debug build and Swift helpers passed. Check the installed windows, permissions and tray on both platforms. |
-| BRAND-04 | Site and product tour | Blocked | Fact and URL checks passed. npm could not resolve the registry. Install the locked dependencies, run the full site suite and refresh the Windows product tour captures. |
+| BRAND-02 | Artwork and exports | In progress | Reviewed the [wordmark and palette](../../brand/commit-bird/identity.png) and [social preview](../../site/public/commit-bird.png). All three theme captures refreshed. Verify tray rendering on each OS. |
+| BRAND-03 | Desktop and helpers | In progress | Windows and Mac debug builds run. Check installed windows, permissions and tray on both platforms. |
+| BRAND-04 | Site and product tour | In progress | Local production build, downloads, type check and browser checks passed with the new screenshots. Verify published destinations. |
 | BRAND-05 | Distribution and updates | In progress | Local catalog and filename tests passed. Exercise the signed installer, package and download paths for old and new clients. |
 | BRAND-06 | Domain and email | Open | Confirm domain ownership, production routing and support mail. |
-| BRAND-07 | Existing installations | In progress | Profile lookup tests cover both old names. Exercise installed upgrades, OS credentials and rollback. |
+| BRAND-07 | Existing installations | In progress | Both previous Windows executables passed the profile recovery drill. Verify installed upgrades, credentials and rollback on both platforms. |
 | BRAND-08 | Guides, automation and audit | In progress | Local links, scripts and artwork paths checked. Re-run the packaged desktop suites and compare the published site and guides. |
 
 ## Acceptance criteria
@@ -62,8 +62,16 @@ The source baseline is `4adae13`. Use the acceptance IDs for launch sign-off. Re
 
 - **Desktop** · On macOS, `cargo test --locked --workspace --offline --no-fail-fast` from `rust/` passed 999 tests with one ignored. The debug executable built and the Swift helpers passed signature verification with local ad-hoc signing. macOS read the new 1024 px icon. The [Mac packager](../../scripts/package-rust-mac.cjs) now uses the same checked-in PNGs for both bundles.
 - **Distribution** · `npm test` passed all nine tests. The [desktop updater tests](../../rust/crates/app/src/updates/tests.rs) check the exact Windows and both Mac download names. The Windows installer keeps the registered executable path for legacy login items. Verify repeated upgrades and shortcut cleanup in a disposable account.
-- **Site** · `node site/scripts/check-facts.mjs` passed. A direct check of the [release configuration](../../site/src/lib/env.ts) covered the signed download URL, source fallback, preview override and invalid metadata. The full build and download suite require the dependencies from `site/package-lock.json`.
-- **Screenshots** · A text scan of 49 screenshots found previous names in 37, including 8 site images, 2 theme examples and 27 desktop guide images. The older layout concepts also show the original name. The local Mac session could not render the desktop fixture. Recapture the [site tour](../../site/README.md), [desktop guides](../commit-bird-workspace.md) and [theme examples](../../brand/commit-bird/README.md) from a working desktop session before publishing.
+- **Site** · `node site/scripts/check-facts.mjs` passed. A direct check of the [release configuration](../../site/src/lib/env.ts) covered the signed download URL, source fallback, preview override and invalid metadata. The Windows follow-up below used the installed site dependencies.
+- **Screenshots** · The original scan found old names in 37 of 49 screenshots. The Windows follow-up replaces the affected images.
+
+### Windows x64 follow-up on 8b12ddf · 24 December 2026
+
+- **Desktop** · The terminal crate now declares its dependency on the shared environment reader on every platform. The locked debug build of `commit-bird` and `commit-bird-mock` passed. The desktop fixtures ran on a separate Windows desktop with synthetic data.
+- **Images** · Recaptured the [site tour](../../site/README.md), [guide screens](../commit-bird-workspace.md), [wide layouts](../active-meeting-layouts.md#wide-layout-references), stopped overlay and [theme samples](../../brand/commit-bird/screens/). The capture harness used the fixture window's client area on a hidden desktop. Reviewed the resulting images and checked dimensions before copying. Windows OCR found no prior product spelling across all 49 PNGs in the site tour, desktop guides and theme samples.
+- **Site** · All nine root Node tests passed. From `site/`, `npm run test:downloads` and `npm run build` passed, including the fact checks, static rendering and TypeScript. Local Chromium exercised the Commit Bird title, canonical URL, tour controls, decision highlights, motion preferences and replay at 390, 1280 and 1440 px. A 390 px visit with JavaScript disabled showed the rendered answer.
+- **Profile recovery** · The [Windows drill](../../rust/e2e/windows_recovery.py) passes both environment prefixes to keep the old and new executables on the same disposable data folder and loopback provider. Ran `meeting-copilot.exe` → `commit-bird.exe` → rollback and `commitbird.exe` → `commit-bird.exe` → rollback. Both passed 9/9, including byte-for-byte comparisons of edited meetings. [Windows update simulations](../../rust/e2e/hidden_desktop_updates.py) passed 25/25.
+- **Still open** · No eligible Windows code-signing certificate was available on the test host and the repository offered no signed release candidates. These tests cover debug executables and synthetic update feeds. Signed Windows installer upgrades, notarized Mac upgrades on both architectures, installed credentials, domain control, production links and live support mail still require release evidence.
 
 ### Previous implementation · 4adae13
 

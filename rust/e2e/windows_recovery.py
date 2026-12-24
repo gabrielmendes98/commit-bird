@@ -85,6 +85,10 @@ def main():
         app = HiddenApp("recovery", str(args.previous.resolve()), str(args.mock.resolve()),
                         str(Path(root) / "app"), "Ctrl+Alt+Shift+F19")
         try:
+            # Pre-rename builds only understand COPILOT_*. Keep both binaries on
+            # the same disposable profile and loopback provider, including rollback.
+            for key in ("AUTOMATION", "DATA_DIR", "OPENAI_BASE_URL", "GROQ_BASE_URL"):
+                app.env["COPILOT_" + key] = app.env["COMMIT_BIRD_" + key]
             exercise(app, str(args.candidate.resolve()))
         finally:
             app.close()

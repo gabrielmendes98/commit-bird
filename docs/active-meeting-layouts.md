@@ -21,9 +21,9 @@ The screenshots use synthetic data. Reproduce them with the Rust app's `--shot` 
 - **Save** keeps the displayed version. **Saved** removes that bookmark. Both versions can be saved independently. **Saved meetings → Saved answers** lists local copies newest first, with controls to read, copy and remove them. This works without audio capture.
 - [Reply controller](../rust/crates/app/src/controller/replies.rs) and [local storage](../rust/crates/core/src/saved_answers.rs) handle these actions separately from the transcript and recorded meeting archive.
 
-## Approved layout references
+## Wide layout references
 
-These screenshots show the approved Dark theme concepts with the same sample meeting. Follow the spacing, reading order and hierarchy. Use the shared controls below for production actions and real transcript data for speaker labels.
+These 1440 × 900 screenshots show the Windows app in Dark with the same sample meeting. The [original design studies](https://github.com/gabrielmendes98/meeting-copilot/tree/8b12ddf/docs/active-meeting-layouts) remain in the project history. Follow the spacing, reading order and hierarchy. Use the shared controls below for production actions and real transcript data for speaker labels.
 
 ### Conversation (default)
 

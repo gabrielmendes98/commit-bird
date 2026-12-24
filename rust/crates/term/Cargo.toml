@@ -11,6 +11,7 @@ path = "src/probe.rs"
 test = false
 
 [dependencies]
+commit-bird-core.workspace = true
 # The screen: parser, grid, scrollback and selection. Its own pty and event loop are not used.
 alacritty_terminal = { version = "0.26.0", default-features = false }
 # ConPTY on Windows, openpty elsewhere.
@@ -33,9 +34,6 @@ windows = { version = "0.62", features = [
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-commit-bird-core.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
