@@ -48,7 +48,8 @@ cd D:\meeting-copilot\rust; cargo run -p meeting-copilot
 
 ### 1. Start-up
 - [ ] The workspace opens on the Meeting page.
-- [ ] The overlay shows "Could not register hotkey Alt+Ctrl+Space". This is expected: another app on this PC uses Ctrl+Alt+Space.
+- [ ] If another app holds a shortcut, a notice identifies it. The meeting remains usable. Save a transcription key without changing shortcuts, then try assigning a new conflicting shortcut and confirm that the change is refused.
+- [ ] Open **Settings → Updates**. Check the installed version, platform and release notes action. Follow the [update and recovery drill](../docs/desktop-updates.md) with a test build.
 
 ### 2. Ask AI
 - [ ] Type a question, click **Ask AI**. The answer appears word by word in the overlay and in the response card.

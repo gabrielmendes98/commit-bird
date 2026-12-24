@@ -43,11 +43,18 @@ fn explicit_progress_overrides_first_run_and_survives_partial_setup() {
 fn local_recognition_and_saved_cloud_keys_are_independent() {
     let mut state = fresh();
     state.settings.insert("STT_PROVIDER".into(), "auto".into());
+    // Readiness depends on a completed device probe, independently of the CI host.
+    state.speech = crate::readiness::Speech::Checking;
+    assert!(!state.transcription_ready());
+    state.speech = crate::readiness::Speech::Installed;
     assert_eq!(state.transcription_ready(), cfg!(target_os = "macos"));
     state.has_stt_key = true;
     assert!(state.transcription_ready() && !state.local_transcription());
     state.settings.insert("STT_PROVIDER".into(), "macos".into());
     assert_eq!(state.local_transcription(), cfg!(target_os = "macos"));
+    state.speech = crate::readiness::Speech::Unsupported;
+    assert!(!state.transcription_ready(), "a saved cloud key must not override an explicit local choice");
+    state.speech = crate::readiness::Speech::Download;
     assert_eq!(state.transcription_ready(), cfg!(target_os = "macos"));
     state.has_stt_key = false;
     assert_eq!(state.transcription_ready(), cfg!(target_os = "macos"));

@@ -2,7 +2,9 @@
 
 A native Rust/GPUI desktop application for Windows and macOS. Press a hotkey to transcribe the meeting's audio, ask AI about the conversation or your screen, and read the answer in a floating overlay. Windows and macOS share the Rust application and use their own native platform services. macOS uses the Swift audio and SpeechAnalyzer helpers in `../native/`; the optional Cursor provider uses the official Node SDK in a separate process.
 
-Start listening on your PC during a call, join a voice room, or import an existing transcript. Voice rooms and attributed transcript files can identify speakers. See [Meetings with names](#meetings-with-names).
+Listen on this computer during a call or import an existing transcript. The standard build excludes unattended agents and voice rooms. Attributed transcript files can identify speakers. See [Meetings with names](#meetings-with-names).
+
+Open **Settings → Updates** for the installed version, release notes and manual update checks. See the [release and recovery guide](../docs/desktop-updates.md) and [tested desktop configurations](../docs/specs/desktop-evidence.md).
 
 It also carries a meeting on to the work: tickets from a saved meeting, a Board, code sessions in your own Claude Code or Codex, and pull requests with a review. See [From a meeting to a pull request](#from-a-meeting-to-a-pull-request).
 
@@ -69,10 +71,12 @@ Use **New ticket** for optional tracking, or **View board** to see the project's
 
 ### The program for voice rooms
 
-Voice rooms need a second program, `copilot-room.exe` on Windows or `copilot-room` on macOS. Without it the app works as before and has no rooms. It is built on its own, because the call library is large: the first build downloads 114 MB, takes about 5 minutes and needs 2 GB. The macOS voice-room build and physical room audio need separate validation.
+Optional builds require `--features voice-rooms` on the desktop app and a second program, `copilot-room.exe` on Windows or `copilot-room` on macOS. Without it the app works as before and has no rooms. It is built on its own, because the call library is large: the first build downloads 114 MB, takes about 5 minutes and needs 2 GB. The macOS voice-room build and physical room audio need separate validation.
 
 ```powershell
-Set-Location rust\room-helper
+Set-Location rust
+cargo build --release -p meeting-copilot --features voice-rooms
+Set-Location room-helper
 cargo build --release
 Copy-Item target\release\copilot-room.exe ..\target\release\
 ```
@@ -147,7 +151,7 @@ Without Docker: `cargo run -p copilot-mock` (listens on 127.0.0.1:8787). See `do
 
 | | What you need | Where |
 | --- | --- | --- |
-| **Voice room**, one for each project | A LiveKit project or server of your team, and `copilot-room.exe` | Settings → Rooms, then the room in the sidebar |
+| **Voice room** in optional builds, one for each project | A LiveKit project or server of your team, and `copilot-room.exe` | Settings → Rooms, then the room in the sidebar |
 | **Import** | A `.vtt`, `.srt`, `.txt` or `.docx` file | Saved meetings |
 
 A guest without your key joins a room with a pass that works for one hour. Use headphones in a room.
@@ -255,6 +259,7 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 | `hidden_desktop_github.py`, `hidden_desktop_shared.py`, `hidden_desktop_people.py` | workspaces, the Board shared by two people, members and invitations |
 | `hidden_desktop_code.py`, `hidden_desktop_terminal.py`, `hidden_desktop_stage.py` | a whole code session, the terminal with real shells, how it is drawn |
 | `hidden_desktop_pulls.py` | pull requests, reviews and pair programming. Its second argument is `copilot-fake-gh.exe` |
+| `hidden_desktop_updates.py` | Offline release fixtures, shortcut conflicts, transcription setup, saving and reopening a meeting, failed downloads, retry and withdrawal. Requires Node and the debug build. |
 | `hidden_desktop_agent.py` | checks that the standard build cannot send a meeting agent. With the optional `meeting-agent` build feature, tests both providers against the local mock. |
 | `hidden_desktop_rooms.py` | voice rooms on `copilot-fake-room`, which it takes from the folder of the mock |
 | `rooms_gate.py` | the real helper against a LiveKit server on this PC, with sound files. See docs/ROOMS.md |

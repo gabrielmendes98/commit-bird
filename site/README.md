@@ -72,7 +72,7 @@ The [controller](src/code-demo.ts) changes the displayed example in memory. It n
 | Build setting           | Windows button and guide                                                     |
 | ----------------------- | ---------------------------------------------------------------------------- |
 | Verified GitHub release | Download the tested setup file and see the version, size and release notes.  |
-| No release or override  | Download the public `rust-app` source ZIP, then extract and build with Rust. |
+| No release or override  | Download the public `main` source ZIP, then extract and build with Rust. |
 | URL ending in `.zip`    | Download a portable build and extract it before running the app.             |
 | Installer URL           | Download the installer and follow the setup prompts.                         |
 
@@ -80,7 +80,7 @@ For a preview, set `VITE_DOWNLOAD_URL` before building to an HTTPS URL or a root
 
 #### Windows installer
 
-Run `node scripts/package-windows.cjs` at the root of the **rust-app** checkout with its root npm dependencies installed. From the landing page checkout, pass the Rust checkout as the first argument. The script builds the locked Rust release and uses the NSIS toolset from electron-builder. The first run may download the compiler.
+Run `node scripts/package-windows.cjs` at the root of the **main** checkout with its root npm dependencies installed. From the landing page checkout, pass the Rust checkout as the first argument. The script builds the locked Rust release and uses the NSIS toolset from electron-builder. The first run may download the compiler.
 
 The unsigned output in `rust/target/release/` is for local evaluation. It installs the desktop app and a Kite shortcut for the current Windows account. Removing it leaves meeting history and settings intact. The separate voice room helper is outside this package. Sign and verify the release before publishing. Keep binaries and signing material out of Git.
 

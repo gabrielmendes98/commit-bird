@@ -6,6 +6,12 @@
 #include <stdint.h>
 #include <string.h>
 
+int32_t copilot_macos_major_version(void) {
+    @autoreleasepool {
+        return (int32_t)[[NSProcessInfo processInfo] operatingSystemVersion].majorVersion;
+    }
+}
+
 int32_t copilot_macos_microphone_status(void) {
     @autoreleasepool {
         return (int32_t)[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];

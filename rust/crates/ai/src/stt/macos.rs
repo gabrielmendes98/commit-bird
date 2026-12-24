@@ -38,6 +38,21 @@ impl MacosTranscriber {
         })
     }
 
+    /// Query installed assets without requesting permission or starting the watcher.
+    pub async fn model_status(&self) -> Option<String> {
+        let mut cmd = Command::new(&self.executable);
+        cmd.args(["--model-status", "--locale", &self.locale])
+            .kill_on_drop(true)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        let output = tokio::time::timeout(Duration::from_secs(10), cmd.output())
+            .await.ok()?.ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        Some(std::str::from_utf8(&output.stdout).ok()?.trim().to_owned())
+    }
+
     async fn start(&self) -> Result<Watcher, String> {
         let mut watcher = Watcher::start(&self.executable, &self.locale)?;
         let ready = tokio::time::timeout(SPEECH_TIMEOUT, watcher.line())

@@ -482,6 +482,11 @@ pub struct RoomWork {
 pub const ROOM_PROGRAM: &str = if cfg!(windows) { "copilot-room.exe" } else { "copilot-room" };
 
 fn program() -> Option<PathBuf> {
+    // A developer/test profile may supply a fake helper. A standard install must
+    // not start offering calls because an old optional binary is still on disk.
+    if !cfg!(feature = "voice-rooms") && !(cfg!(debug_assertions) && std::env::var_os("COPILOT_DATA_DIR").is_some()) {
+        return None;
+    }
     let given = std::env::var_os("COPILOT_ROOM_HELPER").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file());
     let beside = || std::env::current_exe().ok()?.parent().map(|folder| folder.join(ROOM_PROGRAM)).filter(|p| p.is_file());
     crate::github::locate(std::env::var_os("COPILOT_DATA_DIR").is_some(), given, beside)
@@ -557,6 +562,7 @@ fn guest_pass(state: &WorkbenchState, project: &str, guest: &str, address: Strin
 impl Store {
     pub(crate) fn room_action(&mut self, action: RoomAction, cx: &mut Context<Self>) {
         let room = &mut self.state.workbench.room;
+        if !room.helper { return; }
         match action {
             RoomAction::OpenForm(form) => (room.form, room.offer, room.problem) = (Some(form), None, None),
             RoomAction::CloseForm => (room.form, room.offer, room.problem) = (None, None, None),

@@ -128,6 +128,9 @@ fn meter(a: &Readiness, k: CaptureDevice, large: bool) -> Div {
 
 fn device(v: &WorkspaceView, s: &AppState, kind: CaptureDevice, large: bool, cx: &Context<WorkspaceView>) -> Div {
     let a = &v.audio;
+    if kind == Microphone && !crate::readiness::mic_supported() {
+        return row().px(px(14.)).child(kit::help(crate::readiness::MIC_LIMIT));
+    }
     let icon = if kind == Microphone { icons::MIC } else { icons::LISTEN };
     let name = div().font_weight(t::WEIGHT_NAME).child(label(kind));
     let line = row().py(px(6.)).px(px(14.)).gap(px(12.));
@@ -371,6 +374,7 @@ pub(in crate::ui) fn prep(v: &WorkspaceView, s: &AppState, window: &Window, cx: 
         ("chooseMic", "Microphone", AudioSource::Microphone),
         ("chooseSystem", "System audio", AudioSource::System),
     ] {
+        if choice != AudioSource::System && !crate::readiness::mic_supported() { continue; }
         source = source.child(
             div()
                 .flex_1()

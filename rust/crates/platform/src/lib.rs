@@ -10,6 +10,19 @@ pub mod gh;
 pub mod git;
 pub mod hotkeys;
 pub mod permissions;
+
+/// Cache the native version, rather than spawning sw_vers for each frame.
+pub fn macos_major_version() -> Option<u32> {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" { fn copilot_macos_major_version() -> i32; }
+        static VERSION: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        // SAFETY: the platform bridge returns a scalar and has no arguments.
+        Some(*VERSION.get_or_init(|| unsafe { copilot_macos_major_version() as u32 }))
+    }
+    #[cfg(not(target_os = "macos"))]
+    { None }
+}
 pub mod screen;
 pub mod secrets;
 pub mod single_instance;

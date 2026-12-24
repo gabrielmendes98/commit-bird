@@ -14,6 +14,14 @@ on:
         description: Run the full Windows hidden-desktop regression suite
         type: boolean
         default: false
+      mac_package_only:
+        description: Only package and exercise the native Mac app
+        type: boolean
+        default: false
+      macos_15_package:
+        description: Exercise the macOS 15 Apple silicon package without on-device speech
+        type: boolean
+        default: false
       intel_mac:
         description: Run macOS tests and packaging on Intel instead of Apple Silicon
         type: boolean
@@ -24,6 +32,7 @@ permissions:
 
 jobs:
   tests:
+    if: ${{ !inputs.mac_package_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +68,11 @@ jobs:
       - if: runner.os == 'macOS'
         name: Compile and verify native helpers
         run: bash scripts/build-rust-mac-helpers.sh
+      # The wide board test needs 1500 pixels. The hosted VM defaults to
+      # 1024x768 and clips even an off-screen window to its tracking limit.
+      - if: runner.os == 'Windows' && runner.environment == 'github-hosted' && inputs.windows_desktop
+        name: Provide room for the wide layout on the disposable Windows runner
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - if: runner.os == 'Windows' && inputs.windows_desktop
         name: Desktop regression (local mock services)
         working-directory: rust
@@ -67,7 +81,7 @@ jobs:
           python e2e/run_regression.py target/debug target/regression-ci
 
   mac-package:
-    runs-on: ${{ inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
+    runs-on: ${{ inputs.macos_15_package && 'macos-15' || inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 75
     env:
       CARGO_INCREMENTAL: 0
@@ -84,11 +98,43 @@ jobs:
           node-version: '22'
           package-manager-cache: false
       - run: npm ci
-      - run: npm run package:rust:mac:local
+      - name: Select the SpeechAnalyzer SDK on the older OS
+        if: inputs.macos_15_package
+        run: |
+          sdk=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -1)
+          test -d "$sdk/Contents/Developer"
+          echo "DEVELOPER_DIR=$sdk/Contents/Developer" >> "$GITHUB_ENV"
+      - id: package
+        run: npm run package:rust:mac:local
       - name: Verify preview bundle and included helper
         run: |
           app='rust/target/release/mac/Meeting Copilot.app'
           codesign --verify --deep --strict "$app"
           plutil -lint "$app/Contents/Info.plist"
+          test ! -e "$app/Contents/MacOS/copilot-room"
+          sw_vers
+          arch=$(uname -m)
+          speech="$app/Contents/Helpers/Meeting Copilot Speech.app/Contents/MacOS/SpeechTranscribe"
+          audio="$app/Contents/MacOS/audio-capture"
+          for executable in "$app/Contents/MacOS/meeting-copilot" "$audio" "$speech"; do
+            lipo "$executable" -verify_arch "$arch"
+            shasum -a 256 "$executable"
+          done
           cd "$app/Contents/Resources/cursor-helper"
           ./node -e 'const s = require("@cursor/sdk"); if (typeof s.Agent.create !== "function" || !s.JsonlLocalAgentStore) process.exit(1)'
+      - name: Query audio devices and the installed speech model without recording
+        if: "!cancelled() && steps.package.outcome == 'success'"
+        timeout-minutes: 2
+        run: |
+          contents='rust/target/release/mac/Meeting Copilot.app/Contents'
+          "$contents/MacOS/audio-capture" --inventory | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin)["microphones"], list)'
+          status=$("$contents/Helpers/Meeting Copilot Speech.app/Contents/MacOS/SpeechTranscribe" --model-status --locale en-US)
+          echo "Local speech status on $(uname -m) is $status"
+          case "$status" in installed|download|unsupported) ;; *) exit 1 ;; esac
+          if [[ $(sw_vers -productVersion) == 15.* ]]; then
+            test "$status" = unsupported
+          fi
+      - name: Launch packaged desktop on the native architecture
+        if: "!cancelled() && steps.package.outcome == 'success' && github.event_name == 'workflow_dispatch'"
+        timeout-minutes: 5
+        run: python3 rust/e2e/macos_desktop.py 'rust/target/release/mac/Meeting Copilot.app' --run

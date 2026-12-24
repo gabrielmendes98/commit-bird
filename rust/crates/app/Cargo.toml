@@ -10,6 +10,8 @@ path = "src/main.rs"
 [features]
 # Unattended meeting bots are paused in normal desktop builds.
 meeting-agent = []
+# Only enabled by a package that explicitly ships the voice helper.
+voice-rooms = []
 
 [dependencies]
 copilot-core.workspace = true
@@ -18,6 +20,9 @@ copilot-platform.workspace = true
 copilot-term.workspace = true
 copilot-rooms.workspace = true
 tokio-util.workspace = true
+ring = "0.17"
+semver = "1"
+tempfile = "3"
 serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
@@ -33,7 +38,6 @@ smallvec = "1"
 
 [dev-dependencies]
 base64.workspace = true
-tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

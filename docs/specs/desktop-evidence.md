@@ -1,0 +1,143 @@
+# Desktop verification · 24 December 2026
+
+[APP acceptance criteria](01-desktop.md) · [WORK acceptance criteria](07-workspaces.md) · [Update and recovery drill](../desktop-updates.md)
+
+## Scope and versions
+
+Release candidate work based on `main` at `d979e15`. The first cross-platform snapshot is `11506a0`. The handoff checks at `3f7106e` revalidate a staged file before showing it. The Mac packaging retry uses `713f1dc` with separate helper and launch checks. [Mac tests](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51628170490) use `28287ad` after correcting a fixture that assumed every Mac already had a speech model. The supplemental macOS 15 check uses `a3bc3cb`. The Windows installer retry uses `992d416` with the same application code, a verified Node archive and the profile recovery test. Release version 0.1.0. Tests use isolated data, fake credentials, local fixtures and temporary repositories. No GitHub invitations, live PRs, published releases or real provider charges are part of this verification.
+
+## Platform matrix
+
+| APP | Candidate | Build and launch | Audio, helpers and remaining evidence |
+| --- | --- | --- | --- |
+| 01 | Windows 10 Pro x64, 10.0.19045 | Local native executable, fresh profile, restart and reopening verified | OpenAI-compatible loopback provider with synthetic system audio. The audio suite also exercises independent mic and system inputs. No physical microphone or headset, paid cloud provider or Credential Manager persistence claimed. |
+| 01 | Windows 11 x64 | Blocked. No accessible Windows 11 x64 desktop or guest on this host. | Desktop QA must record the exact build and repeat the fresh-profile procedure below, with hardware, using the signed installer. Windows Server does not qualify. |
+| 01 | Windows Server 2025 x64 | [Installer workflow](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51628527411) | Unsigned preview passed silent install, registration, shortcut, bundled SDK, onboarding render and uninstall on 10.0.26100. Supplemental evidence only. |
+| 02 | macOS 26.7.3 (25G342), Apple silicon arm64 | [Native package and app launch](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51626759500/job/159593575764) passed 15/15. | Audio device inventory passed. The en-US speech helper returned `unsupported` on the hosted machine. Real speech capture still needs an eligible Mac. |
+| 02 | macOS 26.7.3 (25G342), Intel x86_64 | [Native package and app launch](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51626755291/job/159575850592) passed 15/15. | Audio inventory returned a microphone list. The en-US speech helper returned `unsupported`. No recording or automatic selection of a remote provider. |
+| 02, 03 | macOS 15.8.3 (24H241), Apple silicon arm64 | [Native package and app launch](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51630333635/job/159587779581) passed 15/15. | Audio device inventory passed. The en-US speech helper reported `unsupported` as expected. Mac QA must check real system output, mic, denied access and retry. |
+| 02, 03 | macOS 13–14 | Unavailable for live testing here. The deployment target remains macOS 13. | Mac QA must check system audio and the explanation for the unavailable microphone. |
+
+There are no public signed packages for either Mac architecture. Each preview is a separate native build. Only tested, signed packages should be offered. No Windows ARM, 32-bit, Linux or universal Mac release is claimed. A compiled preview does not count as a signed download. Availability of the operating system and the language model are separate checks.
+
+### Mac previews
+
+Each job verifies the native architecture of all three executables, the bundle signature, the packaged Cursor SDK and the absence of the room executable. The [desktop exercise](../../rust/e2e/macos_desktop.py) launches the packaged app with an empty profile, exercises the overlay, menu, settings persistence and stealth mode, then quits. The audio inventory test checks the response format without exercising hardware. These packages are locally signed for testing only.
+
+| Native build | App SHA-256 | Audio helper SHA-256 | Speech helper SHA-256 |
+| --- | --- | --- | --- |
+| 26.7.3 Apple silicon | `7a10f8e4af15519e86c84bfb705d21ebb39326ddc8f7afb904a9fd43c8aac930` | `487648d7050b0e626083858dab8e515794359a0991e3a6e454c0854f2f5c7fc8` | `96543539b036444afca156b29912864f7f6e028eafecc14bd8e67e42e25eb60b` |
+| 26.7.3 Intel | `a4ec4ca3854f9bcb08b22c1b09cc56d6613b84280265c52bdf9ed262a7cef8e0` | `d1c6c2d969e897a54706862dfa6581d12e36279a348abb7f105eeb9c0c616c3e` | `7a0864ab5aa8e83e2bb9989ef9598e64db6b34486897de626865cf5516b9d55d` |
+| 15.8.3 Apple silicon | `bfc118b9c32ba87ed50c3e58130fe912a5ad2bc4326d0262335d73d688a09ccd` | `6c252895d3b90a96a600557bcde4ff37c80a164e880040b37881819889f38ceb` | `7ad24a5a017100f13b20e0186de2361307924bebd332e5211ed1001de68d007a` |
+
+### Windows preview
+
+The [clean installation job](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51628527411/job/159587859216) and local download both identified `MeetingCopilot-0.1.0-Setup.exe` with SHA-256 `69e10c93b90b3478329920a14321622920262aeb4862a012da0a897e9a53c297`. The downloaded GitHub artifact ZIP matched the service's SHA-256 `5e674a142a798dca1a59a8a3bc8b6fcfe8718514c5565f9c7b021c9c4d6ca743`. This is an unsigned preview. There is no production publisher attestation.
+
+On Windows 10, the extracted x64 executable passed 16 separate checks in a disposable profile. The OS installation was left alone. The checks covered the PE machine type, presence of the licensed Node helper, absence of the room binary, ignoring stale room and agent settings, explicit OpenAI selection with a dummy key, release notes, rejection of a debug feed by the release executable, listening availability, two clean exits and reopening the prior sample without changing its bytes. Release builds disable synthetic inputs. The recorded sample was created in the debug build.
+
+### Reproduce the fresh-profile test
+
+1. Use an empty OS account for the real key store, or the disposable environment in [the Windows exercise](../../rust/e2e/hidden_desktop_updates.py) for a mock provider. Record the OS build, CPU, package hash, input and output device names, provider and language. Keep API keys and transcript text out of the report.
+2. Reproduce a busy global shortcut. On Windows without a transcription key, confirm **Set up transcription** leads to Transcription and Quick check stays available. Select a provider, enter the test key and save. The existing shortcut conflict must leave setup usable. Explicitly assigning a conflicting shortcut must still fail.
+3. Start listening, capture a known sample, pause, resume and end. Wait for the recap, quit normally, relaunch, open Saved meetings and select the item. Compare the title, transcript and notes. The test key must be resupplied on restart with the in-memory test keyring.
+4. Observed on Windows 10 during the interactive check, the shortcut conflict originally replaced the empty meeting with an error and blocked saving. After the fix, setup succeeded with the conflict held. The sample produced 177 transcript characters and 1,405 notes characters. The complete meeting JSON had SHA-256 `AA04D75DA78EC19BD52048780A6AC43EBEB793C85A076F41FC9F42B844788AE8` before and after reopening. The test checks the last flushed chunk as well as the initial live transcript.
+
+### Transcription choices · APP-03
+
+The macOS native bridge reads the OS version once. A Mac below 15 offers system audio and explains the microphone limit. Local Apple speech requires macOS 26 or newer, a supported device and locale, and the speech helper. The read-only model probe runs without authorizing or recording. A downloadable model is explained before starting. A missing helper, unsupported locale or timeout keeps local capture off. Change the language or explicitly choose OpenAI or Groq. The permission check retries the probe. On Windows a missing key leads directly to setup and a successful save enables listening. Retrying never substitutes another service for a failed local selection.
+
+The [language list](../../rust/crates/core/src/settings.rs) contains English, Brazilian Portuguese, Spanish, French, German, Italian, Japanese, Korean and Mandarin Chinese. Provider support is checked independently. For Mac acceptance, repeat with an installed model, a supported missing model, an unavailable language and a disabled network. Check both the meeting button and the capture shortcut. See [Apple’s speech model inventory](https://developer.apple.com/documentation/speech/speechtranscriber/installedlocales) and [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos).
+
+### Included transcription · APP-03
+
+The [new billing requirements](04-billing.md#plans) landed in `0fad757` during verification. The original tests cover customers using their own providers. The repository has no authenticated service for included transcription or account session for a verified Plus or Pro subscriber. An existing OpenAI-compatible mock cannot establish eligibility or prove included usage.
+
+The service and accounts teams own [API-05 and API-07](02-backend.md), [AUTH-02](03-accounts.md) and [PAY-04 and PAY-05](04-billing.md). Once the authenticated transcription request and allowance contract exists, desktop QA should repeat the following on Windows and both Mac architectures.
+
+1. Start with an empty profile, no provider credentials or CLI, and no installed speech model. Sign into each paid test plan. Confirm that included transcription is offered and that the app explains where audio goes before the first transfer.
+2. Record a known sample over the included service. End and reopen it, compare the transcript and confirm one usage charge against the correct account.
+3. Repeat with an expired session, unavailable network, exhausted allowance and revoked subscription. Check the recovery action, the absence of automatic personal charges and that switching accounts cannot reuse the previous allowance.
+4. Repeat with a personal provider. Require an explicit selection before transmitting data. A paid plan must never silently start sending audio to a saved personal key.
+
+## Standard package
+
+**APP-04, APP-05 and WORK-09.** Windows and Mac exclude voice rooms and unattended agents. Stale helper files and provider keys cannot opt users in. No join, send or provider setup action belongs on the standard meeting screen, onboarding, settings or tray. Local listening, saved history, the AI assistant and optional board tickets remain available. On Windows, [agent checks](../../rust/e2e/hidden_desktop_agent.py) exercise a stale key and stale send command. [Tray checks](../../rust/e2e/hidden_desktop_listener.py) exercise start, pause, resume and end. [Site render tests](../../site/scripts/test-downloads.mjs) cover the release and fallback pages. The Mac package check rejects a bundled room helper and checks agent availability after launch.
+
+The optional `voice-rooms` and `meeting-agent` features compile together. Before offering either, integration QA must verify the exact packaged helper and service, including a two-user reconnect test for rooms. See [room constraints](../../rust/docs/ROOMS.md). No unattended service or room deployment was tested.
+
+## GitHub issue review · APP-06
+
+All eight tracker issues were open at review. The following table separates repeatable checks from the acceptance work still needed. Ownership is by engineering role. No issue is proposed for closure. Use the case names below with [the Windows runner](../../rust/e2e/run_regression.py). The hosted Windows desktop job uses repository test doubles. Running a test command never grants access to a live GitHub organization.
+
+| Issue | WORK | Reproduction and observed coverage | Gap owner and next test |
+| --- | --- | --- | --- |
+| [#1 Meeting to PR](https://github.com/gabrielmendes98/meeting-copilot/issues/1) | 01, 02, 05, 07 | `recovery notes recap direct isolated` cover recap retry, user edits, project sessions and worktrees. Manual approval still applies to work started from a ticket. | Desktop integration QA · take one saved meeting through a two-repo draft and review. Distinguish explicit local worktree integration from a remote PR merge. Verify neither publication nor remote merge is automatic. |
+| [#2 Projects and board](https://github.com/gabrielmendes98/meeting-copilot/issues/2) | 01–03 | `projects recovery workbench` exercise exclusive local/GitHub sources, workspace ownership, optional ticket drafts and board operations. | Workbench maintainer · repeat after a forced exit during draft generation and confirm one draft per item, readable older meetings and no lost edits. |
+| [#3 GitHub workspaces](https://github.com/gabrielmendes98/meeting-copilot/issues/3) | 03, 08 | `github projects direct` exercise workspace switching and return to Personal. The public avatar CDN check returned usable test images for a user and an organization. | GitHub integration QA · use two disposable accounts across two organizations, remove one repository permission and confirm retry never switches the active CLI login. |
+| [#4 Shared board](https://github.com/gabrielmendes98/meeting-copilot/issues/4) | 04, 08 | `shared` and the core sharing tests exercise synchronization and author restrictions with fixtures. | Board maintainer · test two users on a private disposable board, concurrent starts, a public destination warning, cancellation and a lost response without duplicate issues. |
+| [#5 People](https://github.com/gabrielmendes98/meeting-copilot/issues/5) | 04, 08 | `people` exercises mocked role and confirmation paths. No invitation was sent. | Organization admin and integration QA · compare owner and member views in a spare org. Review role, team and seat disclosure and cancel before submission. A real invitation requires separate authorization. |
+| [#6 Embedded Code](https://github.com/gabrielmendes98/meeting-copilot/issues/6) | 05, 08 | `direct subsessions isolated codex terminal speed` exercise both CLIs with test executables, ticket-free launches, shared and isolated sessions, conflicts and load. | Terminal maintainer · repeat on approved real CLI accounts with permission prompts, Meeting focus and two heavy sessions. Measure overlay and first-answer latency against the agreed limit. |
+| [#7 Pull requests](https://github.com/gabrielmendes98/meeting-copilot/issues/7) | 06–08 | `pulls` plus core PR tests exercise multi-repository state, changes and checks. The local core PR suite passed 21 checks. | PR maintainer · with approved sandbox writes, lose the response to a draft, retry, inspect outgoing text, then confirm DONE only after both repositories resolve. |
+| [#8 Auto-review](https://github.com/gabrielmendes98/meeting-copilot/issues/8) | 06–08 | `pulls code` and the reviewer selection test exercise structured reviews. The test requiring a different reviewer passed locally. | Review maintainer · swap Codex and Claude Code as author and reviewer, move the head during review, retry, then cancel posting and verify no comment or merge occurred. |
+
+### Hosted Windows desktop follow-up
+
+**[Final run on Windows Server 2025](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51637027804/job/159610150004) · 1,866 checks passed across all 28 scenarios.** The final snapshot `5e527cd` tested the same app sources with display sizing and shell-title diagnostics. Both title assertions confirmed the elevated-shell prefix. All seven previously failing scenarios passed. The temporary remote QA branch was removed after all jobs finished. These are workflow results, separate from hardware validation or a live GitHub write.
+
+The [unchanged main run](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51621140317/job/159556999699) and [first candidate run](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51624579688/job/159568571370) both passed 20 of 27 scenarios. The same seven names failed. The [diagnostic run](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51631656070/job/159592187067) measured a 1024×768 hosted display with a maximum window tracking size of 1044×788. That prevents the 1280 and 1500 pixel layouts from being exercised. The Windows job now uses a 1920×1080 display on the disposable hosted VM only. Test failure logs include assertion names without dumping profile contents.
+
+| Cases | Earlier hosted result | After resizing the hosted display |
+| --- | --- | --- |
+| `pulls`, `code` | Neither found `codeCreatePull`. The PR run showed `codeShowChanges`. | `pulls` passed 196/196. `code` reached all 191 checks. Only the two shell title assertions failed. |
+| `shared` | Both runs passed 74 and failed three checks. | 77/77 passed. |
+| `layout`, `workbench` | 36/37 and 209/212 on both runs. | 37/37 and 212/212 passed, matching local results. |
+| `stage` | 47/48 on main, 46/48 on the candidate. | 48/48 passed, matching the local result. |
+| `home` | Both runs stopped at `saveReply`. | 71/71 passed, matching the idle local result. |
+| `updates` | Added after the first run. | All 25 fresh-profile, update and recovery checks passed. |
+
+The terminal check compares the exact short and long titles. On an elevated Windows host it allows the OS-provided `Administrator: ` prefix, which stays visible in the app. The same test still verifies that changing the title never shifts adjacent tabs or their close buttons. See [Microsoft’s explanation of elevated console titles](https://learn.microsoft.com/windows/powertoys/administrator).
+
+## Update path · APP-07 and APP-08
+
+Read the [manual release procedure](../desktop-updates.md) before publishing. The desktop test uses a one-use Ed25519 key and inert files. It verifies installed version, release notes action, current and newer versions, offline and wrong-architecture states, altered metadata, partial bytes, retry, withdrawal before handoff and attempted replay. The Rust tests also cover incorrect keys, expiry, same-sequence substitution, staged-file modification, alternate native targets and preservation of previous files.
+
+The [Windows two-build exercise](../../rust/e2e/windows_recovery.py) passed 9/9 on Windows 10. I built `d979e15` from an isolated archive, created a meeting there, renamed it and edited the notes. The extracted candidate opened the legacy profile and created the version marker. After returning to the previous app with its matching backup, the full meeting still had the same SHA-256. The candidate profile was kept separately during restoration.
+
+| Windows recovery item | SHA-256 |
+| --- | --- |
+| Previous executable · `d979e15` debug | `6202a64207e6f9ebf7959ba70a955cbd14cb9ee5aaa546f45993c4766841208b` |
+| Candidate executable · `992d416` packaged preview | `cd8cfe4e2b8e87ae9e52ed59a21b82259dde7c375089f8dc4e2762abd6f22d83` |
+| Edited meeting across all three launches | `99488a4af5c4939f4806f2d2a3098d6a59eca660852ac7b11afc42a96eb956c0` |
+
+Release engineering still needs DIST-02 and DIST-04 evidence for authentic installed upgrades. Use a populated profile, interrupt installation, recover the last working binary or matching snapshot and recheck history. No user profile should be used for this drill.
+
+## Mac test suites
+
+The [Intel run](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51628170490/job/159580579334) and [Apple silicon run](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51628170490/job/159608038337) each passed 997 Rust tests, Clippy, the Node suite and native helper compilation. Each reported one ignored app test. The first Mac run had exposed a fixture that assumed local speech was always available on Macs. The revised test exercises checking, missing, installed and unsupported model states.
+
+## Local results
+
+- **885 Rust tests passed** across the Windows runs. The workspace command passed 832 tests with the mock package and PR group filtered. Separate runs passed 24 mock library tests, 21 core PR tests, seven independent app PR tests and the public avatar check. A repeat of the 301 app tests also passed after adding explicit model states. Windows Defender quarantined the fake GitHub CLI. No security setting was changed. The [Windows Server 2025 tests](https://github.com/gabrielmendes98/meeting-copilot/actions/runs/51624584498/job/159568586743) passed 1,000 Rust tests on `11506a0`, including all 17 affected app PR checks. This covers per-repository drafts, multi-repo completion, stale reviews and comments that never become an approval. The local and hosted results overlap.
+- **810 checks passed across 20 local Windows desktop cases** using the final passing run of each case. Run `updates agent onboarding listener audio interview recovery notes recap projects direct subsessions isolated codex workbench home terminal speed layout stage`. Two 50 ms home-screen timing checks failed under concurrent build and dependency installation load. A clean rerun passed 71/71, without threshold changes. Under two printing terminals all 32 speed checks passed. Median synthetic meeting segment latency moved from 8.6 to 8.7 ms and first answer from 6.1 to 6.4 ms. These figures exclude real provider latency.
+- **25 desktop update and recovery checks passed** (included in the desktop totals) with normal first-run provider selection, an occupied keyboard shortcut, an interrupted transfer, a withdrawal after staging and the attempted replay of an earlier catalog. A simulated future profile was refused with every file unchanged. Restoring the complete saved profile brought back the recorded meeting with the same digest.
+- **Nine Node tests passed**, including independent verification of a signed three-platform catalog. The site build and download rendering checks passed. The source fallback and both build guides point to `main`. Clippy completed across the workspace and all targets with warnings in existing code. The optional room and meeting-agent feature combination compiled.
+- The Windows preview workflow now verifies the SHA-256 of the [official Node archive](https://nodejs.org/dist/v22.24.0/SHASUMS256.txt) and includes its license. A clean local install from the lockfile loaded the packaged Cursor SDK without credentials.
+
+## Repeat the checks
+
+From the project root, use an approved development host with Rust, Python and Node. The full Windows runner needs the mock GitHub CLI. If endpoint protection blocks a test double, keep protection enabled and use the hosted Windows job for those checks.
+
+```powershell
+npm.cmd test
+npm.cmd --prefix site run test:downloads
+npm.cmd --prefix site run build
+Set-Location rust
+cargo build --workspace --locked
+cargo test --workspace --locked --no-fail-fast
+cargo clippy --workspace --locked --all-targets
+cargo check --locked -p meeting-copilot --features meeting-agent,voice-rooms
+python e2e/run_regression.py target/debug target/desktop-check
+```
+
+For native Mac builds run **Rust desktop validation** twice. Select the Intel input for one run. Use `mac_package_only` to retry bundle checks without rerunning the test matrix. For the macOS 15 package check also select `macos_15_package` and leave the Intel input off. The launch check opens only on the hosted Mac desktop. Use a real Mac for permission and microphone tests.

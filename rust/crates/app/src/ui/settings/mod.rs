@@ -25,6 +25,7 @@ mod rooms;
 mod shortcuts;
 mod stealth;
 mod transcription;
+mod updates;
 
 pub use form::SettingsForm;
 
@@ -50,6 +51,7 @@ pub enum Section {
     OverlayShortcuts,
     Stealth,
     Desktop,
+    Updates,
     Github,
     People,
     Code,
@@ -64,7 +66,7 @@ const GROUPS: &[(&str, &[Section])] = &[
         Section::Rooms,
         Section::Meeting,
     ]),
-    ("App", &[Section::Shortcuts, Section::OverlayShortcuts, Section::Stealth, Section::Desktop]),
+    ("App", &[Section::Shortcuts, Section::OverlayShortcuts, Section::Stealth, Section::Desktop, Section::Updates]),
     ("Workspaces", &[Section::Github, Section::People, Section::Code]),
 ];
 
@@ -115,6 +117,7 @@ impl Section {
                 "screen-share protection hide dock menu bar",
             ),
             Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Choose a theme and how the app opens on this PC.", "overlay display screen monitor open at login start theme appearance color colour white original dark kite icon"),
+            Self::Updates => ("updates", "Updates", icons::INFO, "Check for a new version and read release notes. Downloads start only when you choose.", "about install upgrade version download release"),
             Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your GitHub sign-in on this PC and stores no password. It changes nothing there by itself.", "connect add workspace gh cli sign in"),
             Self::People => ("members", "Members", icons::MEMBERS, "See who is in this workspace and invite more people.", "people invite invitation team role collaborators"),
             Self::Code => ("code", "Code and reviews", icons::CODE, "Where the work on a ticket happens, and who writes and reviews the code.", "sessions folder shell terminal cli claude codex review"),
@@ -288,7 +291,7 @@ impl WorkspaceView {
         let width = beside + ((window.viewport_size().width - beside - px(40.) - t::SETTINGS - px(80.)) / 2.).max(px(0.));
         let place = &self.settings.place;
         let query = fields::input_value(&place.search, cx);
-        let groups: Vec<_> = GROUPS.iter().map(|(name, sections)| (*name, sections.iter().copied().filter(|s| s.found(&query)).collect::<Vec<_>>())).filter(|(_, found)| !found.is_empty()).collect();
+        let groups: Vec<_> = GROUPS.iter().map(|(name, sections)| (*name, sections.iter().copied().filter(|s| (*s != Section::Rooms || state.workbench.room.helper) && s.found(&query)).collect::<Vec<_>>())).filter(|(_, found)| !found.is_empty()).collect();
         let nothing = groups.is_empty();
         let row = |section: Section| {
             let (id, name, icon, ..) = section.about();
@@ -348,6 +351,7 @@ impl WorkspaceView {
                 Section::OverlayShortcuts => shortcuts::section(self, shortcuts::OVERLAY_SHORTCUTS, cx),
                 Section::Stealth => stealth::section(self, state),
                 Section::Desktop => desktop::section(self),
+                Section::Updates => updates::section(self, state),
                 Section::Github => github::settings_section(self, state),
                 Section::People => people::settings_section(self, state, &entity, cx),
                 Section::Code => code::section(self, state),
@@ -399,7 +403,7 @@ mod tests {
     #[test]
     fn every_section_is_in_the_navigation_once_and_the_search_finds_its_settings() {
         let ids: std::collections::BTreeSet<_> = sections().map(|s| s.about().0).collect();
-        let count = if crate::agents::CAN_SEND_AGENT { 12 } else { 11 };
+        let count = if crate::agents::CAN_SEND_AGENT { 13 } else { 12 };
         assert_eq!((sections().count(), ids.len()), (count, count));
         let found = |query: &str| sections().filter(|s| s.found(query)).map(Section::name).collect::<Vec<_>>();
         assert_eq!(found("").len(), count);

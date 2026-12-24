@@ -13,6 +13,9 @@ mod library;
 mod meetings;
 mod model;
 mod people;
+mod readiness;
+mod updates;
+mod profile;
 mod recorder;
 mod rooms;
 mod services;
@@ -118,7 +121,10 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
         Some(dir) => (Arc::new(copilot_core::MemorySecretStore::default()), dir.into()),
         None => (Arc::new(copilot_platform::secrets::KeyringSecretStore::new()), copilot_core::paths::app_data_dir()),
     };
-    let _ = std::fs::create_dir_all(&data_dir);
+    if let Err(reason) = profile::check(&data_dir) {
+        profile::show_error(reason, cx);
+        return;
+    }
     let services = services::Services::new(secrets, data_dir);
     let network = std::env::var_os("COPILOT_DATA_DIR").is_none().then(|| services.runtime.handle().clone());
     avatars::init(&services.data_dir, network, cx);
@@ -164,6 +170,7 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
             s.notify_user(error, true, cx);
         }
         s.refresh_from_services();
+        s.inspect_speech(cx);
         s.read_recent_meetings();
         s.workbench_started(cx);
         s.recover_meetings(cx);

@@ -264,6 +264,8 @@ pub struct AppState {
     /// The agent can be asked: it has its key, or it is Codex, which uses its own sign-in.
     pub agent_ready: bool,
     pub has_stt_key: bool,
+    pub speech: crate::readiness::Speech,
+    pub updates: crate::updates::Status,
     pub languages: Vec<(String, String)>,
     pub displays: Vec<(String, String)>,
     pub modes: Vec<ModeInfo>,
@@ -322,7 +324,7 @@ impl AppState {
     }
 
     pub fn transcription_ready(&self) -> bool {
-        self.local_transcription()
+        (self.local_transcription() && self.speech.can_start())
             || (self.has_stt_key && self.settings.get("STT_PROVIDER").is_none_or(|v| v != "macos"))
     }
 

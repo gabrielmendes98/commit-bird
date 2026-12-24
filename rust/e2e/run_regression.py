@@ -44,7 +44,13 @@ def main():
     for exe in ("meeting-copilot.exe", "copilot-mock.exe", "copilot-fake-gh.exe"):
         if not (bins / exe).is_file():
             parser.error("missing " + exe + ", run cargo build --workspace first")
+    # Hosted Windows desktops can be narrower than the wide layout under test.
+    import ctypes
+    metric = ctypes.windll.user32.GetSystemMetrics
+    print(f"Desktop {metric(0)}x{metric(1)}, max tracking size {metric(59)}x{metric(60)}", flush=True)
     out.mkdir(parents=True)
+    if "updates" in selected:
+        shutil.copy2(source.parents[1] / "scripts" / "sign-desktop-release.cjs", out)
     for path in [*source.glob("*.py"), *bins.glob("*.exe")]:
         shutil.copy2(path, out)
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", COPILOT_TEST_AUDIO="synthetic")
@@ -62,6 +68,10 @@ def main():
             lines = log.read_text(encoding="utf8", errors="replace").splitlines()
             if result.returncode or any(line.startswith("FAIL") for line in lines):
                 failures.append(name)
+                # Include assertion labels in CI without dumping the profile or fixture contents.
+                for line in lines:
+                    if line.startswith("FAIL "):
+                        print(f"{name}  {line.split('  [', 1)[0]}", flush=True)
             print(f"{name}  {result.returncode}  {lines[-1] if lines else 'empty log'}", flush=True)
         return failures
 

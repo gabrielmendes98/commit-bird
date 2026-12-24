@@ -18,7 +18,7 @@ Begin with two disposable workspaces, one ordinary folder and one Git repository
 - [ ] **WORK-06 · Pair review** — Test each CLI as author and reviewer in a supported ticket workflow. Review the intended committed diff, flag stale findings after edits and require explicit continuation or retry. Test cancellation and verify that approval prompts remain under user control.
 - [ ] **WORK-07 · Pull requests** — Preview repository, base, branch, diff and outgoing text. With approved test writes, create a draft, retry after a lost response and check for one PR. Verify checks, comments and multi-repository completion without leaking transcript or local path data.
 - [ ] **WORK-08 · Missing tools and access** — Remove access to Git, `gh`, each coding CLI and a private repository in isolated test setups. Show the missing prerequisite, offer a working retry and keep unrelated local work usable. Cancellation leaves no unintended push or lost edits.
-- [ ] **WORK-09 · Optional integrations** — For each shipping integration exercise the packaged helper against its service. If rooms ship, use two devices, guest access, headphones, speakers, consent, reconnection and one recorder. If excluded, verify controls and offers are absent. Unattended agents stay excluded unless separately approved and tested.
+- [ ] **WORK-09 · Optional integrations** — For each shipping integration exercise the packaged helper against its service. If rooms ship, use two devices, guest access, headphones, speakers, consent, reconnection and one recorder. If excluded, verify controls and offers are absent. Unattended agents stay excluded unless separately approved and tested. See the [standard desktop evidence](desktop-evidence.md#standard-package).
 
 ## How to verify
 

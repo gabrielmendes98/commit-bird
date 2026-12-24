@@ -176,6 +176,9 @@ class Desktop:
         state = self.start()
         check("isolated profile has no provider credentials", state.get("hasAgentKey") is False
               and state.get("hasSttKey") is False, self.diagnostic())
+        check("standard package omits room and agent actions",
+              state["room"]["helper"] is False and state["meetingAgent"]["available"] is False
+              and "sendAgent" not in state["probes"])
         check("menu bar item is available", state.get("trayAvailable") is True, self.diagnostic())
         check("temporary stealth shortcut is registered", state.get("stealthAvailable") is True,
               f"{self.settings['STEALTH_HOTKEY']} may be unavailable; {self.diagnostic()}")

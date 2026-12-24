@@ -1,5 +1,11 @@
 # Voice rooms
 
+Standard Windows and Mac packages exclude rooms. The optional build needs both the `voice-rooms`
+feature on `meeting-copilot` and its matching helper. A leftover executable alone cannot enable rooms.
+On Mac the packager sets the feature when called with `--with-rooms`. On Windows build the host
+from `rust` with `cargo build --release -p meeting-copilot --features voice-rooms` for lab use.
+See [WORK-09 evidence](../../docs/specs/desktop-evidence.md) before enabling a distribution.
+
 A room is a call between the people of a team, with a transcript that knows who spoke. The calls run
 on [LiveKit](https://livekit.com) and on the team's own LiveKit project or server. The project of this
 app has no server of its own and nothing goes through one.

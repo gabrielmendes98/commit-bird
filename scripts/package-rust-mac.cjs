@@ -99,7 +99,8 @@ function main() {
   const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1'], { cwd: rust, env, encoding: 'utf8' }));
   const { version } = metadata.packages.find(pkg => pkg.name === 'meeting-copilot');
   const plist = appPlist(version);
-  execFileSync('cargo', ['build', '--locked', '--release', '-p', 'meeting-copilot', '--bin', 'meeting-copilot'], options);
+  execFileSync('cargo', ['build', '--locked', '--release', '-p', 'meeting-copilot', '--bin', 'meeting-copilot',
+    ...(args.includes('--with-rooms') ? ['--features', 'voice-rooms'] : [])], options);
   let roomProgram;
   if (args.includes('--with-rooms')) {
     const roomDir = path.join(rust, 'room-helper');

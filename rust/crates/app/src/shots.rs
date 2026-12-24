@@ -181,6 +181,8 @@ pub fn base_state() -> AppState {
         has_agent_key: true,
         agent_ready: true,
         has_stt_key: true,
+        updates: Default::default(),
+        speech: crate::readiness::Speech::initial(copilot_platform::macos_major_version()),
         languages: languages(),
         displays: vec![("1".into(), "Built-in Display".into())],
         modes: vec![

@@ -310,6 +310,28 @@ struct SpeechTranscribeMain {
             exit(1)
         }
 
+        // Read-only preflight. Never prompt, install an asset or open a capture
+        // device when the user is only deciding which provider to use.
+        if args[1] == "--model-status" {
+            guard #available(macOS 26, *) else {
+                print("unsupported")
+                return
+            }
+            Task {
+                guard SpeechTranscriber.isAvailable,
+                      let locale = await SpeechTranscriber.supportedLocale(
+                        equivalentTo: Locale(identifier: speechLocale())
+                      ) else {
+                    print("unsupported")
+                    exit(0)
+                }
+                let installed = await SpeechTranscriber.installedLocales
+                print(installed.contains(locale) ? "installed" : "download")
+                exit(0)
+            }
+            dispatchMain()
+        }
+
         let app = NSApplication.shared
 
         if ["--permission-status", "--request-permission"].contains(args[1]) {

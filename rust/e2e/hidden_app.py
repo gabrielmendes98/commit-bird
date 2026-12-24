@@ -123,7 +123,8 @@ class HiddenApp:
         return found
 
     # ---- the process
-    def start(self):
+    def start_process(self):
+        """Launch without assuming the profile is compatible or the workspace can open."""
         for name in ("state.json", "commands.txt"):
             try:
                 os.remove(os.path.join(self.auto, name))
@@ -138,6 +139,9 @@ class HiddenApp:
             si.hStdOutput = si.hStdError = handle
             if not kernel32.CreateProcessW(self.app, None, None, None, True, 0x400 | 0x08000000, block, self.work, ctypes.byref(si), ctypes.byref(self.process)):
                 sys.exit(f"cannot start the app: {ctypes.get_last_error()}")
+
+    def start(self):
+        self.start_process()
         s = self.wait(lambda s: s.get("overlayRect"), 20)
         check("the app runs on the hidden desktop", bool(s.get("overlayRect")) and self.workspace(), s or self.fate())
         return s

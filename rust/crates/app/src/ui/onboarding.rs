@@ -109,7 +109,7 @@ impl Onboarding {
         self.assistant = state.agent_ready.then(|| state.setting("AGENT_PROVIDER") == "codex");
         self.on_device = state.local_transcription();
         self.groq = state.setting("STT_PROVIDER") == "groq";
-        self.source = AudioSource::parse(&state.setting("AUDIO_SOURCE")).unwrap_or(AudioSource::System);
+        self.source = if crate::readiness::mic_supported() { state.audio_source() } else { AudioSource::System };
     }
 
     pub(super) fn showing(&self, state: &AppState) -> bool {
@@ -181,6 +181,7 @@ impl Onboarding {
                 }
                 values.insert("AGENT_PROVIDER".into(), provider.into());
             }
+            Transcription if self.on_device && !s.speech.can_start() => return Err(s.speech.hint().into()),
             Transcription if self.on_device => {
                 values.insert("STT_PROVIDER".into(), "macos".into());
             }

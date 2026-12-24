@@ -775,12 +775,19 @@ def main():
         # Title updates must not displace the next terminal or either close button.
         places = []
         for title in ("x", "a much longer title than the tab has room for"):
+            # Windows may prepend its own privilege indicator to a shell title.
+            # Keep checking the full title and never remove the indicator in the app.
+            expected = {title}
+            if ctypes.windll.shell32.IsUserAnAdmin():
+                expected.add("Administrator: " + title)
             cmd(f"terminal-text 2 title {title}")
-            wait(lambda s: tabs(s)[1]["title"] == title)
+            wait(lambda s: tabs(s)[1]["title"] in expected)
             time.sleep(0.6)
             s = state()
             places.append([s["probes"][name] for name in ("codeTab2", "codeTab2-close", "codeTab3", "codeTab3-close", "codeAdd")])
-            check(f"the second tab has the title {title[:6]}", tabs(s)[1]["title"] == title, tabs(s)[1]["title"])
+            actual = tabs(s)[1]["title"]
+            prefix = " (elevated shell)" if actual == "Administrator: " + title else ""
+            check(f"the second tab has the title {title[:6]}{prefix}", actual in expected, actual)
         check("title changes keep tabs, close targets and Add in place", places[0] == places[1], places)
         for tab, button in (places[0][:2], places[0][2:4]):
             check("close stays at the right edge", tab[2] == 196 and 0 <= tab[0] + tab[2] - button[0] - button[2] <= 5, (tab, button))

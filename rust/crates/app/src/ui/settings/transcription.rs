@@ -11,7 +11,8 @@ use crate::ui::workspace::WorkspaceView;
 
 pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
     let f = &view.settings;
-    let cloud = fields::select_value(&f.stt_provider, cx) != "macos";
+    let selected = fields::select_value(&f.stt_provider, cx);
+    let cloud = matches!(selected.as_str(), "openai" | "groq") || (selected == "auto" && state.has_stt_key);
     let permissions = div()
         .flex()
         .items_center()
@@ -23,11 +24,14 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
     div()
         .child(
             super::fields()
-                .child(kit::select(&f.stt_provider).label("Speech provider"))
+                .child(kit::select(&f.stt_provider).label("Speech provider").probe("speechProvider"))
                 .when(cloud, |d| {
                     d.child(super::field(super::key::key_field(&f.stt_key, "Transcription API key", state.has_stt_key, "transcriptionKey"), super::key_help(state.has_stt_key)))
                 }),
         )
+        .when(!cloud, |d| d.child(kit::help(state.speech.hint()).mb(px(10.))))
+        .when(cloud, |d| d.child(kit::help("When listening, the selected cloud provider receives meeting audio. Device checks stay local.").mb(px(10.))))
+        .when(!crate::readiness::mic_supported(), |d| d.child(kit::help(crate::readiness::MIC_LIMIT).mb(px(10.))))
         .child(super::rows().child(kit::settings_row("Audio source", "What the copilot hears.").control(kit::select(&f.audio_source)).width(super::CONTROL))
             .child(
                 kit::settings_row("Auto-answer interview prompts", "Answers a question as soon as it is heard. Works with system audio only.")

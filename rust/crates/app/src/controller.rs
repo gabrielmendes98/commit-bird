@@ -94,6 +94,9 @@ pub enum Action {
     SaveContextText(String),
     // Permissions (`app-permissions`, `app-request-microphone`).
     CheckPermissions,
+    CheckUpdates,
+    DownloadUpdate,
+    ShowUpdate,
     OpenPrivacy(copilot_platform::permissions::PermissionKind),
     /// Meeting focus, projects and the ticket board.
     Workbench(WorkbenchAction),
@@ -431,7 +434,11 @@ impl Store {
                 cx.emit(StoreEvent::ResetOverlay);
             }
             Action::Quit => self.ask_quit(cx),
+            Action::CheckUpdates => self.check_updates(false, cx),
+            Action::DownloadUpdate => self.check_updates(true, cx),
+            Action::ShowUpdate => self.show_update(cx),
             Action::CheckPermissions => {
+                self.inspect_speech(cx);
                 use copilot_platform::permissions::{status, PermissionKind, PermissionStatus};
                 let label = |permission| match permission {
                     PermissionStatus::Granted => "Allowed",
@@ -872,6 +879,12 @@ impl Store {
             return self.notify_user(crate::rooms::IN_A_ROOM, true, cx);
         }
         let source = if interview { AudioSource::System } else { self.state.audio_source() };
+        if source != AudioSource::System && !crate::readiness::mic_supported() {
+            return self.listening_failed(crate::readiness::MIC_LIMIT.into(), cx);
+        }
+        if self.state.local_transcription() && !self.state.speech.can_start() {
+            return self.listening_failed(self.state.speech.hint().into(), cx);
+        }
         let s = self.svc();
         let check = (|| -> Result<_, String> {
             if !copilot_core::config::missing_transcription_keys(&s.env)?.is_empty() {
@@ -1689,14 +1702,21 @@ impl Store {
             Ok(w) => w,
             Err(e) => return self.notify_user(e, true, cx),
         };
-        if let Err(e) = self.register_hotkeys_from(&trial).and_then(|()| self.try_focus_hotkey(workbench.as_ref())) {
-            let _ = self.register_hotkeys_from(&previous);
+        // An existing OS shortcut conflict must not block unrelated setup.
+        let shortcuts_changed = shortcuts::SHORTCUT_KEYS.iter().any(|key| {
+            let effective = |env: &Env| env.get(*key).map(|s| s.trim().to_owned())
+                .unwrap_or_else(|| copilot_core::settings::setting_default(key).unwrap_or("").into());
+            effective(&trial) != effective(&previous)
+        });
+        let bindings = if shortcuts_changed { self.register_hotkeys_from(&trial) } else { Ok(()) };
+        if let Err(e) = bindings.and_then(|()| self.try_focus_hotkey(workbench.as_ref())) {
+            self.register_hotkeys(cx);
             return self.notify_user(e, true, cx);
         }
         let s = self.svc();
         let mut env = previous.clone();
         if let Err(e) = s.settings.save(&validated, &mut env) {
-            let _ = self.register_hotkeys_from(&previous);
+            self.register_hotkeys(cx);
             return self.notify_user(e, true, cx);
         }
         let s = self.svc();
@@ -1739,6 +1759,7 @@ impl Store {
         }
         // What kept it from listening may be put right now.
         self.state.listen_problem.clear();
+        self.inspect_speech(cx);
         cx.emit(StoreEvent::SettingsSaved);
     }
 
@@ -1787,7 +1808,7 @@ impl Store {
 
     fn register_main_hotkeys(&mut self, cx: &mut Context<Self>) {
         if let Some((_, value)) = self.register_each_hotkey().first() {
-            self.send_state(Status::Error, format!("Could not register hotkey {value}. Close any app using the same shortcut."), None, cx);
+            self.notify_user(format!("Shortcut {value} is in use. Choose another in Settings → Shortcuts."), true, cx);
         }
     }
 

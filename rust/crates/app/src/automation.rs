@@ -773,6 +773,17 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         "hasAgentKey": s.has_agent_key,
         "agentReady": s.agent_ready,
         "hasSttKey": s.has_stt_key,
+        "appVersion": crate::updates::VERSION,
+        "updateStatus": match s.updates {
+            crate::updates::Status::Idle => "idle",
+            crate::updates::Status::Checking => "checking",
+            crate::updates::Status::Downloading => "downloading",
+            crate::updates::Status::Current(..) => "current",
+            crate::updates::Status::Available(_) => "available",
+            crate::updates::Status::Withdrawn(..) => "withdrawn",
+            crate::updates::Status::Staged(..) => "staged",
+            crate::updates::Status::Failed(_) => "failed",
+        },
         "stealthAvailable": s.stealth_available,
         "permissionStatus": s.permission_status,
     });

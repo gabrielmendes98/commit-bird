@@ -46,6 +46,8 @@ def main():
             s = a.wait(lambda s: "settings:agent" in s["probes"])
             check("AI assistant settings remain available without meeting agent setup",
                   "settings:agent" in s["probes"] and "settings:meeting-agent" not in s["probes"])
+            check("standard settings omit room setup even with an existing profile",
+                  "settings:rooms" not in s["probes"] and not s["room"]["helper"])
             check("a configured provider cannot start a meeting agent",
                   agent(s)["hasKey"] and not agent(s)["form"] and not agent(s)["sending"]
                   and not agent(s)["run"] and not runs(), agent(s))

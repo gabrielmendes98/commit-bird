@@ -179,7 +179,7 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     let header = header.tool(edit_mode).tool(new_chat_button(state, cx));
 
     let ask_first = ask_first(view, state, cx);
-    let top = top(state).filter(|bar| messages || *bar != Top::Ready)
+    let top = top(state).filter(|bar| messages || (*bar != Top::Ready && (!matches!(bar, Top::Setup(_)) || state.transcription_ready() || state.session_open())))
         .map(|top| top_bar(view, state, top, !ask_first && (messages || !state.transcription_ready()), wide));
     let content = if (messages || state.session_open()) && super::layout::split(state) {
         super::layout::panes(view, state, window, cx)
@@ -298,7 +298,7 @@ fn audio_control(view: &WorkspaceView, state: &AppState) -> AnyElement {
     kit::button("meeting-audio", label).quiet().icon(icons::LISTEN).disabled(state.busy)
         .tip(kit::Tip::new("Audio source for this meeting").line("Change the default in Settings → Transcription."))
         .probe("meetingAudio").menu(move |_, _| {
-            [AudioSource::System, AudioSource::Microphone, AudioSource::Both].into_iter().map(|choice| {
+            [AudioSource::System, AudioSource::Microphone, AudioSource::Both].into_iter().filter(|s| *s == AudioSource::System || crate::readiness::mic_supported()).map(|choice| {
                 let store = store.clone();
                 kit::menu_row(audio_label(choice)).checked(source == choice)
                     .probe(format!("audio:{}", choice.as_str()))
@@ -512,7 +512,7 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
     } else if open {
         ("Listening paused", "Resume or end this meeting from the sidebar.")
     } else if !state.transcription_ready() {
-        ("Set up listening", "Add a transcription key in Settings to capture meeting audio.")
+        ("Set up listening", if state.local_transcription() || state.setting("STT_PROVIDER") == "macos" { state.speech.hint() } else { "Choose a speech provider and add a transcription key. Then return here to start listening." })
     } else if !state.listen_problem.is_empty() {
         ("Check your audio", "Choose an audio source and try listening again.")
     } else if !state.live {
@@ -535,7 +535,18 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
                     .tip(kit::Tip::new("Start Interview").line(interview_hint(state))).disabled(state.busy)
                     .probe("startInterview").on_click(view.act(Action::StartInterview))
             ));
+            let settings = view.view.clone();
+            let setup = !state.transcription_ready();
+            let local_download = state.local_transcription() && state.speech == crate::readiness::Speech::Download;
+            let actions = actions.when(setup || local_download || !state.listen_problem.is_empty(), |d| {
+                let button = kit::button("setup-transcription", if setup { "Set up transcription" } else { "Transcription settings" })
+                    .icon(icons::SETTINGS).probe("listeningSetup").on_click(move |_, _, cx| {
+                        let _ = settings.update(cx, |v, cx| v.open_settings_at(crate::ui::settings::Section::Transcription, cx));
+                    });
+                d.child(if setup { button.large().primary() } else { button.quiet() })
+            });
             d.child(actions)
+                .when(local_download, |d| d.child(kit::small(state.speech.hint()).text_center().mt(px(6.))))
                 .when(state.transcription_ready(), |d| {
                     let restore = if state.stealth_available {
                         format!("{} to restore", kit::shortcut_chip(&state.setting("STEALTH_HOTKEY")))

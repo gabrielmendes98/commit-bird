@@ -4,7 +4,7 @@ export const primaryLink = { href: "#download", labelKey: "site.action.get" } as
 
 // Keep the file, the button label and the second step of the guide in sync.
 export const windowsDownload = {
-    href: env.downloadUrl ?? `${REPOSITORY}/archive/refs/heads/rust-app.zip`,
+    href: env.downloadUrl ?? `${REPOSITORY}/archive/refs/heads/main.zip`,
     kind: !env.downloadUrl
         ? "source"
         : /\.zip$/i.test(new URL(env.downloadUrl, REPOSITORY).pathname)
@@ -15,8 +15,8 @@ export const windowsDownload = {
 
 /** Where the build steps of each system are. Both platforms share the Rust app. */
 export const buildLinks = {
-    windows: `${REPOSITORY}/tree/rust-app/rust#build-and-run`,
-    mac: `${REPOSITORY}/tree/rust-app/rust#build-and-run`,
+    windows: `${REPOSITORY}/tree/main/rust#build-and-run`,
+    mac: `${REPOSITORY}/tree/main/rust#build-and-run`,
 } as const;
 
 export const links = {

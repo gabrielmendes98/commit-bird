@@ -41,10 +41,14 @@ async function render(release, preview = false) {
 function checkLinks(html, url) {
     const links = [...html.matchAll(/<a href="([^"]+)" download=""/g)].map((m) => m[1]);
     assert.deepEqual(links, [url, url, url]);
+    // The standard package includes neither the room helper nor unattended meetings.
+    const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    assert.doesNotMatch(text, /voice rooms?|join (?:a |the )?room|send (?:a |an )?meeting agent|unattended meetings?/i);
+    assert.doesNotMatch(html, /\/tree\/rust-app\/rust/);
 }
 
 const source = await render({ version: null, bytes: null, sha256: null });
-checkLinks(source, `${repo}/archive/refs/heads/rust-app.zip`);
+checkLinks(source, `${repo}/archive/refs/heads/main.zip`);
 assert.doesNotMatch(source, /Signed installer|Unsigned preview/);
 const signed = await render(pin);
 checkLinks(signed, `${repo}/releases/download/v9.8.7/MeetingCopilot-9.8.7-Setup.exe`);

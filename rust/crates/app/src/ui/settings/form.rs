@@ -132,17 +132,19 @@ impl WorkspaceView {
             agent_key: fields::new_input("", key_prompt(state.has_agent_key), true, window, cx),
             stt_provider: fields::new_select(
                 vec![
-                    Opt::new("macos", if cfg!(target_os = "macos") { "On-device · macOS 26+" } else { "On-device · Requires macOS 26+" }),
+                    Opt::new("macos", "On-device · macOS 26+"),
                     Opt::new("openai", "OpenAI · Cloud"),
                     Opt::new("groq", "Groq · Cloud"),
-                    Opt::new("auto", "Automatic · Based on available API key"),
-                ],
+                    Opt::new("auto", if state.has_stt_key { "Automatic · OpenAI with saved key" } else if cfg!(target_os = "macos") { "Automatic · On-device only" } else { "Choose a speech provider" }),
+                ].into_iter().filter(|o| o.value.as_ref() != "macos" || v("STT_PROVIDER") == "macos"
+                    || copilot_platform::macos_major_version().is_some_and(|version| version >= 26)).collect(),
                 &v("STT_PROVIDER"),
                 window,
                 cx,
             ),
             audio_source: fields::new_select(
-                vec![Opt::new("system", "System audio"), Opt::new("microphone", "Microphone"), Opt::new("both", "System audio and microphone")],
+                vec![Opt::new("system", "System audio"), Opt::new("microphone", "Microphone"), Opt::new("both", "System audio and microphone")]
+                    .into_iter().filter(|o| crate::readiness::mic_supported() || o.value.as_ref() == "system" || o.value.as_ref() == v("AUDIO_SOURCE")).collect(),
                 &v("AUDIO_SOURCE"),
                 window,
                 cx,

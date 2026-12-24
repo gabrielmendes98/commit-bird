@@ -90,15 +90,16 @@ fn assistant(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) -> D
 
 fn transcription(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) -> Div {
     col().gap(px(11.)).child(heading("Set up transcription", "Choose a service to turn meeting audio into text."))
-        .when(cfg!(target_os = "macos"), |d| d.child(choice("sttMac", "On-device", "Apple SpeechAnalyzer on macOS 26 or later.", icons::LISTEN, o.on_device, Event::OnDevice, cx)))
+        .when(cfg!(target_os = "macos") && !state.speech.can_start(), |d| d.child(note(state.speech.hint())))
+        .when(state.speech.can_start(), |d| d.child(choice("sttMac", "On-device", state.speech.hint(), icons::LISTEN, o.on_device, Event::OnDevice, cx)))
         .child(choice("sttOpenAI", "OpenAI", "Use an OpenAI transcription key.", icons::AUDIO, !o.on_device && !o.groq, Event::ChooseGroq(false), cx))
         .child(choice("sttGroq", "Groq", "Use a Groq transcription key.", icons::MIC, !o.on_device && o.groq, Event::ChooseGroq(true), cx))
         .when(!o.on_device, |d| d.child(key(o, state, Transcription, if o.groq { "Groq API key" } else { "OpenAI API key" }, "setupSpeechKey")))
-        .child(note(if o.on_device {
+        .when(!o.on_device || state.speech.can_start(), |d| d.child(note(if o.on_device {
             "Audio stays on this Mac. The first session may download language assets. Your assistant receives text when you ask for help or notes."
         } else {
             "When you start listening, the selected service receives meeting audio. The audio test stays on this computer."
-        }))
+        })))
 }
 
 fn audio_options(o: &Onboarding, audio: &crate::ui::audio::Readiness, cx: &Context<WorkspaceView>) -> Div {
@@ -109,8 +110,10 @@ fn audio_options(o: &Onboarding, audio: &crate::ui::audio::Readiness, cx: &Conte
         ("testMic", AudioSource::Microphone, "Capture your voice or an in-person meeting.", icons::MIC),
         ("testBoth", AudioSource::Both, "Include both sides of the conversation.", icons::AUDIO),
     ] {
+        if source != AudioSource::System && !crate::readiness::mic_supported() { continue; }
         options = options.child(choice(id, audio_label(source), text, icon, o.source == source, Event::Source(source), cx));
     }
+    if !crate::readiness::mic_supported() { options = options.child(note(crate::readiness::MIC_LIMIT)); }
     let message = audio.setup_hint(o.source);
     options.child(col().items_center().gap(px(6.)).mt(px(4.))
         .child(crate::ui::audio::check_wave(audio).w(px(345.)))
