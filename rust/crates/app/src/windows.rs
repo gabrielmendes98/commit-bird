@@ -15,7 +15,6 @@ pub struct AppWindows {
     pub store: Entity<Store>,
     pub workspace: Option<(AnyWindowHandle, Entity<WorkspaceView>, isize)>,
     pub overlay: Option<(AnyWindowHandle, Entity<OverlayView>, isize)>,
-    pub overlay_suppressed: bool,
 }
 
 impl Global for AppWindows {}

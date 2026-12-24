@@ -146,7 +146,6 @@ fn mode(id: &str, title: &str, group: Option<&str>, description: &str) -> ModeIn
         group: group.map(Into::into),
         description: Some(description.into()),
         instructions: description.into(),
-        icon: Some(if id == "general" { "▤" } else { "◇" }.into()),
         built_in: true,
         reference_ids: Some(vec![]),
     }
@@ -671,7 +670,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s = shot("S09").0;
             s.page = Page::Modes;
             s.modes = full_modes();
-            let own = ModeInfo { id: "release-review".into(), title: "Release review".into(), group: None, description: None, built_in: false, reference_ids: Some(vec!["f1".into()]), instructions: "We decide if the release goes out.\nAsk for the state of each open risk, and say what is missing for a decision.".into(), ..s.modes[0].clone() };
+            let own = ModeInfo { id: "release-review".into(), title: "Release review".into(), group: None, description: None, built_in: false, reference_ids: Some(vec!["f1".into()]), instructions: "We decide if the release goes out.\nAsk for the state of each open risk, and say what is missing for a decision.".into() };
             s.modes.push(own);
             s.selected_mode = "release-review".into();
             ShotWindow::Workspace
@@ -1416,7 +1415,6 @@ pub fn full_modes() -> Vec<ModeInfo> {
             group: m.mode.group,
             description: m.mode.description,
             instructions: m.mode.instructions,
-            icon: m.mode.icon,
             built_in: m.built_in,
             reference_ids: m.mode.reference_ids,
         })

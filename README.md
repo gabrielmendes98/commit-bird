@@ -4,7 +4,7 @@ A native Rust/GPUI desktop application for **Windows** and **macOS**: press a ho
 
 It also carries meeting decisions into development work: draft tickets on a local Board, open coding sessions in your own Claude Code or Codex CLI, and review pull requests before posting to GitHub.
 
-See [`rust/README.md`](rust/README.md) for the full feature guide, mock-server instructions, voice rooms, workbench workflows, and testing details.
+See the [desktop guide](rust/README.md) for features, mock-server instructions, voice rooms and workbench workflows. The [test guide](rust/TESTING.md) and [release checklist](docs/rust-app-readiness.md) cover automated and hardware checks.
 
 ## Requirements
 

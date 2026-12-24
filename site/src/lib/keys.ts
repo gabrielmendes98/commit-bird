@@ -8,7 +8,7 @@ export type ShortcutName = keyof typeof defaults;
  * `shortcut_label` in rust/crates/app/src/ui/kit.rs:
  * "CommandOrControl+Shift+\" → ["Ctrl", "Shift", "\"].
  */
-export function keyParts(accelerator: string): string[] {
+function keyParts(accelerator: string): string[] {
     return accelerator
         .split("+")
         .map((part) => part.trim())

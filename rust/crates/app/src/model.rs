@@ -41,13 +41,12 @@ impl Page {
     }
 }
 
-/// `OverlayStatus` in `src/types.ts`.
+/// The current activity in the floating window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Hidden,
     Idle,
     Recording,
-    Transcribing,
     Thinking,
     Answer,
     Error,
@@ -58,7 +57,6 @@ impl Status {
         match self {
             Status::Hidden | Status::Idle => "Ready",
             Status::Recording => "Recording",
-            Status::Transcribing => "Transcribing",
             Status::Thinking => "Thinking",
             Status::Answer => "Reply",
             Status::Error => "Error",
@@ -92,7 +90,6 @@ pub struct ModeInfo {
     pub group: Option<String>,
     pub description: Option<String>,
     pub instructions: String,
-    pub icon: Option<String>,
     pub built_in: bool,
     pub reference_ids: Option<Vec<String>>,
 }

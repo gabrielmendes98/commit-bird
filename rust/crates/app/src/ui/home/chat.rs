@@ -102,7 +102,7 @@ fn conversation(state: &AppState, asked: Option<&str>) -> Vec<Line> {
         Status::Error if text == state.listen_problem => None,
         Status::Error if !text.is_empty() => Some(Line::new(Kind::Failed, text.to_string())),
         Status::Answer if state.busy && !text.is_empty() && last != Some(text) => Some(Line::new(Kind::Answering, text.to_string())),
-        Status::Thinking | Status::Transcribing if state.busy && !text.is_empty() => Some(Line::new(Kind::Working, text.to_string())),
+        Status::Thinking if state.busy && !text.is_empty() => Some(Line::new(Kind::Working, text.to_string())),
         _ if state.chat_active => Some(Line::new(Kind::Working, "Your copilot is working…")),
         _ => None,
     };

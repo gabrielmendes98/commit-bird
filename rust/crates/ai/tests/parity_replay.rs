@@ -619,7 +619,7 @@ fn reference_ids(args: &Value) -> Option<Vec<String>> {
     })
 }
 
-/// The PNG the recorder wrote as `screen.png` (`record.cjs:612`).
+/// The PNG used as `screen.png` in the recorded request fixtures.
 const SCREEN_PNG: &[u8] = b"fake-png-bytes";
 
 /// `askWithContext`: references resolved by the library unless archived, the request

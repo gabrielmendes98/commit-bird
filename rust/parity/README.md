@@ -1,22 +1,13 @@
-# Parity fixtures
+# Recorded behaviour fixtures
 
-These JSON fixtures record what the original TypeScript app does. The Rust tests replay them to check that the port behaves the same. `record.cjs` loads the compiled `dist/*.js` directly. It replaces `electron` with a stub, fakes the HTTP clients and the agent service, and writes `fixtures/*.json`.
+The [core](../crates/core/tests/parity_replay.rs) and [AI](../crates/ai/tests/parity_replay.rs) test suites replay the JSON in [fixtures](fixtures) against the current Rust code. These cases came from the retired TypeScript desktop app. Keep the original inputs and expected results independent of the Rust implementation. The recording tools and original app remain in Git history.
 
-## Re-recording
+Run either suite from `rust/` without Node or live credentials.
 
+```sh
+cargo test --locked -p copilot-core --test parity_replay
+cargo test --locked -p copilot-ai --test parity_replay
 ```
-cd D:/meeting-copilot
-npm ci --ignore-scripts && npx tsc     # once, or whenever src/ changes
-node rust/parity/record.cjs            # rewrites rust/parity/fixtures/*.json and prints case counts
-```
-
-The recorder is hermetic and deterministic:
-- It runs in a private temp directory, which it deletes on exit.
-- It clears every app-related environment variable before each case and sets only the case's `env`.
-- `crypto.randomUUID` is replaced by a counter that restarts at 1 for each case: `00000000-0000-4000-8000-<n in hex>`. Temp-file names draw from a separate `ffffffff-…` counter.
-- `Date.now` is pinned wherever a fixture depends on it.
-
-Two runs produce byte-identical files; check with `diff -r`. `BASELINE.md` records how the original test suite fares on Windows.
 
 ## File format
 
@@ -81,21 +72,13 @@ What the cases cover:
 - both screenshot prompts with and without context and mode, and a missing PNG;
 - meeting notes for an empty, short, exactly-60,000, 60,001 and 130,000-unit transcript (three sections plus a combining request).
 
-## Surrogate hazards (read before porting truncation)
+## Surrogate hazards
 
 JS `slice` and the `/[\s\S]{1,60000}/g` sectioning count UTF-16 code units. When a cut lands inside a non-BMP character, `JSON.stringify` emits a lone-surrogate escape (`\ud83d` / `\ude00`). Three cases show this:
 - `history answers cut to 24000 …`
 - `transcript over 80000 keeps the last 80000 units …`
 - `130000 units: three sections …`
 
-A Rust port that works in `char`s or bytes cannot reproduce those payloads. It must pick a policy (for example, cut on the nearest char boundary at or below the limit) and list it in `docs/PARITY.md`. Its tests should compare those three cases leniently. Every other case is byte-exact.
+[The Rust string helpers](../crates/ai/src/js.rs) retain UTF-16 units for slices destined for JSON and escape unpaired surrogates. For a Rust string, a truncated pair is dropped.
 
-## Not recorded
-
-- `CursorProvider`: it needs `@cursor/sdk` and network.
-- macOS speech and the `audio-capture` helper (Swift): see `docs/spec/audio-capture.md`.
-- Live-session timing; the 60-second timeouts and abort-on-dispose races (only the disposed-before-start case is recorded).
-- Context-document extraction (PDF, DOCX, PPTX): the original tests in `tests/context.test.cjs` already cover it.
-- Everything in `main.ts`, which needs a real Electron runtime.
-
-The behaviour of these is written up, with code citations, in `rust/docs/spec/`.
+Use [the desktop test guide](../TESTING.md) for native capture, permissions, timing and external integrations. The fixtures cannot verify those behaviours.

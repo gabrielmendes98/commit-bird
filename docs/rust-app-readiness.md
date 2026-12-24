@@ -31,6 +31,9 @@ See [TESTING.md](../rust/TESTING.md) for the Windows suite. Run the [LiveKit gat
 
 ## Before release
 
+- Build the release on Windows and macOS. Follow the [Windows signing and clean installation checks](windows-release.md). Sign the macOS bundle with Developer ID, notarize it and verify Keychain and login items in a disposable account.
+- Run the [receiver checks](stealth-compatibility.md) for each sharing app and target. With consent, check microphone and system audio separately and together, including permission denial, recovery and local transcription on macOS 26+.
+- Verify authenticated calls for each supported provider. If distributing a build with unattended agents enabled, run the [meeting integration checks](../rust/docs/MEETINGS.md) with consent and include that service in the data-flow review.
 - Test overlapping voices on two physical computers with headphones and speakers. Synthetic audio does not establish microphone quality, and the first second of a newly joined participant can still sound quiet. Check device changes and voice levels in the meeting and overlay on the target hardware.
 - Run an authenticated Codex and Claude Code pair review in a disposable repository with a person present for any tool approvals. No authenticated review, GitHub invitation, push or live meeting was part of this run.
 - Keep the landing page at the static review stage. Before publishing, review the data-flow description for GitHub, the team room server and the transcription provider. Keep the description aligned with the features actually enabled in the distributed build.

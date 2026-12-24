@@ -219,10 +219,12 @@ crates/rooms     copilot-rooms      voice rooms without the call itself: message
 crates/mock      copilot-mock       OpenAI/Groq mock server (also in Docker) with both agent services, a fake GitHub (`copilot-fake-gh`), a fake coding CLI (`copilot-fake-cli`) and a fake helper for rooms (`copilot-fake-room`)
 crates/app       meeting-copilot    the GPUI app: workspace window, overlay, region selector, controller
 room-helper/     copilot-room       the call of a voice room: a program and a cargo workspace of its own
-parity/          recordings of the original TypeScript's behaviour (1,184 cases) used by replay tests
-docs/            ARCHITECTURE.md, PARITY.md, MEETINGS.md, ROOMS.md, WORKBENCH.md, CODE_PANEL.md, PULL_REQUESTS.md, UI.md, spec/ (evidence spec with file:line citations)
+parity/          recorded TypeScript behaviour used by the core and AI replay tests
+docs/            desktop architecture, meetings, rooms, workbench, code sessions, pull requests and UI
 e2e/             Windows hidden-desktop checks (`hidden_desktop*.py`) and the opt-in macOS desktop smoke test (`macos_desktop.py`)
 ```
+
+See the [architecture guide](docs/ARCHITECTURE.md) for crate boundaries and the [fixture guide](parity/README.md) for replay commands.
 
 The landing page that presents this app is in [`../site`](../site/README.md). Its build reads the shortcut defaults, mode names and button labels from these crates and fails when the page says something else.
 

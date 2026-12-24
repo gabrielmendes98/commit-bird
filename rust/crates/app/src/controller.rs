@@ -59,7 +59,6 @@ pub enum Action {
     ToggleScreenShareProtection,
     // Modes.
     ChooseMode(String),
-    CycleMode,
     /// `references`: `None` keeps the list, `Some(None)` uses every document,
     /// `Some(Some(ids))` limits the mode to those documents.
     SaveMode { id: Option<String>, title: String, instructions: String, references: Option<Option<Vec<String>>> },
@@ -300,7 +299,6 @@ impl Store {
                 group: m.mode.group.clone(),
                 description: m.mode.description.clone(),
                 instructions: m.mode.instructions.clone(),
-                icon: m.mode.icon.clone(),
                 built_in: m.built_in,
                 reference_ids: m.mode.reference_ids.clone(),
             })
@@ -418,12 +416,6 @@ impl Store {
                 }
             }
             Action::ChooseMode(id) => self.choose_mode(id, cx),
-            Action::CycleMode => {
-                if let Some(pos) = self.state.modes.iter().position(|m| m.id == self.state.selected_mode) {
-                    let next = self.state.modes[(pos + 1) % self.state.modes.len()].id.clone();
-                    self.choose_mode(next, cx);
-                }
-            }
             Action::DismissOverlay => {
                 self.overlay_suppressed = true;
                 self.set_overlay_visible(false, cx);
@@ -2143,8 +2135,6 @@ pub fn restore_windows_after_capture(hidden: HiddenWindows, cx: &mut App) {
         win::show_no_activate(h, true);
     }
 }
-
-pub type SharedEnv = Arc<Env>;
 
 #[cfg(test)]
 mod tests {

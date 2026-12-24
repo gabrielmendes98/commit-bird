@@ -9,7 +9,7 @@ import type { ShortcutName } from "@/lib/keys";
 /** The overlay states the page shows; the app's own status names. */
 export type OverlayStatus = "idle" | "recording" | "answer";
 
-export interface MeetingStop {
+interface MeetingStop {
     id: string;
     /** The session clock at this stop, as the overlay writes it. */
     time: string;
@@ -93,7 +93,7 @@ export const stops: readonly MeetingStop[] = [
  * What is said on the call, for its captions line in the scroll-driven scene.
  * `from` and `to` are fractions of the stop's stretch of the scroll.
  */
-export interface SpokenLine {
+interface SpokenLine {
     /** Who says it: an index into `people`. */
     who: number;
     textKey: string;

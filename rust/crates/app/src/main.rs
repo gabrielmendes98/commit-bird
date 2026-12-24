@@ -139,7 +139,7 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
     if let Some((_, _, hwnd)) = &overlay {
         win::hide(*hwnd);
     }
-    cx.set_global(AppWindows { store: store.clone(), workspace: None, overlay, overlay_suppressed: false });
+    cx.set_global(AppWindows { store: store.clone(), workspace: None, overlay });
     // Place the overlay on the preferred display (`selectedDisplay()`).
     windows::on_store_event(&StoreEvent::ResetOverlay, cx);
     windows::open_workspace(cx);
