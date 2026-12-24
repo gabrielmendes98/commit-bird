@@ -26,8 +26,8 @@ For implementation and verification, use the [technical launch plan](docs/specs/
   - [ ] Reconcile open GitHub issues #1–8 with the implemented Board, Code, PR, People and review workflows. Close verified items with evidence and carry specific gaps into the launch backlog. [Open issues](https://github.com/gabrielmendes98/commit-bird/issues)
 
 - [ ] **Define plans and what customers pay for.**
-  - [ ] Use the [billing spec](docs/specs/04-billing.md) for the site, checkout, backend and app. Offer a substantially cheaper plan for customers using their own CLI, subscriptions or API keys. Include app-funded AI and transcription on Plus and Pro, with a higher allowance on Pro.
-  - [ ] Set prices, currencies, billing intervals and usage limits. Decide who owns the subscription and whether to offer a trial or free tier. Verify that Plus and Pro cover costs at full usage and enforce their limits on the server.
+  - [ ] Use the [billing spec](docs/specs/04-billing.md) for the site, checkout, backend and app. Require personal Claude or Codex subscription access for code changes across all plans. Review the proposal for free app features and transcription.
+  - [ ] Set prices, currencies, billing intervals and usage limits. Decide who owns the subscription and whether to offer a trial or free tier. If retained, verify that Plus and Pro cover costs at full usage and enforce their limits on the server.
   - [ ] Define upgrade, downgrade, proration, renewal, cancellation, refund and failed-payment behavior. Specify offline access, device changes, and what happens to existing local history and exports when a plan ends.
 
 ## Simplify desktop navigation and first launch

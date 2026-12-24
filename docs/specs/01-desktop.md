@@ -14,7 +14,7 @@ Start with APP-01 and APP-06. Record platform choices in D1 and update policy in
 - [x] **APP-02 · Mac architectures** — For Apple Silicon and Intel, record native build, launch and helper results separately. Document the app minimum of macOS 13 and which architectures are actually offered.
 - [ ] **APP-03 · Transcription fallback**
   - [x] On macOS below 15, explain the microphone limitation. Below 26 or without a local speech model, show supported choices before capture. On Windows with no keys, offer setup and retry for customers using their own providers. Switching to a cloud provider requires an explicit selection.
-  - [ ] Verify that Plus and Pro work with included transcription on both platforms. See [backend dependencies and tests](desktop-evidence.md#included-transcription--app-03).
+  - [ ] Test the proposed free transcription path on both platforms without a coding subscription. See [backend dependencies and tests](desktop-evidence.md#included-transcription--app-03).
 - [x] **APP-04 · Room helper** — For each included platform, install the packaged helper and prove two users can join and reconnect. If rooms are excluded, omit the join action and site promise. Link WORK-09 evidence.
 - [x] **APP-05 · Unattended agents** — In a standard install, local listening works and there is no way to send an agent from onboarding, settings, meeting controls or tray. Existing meeting history remains readable. Any opt-in distribution needs separate verification.
 - [x] **APP-06 · Reconcile issues** — Map each of [issues 1 through 8](https://github.com/gabrielmendes98/commit-bird/issues) to WORK criteria and a reproducible result. For every outstanding gap record its owner and next test. Provide evidence before proposing closure.

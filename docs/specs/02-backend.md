@@ -4,7 +4,7 @@
 
 ## Starting point
 
-Profiles, meeting history and provider choices are local today. Account identity, billing and access checks need no meeting content. For Plus and Pro, the backend also handles the AI and transcription requests described in the [billing spec](04-billing.md#plans).
+Profiles, meeting history and provider choices are local today. Account identity, billing and access checks need no meeting content. Follow the [billing spec](04-billing.md#plans) for transcription eligibility. Never use shared backend credentials for code changes.
 
 Start with the account and access contract. Hosting, database, identity provider and region remain open in D2. AUTH and PAY can use test doubles while that decision is pending.
 

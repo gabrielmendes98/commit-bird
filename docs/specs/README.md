@@ -19,7 +19,7 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | [APP · Desktop compatibility and updates](01-desktop.md) | 8 | APP-01 and APP-02. Record platform results. |
 | [API · Backend and infrastructure](02-backend.md) | 7 | API-05. Draft account and access examples. |
 | [AUTH · Product accounts and local profiles](03-accounts.md) | 7 | AUTH-05. Exercise existing profiles with test identities. |
-| [PAY · Subscription and billing integration](04-billing.md) | 8 | PAY-03. Model duplicate and delayed events. |
+| [PAY · Subscription and billing integration](04-billing.md) · [Stripe Connect seller payments](stripe-connect.md) | 8 | PAY-03. Model duplicate and delayed events. |
 | [DIST · Trusted Windows and macOS distribution](05-distribution.md) | 7 | DIST-05. Inventory what each package contains. |
 | [MEET · Meeting capture and reliability](06-meetings.md) | 9 | MEET-01. Measure independent audio sources. |
 | [WORK · Saved work, GitHub and coding sessions](07-workspaces.md) | 9 | WORK-02. Check the ticket destination after recovery. |
@@ -55,7 +55,7 @@ Record the decision, owner and date or link a decision record in the last column
 | D1 | [Desktop matrix](desktop-evidence.md). Windows x64 and native Mac candidates, explicit cloud choice and capability checks. Standard builds exclude rooms and unattended agents. | APP, MEET, WORK, DIST, WEB | Scope set, hardware gates pending |
 | D2 | Hosting, database, identity provider, regions and environment owners | API provisioning and AUTH integration | Open |
 | D3 | When sign-in is required, how local profiles are associated and how switching users works | AUTH, SEC, WEB | Open |
-| D4 | Billing owner, plan identifiers, prices, billing intervals, Plus and Pro allowances, trial rules, offline grace, cancellation and post-plan access | API, PAY, AUTH, WEB | [Three paid plans defined](04-billing.md#plans). Remaining details open. |
+| D4 | Billing owner, plan identifiers, prices, billing intervals, Plus and Pro allowances, trial rules, offline grace, cancellation and post-plan access | API, PAY, AUTH, WEB | [Personal subscription required for code changes](04-billing.md#plans). Free app and transcription proposal under review. |
 | D5 | [Manual updates and recovery](../desktop-updates.md). Release maintainer owns the signed catalog. The current policy covers profile format 1. Review it before any incompatible [workspace migration](13-workspace-removal.md). Restore the previous verified app with its matching profile for rollback. | APP, DIST, OPS, FLAT | Policy set, signing identities pending |
 | D6 | Retention, deletion, recovery copies, diagnostic consent and approved support access | SEC, AUTH, API, OPS | Open |
 | D7 | Performance budgets, service alert thresholds, incident owner, beta exit criteria and accepted exceptions | MEET, OPS and release sign-off | Open |
