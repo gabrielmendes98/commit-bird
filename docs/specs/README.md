@@ -2,7 +2,7 @@
 
 **Draft for review on `main`.** Start with the [support matrix](01-desktop.md), then prove one complete meeting on Windows and macOS. In parallel, agree on the [account and access contract](02-backend.md) so the desktop, payment service and site can use the same examples.
 
-Use the [launch checklist](../../TODO.md) for product decisions and launch sign-off. These specs cover 83 technical acceptance checks across 11 areas. Naming, visual identity, pricing, legal copy and purchasing are outside this plan. The decision table records inputs engineering still needs.
+Use the [launch checklist](../../TODO.md) for product decisions and launch sign-off. These specs cover 120 technical acceptance checks across 17 areas. The decision table records inputs engineering still needs.
 
 ## Work tracker
 
@@ -22,20 +22,26 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | [PAY · Subscription and billing integration](04-billing.md) | 8 | PAY-03. Model duplicate and delayed events. |
 | [DIST · Trusted Windows and macOS distribution](05-distribution.md) | 7 | DIST-05. Inventory what each package contains. |
 | [MEET · Meeting capture and reliability](06-meetings.md) | 9 | MEET-01. Measure independent audio sources. |
-| [WORK · Saved work, GitHub and coding sessions](07-workspaces.md) | 9 | WORK-02. Test workspace ownership after recovery. |
+| [WORK · Saved work, GitHub and coding sessions](07-workspaces.md) | 9 | WORK-02. Check the ticket destination after recovery. |
 | [SEC · Security, privacy and data isolation](08-privacy.md) | 7 | SEC-01. Map current data flows. |
 | [WEB · Website integration and downloads](09-website.md) | 6 | WEB-02. Test download metadata with fixtures. |
 | [OPS · Continuous integration and release operations](10-release.md) | 10 | OPS-01. Audit which changes trigger checks. |
 | [DOC · Repository maintenance and documentation](11-maintenance.md) | 5 | DOC-01. Trace remaining dependencies. |
+| [NAV · Back and Forward](12-navigation.md) | 6 | NAV-02. Trace visits to pages, details and Settings. |
+| [FLAT · Remove workspaces](13-workspace-removal.md) | 8 | FLAT-02. Inventory linked records in a populated profile. |
+| [SIDE · One sidebar](14-sidebar.md) | 6 | SIDE-01. Verify all nine destinations on a fresh profile. |
+| [REC · Remove Recent meetings](15-recent-meetings.md) | 3 | REC-03. Check other uses of the recent-meetings list. |
+| [THEME · Light, Dark and Auto](16-appearance.md) | 7 | THEME-02. Verify existing preferences before migration. |
+| [PERM · Required permissions at launch](17-permission-onboarding.md) | 7 | PERM-01. Check required grants on each supported OS. |
 
 ## Delivery order
 
 | Stage | Work that can proceed together | Evidence to move forward |
 | --- | --- | --- |
-| 1. Establish the baseline | APP platform checks, MEET and WORK regression tests, SEC data inventory, DOC audit and OPS triggers. Draft the API contract. | Candidate matrix with explicit gaps, one meeting and one project workflow traced end to end, and API request and response examples. |
-| 2. Build the service and packages | API and AUTH integration. In parallel, rehearse DIST packaging and APP updates, then test recovery. Use fixtures for PAY and WEB. | Two test accounts remain isolated, an existing profile survives sign-in, and a previous installation upgrades without losing data. |
+| 1. Establish the baseline | APP platform checks, MEET and WORK regression tests, SEC data inventory, DOC audit and OPS triggers. Draft the API contract. Inventory existing profile data, routes, theme choices and permission checks. | Candidate matrix with explicit gaps, one meeting and one project workflow traced end to end, and API request and response examples. |
+| 2. Build the service and packages | API and AUTH integration. Implement FLAT migration with SIDE and REC. Develop NAV, THEME and PERM in parallel. Rehearse DIST packaging and APP updates. Use fixtures for PAY and WEB. | Two test accounts remain isolated. An upgraded profile retains its linked work. A new user completes required permissions, navigates in both directions and can change appearance. |
 | 3. Connect the paid journey | PAY lifecycle, WEB activation, SEC deletion and OPS staging. Finalize DIST signing and test each artifact. | A staging user can buy, activate on a second device, manage billing and cancel. Each installer passes clean installation and upgrade tests. |
-| 4. Qualify the release | Repeat MEET, WORK and SEC checks on the actual candidates. Run the OPS recovery drill, beta and DOC walkthrough. | A release report ties the exact artifacts to their results, rollback target, known limitations and owner decision. |
+| 4. Qualify the release | Repeat MEET, WORK, SEC and the six desktop changes on the actual candidates. Run the OPS recovery drill, beta and DOC walkthrough. | A release report ties the exact artifacts to their results, rollback target, known limitations and owner decision. |
 
 Start independent work at any stage. A missing decision blocks only its affected integration or release claim. Use synthetic data and test services while waiting.
 
@@ -49,9 +55,10 @@ Record the decision, owner and date or link a decision record in the last column
 | D2 | Hosting, database, identity provider, regions and environment owners | API provisioning and AUTH integration | Open |
 | D3 | When sign-in is required, how local profiles are associated and how switching users works | AUTH, SEC, WEB | Open |
 | D4 | Billing owner, plan identifiers, prices, billing intervals, Plus and Pro allowances, trial rules, offline grace, cancellation and post-plan access | API, PAY, AUTH, WEB | [Three paid plans defined](04-billing.md#plans). Remaining details open. |
-| D5 | [Manual updates and recovery](../desktop-updates.md). Release maintainer owns the signed catalog. Advance to a newer stable version on profile format 1. Restore the previous verified app with its matching profile for rollback. | APP, DIST, OPS | Policy set, signing identities pending |
+| D5 | [Manual updates and recovery](../desktop-updates.md). Release maintainer owns the signed catalog. The current policy covers profile format 1. Review it before any incompatible [workspace migration](13-workspace-removal.md). Restore the previous verified app with its matching profile for rollback. | APP, DIST, OPS, FLAT | Policy set, signing identities pending |
 | D6 | Retention, deletion, recovery copies, diagnostic consent and approved support access | SEC, AUTH, API, OPS | Open |
 | D7 | Performance budgets, service alert thresholds, incident owner, beta exit criteria and accepted exceptions | MEET, OPS and release sign-off | Open |
+| D8 | Default appearance and mapping of legacy theme choices | THEME, FLAT | [Proposed migration](16-appearance.md#how-to-verify) |
 
 ## How to track work
 

@@ -31,6 +31,31 @@ For implementation and verification, use the [technical launch plan](docs/specs/
   - [ ] Set prices, currencies, billing intervals and usage limits. Decide who owns the subscription and whether to offer a trial or free tier. Verify that Plus and Pro cover costs at full usage and enforce their limits on the server.
   - [ ] Define upgrade, downgrade, proration, renewal, cancellation, refund and failed-payment behavior. Specify offline access, device changes, and what happens to existing local history and exports when a plan ends.
 
+## Simplify desktop navigation and first launch
+
+- [ ] **Add browser-style Back and Forward arrows to the app header.** [Navigation spec](docs/specs/12-navigation.md)
+  - [ ] Track visits across all screens, including details and Settings. Restore the previous view and clear the forward path when a user takes a new route.
+  - [ ] Preserve drafts and active meetings when navigating. Test keyboard access, unavailable destinations and the start and end of history.
+
+- [ ] **Remove workspaces from the app.** [Workspace removal spec](docs/specs/13-workspace-removal.md)
+  - [ ] Let users work directly with meetings, projects and repositories. Remove workspace creation, selection and switching from every entry point.
+  - [ ] Migrate existing data without losing links, mixing accounts or changing GitHub permissions. Test upgrades, interrupted migration and recovery.
+
+- [ ] **Replace the workspace sidebar with one sidebar.** [Sidebar spec](docs/specs/14-sidebar.md)
+  - [ ] Group Board, Pull requests, Projects and Code with the existing navigation items. Keep the current page and relevant project easy to identify.
+  - [ ] Verify every destination from the expanded and collapsed sidebar, including on narrow windows.
+
+- [ ] **Remove Recent meetings from the sidebar.** [Recent meetings spec](docs/specs/15-recent-meetings.md)
+  - [ ] Remove the section and its rows. Verify that users can still find, search and reopen their meetings in Saved meetings.
+
+- [ ] **Offer Light, Dark and Auto appearance modes.** [Appearance spec](docs/specs/16-appearance.md)
+  - [ ] Follow the operating system in Auto and update the whole app when its appearance changes. Preserve explicit choices across restarts.
+  - [ ] Migrate existing theme preferences and check readability across windows, overlays and terminals on Windows and macOS.
+
+- [ ] **Require all necessary permissions at launch.** [Onboarding spec](docs/specs/17-permission-onboarding.md)
+  - [ ] Guide users through each required permission before they can use the app. Explain its purpose, check the actual grant and provide a path back from system settings.
+  - [ ] Test denial, partial grants, relaunch, revocation and OS-specific requirements. Keep normal app entry points locked until all required checks pass.
+
 ## Build accounts and billing
 
 - [ ] **Provision the production service and data store.**
@@ -42,7 +67,7 @@ For implementation and verification, use the [technical launch plan](docs/specs/
   - [ ] Implement signup, verification, sign-in, account recovery, sign-out and deletion. Use the system browser and a native-app authorization flow with PKCE. Test the return to the correct app instance after cancellation, expiry, restart or a second sign-in attempt. [Native app authorization guidance](https://www.rfc-editor.org/rfc/rfc8252)
   - [ ] Store refresh credentials in Windows Credential Manager or macOS Keychain. Implement expiry, refresh and revocation. Show which product account is active alongside the separately configured GitHub, Codex and provider identities.
   - [ ] Decide how an existing installation adopts an account. Test shared machines, switching users, signing back in, and opening old meetings. Require an explicit choice before associating an existing local profile with a new account.
-  - [ ] Connect sign-in to the sample meeting, guided setup and Settings. A first-time user should know when an account, payment method, microphone permission or provider key is needed. [Current onboarding](docs/kite-onboarding.md)
+  - [ ] Connect sign-in to the sample meeting, guided setup and Settings after the required permission checks. Explain when an account, payment method or provider key is needed. [Permission onboarding](docs/specs/17-permission-onboarding.md)
 
 - [ ] **Connect Stripe Checkout and payment methods.**
   - [ ] Activate the merchant account with the seller's verified details and payout destination. Configure products, prices, supported payment methods, currencies, tax settings, receipts and statement descriptor for each launch market. Record separate test and live IDs.
@@ -80,7 +105,7 @@ For implementation and verification, use the [technical launch plan](docs/specs/
   - [ ] Complete the screen-sharing matrix from a second device for each advertised client and target. Record what the receiver sees for display, window and tab sharing and publish the observed limitations. [Receiver checklist](docs/stealth-compatibility.md)
 
 - [ ] **Verify saved work and external integrations.**
-  - [ ] Follow a meeting through transcript, notes, editable recap, follow-up draft, board ticket and export. Check context document and transcript imports, modes, search, rename, deletion and recovery after a forced quit. Verify the correct workspace and one copy of each ticket after a retry.
+  - [ ] Follow a meeting through transcript, notes, editable recap, follow-up draft, board ticket and export. Check context document and transcript imports, modes, search, rename, deletion and recovery after a forced quit. Verify the correct account and project and one copy of each ticket after a retry.
   - [ ] In disposable projects, test account and organization switching, GitHub Issues boards, people and invitations, direct and ticket-based terminals, worktrees, Claude Code/Codex pair review and PR creation. Check permission denial, explicit approvals for external writes, and recovery when Git, `gh` or a coding CLI is missing. [Workbench](rust/docs/WORKBENCH.md) · [Code panel](rust/docs/CODE_PANEL.md) · [Pull requests](rust/docs/PULL_REQUESTS.md)
   - [ ] For each enabled optional integration, test the packaged helper and real service. For rooms, use two devices, speakers and headphones, guest passes, participant consent, reconnection and one recorder. If unattended agents are selected, verify admission, recall, attribution, remote deletion and costs. Confirm excluded features are absent from customer offers.
 

@@ -14,9 +14,9 @@ Coordinate the API-05 contract and D3 profile rules before connecting a real pro
 - [ ] **AUTH-02 · Native sign-in** — Open the system browser using authorization code with PKCE. Bind the callback to its initiating request and app instance. Reject wrong state and replay. Test cancel, timeout, app restart and a second concurrent sign-in.
 - [ ] **AUTH-03 · Secret storage** — Refresh credentials persist only in Windows Credential Manager or macOS Keychain. Test unavailable storage, a locked vault and restart. No token appears in settings, command lines, URLs retained in logs or diagnostics.
 - [ ] **AUTH-04 · Refresh and revoke** — Handle expired sessions, network loss and revocation. Concurrent actions share a refresh. Revocation prevents further hosted access and the app explains how to sign back in.
-- [ ] **AUTH-05 · Existing profiles** — Offer a clear choice to keep an existing profile separate or associate it. Cancel leaves files and credentials intact. Switching accounts or returning to the first account restores only the intended history, settings and workspaces.
+- [ ] **AUTH-05 · Existing profiles** — Offer a clear choice to keep an existing profile separate or associate it. Cancel leaves files and credentials intact. Switching accounts or returning to the first account restores only the intended history, settings and projects. Repeat with a [migrated profile](13-workspace-removal.md).
 - [ ] **AUTH-06 · Account deletion** — Preview consequences for subscription, hosted data and local files. Cancel has no effect. Confirming follows the agreed retention policy, revokes sessions on all devices and reports any incomplete steps. Repeat requests are safe.
-- [ ] **AUTH-07 · Onboarding and Settings** — Keep the sample usable under the approved access rules. Explain exactly when sign-in, a plan, provider keys or microphone permission are needed. Show the product identity separately from GitHub, Codex and other providers.
+- [ ] **AUTH-07 · Onboarding and Settings** — Apply [required permission checks](17-permission-onboarding.md) before opening the sample or normal app screens. Explain when sign-in, a plan or provider keys are needed. Show the product identity separately from GitHub, Codex and other providers.
 
 ## How to verify
 

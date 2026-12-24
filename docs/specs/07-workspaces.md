@@ -4,15 +4,15 @@
 
 ## Starting point
 
-The application already supports local projects, GitHub workspaces, optional tickets, parallel sessions and reviews. A successful local workflow does not depend on GitHub sign-in or ticket creation.
+The current app groups projects and meetings into workspaces. Use [workspace removal](13-workspace-removal.md) for the migration and test the workflows below directly through projects and repositories. A successful local workflow does not depend on GitHub sign-in or ticket creation.
 
-Begin with two disposable workspaces, one ordinary folder and one Git repository. Use test identities and mock services for write operations. Separate live integration evidence from simulated results.
+Begin with two disposable projects, one ordinary folder and one Git repository. Repeat with a migrated profile. Use test identities and mock services for write operations. Separate live integration evidence from simulated results.
 
 ## Acceptance criteria
 
 - [ ] **WORK-01 · Meeting to delivery** — Take a meeting through transcript, AI title, notes, edited recap, follow-up, optional ticket and export. Preserve manual names and notes on regeneration. Check timestamp fallback, modes, search, document and transcript imports, deletion and restart.
-- [ ] **WORK-02 · Recovery and ownership** — Start in A, switch boards to B, pause, resume and quit during recap. Reopen and retry the interrupted operation twice. The meeting remains in A, edited notes survive and each accepted ticket exists once. Record what survives an abrupt process exit separately.
-- [ ] **WORK-03 · Projects and identities** — Switch between Personal and two GitHub organizations. Pick a local folder or a remote repository and verify the inactive input is ignored. Use the folder or repository name for the project and board. Plain folders can start local work without misleading Git readiness.
+- [ ] **WORK-02 · Recovery and ownership** — Choose project A for meeting tickets, view project B’s board, pause, resume and quit during recap. Reopen and retry the interrupted operation twice. The meeting stays in the original profile, edited notes survive and each accepted ticket appears once in A. Record what survives an abrupt process exit separately.
+- [ ] **WORK-03 · Projects and identities** — Open a local project and repositories from two GitHub organizations directly. Verify the account and repository used for each operation. Pick a local folder or a remote repository and verify the inactive input is ignored. Use the folder or repository name for the project and board. Plain folders can start local work without misleading Git readiness.
 - [ ] **WORK-04 · Shared boards and people** — Use a disposable GitHub Issues board. Test first sync, repeated sync, external changes and permission denial. Verify member roles, invitations and cancellation. Preview the destination, active identity and outgoing data before a write.
 - [ ] **WORK-05 · Parallel sessions** — Open a shell, Codex and Claude Code directly without a ticket and repeat with a ticket. For parallel Git work verify isolated worktrees by default, explicit Shared mode, independent edits, conflict reporting and safe cleanup. Ordinary folders still have a usable shared path.
 - [ ] **WORK-06 · Pair review** — Test each CLI as author and reviewer in a supported ticket workflow. Review the intended committed diff, flag stale findings after edits and require explicit continuation or retry. Test cancellation and verify that approval prompts remain under user control.
@@ -28,7 +28,7 @@ Use the [Windows runner](../../rust/e2e/run_regression.py) with `notes`, `recap`
 | --- | --- |
 | [#1 Meeting to PR](https://github.com/gabrielmendes98/meeting-copilot/issues/1) | WORK-01, WORK-02, WORK-05, WORK-07 |
 | [#2 Projects and local board](https://github.com/gabrielmendes98/meeting-copilot/issues/2) | WORK-01 through WORK-03 |
-| [#3 GitHub workspaces](https://github.com/gabrielmendes98/meeting-copilot/issues/3) | WORK-03, WORK-08 |
+| [#3 GitHub workspaces](https://github.com/gabrielmendes98/meeting-copilot/issues/3) | WORK-03, WORK-08 and [workspace removal](13-workspace-removal.md) |
 | [#4 Shared board](https://github.com/gabrielmendes98/meeting-copilot/issues/4) and [#5 People](https://github.com/gabrielmendes98/meeting-copilot/issues/5) | WORK-04, WORK-08 |
 | [#6 Code](https://github.com/gabrielmendes98/meeting-copilot/issues/6) | WORK-05, WORK-08 |
 | [#7 Pull requests](https://github.com/gabrielmendes98/meeting-copilot/issues/7) and [#8 Review](https://github.com/gabrielmendes98/meeting-copilot/issues/8) | WORK-06 through WORK-08 |
