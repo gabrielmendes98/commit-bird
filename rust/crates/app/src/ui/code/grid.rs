@@ -477,7 +477,7 @@ mod tests {
     #[test]
     fn changing_theme_invalidates_the_drawn_rows_once() {
         let mut grid = Grid::new(measures());
-        for appearance in [t::Appearance::White, t::Appearance::Original, t::Appearance::Dark] {
+        for appearance in [t::Appearance::White, t::Appearance::Auto, t::Appearance::Dark] {
             grid.rows = keep(Vec::new(), &[row("still running")], |_| Drawn::default());
             t::set_appearance(appearance);
             assert!(grid.refresh_inks());

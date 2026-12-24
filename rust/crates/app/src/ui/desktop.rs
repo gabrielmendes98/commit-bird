@@ -66,15 +66,13 @@ impl Layout {
 #[derive(Clone, Copy)]
 struct Metrics {
     side: f32,
-    rail: f32,
     details: f32,
     title: f32,
     transcript: f32,
 }
-thread_local! {static METRICS: Cell<Metrics> = const {Cell::new(Metrics{side:250.,rail:76.,details:264.,title:32.,transcript:0.4})};}
+thread_local! {static METRICS: Cell<Metrics> = const {Cell::new(Metrics{side:250.,details:264.,title:32.,transcript:0.4})};}
 pub fn nav() -> Pixels {
-    let m = METRICS.get();
-    px(m.side + m.rail)
+    side()
 }
 pub fn side() -> Pixels {
     px(METRICS.get().side)
@@ -182,7 +180,6 @@ impl Desktop {
         METRICS.set(Metrics {
             side,
             transcript: l.transcript,
-            rail: if l.focus { 0. } else { 76. },
             title: if window.is_fullscreen() { 0. } else { 32. },
             details: l.details.min((w - side - 580.).max(228.)),
         });
@@ -212,7 +209,6 @@ impl Desktop {
 #[derive(Clone)]
 enum Command {
     Go(Page),
-    Workspace(String),
     Display(Rect),
     Project(String, String),
     Session(String),
@@ -225,9 +221,21 @@ enum Command {
 fn current(cx: &App) -> Option<Entity<WorkspaceView>> {
     Some(cx.try_global::<AppWindows>()?.workspace.as_ref()?.1.clone())
 }
+fn select_owner(store: &Entity<Store>, owner: &str, cx: &mut App) -> bool {
+    let w = &store.read(cx).state.workbench;
+    if w.active_workspace == owner { return true; }
+    if w.github.work.is_some() || !w.workspaces.iter().any(|w| w.id == owner) {
+        store.update(cx, |s,cx| s.notify_user("Project access is unavailable. Check GitHub access and try again.", true, cx));
+        return false;
+    }
+    Store::dispatch(store, Action::Workbench(crate::workbench::WorkbenchAction::SelectWorkspace(owner.to_string())), cx);
+    store.read(cx).state.workbench.active_workspace == owner
+}
+
 fn execute(command: Command, window: &mut Window, cx: &mut App) {
     let Some(view) = current(cx) else { return };
     let store = view.read(cx).store.clone();
+    if store.read(cx).state.access.locked() { return; }
     match command {
         Command::Full => window.toggle_fullscreen(),
         Command::Session(id) => {
@@ -242,6 +250,9 @@ fn execute(command: Command, window: &mut Window, cx: &mut App) {
             );
         }
         Command::Project(project, repository) => {
+            let Some(owner) = store.read(cx).state.workbench.all_projects.iter()
+                .find(|p| p.id == project).map(|p| p.workspace.clone()) else { return };
+            if !select_owner(&store, &owner, cx) { return; }
             use crate::workbench::{WorkbenchAction, code::CodeAction};
             Store::dispatch(
                 &store,
@@ -265,7 +276,6 @@ fn execute(command: Command, window: &mut Window, cx: &mut App) {
         }
         Command::Palette => palette(window, cx),
         Command::Go(page) => Store::dispatch(&store, Action::OpenPage(page), cx),
-        Command::Workspace(id) => super::shell::places::go_to(&store, &id, cx),
         other => view.update(cx, |v, cx| {
             let l = &mut v.desktop.layout;
             match other {
@@ -289,6 +299,12 @@ fn execute(command: Command, window: &mut Window, cx: &mut App) {
 }
 pub fn key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     let m = k.modifiers;
+    if m.alt && !m.shift && !m.control && !m.platform && matches!(k.key.as_str(), "left" | "right")
+        && !kit::dialog_is_open(cx) && !super::code::TerminalView::has_keyboard(window)
+        && !cfg!(target_os = "macos") {
+        navigate(k.key == "right", window, cx);
+        return true;
+    }
     let cmd = match k.key.as_str() {
         "f11" if !m.modified() => Command::Full,
         "escape"
@@ -313,6 +329,67 @@ pub fn key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     execute(cmd, window, cx);
     true
 }
+fn navigate(forward: bool, window: &mut Window, cx: &mut App) {
+    use crate::workbench::{WorkbenchAction as Work, PullAction, code::CodeAction};
+    let Some(view) = current(cx) else { return };
+    let v = view.read(cx);
+    let store = v.store.clone();
+    let state = &store.read(cx).state;
+    if state.access.locked() || state.stealth || state.focus_active() || v.onboarding.showing(state) { return; }
+    // Only validate owner-scoped records against the owner currently loaded.
+    let next = loop {
+        let Some(next) = view.read(cx).shell.visits.target(forward).cloned() else { return };
+        let w = &store.read(cx).state.workbench;
+        let local = next.owner.as_ref() == Some(&w.active_workspace);
+        let missing = next.owner.as_ref().is_some_and(|id| !local && !w.workspaces.iter().any(|o| &o.id == id))
+            || next.project.as_ref().is_some_and(|id| !w.all_projects.iter().any(|p| &p.id == id))
+            || (local && (next.ticket.as_ref().is_some_and(|id| !w.tickets.iter().any(|t| &t.id == id))
+                || next.tab.as_ref().is_some_and(|id| w.code.tab(id).is_none())));
+        if !missing { break next; }
+        view.update(cx, |v, cx| {
+            v.shell.visits.discard_target(forward);
+            cx.notify();
+        });
+        store.update(cx, |s, cx| s.notify_user("Skipped a destination that is no longer available.", false, cx));
+    };
+    if view.read(cx).has_unsaved_edits(Some(next.page), cx) {
+        store.update(cx, |s,cx| s.notify_user("Save or discard your edits before navigating.", false, cx));
+        return;
+    }
+    if next.owner.as_ref().is_some_and(|owner| !select_owner(&store, owner, cx)) { return; }
+    let offset = view.update(cx, |v,_| {
+        v.shell.visits.step(forward);
+        v.shell.visits.offset()
+    });
+    Store::dispatch(&store, Action::OpenPage(next.page), cx);
+    if next.page == Page::History {
+        let query = fields::input_value(&view.read(cx).page_state.history_search, cx);
+        if !query.is_empty() { Store::dispatch(&store, Action::SearchMeetings(query), cx); }
+        if let Some(id) = next.meeting { Store::dispatch(&store, Action::OpenMeeting(id), cx); }
+    }
+    if next.page == Page::Pulls {
+        let action = match next.pull {
+            Some((repository, number)) if store.read(cx).state.workbench.pulls.row(&repository, number).is_some() =>
+                PullAction::Open { repository, number },
+            _ => PullAction::CloseOpen,
+        };
+        Store::dispatch(&store, Action::Workbench(Work::Pull(action)), cx);
+    }
+    if let Some(id) = next.tab.filter(|id| store.read(cx).state.workbench.code.tab(id).is_some()) {
+        Store::dispatch(&store, Action::Workbench(Work::Code(CodeAction::SelectTab(id))), cx);
+    }
+    // Run after the ordinary page-open handlers reset their list selection.
+    window.defer(cx, move |window,cx| view.update(cx, |v,cx| {
+        if v.store.read(cx).state.page != next.page { return; }
+        if next.page == Page::History { v.page_state.saved_answers_open = next.answers; }
+        if let Some(section) = next.section { v.show_section(section, cx); }
+        if let Some(id) = next.ticket { super::board::open_ticket(v, &id, window, cx); }
+        if next.page == Page::Projects { super::projects::restore(v, next.project, window, cx); }
+        v.main_scroll.set_offset(offset);
+        cx.notify();
+    }));
+}
+
 pub fn controls(view: &WorkspaceView, window: &Window) -> Div {
     let layout = &view.desktop.layout;
     let full = window.is_fullscreen();
@@ -326,6 +403,12 @@ pub fn controls(view: &WorkspaceView, window: &Window) -> Div {
         .flex()
         .items_center()
         .gap(px(2.))
+        .child(kit::icon_button("history-back", icons::BACK, "Back")
+            .size(28., 16.).probe("historyBack").disabled(view.shell.visits.target(false).is_none())
+            .on_click(|_, window, cx| navigate(false, window, cx)))
+        .child(kit::icon_button("history-forward", gpui_kit::assets::IconName::ArrowRight, "Forward")
+            .size(28., 16.).probe("historyForward").disabled(view.shell.visits.target(true).is_none())
+            .on_click(|_, window, cx| navigate(true, window, cx)))
         .child(
             button(
                 "toggleSidebar",
@@ -365,7 +448,7 @@ fn palette(window: &mut Window, cx: &mut App) {
         return;
     }
     let Some(view) = current(cx) else { return };
-    let input = fields::new_input("", "Find a page, project, workspace or display…", false, window, cx);
+    let input = fields::new_input("", "Find a page, project, session or display…", false, window, cx);
     let displays = commit_bird_platform::screen::displays().unwrap_or_default();
     let chosen = std::rc::Rc::new(Cell::new(0usize));
     let at = chosen.clone();
@@ -422,14 +505,17 @@ fn palette(window: &mut Window, cx: &mut App) {
                 commands.push((page.title().to_string(), Command::Go(page)));
             }
             if !state.focus_active() {
-                for p in state.workbench.projects.iter() {
+                for p in state.workbench.all_projects.iter() {
+                    let prefix = if state.workbench.all_projects.iter().any(|other| other.id != p.id && other.name == p.name) {
+                        format!("{} / ", state.workbench.workspace(&p.workspace).name)
+                    } else { String::new() };
                     for r in p.repositories.iter().filter(|r| r.path.is_some()) {
                         let label = if p.repositories.len() > 1 {
                             format!("{} / {}", p.name, r.name)
                         } else {
                             p.name.clone()
                         };
-                        commands.push((format!("Open in Code · {label}"), Command::Project(p.id.clone(), r.id.clone())));
+                        commands.push((format!("Open in Code · {prefix}{label}"), Command::Project(p.id.clone(), r.id.clone())));
                     }
                 }
                 for f in state
@@ -444,9 +530,6 @@ fn palette(window: &mut Window, cx: &mut App) {
                         let label = repo.map(|r| format!("{} / {}", p.name, r.name)).unwrap_or_else(|| p.name.clone());
                         commands.push((format!("Session · {label} · {}", f.name), Command::Session(f.id.clone())));
                     }
-                }
-                for w in super::shell::places::workspaces(&state.workbench) {
-                    commands.push((format!("Switch to {}", super::shell::rail::name_of(&w)), Command::Workspace(w.id)));
                 }
             }
         }

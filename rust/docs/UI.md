@@ -1,15 +1,15 @@
 # The main window
 
-Choose **White**, **Original** or **Dark** under **Settings → Desktop → Theme**. The sample cards show the three appearances side by side. **Save settings** updates all windows, the terminal palette and the tray icon. **Reset** discards unsaved edits. The app reads `appearance` from `workbench-settings.json` at startup and falls back to Dark for older installations or unrecognised names.
+Choose **Light**, **Dark** or **Auto** under **Settings → Desktop → Theme**. Auto follows the system palette. Selecting a preview changes the draft. **Save settings** applies it and **Reset** discards it. In `workbench-settings.json`, both `white` and `light` select Light. The legacy `original` value, unrecognized values and missing preferences resolve to Dark. Auto stays saved as `auto` across palette changes.
 
-The [Commit Bird identity guide](../../brand/commit-bird/index.html) contains the source artwork and exports. Use the small drawing for the 18 px title mark and the tray, including their high-density renditions. The rail uses the square tile and applies its own corner mask. Interface icons come from Lucide (ISC licence, shipped with gpui-kit) or are drawn in code.
+The [Commit Bird identity guide](../../brand/commit-bird/index.html) contains the source artwork and exports. Use the small drawing for the 18 px title mark and the tray, including their high-density renditions. Permission setup uses the square tile. Interface icons come from Lucide (ISC licence, shipped with gpui-kit) or are drawn in code.
 
 The [Commit Bird workspace guide](../../docs/commit-bird-workspace.md) shows the nine pages around Meeting, their empty states and compact layouts, with native screenshots and reproduction commands.
 
 ## Rules
 
 - The meeting comes first. Whatever page is open, a running session is visible at the bottom of the sidebar, and it can be paused and ended there.
-- Meeting focus hides every workspace: the rail shows only Home, WORK pages close, their messages wait. Nothing on the Home pages moves when listening starts.
+- Meeting focus hides work pages from the sidebar and defers their messages. Nothing on the Home pages moves when listening starts.
 - Nothing that worked before is dropped. Every action of the old pages has a place in the new ones, with its shortcut shown.
 - Use the roles in [theme.rs](../crates/app/src/theme.rs) for colours, sizes, radii and typography. The floating overlay shares the selected palette and retains independent opacity through its `o_*` roles.
 - State is never told by colour alone: a word, a shape or an icon goes with it.
@@ -18,21 +18,21 @@ The [Commit Bird workspace guide](../../docs/commit-bird-workspace.md) shows the
 
 ## Tokens
 
-| Role | White | Original | Dark |
-|---|---|---|---|
-| Title bar, rail and sidebar | #F3F1F5 | #161117 | #202125 |
-| Page | #FFFFFF | #201B22 | #2B2C30 |
-| Panel | #FAF9FB | #28222B | #323338 |
-| Card | #FFFFFF | #302831 | #393A40 |
-| Body text | #2C2331 | #F3EDF4 | #EDEDF0 |
-| Primary control | #560E61 | #FFAD00 | #FFC35A |
-| Text on a primary control | #FFFFFF | #321339 | #171417 |
+| Role | Light | Dark |
+|---|---|---|
+| Title bar and sidebar | #F3F1F5 | #202125 |
+| Page | #FFFFFF | #2B2C30 |
+| Panel | #FAF9FB | #323338 |
+| Card | #FFFFFF | #393A40 |
+| Body text | #2C2331 | #EDEDF0 |
+| Primary control | #560E61 | #FFC35A |
+| Text on a primary control | #FFFFFF | #171417 |
 
-Use `on_brand()` for text and symbols on the primary control. Green indicates success and red indicates danger in every appearance. Test contrast across all three palettes when changing a role. Set `COMMIT_BIRD_SHOT_THEME` to `white`, `original` or `dark` with `--shot SET:desktop` to check the selector using sample data.
+Use `on_brand()` for text and symbols on the primary control. Green indicates success and red indicates danger in every appearance. Test contrast across both palettes when changing a role. Set `COMMIT_BIRD_SHOT_THEME` to `white`, `dark` or `auto` with `--shot SET:desktop` to check the selector using sample data.
 
 All sizes are logical pixels.
 
-Sizes: rows 32 high with a step of 33 and 8 px at the sides, radius 8. Rail button 44, radius 12, pill 4 wide with round right corners and 40, 20 or 8 high. Buttons 32 (small) and 40, radius 8. Inputs 40, radius 8. Switch 48 x 24 with a plain round of 16; off, its track is a grey lighter than the surface. The edge of a switch, checkbox or radio that is off uses `off_edge()` with a minimum contrast of 3:1 on each surface. Dialog 480 wide, 24 of padding, radius 12, two footer buttons of equal width. Settings content 660 wide. Message: picture 40 at 16 from the edge, text at 72, 16/22. People row 42, picture 32. Table row 61. Unsaved bar 54. Badge 16, round. Radii 4, 8, 12, 16. Spacing 4, 6, 8, 12, 16, 20, 24, 32, 40.
+Sizes: rows 32 high with a step of 33 and 8 px at the sides, radius 8. Buttons 32 (small) and 40, radius 8. Inputs 40, radius 8. Switch 48 x 24 with a plain round of 16; off, its track is a grey lighter than the surface. The edge of a switch, checkbox or radio that is off uses `off_edge()` with a minimum contrast of 3:1 on each surface. Dialog 480 wide, 24 of padding, radius 12, two footer buttons of equal width. Settings content 660 wide. Message: picture 40 at 16 from the edge, text at 72, 16/22. People row 42, picture 32. Table row 61. Unsaved bar 54. Badge 16, round. Radii 4, 8, 12, 16. Spacing 4, 6, 8, 12, 16, 20, 24, 32, 40.
 
 Type: Segoe UI. 24/30 and 20/24 semibold for titles, 16/20 semibold for section titles and names, 16/22 for messages and rows, 14/18 for help text, navigation and buttons, 12/16 for time, tags and category headers. Code: Consolas 14/18.
 
@@ -49,37 +49,23 @@ Weights: 400 and 600 only. Segoe UI has no 500; it is drawn as Semibold and look
 
 ## Window
 
-```
-+------------------------------------------------------------------+
-| title bar 32: centred mark and place name            _  []  X     |
-+----+---------------+---------------------------------+-----------+
-|rail| sidebar       | header 48: icon, title, topic, tools        |
-| 76 | 250           +---------------------------------+-----------+
-|    | header 48     | page                            | people    |
-|    | categories    |                                 | 264, only |
-|    | and rows      |                                 | where it  |
-|    |               |                                 | helps     |
-| +------------------+                                 |           |
-| | session panel    | composer 56 or action bar       |           |
-| | user panel 56    |                                 |           |
-+-+------------------+---------------------------------+-----------+
-```
+The main window opens at 1280 × 800 with a minimum of 940 × 620. The sidebar scrolls independently, with the session and user controls pinned at the bottom. The title bar includes Back, Forward, sidebar visibility, command search and window controls. Fullscreen moves navigation controls into the page header.
 
-- Default size 1280 x 800, minimum 940 x 620. Below 1100 the people column closes first.
-- The sidebar keeps its own scroll. The session and user panels never scroll away: they are one floating box, 8 px from the edges, that covers the foot of the rail and of the sidebar.
+### First launch
 
-### Rail
-Home (our mark), a short separator, one button per workspace (Personal first), then Add workspace. Workspace buttons are 44 px with 8 px between them. GitHub workspaces show the organization or repository owner's picture. Personal and any missing pictures use initials on a stable background color. The first one is the app icon as a whole tile. A pill at the left edge is long for the selected one, short for one with something waiting, medium on hover. A red count at the lower right is the number of tickets that need an approval. Tooltip at the right: the name and "Organization, as alice". While listening, Home carries a small live mark.
+Commit Bird checks device permissions before showing meeting setup. If access is missing, follow the instructions for the named permission and select **Check again** after changing system settings. Automatic recovery waits until access is available. A paused recording requires manual resumption.
 
-### Sidebar, Home
-- Header: a button that looks like a search field, "Find a meeting", that opens Saved meetings with the cursor in its search.
-- Rows: Meeting, Transcript, Saved meetings, Context library (count), Modes.
-- Category "Recent meetings": the last saved meetings, newest first, with the date. A row opens that meeting. Empty: one muted line.
+### Sidebar
 
-### Sidebar, workspace
-- Header: the workspace name with a chevron that opens its menu: Invite people, Add project, Refresh, GitHub settings, and Remove workspace in red at the end behind a separator. Only what the role allows is enabled, with the reason in the tooltip.
-- Category "Work": Board (open tickets), Pull requests, Projects.
-- Category "Code": one row per open code session (ticket number and title, a running mark), with a plus button that opens the ticket choice. Empty: one muted line that says how a session starts.
+- **Find a meeting** opens Saved meetings and focuses its search. Use project, date and open-action filters to narrow the archive.
+- **Meeting**, **Transcript**, **Saved meetings**, **Context library** and **Modes** stay together.
+- **Board**, **Pull requests**, **Projects** and **Code** share this list. Meeting focus hides development pages until focus ends.
+- **Projects** lists saved projects with their original owners. Selected projects retain their GitHub account and repository associations. **Sessions** shows available terminal sessions for the current owner.
+- Use **No tickets** or choose the project for draft tickets before recording. Changing the active board during a meeting leaves the recording destination intact.
+
+### Returning to previous pages
+
+Back and Forward follow the main window’s visits. Opening a new destination after Back replaces the forward path. Save or discard outstanding edits before using the arrows. Opening an existing terminal tab from history does not submit instructions.
 
 ### Session panel and user panel
 - Session panel, only while a session is open: "Listening" in green (or "Paused", "Recording") with the clock, the page it belongs to, and two icon buttons: Pause or Resume, End. Same place and size as a call panel.
@@ -87,7 +73,7 @@ Home (our mark), a short separator, one button per workspace (Personal first), t
 
 ### GitHub pictures
 
-Use `kit::avatar(login, size).github()` only for GitHub identities. Keep the picture inside the existing circle and leave the status dot outside it. The rail uses the same image with a 12 px corner radius. The cache in [avatars.rs](../crates/app/src/avatars.rs) shares requests across views by lowercase login and runs up to four downloads at once. It retries failed lookups on demand after five minutes. Startup keeps the newest 512 cached pictures.
+Use `kit::avatar(login, size).github()` only for GitHub identities. Keep the picture inside the existing circle and leave the status dot outside it. The cache in [avatars.rs](../crates/app/src/avatars.rs) shares requests across views by lowercase login and runs up to four downloads at once. It retries failed lookups on demand after five minutes. Startup keeps the newest 512 cached pictures.
 
 For an offline screenshot, point `COMMIT_BIRD_DATA_DIR` at an isolated folder containing `github-avatars/gh-alice.png` and `github-avatars/gh-acme-tools.png`, then use `--shot S20`. Missing or invalid fixtures show initials. Test and screenshot runs with a custom data folder never fetch pictures from GitHub.
 

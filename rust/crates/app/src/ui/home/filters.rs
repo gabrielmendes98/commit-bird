@@ -4,7 +4,7 @@ use crate::{
     model::MeetingItem,
     ui::{
         kit::{self, icons},
-        shell::{places, rail},
+        shell::rail,
         workspace::WorkspaceView,
     },
 };
@@ -12,14 +12,13 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 #[derive(Clone, Default)]
 pub(crate) struct Filters {
-    workspace: String,
     project: String,
     days: String,
     pub open: bool,
 }
 impl Filters {
     pub fn active(&self) -> bool {
-        self.open || !self.workspace.is_empty() || !self.project.is_empty() || !self.days.is_empty()
+        self.open || !self.project.is_empty() || !self.days.is_empty()
     }
     pub fn visible<'a>(&'a self, s: &'a Store) -> impl Iterator<Item = &'a MeetingItem> {
         let w = &s.state.workbench;
@@ -39,19 +38,13 @@ impl Filters {
                     return false;
                 }
             }
-            if self.workspace.is_empty() && self.project.is_empty() {
+            if self.project.is_empty() {
                 return true;
             }
             let space = w.meeting_workspace(&m.id);
-            if !self.workspace.is_empty() && space != self.workspace {
-                return false;
-            }
-            self.project.is_empty()
-                || (w.all_projects.iter().any(|p| p.workspace == space && p.id == self.project)
-                    && (s.meeting_projects.get(&m.id) == Some(&self.project)
-                        || w.all_tickets
-                            .iter()
-                            .any(|t| t.meeting_id.as_ref() == Some(&m.id) && t.project_id.as_ref() == Some(&self.project))))
+            w.all_projects.iter().any(|p| p.workspace == space && p.id == self.project)
+                && (s.meeting_projects.get(&m.id) == Some(&self.project)
+                    || w.all_tickets.iter().any(|t| t.meeting_id.as_ref() == Some(&m.id) && t.project_id.as_ref() == Some(&self.project)))
         })
     }
 }
@@ -105,17 +98,12 @@ fn picker(
 pub(super) fn bar(v: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div {
     let w = &v.store.read(cx).state.workbench;
     let f = &v.page_state.filters;
-    let spaces = places::workspaces(w)
-        .into_iter()
-        .map(|s| (s.id.clone(), rail::name_of(&s)))
-        .collect();
     let projects = w
         .all_projects
         .iter()
-        .filter(|p| f.workspace.is_empty() || p.workspace == f.workspace)
         .map(|p| {
             let mut name = p.name.clone();
-            if f.workspace.is_empty() && w.workspaces.len() > 1 {
+            if w.workspaces.len() > 1 {
                 if let Some(s) = w.workspaces.iter().find(|s| s.id == p.workspace) {
                     name = format!("{} / {name}", rail::name_of(s));
                 }
@@ -136,17 +124,6 @@ pub(super) fn bar(v: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div {
         .gap(px(4.))
         .when(!v.store.read(cx).state.focus_active(), |bar| {
             bar.child(picker(
-                "historyWorkspace",
-                "All workspaces",
-                spaces,
-                &f.workspace,
-                |f, s| {
-                    f.workspace = s;
-                    f.project.clear();
-                },
-                cx,
-            ))
-            .child(picker(
                 "historyProject",
                 "All projects",
                 projects,

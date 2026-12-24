@@ -781,7 +781,7 @@ def main():
         commit(6, "web", "login6.txt", "fixed\n", "Repair the sign-in form")
         github(lambda s: s["repos"]["acme/api"].setdefault("files", {}).update({branch(6): [{"filename": "src/" + name, "status": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+fixed"} for name in ("login6.txt", "more6.txt")]}))
         start()
-        press("rail:personal", lambda s: s["activeWorkspace"] == "personal" and "nav-pulls" in s["probes"])
+        do("workspace personal", lambda s: s["activeWorkspace"] == "personal" and "nav-pulls" in s["probes"])
         s = press("nav-pulls", lambda s: s["page"] == "Pulls" and s["pulls"]["readAt"])
         ok_if("the row of the sidebar opens the page", lambda s: s["page"] == "Pulls" and len(s["pulls"]["list"]) == 4, s)
         s = press("pullsFilterMerged", lambda s: s["pulls"]["filter"] == "Merged")

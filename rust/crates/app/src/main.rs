@@ -3,6 +3,7 @@
 
 mod agents;
 mod assets;
+mod access;
 mod automation;
 mod avatars;
 mod clipboard;
@@ -39,7 +40,15 @@ use controller::{Action, Store, StoreEvent};
 use model::Page;
 use windows::AppWindows;
 
+fn system_palette(cx: &App) -> theme::Appearance {
+    match cx.window_appearance() {
+        WindowAppearance::Light | WindowAppearance::VibrantLight => theme::Appearance::White,
+        _ => theme::Appearance::Dark,
+    }
+}
+
 fn apply_theme(choice: theme::Appearance, cx: &mut App) {
+    let choice = if choice == theme::Appearance::Auto { system_palette(cx) } else { choice };
     theme::set_appearance(choice);
     Theme::change(if choice == theme::Appearance::White { ThemeMode::Light } else { ThemeMode::Dark }, None, cx);
     let theme = Theme::global_mut(cx);
@@ -130,7 +139,7 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
     avatars::init(&services.data_dir, network, cx);
     let mut store_value = Store::with_services(initial_state(), services);
     store_value.start_workbench();
-    store_value.restore_sessions();
+    store_value.state.access = access::Gate::Checking;
     apply_theme(store_value.state.workbench.settings.appearance.unwrap_or_default(), cx);
     store_value.state.overlay_opacity = {
         let p: i32 = store_value.state.setting("OVERLAY_OPACITY").parse().unwrap_or(100);
@@ -172,8 +181,7 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
         s.refresh_from_services();
         s.inspect_speech(cx);
         s.read_recent_meetings();
-        s.workbench_started(cx);
-        s.recover_meetings(cx);
+        s.check_device_access(cx);
     });
 
     automation::start(store.clone(), cx);
@@ -258,8 +266,9 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
     }
     // Stills never read or write a user's settings.
     let choice = match std::env::var("COMMIT_BIRD_SHOT_THEME").as_deref() {
-        Ok("white") => theme::Appearance::White,
-        Ok("original") => theme::Appearance::Original,
+        Ok("white" | "light") => theme::Appearance::White,
+        Ok("original" | "dark") => theme::Appearance::Dark,
+        Ok("auto") => theme::Appearance::Auto,
         _ => theme::Appearance::default(),
     };
     state.workbench.settings.appearance = Some(choice);

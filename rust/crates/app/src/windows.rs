@@ -109,7 +109,7 @@ pub fn request_close(window: &mut Window, cx: &mut App) {
         v.desktop.flush();
         v.page_state.recap.flush(cx);
     });
-    let dirty = view.read(cx).has_unsaved_edits(cx);
+    let dirty = view.read(cx).has_unsaved_edits(None, cx);
     if !session && !agent && !room && !dirty {
         Store::dispatch(&store, Action::Quit, cx);
         return;

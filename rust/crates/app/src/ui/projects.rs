@@ -145,6 +145,14 @@ fn shown<'a>(open: &Open, w: &'a WorkbenchState) -> Option<&'a Project> {
     }
 }
 
+pub(super) fn selected(view: &WorkspaceView, state: &WorkbenchState) -> Option<String> {
+    shown(&view.projects.open, state).map(|p| p.id.clone())
+}
+
+pub(super) fn restore(v: &mut WorkspaceView, id: Option<String>, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    open(v, id.map(Open::Project).unwrap_or(Open::Closed), window, cx);
+}
+
 fn current(v: &WorkspaceView, cx: &App) -> Option<Project> {
     shown(&v.projects.open, &v.store.read(cx).state.workbench).cloned()
 }
@@ -337,14 +345,31 @@ pub fn projects(view: &mut WorkspaceView, state: &AppState, window: &mut Window,
         let e = entity.clone();
         kit::button(id, "New project").primary().probe("newProject").on_click(move |_, window, cx| e.update(cx, |v, cx| new_project(v, window, cx)))
     };
-    if w.projects.is_empty() {
+    if w.all_projects.is_empty() {
         let text = "Choose a local folder to start coding, or connect a GitHub repository. Tickets are optional.";
         let height = crate::ui::shell::body_height(window, state);
         return Frame::new(page_header(Page::Projects), kit::empty_page(icons::PROJECTS, "Create your first project", text, vec![create("first-project").icon(icons::ADD)]).min_h(height));
     }
     let open = shown(&view.projects.open, w).map(|p| p.id.clone());
     let mut cards = Vec::with_capacity(w.projects.len());
-    for project in w.projects.iter() {
+    for project in w.all_projects.iter() {
+        // Resolve the owner from persisted data before exposing repository actions.
+        if project.workspace != w.active_workspace {
+            let id = project.id.clone();
+            let owner = project.workspace.clone();
+            let store = view.store.clone();
+            let target = entity.clone();
+            let label = format!("{} · {}", project.name, w.workspace(&owner).name);
+            cards.push(kit::card().child(kit::button(SharedString::from(format!("open-project-{id}")), label)
+                .icon(icons::PROJECTS).full().disabled(w.github.work.is_some())
+                .on_click(move |_, window, cx| {
+                    Store::dispatch(&store, Action::Workbench(WorkbenchAction::SelectWorkspace(owner.clone())), cx);
+                    if store.read(cx).state.workbench.project(&id).is_some() {
+                        target.update(cx, |v,cx| { reload(v, window, cx); restore(v, Some(id.clone()), window, cx); });
+                    }
+                })));
+            continue;
+        }
         let on = open.as_deref() == Some(project.id.as_str());
         let body = on.then(|| project_body(view, project, state, &entity, cx));
         cards.push(

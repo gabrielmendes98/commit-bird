@@ -30,6 +30,7 @@ fn only_the_selected_action_and_decisions_go_into_instructions() {
 
 #[derive(Clone)]
 struct Destination {
+    owner: String,
     project: String,
     repository: String,
     path: std::path::PathBuf,
@@ -64,18 +65,19 @@ pub(super) fn button(task: &Task, n: usize, cx: &Context<WorkspaceView>) -> impl
                 &Content::parse(&fields::textarea_value(&ps.meeting_notes, cx)),
             );
             let mut folders = Vec::new();
-            for p in w.projects_in(&workspace) {
+            for p in w.all_projects.iter() {
                 for r in &p.repositories {
                     if let Some(path) = &r.path {
                         let mut targets: Vec<_> = w
                             .code
                             .folders
                             .iter()
-                            .filter(|f| f.workspace == workspace && f.project == p.id && f.repository == r.id && &f.folder == path)
+                            .filter(|f| f.workspace == p.workspace && f.project == p.id && f.repository == r.id && &f.folder == path)
                             .collect();
                         targets.sort_by_key(|f| !f.preferred);
                         if targets.is_empty() {
                             folders.push(Destination {
+                                owner: p.workspace.clone(),
                                 project: p.id.clone(),
                                 repository: r.id.clone(),
                                 path: path.clone(),
@@ -86,6 +88,7 @@ pub(super) fn button(task: &Task, n: usize, cx: &Context<WorkspaceView>) -> impl
                         for f in targets {
                             let mode = if f.isolated.is_some() { "Isolated" } else { "Shared" };
                             folders.push(Destination {
+                                owner: p.workspace.clone(),
                                 project: p.id.clone(),
                                 repository: r.id.clone(),
                                 path: f.path().to_owned(),
@@ -100,6 +103,7 @@ pub(super) fn button(task: &Task, n: usize, cx: &Context<WorkspaceView>) -> impl
             let choice = folders
                 .iter()
                 .position(|f| Some(&f.project) == linked)
+                .or_else(|| folders.iter().position(|f| f.owner == workspace))
                 .unwrap_or_default()
                 .to_string();
             let options = folders
@@ -163,7 +167,7 @@ impl Review {
             )
             .child(row().flex_wrap().child(copy).child(ticket));
         if state.focus_active() || state.stealth {
-            body = body.child(kit::help("Return to your workspace to choose a project and open Code."));
+            body = body.child(kit::help("Leave focus mode to choose a project and open Code."));
         } else if let Some(target) = fields::select_value(&self.folder, cx)
             .parse::<usize>()
             .ok()
@@ -171,7 +175,7 @@ impl Review {
         {
             let mut tools = row().flex_wrap();
             for kind in [CliKind::Codex, CliKind::Claude] {
-                let (owner, workspace, destination, text) = (self.owner.clone(), self.workspace.clone(), target.clone(), self.text.clone());
+                let (owner, workspace, destination, text) = (self.owner.clone(), target.owner.clone(), target.clone(), self.text.clone());
                 let tool = kit::button(
                     SharedString::from(format!("use-{}", kind.id())),
                     format!("Implement with {}", kind.label()),
@@ -190,15 +194,18 @@ impl Review {
                 });
                 tools = tools.child(tool);
             }
+            if target.owner != self.workspace {
+                body = body.child(kit::help(format!("This folder belongs to {}. Check the instructions before sharing meeting details.", w.workspace(&target.owner).name)));
+            }
             body = body
                 .child(kit::select(&self.folder).label("Project folder or session"))
                 .child(kit::help(
-                    "Opens a new terminal. Review and paste the instructions when the tool is ready. Nothing is sent automatically.",
+                    "Use your own Claude or Codex subscription. Review the folder and instructions before pasting into the new terminal. Nothing is sent automatically.",
                 ))
                 .child(tools);
         } else {
             body = body.child(kit::help(
-                "Add a local folder in this meeting’s workspace to use Codex or Claude Code. Tickets are optional.",
+                "Open Projects and add a local folder to use Codex or Claude Code. You can copy the instructions now.",
             ));
         }
         kit::dialog("Work on this action").width(660.).body(body).done("Close")
@@ -207,6 +214,11 @@ impl Review {
 
 fn open_tool(owner: &Entity<WorkspaceView>, workspace: &str, dest: &Destination, kind: CliKind, prompt: String, cx: &mut App) {
     let store = owner.read(cx).store.clone();
+    if !store.read(cx).state.workbench.all_projects.iter().any(|p| p.workspace == workspace && p.id == dest.project
+        && p.repositories.iter().any(|r| r.id == dest.repository)) {
+        store.update(cx, |s,cx| s.notify_user("The selected repository is unavailable. Reopen the action and choose a folder.", true, cx));
+        return;
+    }
     if store.read(cx).state.workbench.active_workspace != workspace {
         Store::dispatch(
             &store,

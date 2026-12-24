@@ -493,7 +493,7 @@ def main():
         step_check("the organization again", "workspace acme", lambda s: s["activeWorkspace"] != "personal" and [p["name"] for p in s["projects"]] == ["Acme app"])
         cmd("page history")
         wait(lambda s: s["page"] == "History" and s["meetings"])
-        step_check("a meeting is given to the organization", "meeting-workspace acme", lambda s: s["meetingWorkspaces"] and notice(s).startswith("The workspace of this meeting is now Organization acme") and "stays on this PC" in notice(s), detail=lambda s: (s["meetingWorkspaces"], s["notice"]))
+        step_check("a meeting is given to the organization", "meeting-workspace acme", lambda s: s["meetingWorkspaces"] and notice(s).startswith("New tickets for this meeting go to Organization acme") and "stays on this device" in notice(s), detail=lambda s: (s["meetingWorkspaces"], s["notice"]))
         step("create-tickets project=Acme app", lambda s: s["workbenchWorking"])
         s = wait(lambda s: not s["workbenchWorking"] and s["tickets"], 60)
         check("its tickets are in the organization's board", len(s["tickets"]) == 3 and s["allTicketCount"] == 3 and s["openCount"] == 3 and all(t["workspace"] == s["activeWorkspace"] for t in s["ticketWorkspaces"]), (s["tickets"], s["ticketWorkspaces"]))

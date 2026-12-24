@@ -1,6 +1,8 @@
 //! Home and the workspaces: which one is shown, how to go there, and what can be done with a
 //! workspace.
-use commit_bird_core::workbench::{TicketStatus, Workspace, WorkspaceKind};
+use commit_bird_core::workbench::WorkspaceKind;
+#[cfg(test)]
+use commit_bird_core::workbench::TicketStatus;
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
@@ -10,7 +12,9 @@ use crate::ui::kit::{self, MenuEntry, icons, menu_row, menu_separator};
 use crate::ui::settings::Section;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::code::Phase;
-use crate::workbench::{WorkbenchAction, WorkbenchState};
+use crate::workbench::WorkbenchAction;
+#[cfg(test)]
+use crate::workbench::WorkbenchState;
 
 /// What the sidebar shows. It follows from the open page; Settings belongs to none and keeps the
 /// place it was opened from.
@@ -25,9 +29,9 @@ pub enum Place {
 #[derive(Default)]
 pub struct ShellState {
     place: Place,
+    pub(crate) visits: super::history::History,
     /// The page Home opens.
     home: Option<Page>,
-    pub(super) rail_scroll: ScrollHandle,
     pub(super) sidebar_scroll: ScrollHandle,
 }
 
@@ -52,12 +56,8 @@ pub fn place_of(view: &WorkspaceView, state: &AppState) -> Place {
     if state.focus_active() { Place::Home } else { view.shell.place }
 }
 
-/// The workspaces, Personal first.
-pub(in crate::ui) fn workspaces(w: &WorkbenchState) -> Vec<Workspace> {
-    if w.workspaces.is_empty() { vec![Workspace::personal()] } else { w.workspaces.to_vec() }
-}
-
 /// The tickets of a workspace that wait for an approval.
+#[cfg(test)]
 pub(super) fn waiting(w: &WorkbenchState, workspace: &str) -> usize {
     w.all_tickets.iter().filter(|t| t.workspace == workspace && t.status == TicketStatus::Todo && !t.approved()).count()
 }
@@ -125,14 +125,6 @@ fn send(store: &Entity<Store>, action: WorkbenchAction, cx: &mut App) {
     Store::dispatch(store, Action::Workbench(action), cx);
 }
 
-/// A press on a workspace in the rail: it becomes the active one, and its Board opens.
-pub(in crate::ui) fn go_to(store: &Entity<Store>, id: &str, cx: &mut App) {
-    if store.read(cx).state.workbench.active().id != id {
-        send(store, WorkbenchAction::SelectWorkspace(id.to_string()), cx);
-    }
-    Store::dispatch(store, Action::OpenPage(Page::Board), cx);
-}
-
 /// The menu under the name of the workspace. What cannot be done now says why.
 pub fn workspace_menu(view: &Entity<WorkspaceView>, cx: &App) -> Vec<MenuEntry> {
     let store = view.read(cx).store.clone();
@@ -192,8 +184,8 @@ pub fn add_workspace_dialog(view: &WorkspaceView, state: &AppState, window: &mut
         let view = entity.read(cx);
         let state = &view.store.read(cx).state;
         let store = store.clone();
-        kit::dialog("Add workspace")
-            .sentence("Where projects and tickets live. Nothing changes on GitHub.")
+        kit::dialog("Connect a GitHub owner")
+            .sentence("Choose the account and owner for new projects. This does not change anything on GitHub.")
             .body(crate::ui::github::add_body(view, state))
             .room(px(400.))
             .done("Done")

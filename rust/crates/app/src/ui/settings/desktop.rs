@@ -25,11 +25,11 @@ fn miniature(mode: Appearance) -> Div {
 }
 
 /// Miniatures show the three palettes without applying unsaved settings.
-fn themes(view: &WorkspaceView) -> Div {
+fn themes(view: &WorkspaceView, system: Appearance) -> Div {
     let choices = [
-        (Appearance::White, "White", "themeWhite"),
-        (Appearance::Original, "Original", "themeOriginal"),
+        (Appearance::White, "Light", "themeLight"),
         (Appearance::Dark, "Dark", "themeDark"),
+        (Appearance::Auto, "Auto", "themeAuto"),
     ];
     let options = choices.into_iter().map(|(mode, label, id)| {
         let chosen = view.settings.appearance == mode;
@@ -44,7 +44,7 @@ fn themes(view: &WorkspaceView) -> Div {
             .id(SharedString::from(format!("{id}-preview")))
             .rounded(t::RADIUS_8).overflow_hidden()
             .cursor_pointer().on_click(pick.clone())
-            .child(miniature(mode));
+            .child(miniature(if mode == Appearance::Auto { system } else { mode }));
         div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).p(px(4.))
             .border_1().border_color(if chosen { t::brand() } else { t::border() }).rounded(t::RADIUS_12)
             .bg(if chosen { t::wash(t::brand()) } else { t::panel() })
@@ -54,12 +54,12 @@ fn themes(view: &WorkspaceView) -> Div {
     div().w_full().flex().gap(px(12.)).children(options)
 }
 
-pub(super) fn section(view: &WorkspaceView) -> Div {
+pub(super) fn section(view: &WorkspaceView, cx: &App) -> Div {
     let f = &view.settings;
     super::rows()
         .child(kit::section_title("Theme").mb(px(12.)))
-        .child(themes(view))
-        .child(kit::help("Applies to the workspace, overlay, terminal and Commit Bird icon when you save.").mt(px(8.)).mb(px(18.)))
+        .child(themes(view, crate::system_palette(cx)))
+        .child(kit::help(if crate::system_palette(cx) == Appearance::White { "Auto follows your system (currently Light). Save to apply across all windows." } else { "Auto follows your system (currently Dark). Save to apply across all windows." }).mt(px(8.)).mb(px(18.)))
         .child(kit::settings_row("Overlay display", "The screen the floating overlay opens on.").control(kit::select(&f.display)).width(super::CONTROL))
         .child(
             kit::settings_row("Open at login", "Starts Commit Bird when you sign in.")

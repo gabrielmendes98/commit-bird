@@ -26,7 +26,7 @@ pub fn set_appearance(value: Appearance) { APPEARANCE.set(value); }
 fn choose(mode: Appearance, white: u32, original: u32, dark: u32) -> Rgba {
     rgb(match mode {
         Appearance::White => white,
-        Appearance::Original => original,
+        Appearance::Auto => original,
         Appearance::Dark => dark,
     })
 }
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn all_themes_keep_text_and_controls_visible() {
-        for mode in [Appearance::White, Appearance::Original, Appearance::Dark] {
+        for mode in [Appearance::White, Appearance::Auto, Appearance::Dark] {
             set_appearance(mode);
             for surface in [chrome(), page(), panel(), card(), toast(), o_card_top(), o_card_bottom()] {
                 for ink in [text(), strong(), muted(), help(), link_button(), green_text(), red_text(), yellow_text()] {

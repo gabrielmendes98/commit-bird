@@ -21,7 +21,7 @@ pub fn full_window(view: &WorkspaceView, state: &AppState, body: impl IntoElemen
         .font_family(t::FONT)
         .type_label()
         .child(if window.is_fullscreen() {
-            crate::ui::desktop::controls(view, window)
+            if state.access.locked() { div() } else { crate::ui::desktop::controls(view, window) }
         } else {
             titlebar::titlebar(view, state, places::place_of(view, state), window)
         })

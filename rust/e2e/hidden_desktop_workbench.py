@@ -261,10 +261,7 @@ def main():
         time.sleep(0.8)
 
     def open_board():
-        """Board with the mouse: its row in the sidebar, after the workspace in the rail when Home is shown."""
-        if "nav-board" not in probes():
-            click(*middle("rail:personal"))
-            wait(lambda s: "nav-board" in s["probes"], 4)
+        wait(lambda s: "nav-board" in s["probes"], 4)
         click(*middle("nav-board"))
 
     def resize(w, h):
@@ -435,10 +432,10 @@ def main():
         work_step("set-filter all", lambda s: s["columns"][0] == [3, 2, 1])
 
         # ---- the pages, with posted clicks
-        check("at Home the sidebar has no Board", "nav-board" not in probes() and "nav-meeting" in probes(), probes())
-        click(*middle("rail:personal"))
+        check("the Board and Meeting share one sidebar", "nav-board" in probes() and "nav-meeting" in probes(), probes())
+        click(*middle("nav-board"))
         s = wait(lambda s: s["page"] == "Board")
-        check("a click on the workspace in the rail opens its Board", s["page"] == "Board", s["page"])
+        check("Board opens directly", s["page"] == "Board", s["page"])
         click(*middle("nav-projects"))
         s = wait(lambda s: s["page"] == "Projects")
         check("a click on Projects in the sidebar opens it", s["page"] == "Projects", s["page"])
@@ -656,7 +653,7 @@ def main():
         wait(lambda s: s["page"] == "Board", 4)
 
         # ---- Meeting focus by hand
-        work_places = [middle(name) for name in ("rail:personal", "nav-board", "nav-projects")]
+        work_places = [middle(name) for name in ("nav-pulls", "nav-board", "nav-projects")]
         step_check("the focus command switches it on and leaves the Board", "focus", lambda s: s["focus"] and s["focusActive"] and s["page"] == "Meeting", detail=lambda s: (s["focus"], s["page"]))
         work_step("page board")
         work_step("page projects")
@@ -694,7 +691,7 @@ def main():
         check("... without touching the assistant", snapshot(s) == before, (before, snapshot(s)))
         s = wait(lambda s: "leaveFocus" not in s.get("probes", {}), 4)
         check("... and the slim line is gone", "leaveFocus" not in s.get("probes", {}), s.get("probes"))
-        wait(lambda s: "rail:personal" in s["probes"], 4)
+        wait(lambda s: "nav-board" in s["probes"], 4)
         open_board()
         s = wait(lambda s: s["page"] == "Board", 4)
         check("Board is back in the sidebar", s["page"] == "Board", s["page"])
@@ -719,19 +716,13 @@ def main():
         s = wait(lambda s: s["page"] == "Transcript", 4)
         check("Enter opens the page of the row", s["page"] == "Transcript", s["page"])
         open_board()
-        wait(lambda s: "workspaceMenu" in s["probes"] and s["page"] == "Board", 4)
-        click(*middle("workspaceMenu"))
-        s = wait(lambda s: "menuGithub" in s["probes"], 4)
-        check("a click on the name of the workspace opens its menu", "menuGithub" in s["probes"], sorted(s["probes"]))
-        key(0x1B)
-        s = wait(lambda s: "menuGithub" not in s["probes"] and ring_on(s, "workspaceMenu"), 4)
-        check("Esc closes the menu and the focus is back on its button", "menuGithub" not in s["probes"] and ring_on(s, "workspaceMenu"), (s["probes"].get("focusRing"), s["probes"].get("workspaceMenu")))
-        key(0x0D)
-        wait(lambda s: "menuGithub" in s["probes"], 4)
-        key(0x23)
-        key(0x0D)
-        s = wait(lambda s: s["page"] == "Settings", 4)
-        check("End and Enter choose the last row that can be chosen", s["page"] == "Settings" and "menuGithub" not in s["probes"], s["page"])
+        wait(lambda s: s["page"] == "Board" and "card2" in s["probes"], 5)
+        check("Workspace menu is removed", "workspaceMenu" not in probes(), sorted(probes()))
+        click(*middle("historyBack"))
+        s = wait(lambda s: s["page"] == "Transcript", 4)
+        check("Back returns from Board to Transcript", s["page"] == "Transcript", (s["page"], notice(s), sorted(s["probes"])))
+        click(*middle("historyForward"))
+        wait(lambda s: s["page"] == "Board", 4)
         cmd("page board")
         wait(lambda s: "card2" in s["probes"], 4)
         kept = titles(state())
@@ -884,14 +875,14 @@ def main():
                     rings.append(ring)
                     # In this frame: a column moves when the ring goes to a card that was out of view.
                     reached |= {name for name, at in places.items() if all(abs(a - b) <= 4 for a, b in zip(at, ring))}
-            return round_, without, [name for name in ("userSettings", "addWorkspace") + PAGE_BUTTONS.get(state()["page"], ()) if name in places and name not in reached]
+            return round_, without, [name for name in ("userSettings", "findMeeting") + PAGE_BUTTONS.get(state()["page"], ()) if name in places and name not in reached]
 
-        PAGE_BUTTONS = {"Board": ("boardFilter", "card6", "cardMore6", "approve5", "workspaceMenu"), "Projects": ("newProject",), "Pulls": ("pullsRefresh",),
+        PAGE_BUTTONS = {"Board": ("boardFilter", "card6", "cardMore6", "approve5", "historyBack"), "Projects": ("newProject",), "Pulls": ("pullsRefresh",),
                         "Meeting": ("capture", "newChat", "modeSelect", "askScreenshot", "findMeeting"), "History": ("meeting0", "newChat"), "Context": ("chooseFiles",), "Modes": ("newMode", "mode:general")}
         fields = {"nav-context": 1, "nav-history": 2, "nav-meeting": 1, "nav-modes": 3}
-        for first, names in (("nav-board", ("nav-board", "nav-projects", "nav-pulls")), ("railHome", ("nav-meeting", "nav-transcript", "nav-history", "nav-context", "nav-modes"))):
-            if first == "railHome":
-                check("Home opens with the keyboard alone", enter("railHome") and "nav-meeting" in probes(), sorted(probes()))
+        for first, names in (("nav-board", ("nav-board", "nav-projects", "nav-pulls")), ("nav-meeting", ("nav-meeting", "nav-transcript", "nav-history", "nav-context", "nav-modes"))):
+            if first == "nav-meeting":
+                check("Home opens with the keyboard alone", enter("nav-meeting") and "nav-meeting" in probes(), sorted(probes()))
             for name in names:
                 opened = enter(name)
                 round_, without, left_out = walk()

@@ -207,12 +207,12 @@ fn account_card(account: &AccountView, view: &WorkspaceView, state: &AppState) -
                 })
             }
             _ => {
-                let add = kit::button(SharedString::from(format!("add-workspace-{}", account.login)), "Add workspace")
+                let add = kit::button(SharedString::from(format!("add-workspace-{}", account.login)), "Connect repository owner")
                     .raised()
                     .disabled(blocked(state))
                     .probe(format!("addWorkspaceFor{}", account.login))
                     .on_click(act(&view.store, WorkbenchAction::OpenAddWorkspace { account: Some(account.login.clone()) }));
-                body.child(part("Workspaces", if used.is_empty() { "No workspace uses this account yet.".into() } else { used.join(", ") })).child(div().flex_none().child(add))
+                body.child(part("Repository owners", if used.is_empty() { "No connected owners yet.".into() } else { used.join(", ") })).child(div().flex_none().child(add))
             }
         },
     )

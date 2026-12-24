@@ -63,6 +63,10 @@ pub struct BoardView {
 }
 
 impl BoardView {
+    pub(super) fn selected_ticket(&self) -> Option<String> {
+        self.form.as_ref().map(|form| form.id.clone())
+    }
+
     pub fn new(state: &AppState, window: &mut Window, cx: &mut App) -> Self {
         let w = &state.workbench;
         Self {

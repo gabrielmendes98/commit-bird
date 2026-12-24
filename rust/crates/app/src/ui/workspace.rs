@@ -41,10 +41,13 @@ pub struct WorkspaceView {
 }
 
 impl WorkspaceView {
-    pub(crate) fn has_unsaved_edits(&self, cx: &App) -> bool {
+    pub(crate) fn has_unsaved_edits(&self, destination: Option<Page>, cx: &App) -> bool {
         let state = &self.store.read(cx).state;
-        pages::meeting_edited(&self.page_state, cx) || board::unsaved(self, cx)
-            || self.page_state.recap.has_drafts(cx) || self.page_state.mode_edited
+        let affects = |page| state.page == page || destination.is_none_or(|target| target == page);
+        (affects(Page::History) && pages::meeting_edited(&self.page_state, cx))
+            || (affects(Page::Board) && board::unsaved(self, cx))
+            || ((affects(Page::Meeting) || affects(Page::History)) && self.page_state.recap.has_drafts(cx))
+            || (affects(Page::Modes) && self.page_state.mode_edited)
             || (state.page == Page::Settings && self.settings_changed(state, cx))
     }
 
@@ -255,8 +258,13 @@ impl WorkspaceView {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let desktop = super::desktop::Desktop::load(store.read(cx));
+        subs.push(cx.observe_window_appearance(window, |_, _, cx| cx.notify()));
         subs.push(cx.observe_window_bounds(window, |v, w, cx| v.desktop.bounds(w, cx)));
-        subs.push(cx.observe_window_activation(window, |v, window, _| {
+        subs.push(cx.observe_window_activation(window, |v, window, cx| {
+            if window.is_window_active() {
+                v.store.update(cx, |s,cx| s.check_device_access(cx));
+                cx.notify();
+            }
             if !window.is_window_active() {
                 v.desktop.cancel_resize();
             }
@@ -360,11 +368,32 @@ impl Render for WorkspaceView {
             window.focus(&self.focus, cx);
         }
         let state = self.store.read(cx).state.clone();
+        if state.workbench.settings.appearance == Some(crate::theme::Appearance::Auto)
+            && crate::theme::appearance() != crate::system_palette(cx) {
+            cx.defer(|cx| crate::apply_theme(crate::theme::Appearance::Auto, cx));
+        }
         let opacity = self.desktop.measure(&state, window, cx);
         probe::clear();
         probe::rendered(probe::Part::Workspace);
         kit::begin_frame(cx);
         code::begin_frame(cx);
+        if state.access.locked() {
+            return super::onboarding::permissions(self, &state, window);
+        }
+        if !self.onboarding.showing(&state) && !state.stealth && !state.focus_active() {
+            self.shell.visits.record(shell::history::Visit {
+                page: state.page,
+                meeting: if state.page == Page::History { self.page_state.selected_meeting.clone() } else { None },
+                answers: state.page == Page::History && self.page_state.saved_answers_open,
+                section: (state.page == Page::Settings).then_some(self.settings.place.section),
+                ticket: (state.page == Page::Board).then(|| self.board.selected_ticket()).flatten(),
+                project: (state.page == Page::Projects).then(|| projects::selected(self, &state.workbench)).flatten(),
+                pull: (state.page == Page::Pulls).then(|| state.workbench.pulls.open.clone()).flatten(),
+                tab: (state.page == Page::Code).then(|| state.workbench.code.active.clone()).flatten(),
+                owner: state.page.is_work().then(|| state.workbench.active_workspace.clone()),
+            });
+            self.shell.visits.remember(self.main_scroll.offset());
+        }
         self.shell.follow(state.page);
         if self.settings.place.follow(state.page, state.focus_active(), self.settings.model_provider == "codex") {
             // Looks for them once, in the background.
@@ -395,7 +424,6 @@ impl Render for WorkspaceView {
                 crate::ui::pulls::key_down(view, event, cx)
             }))
             .child(super::desktop::resize_listeners(cx.entity()))
-            .child(kit::layers())
-
+            .child(kit::layers()).into_any_element()
     }
 }

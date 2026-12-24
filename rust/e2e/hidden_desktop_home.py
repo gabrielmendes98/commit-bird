@@ -254,9 +254,9 @@ def main():
 
         # ---- the Meeting page before a session
         cmd("page meeting")
-        s = wait(lambda s: {"capture", "meetingAudio", "suggestions", "recentMeeting0"} <= set(s["probes"]), 6)
-        check("Meeting has Start listening, an audio selector and recent meetings",
-              {"capture", "submitChat", "meetingAudio", "suggestions", "recentMeeting0", "recentMeeting1", "recentMeeting2"} <= set(s["probes"]), sorted(s["probes"]))
+        s = wait(lambda s: {"capture", "meetingAudio", "suggestions", "findMeeting"} <= set(s["probes"]), 6)
+        check("Meeting has Start listening, an audio selector and meeting search",
+              {"capture", "submitChat", "meetingAudio", "suggestions", "findMeeting", "nav-history", "nav-projects"} <= set(s["probes"]), sorted(s["probes"]))
         check("the source starts at the saved default", s["meetingAudio"] == "system", s["meetingAudio"])
         for source in ("microphone", "both", "system"):
             press("meetingAudio")
@@ -285,9 +285,12 @@ def main():
         s = wait(lambda s: "openMeeting" in s["probes"], 5)
         check("the empty transcript leads back to Meeting", {"transcript", "openMeeting", "copyTranscript"} <= set(s["probes"]), sorted(s["probes"]))
         press("openMeeting")
-        s = wait(lambda s: "recentMeeting1" in s["probes"], 5)
+        s = wait(lambda s: "findMeeting" in s["probes"], 5)
         check("opening Meeting does not start capture", s["page"] == "Meeting" and not s["listening"], s["page"])
-        press("recentMeeting1")
+        check("the sidebar has no recent meeting shortcuts", not any(p.startswith("recentMeeting") for p in s["probes"]))
+        press("findMeeting")
+        wait(lambda s: "meeting1" in s["probes"], 5)
+        press("meeting1")
         s = wait(lambda s: "meetingDetail" in s["probes"], 6)
         check("a last meeting opens", s["page"] == "History" and "meetingDetail" in s["probes"], (s["page"], sorted(s["probes"])))
         check("the list of recent meetings is not beside the same meetings", not [name for name in s["probes"] if name.startswith("recentMeeting")], sorted(s["probes"]))

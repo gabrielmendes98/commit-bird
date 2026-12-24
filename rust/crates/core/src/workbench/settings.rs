@@ -48,8 +48,9 @@ pub enum OverlayLayout {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Appearance {
+    #[serde(alias = "light")]
     White,
-    Original,
+    Auto,
     #[default]
     #[serde(other)]
     Dark,
@@ -558,7 +559,11 @@ mod tests {
         assert_eq!(unknown.appearance, Some(Appearance::Dark));
         assert_eq!(unknown.shell.as_deref(), Some("cmd"));
         let dir = tempfile::tempdir().unwrap();
-        for choice in [Appearance::White, Appearance::Original, Appearance::Dark] {
+        for (value, expected) in [("white", Appearance::White), ("light", Appearance::White),
+            ("auto", Appearance::Auto), ("original", Appearance::Dark), ("dark", Appearance::Dark)] {
+            assert_eq!(serde_json::from_value::<Appearance>(serde_json::json!(value)).unwrap(), expected);
+        }
+        for choice in [Appearance::White, Appearance::Auto, Appearance::Dark] {
             let s = WorkbenchSettings { appearance: Some(choice), ..Default::default() };
             s.save(dir.path(), &Env::new()).unwrap();
             assert_eq!(WorkbenchSettings::load(dir.path()).unwrap().appearance, Some(choice));

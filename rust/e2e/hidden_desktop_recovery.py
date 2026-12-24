@@ -76,14 +76,13 @@ def exercise(a):
             a.page("meeting")
             state = step("add-workspace org acme alice", lambda s: s["activeWorkspace"] != "personal")
             org = state["activeWorkspace"]
-            for dest in ("personal", org):
-                index = next(i for i, w in enumerate(state["workspaces"]) if w["id"] == dest)
-                click("listenWorkspace")
-                click(f"listenWorkspace{index}")
-                state = a.wait(lambda s: s["listeningWorkspace"] == dest)
-                check("Save to changes the destination before listening", state["activeWorkspace"] == dest)
+            check("Meeting does not require a workspace switcher", "listenWorkspace" not in a.probes())
             step("add-project Checklist", lambda s: s["projects"])
-            step("auto-tickets Checklist", lambda s: s["autoTickets"] == "Checklist")
+            a.page("meeting")
+            click("autoTickets")
+            click("autoTickets1")
+            state = a.wait(lambda s: s["listeningWorkspace"] == org and s["autoTickets"])
+            check("The project determines the meeting destination", state["activeWorkspace"] == org and state["autoTickets"])
             state = step("hold-meeting A short team decision.", lambda s: s["meetings"][0]["hasNotes"])
             check("a short meeting goes to the team even with automatic tickets enabled",
                   list(state["meetingWorkspaces"].values()) == [org] and not state["allTicketCount"])

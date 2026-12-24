@@ -17,11 +17,16 @@ use crate::workbench::{WorkbenchAction, WorkbenchState, one_line};
 const NO_PROJECT: &str = "";
 const DIALOG: &str = "create-tickets";
 
-/// The projects of the workspace the open meeting belongs to, and the one that is chosen first.
+/// Keep the original destination as the default, and identify other owners explicitly.
 fn projects(w: &WorkbenchState, meeting: &str) -> (Vec<Opt>, String) {
     let workspace = w.meeting_workspace(meeting);
     let mut options = vec![Opt::new(NO_PROJECT, "No project")];
-    options.extend(w.projects_in(&workspace).into_iter().map(|p| Opt::new(p.id.clone(), one_line(&p.name))));
+    options.extend(w.all_projects.iter().map(|p| {
+        let name = if w.workspaces.len() > 1 {
+            format!("{} / {}", one_line(&w.workspace(&p.workspace).name), one_line(&p.name))
+        } else { one_line(&p.name) };
+        Opt::new(p.id.clone(), name)
+    }));
     (options, w.default_project_in(&workspace).unwrap_or_default())
 }
 
@@ -71,6 +76,16 @@ pub(super) fn ask(view: &WorkspaceView, w: &WorkbenchState, meeting: &str, draft
     let (store, select, entity, meeting) = (view.store.clone(), view.page_state.tickets_project.clone(), cx.entity(), meeting.to_string());
     let create = move |again: bool, cx: &mut App| {
         let project = Some(fields::select_value(&select, cx)).filter(|id| id != NO_PROJECT);
+        if let Some(id) = &project {
+            let w = &store.read(cx).state.workbench;
+            let Some(owner) = w.all_projects.iter().find(|p| p.id == *id).map(|p| p.workspace.clone()) else { return };
+            if w.meeting_workspace(&meeting) != owner {
+                Store::dispatch(&store, Action::Workbench(WorkbenchAction::SetMeetingWorkspace {
+                    meeting: meeting.clone(), workspace: owner.clone(), confirmed: again,
+                }), cx);
+                if store.read(cx).state.workbench.meeting_workspace(&meeting) != owner { return; }
+            }
+        }
         let action = match &drafts {
             Some(items) => WorkbenchAction::DraftActions { meeting: meeting.clone(), project, again, drafts: items.clone() },
             None => WorkbenchAction::CreateTickets { meeting: meeting.clone(), project, again },
@@ -94,7 +109,7 @@ fn dialog(entity: &Entity<WorkspaceView>, review: Option<&[String]>, create: std
     let w = &view.store.read(cx).state.workbench;
     let meeting = view.page_state.selected_meeting.clone().unwrap_or_default();
     let (existing, many) = (w.meeting_count(&meeting), w.workspaces.len() > 1);
-    let has_projects = !w.projects_in(&w.meeting_workspace(&meeting)).is_empty();
+    let has_projects = !w.all_projects.is_empty();
     let body = div()
         .flex()
         .flex_col()
@@ -103,10 +118,9 @@ fn dialog(entity: &Entity<WorkspaceView>, review: Option<&[String]>, create: std
             d.child(kit::help("These drafts stay on the local Board until you publish them."))
                 .children(items.iter().map(|text| div().type_label().text_color(t::text()).child(format!("• {text}"))))
         })
-        .when(many, |d| {
-            d.child(div().relative().child(kit::select(&view.github.meeting_workspace).label("Workspace")).child(probe("meetingWorkspace")))
-                .child(kit::help("The tickets go there. The meeting itself stays on this PC."))
-        })
+        .when(many && has_projects, |d| d.child(kit::help(
+            "Choosing a different owner changes which group can include this meeting in Ask AI. Existing tickets stay on their original board."
+        )))
         .when(has_projects, |d| d.child(div().relative().child(kit::select(&view.page_state.tickets_project).label("Project")).child(probe("ticketsProject"))));
     let action = kit::button("confirm-tickets", if review.is_some() { "Add to Board" } else { "Create tickets" }).primary().probe("confirmTickets").on_click(move |_, window, cx| {
         kit::close_dialog(DIALOG, window, cx);

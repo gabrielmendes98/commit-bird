@@ -157,9 +157,9 @@ pub(super) fn ask_name(view: &WorkspaceView, state: &AppState, cx: &App) -> Opti
         0 => None,
         1 if searching || count == 1 => Some("Ask this meeting".into()),
         _ if asked == count => Some(format!("Ask these {asked} meetings")),
-        1 => Some("Ask the latest meeting of this workspace".into()),
+        1 => Some(format!("Ask about the latest meeting in {}", w.active().name)),
         // Only the latest ones are sent, or only those of the workspace that is open.
-        _ => Some(format!("Ask the latest {asked} meetings")),
+        _ => Some(format!("Ask about the latest {asked} meetings in {}", w.active().name)),
     }
 }
 

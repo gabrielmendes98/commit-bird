@@ -178,6 +178,8 @@ struct Interview {
 
 pub struct Store {
     pub state: AppState,
+    pub(crate) started: bool,
+    pub(crate) permission_epoch: u64,
     pub services: Option<Services>,
     pub audio_devices: commit_bird_platform::audio::Selection,
     interview: Option<Interview>,
@@ -219,6 +221,8 @@ impl Store {
     pub fn new(state: AppState) -> Self {
         Self {
             state,
+            started: false,
+            permission_epoch: 0,
             services: None,
             audio_devices: Default::default(),
             interview: None,
@@ -316,7 +320,7 @@ impl Store {
         self.state.context_text = s.context.text().unwrap_or_default();
     }
 
-    fn listening(&self) -> bool {
+    pub(crate) fn listening(&self) -> bool {
         self.services.as_ref().is_some_and(|s| s.live.as_ref().is_some_and(|l| l.active()))
     }
 
@@ -378,6 +382,18 @@ impl Store {
     // ---------- actions ----------
 
     fn handle(&mut self, action: Action, cx: &mut Context<Self>) {
+        if self.started && !self.state.access.locked() && matches!(action,
+            Action::Capture | Action::StartInterview | Action::SessionHotkey | Action::OverlayAudio |
+            Action::Screenshot | Action::FullScreenshot | Action::Chat { screen: true, .. }) {
+            self.recheck_capture_access(cx);
+        }
+        if self.state.access.locked() && !(self.state.stealth && matches!(action, Action::ToggleStealth))
+            && !matches!(action, Action::Quit | Action::OpenPrivacy(_) | Action::DismissOverlay |
+            Action::OpenWorkspace | Action::EndSession | Action::Pause | Action::CancelChat) {
+            if !self.state.stealth { cx.emit(StoreEvent::WorkspaceRequested); }
+            cx.notify();
+            return;
+        }
         let has_services = self.services.is_some();
         match action {
             Action::SetScreenContext(on) => self.state.use_screen_context = on,
@@ -1067,7 +1083,7 @@ impl Store {
         }
     }
 
-    fn stop_listening(&mut self, pause: bool, cx: &mut Context<Self>) {
+    pub(crate) fn stop_listening(&mut self, pause: bool, cx: &mut Context<Self>) {
         self.finish_audio(pause, false, cx);
     }
 

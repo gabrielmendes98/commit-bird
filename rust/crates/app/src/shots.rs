@@ -200,6 +200,7 @@ pub fn base_state() -> AppState {
         recent_meetings: vec![],
         notice: None,
         permission_status: None,
+        access: Default::default(),
         microphone_denied: false,
         clock_override: None,
         workbench: Default::default(),

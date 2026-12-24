@@ -84,6 +84,22 @@ def uuid(n):
     return f"44444444-4444-4444-8444-{n:012d}"
 
 
+kernel32.GetProcessTimes.argtypes = [wt.HANDLE] + [ctypes.POINTER(wt.FILETIME)] * 4
+
+
+def creation_time(pid):
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [wt.FILETIME() for _ in range(4)]
+        if kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        kernel32.CloseHandle(handle)
+    return None
+
+
 def descendants(root):
     """Every process started by `root` or below it: {pid: name}."""
     snapshot, entry, rows = kernel32.CreateToolhelp32Snapshot(2, 0), PROCESSENTRY32W(), []
@@ -93,11 +109,18 @@ def descendants(root):
         rows.append((entry.pid, entry.parent, entry.name))
         more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
     kernel32.CloseHandle(snapshot)
+    born = {root: creation_time(root)}
     found, grown = {}, True
     while grown:
         grown = False
         for pid, parent, name in rows:
             if pid not in found and pid != root and (parent == root or parent in found):
+                # Windows can reuse a departed parent's PID for a new process.
+                # Keep unqueryable processes in scope, exclude only impossible edges.
+                if pid not in born:
+                    born[pid] = creation_time(pid)
+                if born[parent] is not None and born[pid] is not None and born[pid] < born[parent]:
+                    continue
                 found[pid] = name
                 grown = True
     return found

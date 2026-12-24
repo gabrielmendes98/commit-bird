@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::controller::{Action, Store, StoreEvent};
 use crate::model::{AppState, Page};
 use crate::ui::{fields, kit, shell, workspace::WorkspaceView};
-pub(super) use screen::{render, resume};
+pub(super) use screen::{render, resume, permissions};
 
 pub(crate) fn open_for_still(v: &mut WorkspaceView, id: &str) {
     let o = &mut v.onboarding;

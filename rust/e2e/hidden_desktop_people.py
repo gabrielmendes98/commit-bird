@@ -923,9 +923,8 @@ def main():
         check("a press beside an open menu closes it and reaches what it was on", opened and "selectOption0" not in probes() and "saveSettings" in probes(), (opened, sorted(probes())))
         click_fixed("resetSettings")
         do("page board", lambda s: s["page"] == "Board")
-        wait(lambda s: "workspaceMenu" in s["probes"])
-        for n in range(3):
-            check(f"the menu of the workspace: the same ({n + 1})", pressed_twice("workspaceMenu", "menuGithub") == (True, True, False), sorted(probes()))
+        s = wait(lambda s: "nav-projects" in s["probes"], 4)
+        check("Board shares the meeting sidebar without a workspace menu", "nav-meeting" in s["probes"] and "workspaceMenu" not in s["probes"])
         do("page settings", lambda s: s["page"] == "Settings")
 
         # ================= a shortcut is recorded, and runs nothing while it is

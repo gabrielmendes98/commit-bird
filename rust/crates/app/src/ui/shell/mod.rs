@@ -29,6 +29,7 @@ pub(super) mod places;
 pub(super) mod rail;
 mod room;
 mod sidebar;
+pub(crate) mod history;
 mod titlebar;
 
 pub use full::{full_window, session_box};
@@ -149,7 +150,6 @@ pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Win
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .when(!view.desktop.layout.focus, |d| d.child(rail::rail(view, state, place, window)))
                 .child(
                     // One line at the top and at the left, round where they meet.
                     div()
@@ -161,7 +161,7 @@ pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Win
                         .border_l_1()
                         .border_color(t::divider())
                         .rounded_tl(t::RADIUS_8)
-                        .when(crate::ui::desktop::side() > px(0.), |d| d.child(sidebar::sidebar(view, state, place, cx)))
+                        .when(crate::ui::desktop::side() > px(0.), |d| d.child(sidebar::sidebar(view, state, cx)))
                         .child(crate::ui::home::takes_files(page(view, state, frame, wide, window, cx), view, state)),
                 ),
         )

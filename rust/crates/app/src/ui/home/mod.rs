@@ -47,7 +47,7 @@ pub use transcript::transcript;
 pub struct PageState {
     pub(crate) filters: filters::Filters,
     pub history_search: Entity<InputState>,
-    saved_answers_open: bool,
+    pub(in crate::ui) saved_answers_open: bool,
     expanded_answer: Option<String>,
     pub history_question: Entity<InputState>,
     pub meeting_title: Entity<InputState>,

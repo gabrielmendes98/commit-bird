@@ -249,3 +249,53 @@ pub(in crate::ui) fn render(v: &WorkspaceView, s: &AppState, window: &Window, cx
         }
     }
 }
+
+pub(in crate::ui) fn permissions(v: &WorkspaceView, s: &AppState, window: &Window) -> AnyElement {
+    use crate::access::Gate;
+    use commit_bird_platform::permissions::{PermissionKind as Kind, PermissionStatus as Status};
+    let mut panel = col().w_full().max_w(px(490.)).gap(px(18.))
+        .child(row().child(img(crate::assets::app_tile(window.scale_factor())).size(px(38.))).child(wordmark(150.)));
+    if let Gate::Missing(kind, status) = s.access {
+        let (title, why) = match kind {
+            Kind::Screen => ("Allow screen and system audio", "Commit Bird needs screen access for screenshots and meeting audio. Audio-only permission cannot capture screenshots. Restart the app if macOS asks."),
+            Kind::Microphone if cfg!(windows) => ("Allow microphone access", "In Windows Settings, turn on microphone access for the device, apps and desktop apps. The last switch also applies to other desktop apps."),
+            Kind::Microphone => ("Allow microphone access", "Use your microphone for your voice or mix it with meeting audio. No audio is recorded during setup."),
+            Kind::Speech => ("Allow speech recognition", "Your Mac needs speech recognition permission to transcribe locally. This check does not download a model."),
+        };
+        panel = panel.child(heading(title, why));
+        let hint = match status {
+            Status::Restricted => "Access is restricted. Check device settings or contact your administrator.",
+            Status::Unknown => "We couldn't verify this permission. Check your settings and try again.",
+            Status::Denied => "Access is off. Enable it in privacy settings, then return here.",
+            _ => "Grant access to continue. Your meeting setup will be preserved.",
+        };
+        panel = panel.child(kit::help(hint));
+        let store = v.store.clone();
+        let mut actions = row();
+        #[cfg(target_os = "macos")]
+        if status == Status::NotDetermined || kind == Kind::Screen {
+            let owner = store.clone();
+            actions = actions.child(kit::button("request-access", "Request access").primary().on_click(move |_,_,cx| {
+                let task = cx.background_executor().spawn(async move { commit_bird_platform::permissions::request(kind) });
+                let owner = owner.clone();
+                cx.spawn(async move |cx| {
+                    task.await;
+                    cx.update(|cx| owner.update(cx, |s,cx| s.check_device_access(cx)));
+                }).detach();
+            }));
+        }
+        actions = actions.child(kit::button("open-privacy", "Open privacy settings").raised()
+            .on_click(v.act(Action::OpenPrivacy(kind))));
+        panel = panel.child(actions.child(kit::button("retry-access", "Check again").primary()
+            .on_click(move |_,_,cx| store.update(cx, |s,cx| {
+                s.state.access = Gate::Checking;
+                s.check_device_access(cx);
+                cx.notify();
+            }))));
+    } else {
+        panel = panel.child(heading("Checking device access…", "No meeting is being recorded during setup."));
+    }
+    let pane = div().id("permission-setup").size_full().overflow_y_scroll().bg(t::page())
+        .child(col().min_h((window.viewport_size().height - px(36.)).max(px(0.))).p(px(32.)).items_center().justify_center().child(panel));
+    shell::full_window(v, s, pane, px(0.), window).into_any_element()
+}

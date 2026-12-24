@@ -6,7 +6,7 @@ use crate::theme::{Appearance, appearance};
 macro_rules! commit_bird_bytes {
     ($mode:expr, $file:literal) => {{
         let png: &'static [u8] = match $mode {
-            Appearance::Original => include_bytes!(concat!("../../../../brand/commit-bird/icons/", $file)),
+            Appearance::Auto => include_bytes!(concat!("../../../../brand/commit-bird/icons/", $file)),
             Appearance::White => include_bytes!(concat!("../../../../brand/commit-bird/icons/white/", $file)),
             Appearance::Dark => include_bytes!(concat!("../../../../brand/commit-bird/icons/dark/", $file)),
         };
@@ -32,7 +32,7 @@ pub fn brand_bird() -> Arc<Image> {
     BIRDS[choice as usize].get_or_init(|| {
         let master = include_str!("../../../../brand/commit-bird/bird.svg");
         let svg = match choice {
-            Appearance::Original => master.to_owned(),
+            Appearance::Auto => master.to_owned(),
             Appearance::Dark => master.replace("#FFAD00", "#FFC35A"),
             Appearance::White => master.replace("#FFAD00", "#D46B00").replace("#FFF2DC", "#3F0248"),
         };

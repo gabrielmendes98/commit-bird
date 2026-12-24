@@ -89,6 +89,7 @@ impl Store {
                 let _ = this.update(cx, |store, cx| {
                     if store.state.setting("MEETING_AUDIO_LANGUAGE") == language {
                         store.state.speech = result;
+                        store.check_device_access(cx);
                         cx.notify();
                     }
                 });

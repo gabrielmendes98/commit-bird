@@ -140,44 +140,43 @@ mod imp {
     const CONSENT: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
     const POLICY: &str = r"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy";
 
-    fn read(root: HKEY, path: &str, name: &str, flags: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
+    fn read(root: HKEY, path: &str, name: &str, flags: REG_ROUTINE_FLAGS) -> Result<Option<Vec<u8>>, ()> {
         let path = wide(path);
         let name = wide(name);
         let mut size = 0u32;
         let status = unsafe { RegGetValueW(root, pcwstr(&path), pcwstr(&name), flags, None, None, Some(&mut size)) };
-        if status.is_err() {
-            return None;
-        }
+        // A missing consent entry uses the Windows default. Access errors do not.
+        if matches!(status.0, 2 | 3) { return Ok(None); }
+        if status.is_err() || size > 65536 { return Err(()); }
         let mut data = vec![0u8; size as usize];
         let status = unsafe {
             RegGetValueW(root, pcwstr(&path), pcwstr(&name), flags, None, Some(data.as_mut_ptr().cast()), Some(&mut size))
         };
-        if status.is_err() {
-            return None;
-        }
+        if status.is_err() { return Err(()); }
         data.truncate(size as usize);
-        Some(data)
+        Ok(Some(data))
     }
 
-    fn read_string(root: HKEY, path: &str, name: &str) -> Option<String> {
-        let data = read(root, path, name, RRF_RT_REG_SZ)?;
+    fn read_string(root: HKEY, path: &str) -> Result<Option<String>, ()> {
+        let Some(data) = read(root, path, "Value", RRF_RT_REG_SZ)? else { return Ok(None) };
+        if data.len() % 2 != 0 { return Err(()); }
         let units: Vec<u16> = data.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
-        let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
-        Some(String::from_utf16_lossy(&units[..end]))
+        Ok(Some(String::from_utf16(&units[..units.iter().position(|&u| u == 0).unwrap_or(units.len())]).map_err(|_| ())?))
     }
 
-    fn read_dword(root: HKEY, path: &str, name: &str) -> Option<u32> {
-        let data = read(root, path, name, RRF_RT_REG_DWORD)?;
-        Some(u32::from_le_bytes(data.get(..4)?.try_into().ok()?))
+    fn check() -> Result<PermissionStatus, ()> {
+        let policy = read(HKEY_LOCAL_MACHINE, POLICY, "LetAppsAccessMicrophone", RRF_RT_REG_DWORD)?
+            .map(|bytes| bytes.try_into().map(u32::from_le_bytes).map_err(|_| ())).transpose()?;
+        Ok(microphone_status_from(
+            policy,
+            read_string(HKEY_LOCAL_MACHINE, CONSENT)?.as_deref(),
+            read_string(HKEY_CURRENT_USER, CONSENT)?.as_deref(),
+            read_string(HKEY_CURRENT_USER, &format!(r"{CONSENT}\NonPackaged"))?.as_deref(),
+        ))
     }
 
     pub fn microphone_status() -> PermissionStatus {
-        microphone_status_from(
-            read_dword(HKEY_LOCAL_MACHINE, POLICY, "LetAppsAccessMicrophone"),
-            read_string(HKEY_LOCAL_MACHINE, CONSENT, "Value").as_deref(),
-            read_string(HKEY_CURRENT_USER, CONSENT, "Value").as_deref(),
-            read_string(HKEY_CURRENT_USER, &format!(r"{CONSENT}\NonPackaged"), "Value").as_deref(),
-        )
+        check().unwrap_or(PermissionStatus::Unknown)
     }
 
     pub fn open(uri: &str) -> Result<(), String> {
@@ -213,7 +212,7 @@ mod imp {
                 }
             }
             PermissionKind::Microphone => microphone_status(),
-            PermissionKind::Speech => speech_status().unwrap_or(PermissionStatus::Unknown),
+            PermissionKind::Speech => speech_status(false).unwrap_or(PermissionStatus::Unknown),
         }
     }
 
@@ -228,18 +227,18 @@ mod imp {
         }
     }
 
-    fn speech_status() -> Option<PermissionStatus> {
+    pub(super) fn speech_status(request: bool) -> Option<PermissionStatus> {
         let helper = commit_bird_core::paths::native_helper("speech-transcribe").ok()?;
         let directory = tempfile::tempdir().ok()?;
         let output = directory.path().join("status.json");
-        let mut child = Command::new(helper).arg("--permission-status").arg(&output)
+        let mut child = Command::new(helper).arg(if request { "--request-permission" } else { "--permission-status" }).arg(&output)
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
         let started = Instant::now();
         loop {
             match child.try_wait() {
                 Ok(Some(status)) if status.success() => break,
                 Ok(Some(_)) => return None,
-                Ok(None) if started.elapsed() < Duration::from_secs(5) => std::thread::sleep(Duration::from_millis(25)),
+                Ok(None) if started.elapsed() < Duration::from_secs(if request { 120 } else { 5 }) => std::thread::sleep(Duration::from_millis(25)),
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -314,5 +313,20 @@ mod tests {
     fn this_machine_reports_a_status() {
         assert_ne!(status(PermissionKind::Microphone), PermissionStatus::NotDetermined);
         assert_eq!(status(PermissionKind::Screen), PermissionStatus::Granted);
+    }
+}
+
+
+/// Only call after an explicit click. This never opens a capture device.
+#[cfg(target_os = "macos")]
+pub fn request(kind: PermissionKind) {
+    unsafe extern "C" {
+        fn commit_bird_request_microphone();
+        fn commit_bird_request_screen();
+    }
+    match kind {
+        PermissionKind::Microphone => unsafe { commit_bird_request_microphone() },
+        PermissionKind::Screen => unsafe { commit_bird_request_screen() },
+        PermissionKind::Speech => { let _ = imp::speech_status(true); }
     }
 }

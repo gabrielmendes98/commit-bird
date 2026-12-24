@@ -137,3 +137,15 @@ bool commit_bird_macos_launch_agent_write(const char *label, const char *executa
         return report_error(error, failure.localizedDescription ?: @"Could not write the macOS login item.");
     }
 }
+
+void commit_bird_request_microphone(void) {
+    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
+        (void)granted;
+    }];
+}
+
+void commit_bird_request_screen(void) {
+    if (@available(macOS 10.15, *)) {
+        CGRequestScreenCaptureAccess();
+    }
+}

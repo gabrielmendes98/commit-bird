@@ -865,7 +865,7 @@ impl WorkbenchServices {
                 }
                 let target = self.workspaces.get(workspace)?;
                 self.meeting_workspaces.set(meeting, workspace, &self.workspaces)?;
-                Done::told(format!("The workspace of this meeting is now {}. The meeting itself stays on this PC.", github::workspace_label(&target)))
+                Done::told(format!("New tickets for this meeting go to {}. The meeting stays on this device.", github::workspace_label(&target)))
             }
             // The rest is not a change to stored data.
             _ => Done::quiet(),

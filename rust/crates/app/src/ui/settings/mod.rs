@@ -67,7 +67,7 @@ const GROUPS: &[(&str, &[Section])] = &[
         Section::Meeting,
     ]),
     ("App", &[Section::Shortcuts, Section::OverlayShortcuts, Section::Stealth, Section::Desktop, Section::Updates]),
-    ("Workspaces", &[Section::Github, Section::People, Section::Code]),
+    ("Development", &[Section::Github, Section::People, Section::Code]),
 ];
 
 impl Section {
@@ -116,10 +116,10 @@ impl Section {
                 },
                 "screen-share protection hide dock menu bar",
             ),
-            Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Choose a theme and how the app opens on this PC.", "overlay display screen monitor open at login start theme appearance color colour white original dark commit bird icon"),
+            Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Choose a theme and how the app opens on this PC.", "overlay display screen monitor open at login start theme appearance color colour light dark auto system white original commit bird icon"),
             Self::Updates => ("updates", "Updates", icons::INFO, "Check for a new version and read release notes. Downloads start only when you choose.", "about install upgrade version download release"),
-            Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your GitHub sign-in on this PC and stores no password. It changes nothing there by itself.", "connect add workspace gh cli sign in"),
-            Self::People => ("members", "Members", icons::MEMBERS, "See who is in this workspace and invite more people.", "people invite invitation team role collaborators"),
+            Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your GitHub sign-in on this PC and stores no password. It changes nothing there by itself.", "connect owner repository gh cli sign in"),
+            Self::People => ("members", "Members", icons::MEMBERS, "Review collaborators and invite people to a connected project.", "people invite invitation team role collaborators"),
             Self::Code => ("code", "Code and reviews", icons::CODE, "Where the work on a ticket happens, and who writes and reviews the code.", "sessions folder shell terminal cli claude codex review"),
         }
     }
@@ -350,7 +350,7 @@ impl WorkspaceView {
                 Section::Shortcuts => shortcuts::section(self, shortcuts::SHORTCUTS, cx),
                 Section::OverlayShortcuts => shortcuts::section(self, shortcuts::OVERLAY_SHORTCUTS, cx),
                 Section::Stealth => stealth::section(self, state),
-                Section::Desktop => desktop::section(self),
+                Section::Desktop => desktop::section(self, cx),
                 Section::Updates => updates::section(self, state),
                 Section::Github => github::settings_section(self, state),
                 Section::People => people::settings_section(self, state, &entity, cx),
