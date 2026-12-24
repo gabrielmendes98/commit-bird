@@ -183,7 +183,7 @@ impl ParallelTree {
     }
 
     fn combine(&self, git: &Git, head: &str, tip: &str, preview: bool, c: &Cancel) -> Result<Probe, String> {
-        let temp = self.path.with_file_name(format!("check-{}", copilot_core::workbench::new_id()));
+        let temp = self.path.with_file_name(format!("check-{}", commit_bird_core::workbench::new_id()));
         let folder = Folder::new(&temp).map_err(issue)?;
         let add = Command::ProbeAdd {
             path: folder.clone(),

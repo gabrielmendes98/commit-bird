@@ -1,7 +1,7 @@
 //! The reads a pull request needs, each a path built from checked values. They go through the
 //! one `GET` there is (`Gh::get_if`); nothing here can write.
 //!
-//! The answers are read by `copilot_core::workbench::pulls`. The shapes are those of
+//! The answers are read by `commit_bird_core::workbench::pulls`. The shapes are those of
 //! docs.github.com/en/rest/pulls/pulls, /pulls/reviews, /checks/runs and /commits/statuses.
 
 use super::error::GhError;

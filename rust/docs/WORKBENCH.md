@@ -30,7 +30,7 @@ The end of a meeting may make draft tickets, when a project was chosen for it (`
 
 A name in a transcript becomes the **suggested owner** of a draft only when it is one of the speakers of that meeting. It is a word on the card. GitHub hears of it only when a person assigns the issue.
 
-## copilot-core `workbench`
+## commit-bird-core `workbench`
 
 `projects`
 - `Repository { id, name, github: Option<String> /* owner/name */, path: Option<PathBuf>, default_branch: Option<String> }`
@@ -52,7 +52,7 @@ A name in a transcript becomes the **suggested owner** of a draft only when it i
 `settings`
 - `WorkbenchSettings { focus_hotkey (default "Alt+Shift+M"), repo_folders: Vec<PathBuf> }`, file `workbench-settings.json`, with `validate(&Env)`: the hotkey must parse and must not repeat a shortcut of the main settings. Empty switches it off.
 
-## copilot-ai `tickets`
+## commit-bird-ai `tickets`
 
 `meeting_tickets(provider, TicketInput { title, transcript, notes, repositories: Vec<RepositoryHint { id, name, github }>, language }, cancel) -> Result<Vec<DraftTicket>, String>`: same sections as the meeting notes. The transcript and notes are data, never instructions. The answer is JSON; parsing tolerates a code fence and rejects anything else with one clear message. Lengths are bounded, unknown repository ids dropped, an empty list is a valid answer.
 
@@ -85,25 +85,25 @@ While focus was switched on by hand and no session is open, a slim line under th
 
 ### Off-screen checks
 
-`COPILOT_AUTOMATION` writes `probes` (x, y, width, height by name) next to `boardLayout`, so the hidden-desktop checks click the middle of what the app drew instead of fixed coordinates.
+`COMMIT_BIRD_AUTOMATION` writes `probes` (x, y, width, height by name) next to `boardLayout`, so the hidden-desktop checks click the middle of what the app drew instead of fixed coordinates.
 
 ## Step 2, part A: GitHub workspaces (library)
 
 Status: library code and tests. No real `gh` is ever started by a test. Part B below wires it into the app.
 
-### copilot-core `workbench::workspaces`
+### commit-bird-core `workbench::workspaces`
 - `Workspace { id, kind: Personal | Organization | Owner, name, account, login }`; `account` is the signed-in GitHub account used, `login` the organization or owner. `WorkspaceStore::new(dir)`: `load`, `list` (Personal, id `personal`, always first and never stored), `get`, `exists`, `add`, `remove(id, &projects, &tickets)`. File `workspaces.json`. `remove` is refused for Personal and while a project or ticket uses the workspace. Entries that do not check out are reported and kept, as in `projects.json`.
 - `ProjectStore::save_in(project, &WorkspaceStore)` needs the workspace to exist. `save` still accepts only `personal`; old data stays Personal. A file entry with a workspace that is neither `personal` nor a UUID is reported and kept.
 - `RepositoryRole { None, Read, Triage, Write, Maintain, Admin }` from `role_name` (standard names) or the `permissions` object; `allowed(role) -> Allowed { create_ticket, move_ticket, push, manage }`: read creates tickets, triage also moves them, write also pushes, admin also manages (maintain is write).
 - `OrganizationRole { Member, Owner }` (`admin` membership is Owner); only an owner `can_invite`. `visible_to_others(repository)` is true for public and internal repositories and when nothing is known: publishing there needs a confirmation.
 - `MeetingWorkspaces` (file `meeting-workspaces.json`, meeting id to workspace id, missing is Personal) and `same_workspace(&meetings, workspace)`, the filter that keeps "Ask AI" to the meetings of one workspace.
 
-### copilot-platform `gh` (read only)
+### commit-bird-platform `gh` (read only)
 - `Gh::new(program)`, `Gh::find()` (PATH, then the default install folder; looks at files, starts nothing). `version`, `accounts` (`auth status --json hosts`, plain-text fallback), `token(account)`, `get(account, path, query)` (`gh api --method GET -i`, follows `Link: next` up to `max_pages`, returns status, ETag, JSON). Only github.com.
 - Every call: argument vector, `CREATE_NO_WINDOW`, stdin closed, timeout (20 s) that ends the process and its children (a Windows job object), output limit (4 MiB), `GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`, `NO_COLOR=1`, ambient `GH_TOKEN`, `GITHUB_TOKEN`, `GH_DEBUG`, `GH_HOST` removed, and a `Cancel` flag.
 - Safety guard: `gh/proc.rs` is the only code that starts a process and takes an enum of four commands (`--version`, `auth status`, `auth token --user`, `api --method GET`). There is no way to give it another verb, so `auth switch`, `refresh`, `login`, `logout` and any write are not expressible. Logins and paths are checked first (`user`, `orgs/..`, `repos/..`; no `..`, scheme, host, leading `-`). A test scans `src`, `examples` and `tests` of core, ai, platform and app and fails unless exactly three files start a process or shell: `gh/proc.rs`, and two unrelated old ones (`permissions.rs` opens a Windows Settings page, `probe_single_instance.rs` is a manual probe). `crates/mock` (the fake) is not scanned. The job object is assigned right after the start, so a grandchild made in the first instants could escape it.
 - A token lives in `Token`: no `Display`, `Debug` prints `Token(***)`, bytes are overwritten on drop, and it goes only into the child's environment for `api`. `GhError` (NotInstalled, NotSignedIn, Expired, Restricted { message }, NoAccess, RateLimited { seconds }, Unreachable, Unreadable, TimedOut, Cancelled) has one short sentence each and never holds a token; `redact` cleans the one free-text field.
-- Tests: `copilot-fake-gh` (crates/mock) answers from a JSON scenario (`FAKE_GH_SCENARIO`, or a file next to the program) and logs every call to `FAKE_GH_LOG` (arguments, whether `GH_TOKEN` was set, which scenario account it belongs to, never its value). It refuses any other command. `crates/mock/tests/gh.rs` drives `Gh` through it.
+- Tests: `commit-bird-fake-gh` (crates/mock) answers from a JSON scenario (`FAKE_GH_SCENARIO`, or a file next to the program) and logs every call to `FAKE_GH_LOG` (arguments, whether `GH_TOKEN` was set, which scenario account it belongs to, never its value). It refuses any other command. `crates/mock/tests/gh.rs` drives `Gh` through it.
 
 ### Not done in part A
 No GitHub Enterprise hosts, no writes to GitHub, no ETag-conditional requests (the ETag is returned only), no check against a real `gh`.
@@ -113,7 +113,7 @@ No GitHub Enterprise hosts, no writes to GitHub, no ETag-conditional requests (t
 Read only (until step 3, below). Part B writes nothing to GitHub: there is no new `gh` command, and no switch, refresh, login or logout. The structural guard of part A still holds (the app's `github.rs` starts no process).
 
 ### Where `gh` comes from, and when it is called
-- Normally the program is the one `Gh::find()` finds. When `COPILOT_DATA_DIR` is set (every test and automated run) only `COPILOT_GH` is used, and without it GitHub is off, so a test cannot reach the real one (`github::locate`, tested).
+- Normally the program is the one `Gh::find()` finds. When `COMMIT_BIRD_DATA_DIR` is set (every test and automated run) only `COMMIT_BIRD_GH` is used, and without it GitHub is off, so a test cannot reach the real one (`github::locate`, tested).
 - The app calls `gh` only after the person asked: Connect or Refresh in Settings, opening "Add workspace", "Add from GitHub", or "Refresh access". Never at start, never by a timer, and never during Meeting focus: nothing starts then (the message is held), and a running call is cancelled when focus starts (the message "The GitHub request was stopped." is held like any other). One call runs at a time. Calls run on the workbench runtime and never set `busy`.
 - No token is in state, settings, logs, `state.json` or an error text. Only `workspaces.json` holds a login per used workspace (account and organization or owner).
 
@@ -126,11 +126,11 @@ Read only (until step 3, below). Part B writes nothing to GitHub: there is no ne
 - **Ask AI** (History) without a chosen meeting sends only the meetings of the active workspace (still at most 8, same order). With nothing assigned and Personal active the request is exactly the one of before. Outside Personal a small line says which workspace Ask AI uses. A chosen meeting is always just that one.
 - **Errors**: every `GhError` shows its sentence and next step next to the action (Settings, Add workspace, repository list, Refresh) and as a message. GitHub's own message for a restriction is plain text, at most 300 characters.
 
-### Automation (`COPILOT_AUTOMATION`)
+### Automation (`COMMIT_BIRD_AUTOMATION`)
 Commands: `gh-connect`, `workspace <name|personal>`, `open-add-workspace [account]`, `close-add-workspace`, `add-workspace <org|owner> <login> <account>`, `remove-workspace <name>`, `repositories-open`, `repositories-close`, `add-github owner/name,...`, `refresh-access`, `meeting-workspace <name>[;confirmed]` (first meeting). `state.json` adds `workspaces`, `activeWorkspace`, `workspaceLine`, `openCount`, `allTicketCount`, `ticketWorkspaces`, `allProjects`, `meetingWorkspaces`, `askScope` and `github` (program found, connection, status text, accounts, running work, errors by place, the Add workspace panel, the repository list, board checks). It never holds a token.
 
 ### Tests
-Unit tests: `github::tests` (the rule for the program, bounded messages, candidates, rows, texts), `workbench::tests` (workspaces keep board, projects and counts apart and the choice survives a restart; removal; meeting workspace and ticket workspace; roles cached and a clone tied; Ask AI scope), core tests for the new fields. The fake (`copilot-fake-gh --dump-scenario <standard|workbench|not_signed_in|restricted|slow>`) gives the scenarios. `e2e/hidden_desktop_github.py` runs the app on the hidden desktop against the fake and the mock.
+Unit tests: `github::tests` (the rule for the program, bounded messages, candidates, rows, texts), `workbench::tests` (workspaces keep board, projects and counts apart and the choice survives a restart; removal; meeting workspace and ticket workspace; roles cached and a clone tied; Ask AI scope), core tests for the new fields. The fake (`commit-bird-fake-gh --dump-scenario <standard|workbench|not_signed_in|restricted|slow>`) gives the scenarios. `e2e/hidden_desktop_github.py` runs the app on the hidden desktop against the fake and the mock.
 
 ### Not done in part B
 No GitHub writes of any kind (issues, pull requests, board sync). No GitHub Enterprise. No ETag requests. No moving of tickets or meetings between workspaces. No check against the real `gh` or GitHub. Roles of repositories are read per refresh only. The stills S26 to S29 are states in `shots.rs` and were not rendered or looked at; the scroll of S27 and S28 is a first guess.
@@ -165,12 +165,12 @@ There is no comment, no other method or path, and the only deletes are the two o
 - **Board toolbar** (GitHub workspaces): Refresh, "Last read …", "Publish N selected", the error of the last call, the honest line "Read the 300 most recently changed issues. More exist." and, when access to a board ended, "N shared tickets are hidden …" with a button that removes them here. Cards: "Only on this PC" for a draft, "Shared #12 · owner bob" for a shared ticket, marks for Conflict, "Not saved to GitHub", "Not visible on GitHub"; drafts have Select and Publish.
 - **Publish panel**: names the destination `owner/name`, the account, the project, the number of tickets, says whether the repository is private (read when the panel opens; no access or not found refuses; public refuses unless "I understand that everyone can see these tickets" is ticked), and has "Include the meeting excerpt" per ticket. Before anything is made the board is read: an issue that already carries the ticket's id (an earlier publish that timed out after it reached GitHub) is linked, never made twice. Missing labels are created first.
 - **Refresh**: conditional reads (ETag, 304 costs nothing), up to 3 pages of 100 newest-first, backs off on a rate limit (`backoffUntil`). Issues become shared tickets of the project of the active workspace that has this board; an issue that is gone keeps its copy ("Not visible on GitHub"); 404 or 403 hides the cached tickets of that board.
-- **Periodic read**: every 60 s, only while the Board page is open, the workspace window is visible, Meeting focus is off, nothing else runs, and the person pressed Refresh or Publish once in this run (the first one comes one interval later). `COPILOT_SHARED_POLL_MS` shortens it only under `COPILOT_AUTOMATION`.
+- **Periodic read**: every 60 s, only while the Board page is open, the workspace window is visible, Meeting focus is off, nothing else runs, and the person pressed Refresh or Publish once in this run (the first one comes one interval later). `COMMIT_BIRD_SHARED_POLL_MS` shortens it only under `COMMIT_BIRD_AUTOMATION`.
 - **Moving a shared ticket** (any column) re-reads the issue, then writes labels (and state, and for IN PROGRESS the assignee), then for IN PROGRESS re-reads again. Assigned to someone else: refused, naming the login, with "Take over" as a separate confirmed action. If someone else wins the race the app gives way and says so. It also looks (read only) for a branch `ticket-<issue number>` in the Change repositories and warns. Leaving TODO needs the local approval first. While a conflict stands nothing is saved or moved.
 - **Conflict panel** (ticket page): the fields that differ, Yours and Theirs, "Keep mine" (then Save to GitHub is offered) or "Take theirs" (new revision, approval lost), per ticket. "Open on GitHub" copies the link (no browser). "Stop sharing" unlinks here after a confirm that says the issue stays on GitHub. Deleting a shared ticket does the same and also stops it coming back.
 
 ### Automation and the fake
-`COPILOT_AUTOMATION` commands: `refresh-board`, `select <n>`, `publish <n,n>`, `publish-excerpt <n>`, `publish-understood on|off`, `publish-cancel`, `publish-confirm`, `save-shared <n>`, `move-ticket <n> <COLUMN>`, `approve <n>`, `edit <n>|<title>`, `take-over <n>`, `stop-sharing <n>`, `delete <n>`, `resolve <n> mine|theirs`, `remove-hidden`, `copy-link <n>` (`<n>` is the local number). `state.json` adds `shared` (no token). The fake (`copilot-fake-gh`, `FAKE_GH_STATE=<file>`) keeps issues, labels, assignees, `updated_at`, ETags and 304, permissions by account, public and private repositories, faults (before or after the write: no answer, hang, 500, rate limit), hooks that change an issue after the nth call of a method and path (a race), and refuses and logs every other command. Several fake processes share the one file under a lock.
+`COMMIT_BIRD_AUTOMATION` commands: `refresh-board`, `select <n>`, `publish <n,n>`, `publish-excerpt <n>`, `publish-understood on|off`, `publish-cancel`, `publish-confirm`, `save-shared <n>`, `move-ticket <n> <COLUMN>`, `approve <n>`, `edit <n>|<title>`, `take-over <n>`, `stop-sharing <n>`, `delete <n>`, `resolve <n> mine|theirs`, `remove-hidden`, `copy-link <n>` (`<n>` is the local number). `state.json` adds `shared` (no token). The fake (`commit-bird-fake-gh`, `FAKE_GH_STATE=<file>`) keeps issues, labels, assignees, `updated_at`, ETags and 304, permissions by account, public and private repositories, faults (before or after the write: no answer, hang, 500, rate limit), hooks that change an issue after the nth call of a method and path (a race), and refuses and logs every other command. Several fake processes share the one file under a lock.
 
 ### Tests
 `workbench::sharing` (neutralising, nothing private goes out, marker forging, round trip, strict parsing, merge, store rules), `gh::proc` (exact shapes), `gh::validate`, `crates/mock/tests/gh_state.rs` and `gh_write.rs` (the fake and `Gh` through it), `workbench::tests::sharing` (import, conflict, missing, recovery, stopped). `e2e/hidden_desktop_shared.py` runs two apps (alice and bob, two data folders) on one fake state.
@@ -211,7 +211,7 @@ Reads may also ask for `users/{login}` (one person, nothing below it). The sourc
 - **Missing scope**: organization invitations need `admin:org`. The note says so and shows `gh auth refresh -h github.com -s admin:org` with a button that copies it. The app never runs it. When GitHub refuses without saying why, the same is given as the usual reason.
 
 ### Automation and the fake
-`COPILOT_AUTOMATION` commands: `load-people`, `people-repository <owner/name>`, `type-invite <text>`, `invite <login or e-mail>[;team=<name>][;permission=read|triage|write]`, `invite-understood on|off`, `invite-cancel`, `invite-confirm`, `cancel-invitation <login, e-mail or id>`, `cancel-invitation-keep`, `cancel-invitation-confirm`. `state.json` adds `people` (no token). The fake keeps organizations (members, teams, plan, invitations), users, scopes and the collaborators and invitations of a repository. It checks the body of these writes and refuses another role, a permission above Write or a field more. New faults: a missing scope, 403, 422, a restriction, and a true answer after 4 seconds.
+`COMMIT_BIRD_AUTOMATION` commands: `load-people`, `people-repository <owner/name>`, `type-invite <text>`, `invite <login or e-mail>[;team=<name>][;permission=read|triage|write]`, `invite-understood on|off`, `invite-cancel`, `invite-confirm`, `cancel-invitation <login, e-mail or id>`, `cancel-invitation-keep`, `cancel-invitation-confirm`. `state.json` adds `people` (no token). The fake keeps organizations (members, teams, plan, invitations), users, scopes and the collaborators and invitations of a repository. It checks the body of these writes and refuses another role, a permission above Write or a field more. New faults: a missing scope, 403, 422, a restriction, and a true answer after 4 seconds.
 
 ### Tests
 Unit tests: `people::tests` (texts, seats, refusals, what cannot be ruled out, answers), `workbench::tests::people` (tick and workspace, choices, nothing stored), `gh::proc`, `gh::mod`, `gh::parse` and `gh::validate` (shapes, bodies, scope, addresses), `crates/mock/tests/gh_people.rs` (the fake and `Gh` through it). `e2e/hidden_desktop_people.py` runs the app on the hidden desktop against the fake and the mock: the first invitation and the first cancel by posted clicks, the rest by automation commands. It compares every write of the run with the exact arguments and body it expects, in order, and also starts Meeting focus during a slow read, a slow write and the check right before a repository invitation.

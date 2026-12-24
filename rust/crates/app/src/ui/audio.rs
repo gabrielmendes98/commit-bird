@@ -3,11 +3,11 @@
 mod check;
 mod screen;
 
-use copilot_core::{
+use commit_bird_core::{
     AudioSource, CaptureDevice,
     CaptureDevice::{Microphone, System},
 };
-use copilot_platform::audio::{self, Devices, Endpoint, InputMeter, Inventory, Reading, Selection};
+use commit_bird_platform::audio::{self, Devices, Endpoint, InputMeter, Inventory, Reading, Selection};
 use gpui_kit::*;
 use std::time::Duration;
 

@@ -136,7 +136,7 @@ Set-Location rust
 cargo build --workspace --locked
 cargo test --workspace --locked --no-fail-fast
 cargo clippy --workspace --locked --all-targets
-cargo check --locked -p commitbird --features meeting-agent,voice-rooms
+cargo check --locked -p commit-bird --features meeting-agent,voice-rooms
 python e2e/run_regression.py target/debug target/desktop-check
 ```
 

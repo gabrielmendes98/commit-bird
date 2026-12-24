@@ -6,10 +6,10 @@ mod replies;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use copilot_ai::auto_answer::{self, QuietTurn};
-use copilot_ai::live::{LiveEvent, LiveOptions, LiveSession};
-use copilot_ai::request::{self, AskInput, ChatTurn};
-use copilot_core::{AudioSource, Env};
+use commit_bird_ai::auto_answer::{self, QuietTurn};
+use commit_bird_ai::live::{LiveEvent, LiveOptions, LiveSession};
+use commit_bird_ai::request::{self, AskInput, ChatTurn};
+use commit_bird_core::{AudioSource, Env};
 use gpui_kit::*;
 use tokio_util::sync::CancellationToken;
 
@@ -25,8 +25,8 @@ pub enum Action {
     Capture,
     StartInterview,
     SetMeetingAudio(AudioSource),
-    SetMeetingLayout(copilot_core::workbench::settings::MeetingLayout),
-    SetOverlayLayout(copilot_core::workbench::settings::OverlayLayout),
+    SetMeetingLayout(commit_bird_core::workbench::settings::MeetingLayout),
+    SetOverlayLayout(commit_bird_core::workbench::settings::OverlayLayout),
     Pause,
     EndSession,
     /// HOTKEY: `endOrStartSession`.
@@ -73,7 +73,7 @@ pub enum Action {
     // Settings.
     SaveSettings(Vec<(String, String)>),
     /// The whole settings page: the same, with the settings of the workbench.
-    SaveAllSettings(Vec<(String, String)>, copilot_core::workbench::WorkbenchSettings),
+    SaveAllSettings(Vec<(String, String)>, commit_bird_core::workbench::WorkbenchSettings),
     // History (`app-history-*`).
     SearchMeetings(String),
     OpenMeeting(String),
@@ -97,7 +97,7 @@ pub enum Action {
     CheckUpdates,
     DownloadUpdate,
     ShowUpdate,
-    OpenPrivacy(copilot_platform::permissions::PermissionKind),
+    OpenPrivacy(commit_bird_platform::permissions::PermissionKind),
     /// Meeting focus, projects and the ticket board.
     Workbench(WorkbenchAction),
     Quit,
@@ -173,13 +173,13 @@ pub enum StoreEvent {
 struct Interview {
     mode: String,
     previous_audio: Option<AudioSource>,
-    previous_devices: copilot_platform::audio::Selection,
+    previous_devices: commit_bird_platform::audio::Selection,
 }
 
 pub struct Store {
     pub state: AppState,
     pub services: Option<Services>,
-    pub audio_devices: copilot_platform::audio::Selection,
+    pub audio_devices: commit_bird_platform::audio::Selection,
     interview: Option<Interview>,
     #[cfg(target_os = "macos")]
     audio_start: Option<CancellationToken>,
@@ -250,7 +250,7 @@ impl Store {
             .ok()
             .and_then(|v| serde_json::from_slice(&v).ok())
             .unwrap_or_default();
-        store.state.saved_answers = copilot_core::saved_answers::SavedAnswers::load(&services.data_dir);
+        store.state.saved_answers = commit_bird_core::saved_answers::SavedAnswers::load(&services.data_dir);
         store.services = Some(services);
         store.refresh_from_services();
         store
@@ -280,14 +280,14 @@ impl Store {
     /// Rebuild the state that mirrors services (`appState()`).
     pub fn refresh_from_services(&mut self) {
         let Some(s) = self.services.as_ref() else { return };
-        let public = copilot_core::settings::public_settings(&s.env);
+        let public = commit_bird_core::settings::public_settings(&s.env);
         self.state.settings = public.values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         self.state.shortcut_defaults = public.shortcut_defaults.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         self.state.has_agent_key = public.has_agent_key;
-        self.state.agent_ready = copilot_core::config::missing_agent_keys(&s.env).is_ok_and(|missing| missing.is_empty());
+        self.state.agent_ready = commit_bird_core::config::missing_agent_keys(&s.env).is_ok_and(|missing| missing.is_empty());
         self.state.has_stt_key = public.has_transcription_key;
         self.state.configuration_error = s.configuration_error();
-        self.state.live = copilot_core::config::read_transcription_config(&s.env).map(|c| c.mode != copilot_core::config::TranscriptionMode::Clip).unwrap_or(true);
+        self.state.live = commit_bird_core::config::read_transcription_config(&s.env).map(|c| c.mode != commit_bird_core::config::TranscriptionMode::Clip).unwrap_or(true);
         self.state.stealth_available = s.stealth_registered;
         let list = s.modes.list();
         self.state.selected_mode = self.interview.as_ref()
@@ -372,7 +372,7 @@ impl Store {
 
     fn listening_hint(&self) -> String {
         let key = self.services.as_ref().map(|s| s.shortcut("HOTKEY")).unwrap_or_default();
-        if key.is_empty() { "End the session from Commitbird.".into() } else { format!("Press {} to end the session.", crate::ui::overlay_kit::shortcut_chip(&key)) }
+        if key.is_empty() { "End the session from Commit Bird.".into() } else { format!("Press {} to end the session.", crate::ui::overlay_kit::shortcut_chip(&key)) }
     }
 
     // ---------- actions ----------
@@ -439,7 +439,7 @@ impl Store {
             Action::ShowUpdate => self.show_update(cx),
             Action::CheckPermissions => {
                 self.inspect_speech(cx);
-                use copilot_platform::permissions::{status, PermissionKind, PermissionStatus};
+                use commit_bird_platform::permissions::{status, PermissionKind, PermissionStatus};
                 let label = |permission| match permission {
                     PermissionStatus::Granted => "Allowed",
                     PermissionStatus::Denied => "Access denied",
@@ -471,7 +471,7 @@ impl Store {
                 }
             }
             Action::OpenPrivacy(kind) => {
-                if let Err(e) = copilot_platform::permissions::open_privacy_settings(kind) {
+                if let Err(e) = commit_bird_platform::permissions::open_privacy_settings(kind) {
                     self.notify_user(e, true, cx);
                 }
             }
@@ -541,13 +541,13 @@ impl Store {
                     }
                     return;
                 }
-                self.run_chat(copilot_ai::prompts::IMPROVE_SOLUTION_QUESTION.to_string(), false, true, cx);
+                self.run_chat(commit_bird_ai::prompts::IMPROVE_SOLUTION_QUESTION.to_string(), false, true, cx);
             }
             Action::Screenshot => self.run_screenshot(false, cx),
             Action::FullScreenshot => self.run_screenshot(true, cx),
             Action::ToggleStealth => self.toggle_stealth(cx),
             Action::SaveMode { id, title, instructions, references } => {
-                use copilot_core::modes::ModeReferences;
+                use commit_bird_core::modes::ModeReferences;
                 let refs = match references {
                     None => ModeReferences::Keep,
                     Some(None) => ModeReferences::Clear,
@@ -600,7 +600,7 @@ impl Store {
                         self.failed_notes.remove(&id);
                         if self.meeting_projects.remove(&id).is_some() {
                             let file=self.svc().data_dir.join("meeting-projects.json");
-                            let _ = copilot_core::history::write_private_json(&file, &self.meeting_projects);
+                            let _ = commit_bird_core::history::write_private_json(&file, &self.meeting_projects);
                         }
                         self.drop_work(&id, cx);
                         self.forget_speakers(&id);
@@ -629,7 +629,7 @@ impl Store {
                     links.remove(&id);
                 }
                 let file = self.svc().data_dir.join("meeting-projects.json");
-                match copilot_core::history::write_private_json(&file, &links) {
+                match commit_bird_core::history::write_private_json(&file, &links) {
                     Ok(()) => {
                         self.meeting_projects = links;
                         cx.notify();
@@ -731,7 +731,7 @@ impl Store {
         }
     }
 
-    fn meeting_mode(&self) -> copilot_core::modes::MeetingMode {
+    fn meeting_mode(&self) -> commit_bird_core::modes::MeetingMode {
         let id = &self.state.selected_mode;
         let modes = &self.services.as_ref().expect("services").modes;
         modes.find(id).unwrap_or_else(|| modes.active())
@@ -768,7 +768,7 @@ impl Store {
         let heard = [paused.as_str(), segment.trim()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
         let before = std::mem::replace(&mut self.state.transcript, heard);
         let marks = std::mem::take(&mut self.state.heard_at);
-        self.state.heard_at = crate::model::heard_marks(marks, &before, &self.state.transcript, copilot_core::history::now_ms());
+        self.state.heard_at = crate::model::heard_marks(marks, &before, &self.state.transcript, commit_bird_core::history::now_ms());
     }
 
     /// For the off-screen checks, where nobody speaks.
@@ -795,15 +795,15 @@ impl Store {
         self.state.reply_edit = Default::default();
         self.state.conversation.clear();
         let s = self.svc();
-        s.session_started_ms = Some(copilot_core::history::now_ms());
+        s.session_started_ms = Some(commit_bird_core::history::now_ms());
         s.paused_transcript.clear();
         s.context_starts_at = 0;
     }
 
     /// Reconfigure a meeting in place. Changing devices never archives the meeting,
     /// resets its transcript or creates a new transcription worker.
-    pub fn route_audio(&mut self, source: AudioSource, devices: copilot_platform::audio::Selection,
-                       retry: Option<copilot_core::CaptureDevice>, cx: &mut Context<Self>) -> Result<(), String> {
+    pub fn route_audio(&mut self, source: AudioSource, devices: commit_bird_platform::audio::Selection,
+                       retry: Option<commit_bird_core::CaptureDevice>, cx: &mut Context<Self>) -> Result<(), String> {
         if self.state.busy { return Err("Wait for the current action to finish.".into()); }
         if self.state.listening {
             let monitor = self.auto_answer_for(source);
@@ -887,13 +887,13 @@ impl Store {
         }
         let s = self.svc();
         let check = (|| -> Result<_, String> {
-            if !copilot_core::config::missing_transcription_keys(&s.env)?.is_empty() {
+            if !commit_bird_core::config::missing_transcription_keys(&s.env)?.is_empty() {
                 return Err("Add your transcription API key in Settings.".into());
             }
             if source != AudioSource::System {
-                let status = copilot_platform::permissions::microphone_status();
-                if matches!(status, copilot_platform::permissions::PermissionStatus::Denied | copilot_platform::permissions::PermissionStatus::Restricted) {
-                    return Err(copilot_platform::permissions::MICROPHONE_DENIED_MESSAGE.into());
+                let status = commit_bird_platform::permissions::microphone_status();
+                if matches!(status, commit_bird_platform::permissions::PermissionStatus::Denied | commit_bird_platform::permissions::PermissionStatus::Restricted) {
+                    return Err(commit_bird_platform::permissions::MICROPHONE_DENIED_MESSAGE.into());
                 }
             }
             Ok((s.transcriber()?, source))
@@ -926,7 +926,7 @@ impl Store {
             // and ScreenCaptureKit starts, including the hotkey that cancels startup.
             let opening = cx.background_executor().spawn(async move {
                 ready.await.map_err(|e| format!("Could not prepare transcription: {e}"))??;
-                copilot_platform::audio::start_selected_cancellable(source, &selection, tx, || worker_cancel.is_cancelled())
+                commit_bird_platform::audio::start_selected_cancellable(source, &selection, tx, || worker_cancel.is_cancelled())
             });
             cx.spawn(async move |this, cx| {
                 let capture = opening.await;
@@ -939,7 +939,7 @@ impl Store {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let capture = copilot_platform::audio::start_selected(source, &self.audio_devices, tx);
+            let capture = commit_bird_platform::audio::start_selected(source, &self.audio_devices, tx);
             self.capture_started(capture, rx, source, transcriber, interview, cx);
         }
     }
@@ -953,9 +953,9 @@ impl Store {
         true
     }
 
-    fn capture_started(&mut self, capture: Result<copilot_platform::audio::CaptureHandle, String>,
-        rx: std::sync::mpsc::Receiver<copilot_core::AudioFrame>, source: AudioSource,
-        transcriber: Arc<dyn copilot_ai::live::Transcribe>, interview: bool, cx: &mut Context<Self>) {
+    fn capture_started(&mut self, capture: Result<commit_bird_platform::audio::CaptureHandle, String>,
+        rx: std::sync::mpsc::Receiver<commit_bird_core::AudioFrame>, source: AudioSource,
+        transcriber: Arc<dyn commit_bird_ai::live::Transcribe>, interview: bool, cx: &mut Context<Self>) {
         if self.state.workbench.room.active().is_some() {
             self.state.busy = false;
             return self.listening_failed(crate::rooms::IN_A_ROOM.into(), cx);
@@ -1108,10 +1108,10 @@ impl Store {
                 let transcript = store.state.transcript.clone();
                 store.svc().paused_transcript = transcript;
                 store.state.busy = false;
-                let failed = matches!(&result, Err(e) if e != copilot_ai::live::NOT_LISTENING_MESSAGE && e != copilot_ai::live::STOPPED_MESSAGE);
+                let failed = matches!(&result, Err(e) if e != commit_bird_ai::live::NOT_LISTENING_MESSAGE && e != commit_bird_ai::live::STOPPED_MESSAGE);
                 let saved = !pause && !(failed && quitting) && store.archive_session(quitting, cx);
                 match result {
-                    Err(e) if e != copilot_ai::live::NOT_LISTENING_MESSAGE && e != copilot_ai::live::STOPPED_MESSAGE => store.send_state(Status::Error, e, None, cx),
+                    Err(e) if e != commit_bird_ai::live::NOT_LISTENING_MESSAGE && e != commit_bird_ai::live::STOPPED_MESSAGE => store.send_state(Status::Error, e, None, cx),
                     _ => store.show_stopped_recording(cx),
                 }
                 if quitting && saved { store.ask_quit(cx); }
@@ -1129,7 +1129,7 @@ impl Store {
             let reply = self.state.latest_reply.clone();
             self.send_state(Status::Answer, reply, None, cx);
         } else {
-            self.send_state(Status::Idle, "Recording stopped. Commitbird is ready when you are.", None, cx);
+            self.send_state(Status::Idle, "Recording stopped. Commit Bird is ready when you are.", None, cx);
         }
     }
 
@@ -1148,7 +1148,7 @@ impl Store {
             return true;
         }
         let transcript = self.state.transcript.trim().to_string();
-        let started = self.svc().session_started_ms.unwrap_or_else(copilot_core::history::now_ms);
+        let started = self.svc().session_started_ms.unwrap_or_else(commit_bird_core::history::now_ms);
         if !transcript.is_empty() {
             let workspace = self.state.workbench.listening_workspace.clone();
             let ended = crate::meetings::Ended { started, transcript, workspace, ..Default::default() };
@@ -1165,7 +1165,7 @@ impl Store {
                             .unwrap()
                             .history
                             .time_file(&meeting.id)
-                            .and_then(|file| copilot_core::history::write_private_json(&file, &(started, marks)));
+                            .and_then(|file| commit_bird_core::history::write_private_json(&file, &(started, marks)));
                         if let Err(e) = result {
                             self.notify_user(format!("Transcript saved without timestamps. {e}"), true, cx);
                         }
@@ -1217,13 +1217,13 @@ impl Store {
         if self.state.session_started_at.is_none() || transcript.is_empty() {
             return;
         }
-        let started = s.session_started_ms.take().unwrap_or_else(copilot_core::history::now_ms);
+        let started = s.session_started_ms.take().unwrap_or_else(commit_bird_core::history::now_ms);
         if let Ok(meeting) = s.history.add(started, &transcript) {
             if !self.state.heard_at.is_empty() {
                 let _ = s
                     .history
                     .time_file(&meeting.id)
-                    .and_then(|file| copilot_core::history::write_private_json(&file, &(started, &self.state.heard_at)));
+                    .and_then(|file| commit_bird_core::history::write_private_json(&file, &(started, &self.state.heard_at)));
             }
             let workspace = self.state.workbench.listening_workspace.clone();
             self.defer_work(&meeting, workspace.as_deref());
@@ -1239,7 +1239,7 @@ impl Store {
         if self.state.busy {
             return Err("Wait for the current action to finish.".into());
         }
-        if !copilot_core::config::missing_agent_keys(&self.svc().env)?.is_empty() {
+        if !commit_bird_core::config::missing_agent_keys(&self.svc().env)?.is_empty() {
             return Err("Add your AI provider key in Settings.".into());
         }
         Ok(())
@@ -1258,7 +1258,7 @@ impl Store {
 
     /// `autoAnswerMode`: interview templates and custom modes.
     fn auto_answer_mode(&self) -> bool {
-        self.state.active_mode().is_some_and(|mode| mode.group.as_deref() == Some(copilot_core::modes::LOOKING_FOR_WORK) || !mode.built_in)
+        self.state.active_mode().is_some_and(|mode| mode.group.as_deref() == Some(commit_bird_core::modes::LOOKING_FOR_WORK) || !mode.built_in)
     }
 
     fn may_answer(&self, turn: u64) -> bool {
@@ -1372,8 +1372,8 @@ impl Store {
                 // The utility, decoding and PNG scaling run off the event loop.
                 let bounds = context_display_bounds();
                 let shot = cx.background_executor().spawn(async move {
-                    let image = copilot_platform::screen::capture_rect_rgba(bounds?)?;
-                    copilot_platform::screen::scaled_png(&image, copilot_platform::screen::CONTEXT_MAX_SIDE)
+                    let image = commit_bird_platform::screen::capture_rect_rgba(bounds?)?;
+                    commit_bird_platform::screen::scaled_png(&image, commit_bird_platform::screen::CONTEXT_MAX_SIDE)
                 }).await;
                 cx.update(|cx| restore_windows_after_capture(restore, cx));
                 match shot {
@@ -1498,8 +1498,8 @@ impl Store {
         if self.state.busy {
             return;
         }
-        if !copilot_core::config::missing_agent_keys(&self.svc().env).map(|m| m.is_empty()).unwrap_or(false) {
-            return self.send_state(Status::Error, "Add your API keys in Commitbird → Settings to get started.", None, cx);
+        if !commit_bird_core::config::missing_agent_keys(&self.svc().env).map(|m| m.is_empty()).unwrap_or(false) {
+            return self.send_state(Status::Error, "Add your API keys in Commit Bird → Settings to get started.", None, cx);
         }
         let provider = match self.svc().provider() {
             Ok(p) => p,
@@ -1517,11 +1517,11 @@ impl Store {
             win::flush_composition();
             #[cfg(target_os = "macos")]
             let png = cx.background_executor().spawn(async move {
-                copilot_platform::screen::capture_screenshot(full)
+                commit_bird_platform::screen::capture_screenshot(full)
             }).await;
             #[cfg(not(target_os = "macos"))]
             let png: Result<Option<Vec<u8>>, String> = if full {
-                copilot_platform::screen::primary_display_png().map(Some).map_err(|_| "Could not capture the primary display. Check Screen Recording permission.".to_string())
+                commit_bird_platform::screen::primary_display_png().map(Some).map_err(|_| "Could not capture the primary display. Check Screen Recording permission.".to_string())
             } else {
                 match crate::win::primary_screenshot() {
                     Some(shot) => {
@@ -1558,7 +1558,7 @@ impl Store {
     }
 
     /// The part of `runScreenshot` after the capture.
-    fn answer_screenshot(&mut self, png: Vec<u8>, full: bool, provider: Arc<dyn copilot_ai::service::AgentProvider>, cx: &mut Context<Self>) {
+    fn answer_screenshot(&mut self, png: Vec<u8>, full: bool, provider: Arc<dyn commit_bird_ai::service::AgentProvider>, cx: &mut Context<Self>) {
         self.send_state(Status::Thinking, "Reading the screenshot…", None, cx);
         let mode = self.meeting_mode();
         let reference = match self.svc().context.agent_context(mode.reference_ids.as_deref()) {
@@ -1679,7 +1679,7 @@ impl Store {
     // ---------- settings ----------
 
     /// `app-save-settings`.
-    fn save_settings(&mut self, input: Vec<(String, String)>, workbench: Option<copilot_core::workbench::WorkbenchSettings>, cx: &mut Context<Self>) {
+    fn save_settings(&mut self, input: Vec<(String, String)>, workbench: Option<commit_bird_core::workbench::WorkbenchSettings>, cx: &mut Context<Self>) {
         if self.state.stealth {
             return self.notify_user("Turn off stealth mode before changing settings.", true, cx);
         }
@@ -1687,7 +1687,7 @@ impl Store {
             return self.notify_user("Stop listening and wait for the current action before changing settings.", true, cx);
         }
         let json = serde_json::Value::Object(input.into_iter().map(|(k, v)| (k, serde_json::Value::String(v))).collect());
-        let validated = match copilot_core::settings::validate_settings(&json) {
+        let validated = match commit_bird_core::settings::validate_settings(&json) {
             Ok(v) => v,
             Err(e) => return self.notify_user(e, true, cx),
         };
@@ -1705,7 +1705,7 @@ impl Store {
         // An existing OS shortcut conflict must not block unrelated setup.
         let shortcuts_changed = shortcuts::SHORTCUT_KEYS.iter().any(|key| {
             let effective = |env: &Env| env.get(*key).map(|s| s.trim().to_owned())
-                .unwrap_or_else(|| copilot_core::settings::setting_default(key).unwrap_or("").into());
+                .unwrap_or_else(|| commit_bird_core::settings::setting_default(key).unwrap_or("").into());
             effective(&trial) != effective(&previous)
         });
         let bindings = if shortcuts_changed { self.register_hotkeys_from(&trial) } else { Ok(()) };
@@ -1725,11 +1725,11 @@ impl Store {
         s.startup_error.clear();
         let auto = s.env.get("AUTO_LAUNCH").cloned().unwrap_or_default();
         // Isolated automation profiles must not change the user's login items.
-        let login_error = if std::env::var_os("COPILOT_DATA_DIR").is_none()
+        let login_error = if commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_none()
             && auto != previous.get("AUTO_LAUNCH").map_or("off", String::as_str)
         {
             std::env::current_exe().map_err(|e| e.to_string())
-                .and_then(|exe| copilot_platform::autostart::set_auto_launch(auto == "on", &exe))
+                .and_then(|exe| commit_bird_platform::autostart::set_auto_launch(auto == "on", &exe))
                 .err()
         } else {
             None
@@ -1752,7 +1752,7 @@ impl Store {
                 if let Some(error) = login_error {
                     self.notify_user(format!("Settings saved. Could not update the login item. {error}"), true, cx);
                 } else {
-                    self.notify_user("Settings saved. Commitbird is ready to use them.", false, cx);
+                    self.notify_user("Settings saved. Commit Bird is ready to use them.", false, cx);
                 }
             }
             Err(e) => self.notify_user(e, true, cx),
@@ -1781,7 +1781,7 @@ impl Store {
         s.contextual.clear();
         s.stealth_registered = false;
         for key in shortcuts::SHORTCUT_KEYS {
-            let value = env.get(*key).map(|v| v.trim().to_string()).unwrap_or_else(|| copilot_core::settings::setting_default(key).unwrap_or("").into());
+            let value = env.get(*key).map(|v| v.trim().to_string()).unwrap_or_else(|| commit_bird_core::settings::setting_default(key).unwrap_or("").into());
             if value.is_empty() {
                 continue;
             }
@@ -1823,7 +1823,7 @@ impl Store {
         s.stealth_registered = false;
         let mut failures = Vec::new();
         for key in shortcuts::SHORTCUT_KEYS {
-            let value = env.get(*key).map(|v| v.trim().to_string()).unwrap_or_else(|| copilot_core::settings::setting_default(key).unwrap_or("").into());
+            let value = env.get(*key).map(|v| v.trim().to_string()).unwrap_or_else(|| commit_bird_core::settings::setting_default(key).unwrap_or("").into());
             if value.is_empty() {
                 continue;
             }
@@ -1854,7 +1854,7 @@ impl Store {
         if s.contextual_registered == visible {
             return;
         }
-        if std::env::var("COPILOT_DEBUG").is_ok() {
+        if commit_bird_core::config::env_os("COMMIT_BIRD_DEBUG").and_then(|v| v.into_string().ok()).is_some() {
             eprintln!("contextual hotkeys -> {visible} ({:?})", s.contextual);
         }
         let env = s.env.clone();
@@ -1862,7 +1862,7 @@ impl Store {
         let Some(hotkeys) = s.hotkeys.as_mut() else { return };
         for key in contextual {
             if visible {
-                let value = env.get(&key).cloned().unwrap_or_else(|| copilot_core::settings::setting_default(&key).unwrap_or("").into());
+                let value = env.get(&key).cloned().unwrap_or_else(|| commit_bird_core::settings::setting_default(&key).unwrap_or("").into());
                 if let Err(error) = hotkeys.register(&key, &value) {
                     eprintln!("Could not enable shortcut {key}: {error}");
                 }
@@ -1932,7 +1932,7 @@ impl Store {
         }
         self.rewriting_notes = Some(id.clone());
         let job = self.svc().runtime.spawn(async move {
-            copilot_ai::notes::meeting_recap(provider.as_ref(), &meeting, &language)
+            commit_bird_ai::notes::meeting_recap(provider.as_ref(), &meeting, &language)
                 .await.map(|recap| (meeting, recap))
         });
         cx.spawn(async move |this, cx| {
@@ -1986,7 +1986,7 @@ impl Store {
             cx.emit(StoreEvent::HistoryAnswerFailed);
             return self.notify_user(e, true, cx);
         }
-        let prompt = match copilot_core::text::bounded_text(Some(&question), 4000, "Question", false) {
+        let prompt = match commit_bird_core::text::bounded_text(Some(&question), 4000, "Question", false) {
             Ok(p) => p,
             Err(e) => {
                 cx.emit(StoreEvent::HistoryAnswerFailed);
@@ -1995,7 +1995,7 @@ impl Store {
         };
         let scope = self.workbench.as_ref().map(|w| w.ask_scope());
         let history = &self.svc().history;
-        let selected: Vec<copilot_core::history::Meeting> = match &id {
+        let selected: Vec<commit_bird_core::history::Meeting> = match &id {
             Some(id) => history.get(id).into_iter().collect(),
             // Only the meetings of the workspace Board shows; with nothing assigned and Personal
             // active this is every meeting, as before.
@@ -2076,14 +2076,14 @@ impl Store {
 /// How many saved meetings the sidebar shows.
 const RECENT_MEETINGS: usize = 8;
 
-fn meeting_item(m: copilot_core::history::MeetingListItem) -> MeetingItem {
+fn meeting_item(m: commit_bird_core::history::MeetingListItem) -> MeetingItem {
     MeetingItem { id: m.id, title: m.title, started_at: m.started_at, ended_at: m.ended_at, has_notes: m.has_notes, line: m.line }
 }
 
 /// Select the display under the cursor before passing its bounds to a worker.
-fn context_display_bounds() -> Result<copilot_core::Rect, String> {
+fn context_display_bounds() -> Result<commit_bird_core::Rect, String> {
     let (x, y) = win::cursor_position();
-    copilot_platform::screen::nearest_display(x, y).map(|display| display.bounds)
+    commit_bird_platform::screen::nearest_display(x, y).map(|display| display.bounds)
 }
 
 /// `liveTranscript.slice(contextStartsAt)`, on a char boundary.
@@ -2163,7 +2163,7 @@ mod tests {
 
     #[test]
     fn meeting_audio_overrides_the_default_and_gates_auto_answer() {
-        use copilot_core::AudioSource;
+        use commit_bird_core::AudioSource;
         let mut store = Store::new(crate::shots::base_state());
         store.state.settings.insert("AUTO_ANSWER".into(), "on".into());
         store.state.settings.insert("AUDIO_SOURCE".into(), AudioSource::System.as_str().into());
@@ -2217,7 +2217,7 @@ mod tests {
 
     /// Services in a folder, without the environment or the settings of this PC.
     fn services(dir: std::path::PathBuf) -> crate::services::Services {
-        use copilot_core as core;
+        use commit_bird_core as core;
         crate::services::Services {
             runtime: tokio::runtime::Builder::new_current_thread().build().unwrap(),
             env: Default::default(),
@@ -2243,8 +2243,8 @@ mod tests {
 
     #[test]
     fn interview_overrides_the_agent_prompt_for_just_one_session() {
-        use copilot_core::AudioSource;
-        let dir = std::env::temp_dir().join(format!("copilot-interview-{}", copilot_core::workbench::new_id()));
+        use commit_bird_core::AudioSource;
+        let dir = std::env::temp_dir().join(format!("commit-bird-interview-{}", commit_bird_core::workbench::new_id()));
         let mut store = Store::new(crate::shots::base_state());
         store.services = Some(services(dir));
         store.refresh_from_services();
@@ -2253,7 +2253,7 @@ mod tests {
         store.use_interview_settings();
         store.refresh_from_services();
         assert_eq!(store.meeting_mode().id, "interview");
-        assert!(store.meeting_mode().instructions.contains(copilot_core::modes::SPOKEN_ANSWER));
+        assert!(store.meeting_mode().instructions.contains(commit_bird_core::modes::SPOKEN_ANSWER));
         assert!(store.auto_answer_enabled() && store.auto_answer_mode());
         assert!(!store.auto_answer_for(AudioSource::Both));
         assert_eq!(store.svc().modes.active(), before);
@@ -2266,7 +2266,7 @@ mod tests {
 
     #[test]
     fn quitting_saves_the_open_meeting_with_terminals_open() {
-        let dir = std::env::temp_dir().join(format!("copilot-quit-test-{}", copilot_core::workbench::new_id()));
+        let dir = std::env::temp_dir().join(format!("commit-bird-quit-test-{}", commit_bird_core::workbench::new_id()));
         let mut store = typing();
         store.services = Some(services(dir.clone()));
         store.state.session_started_at = Some(std::time::Instant::now());

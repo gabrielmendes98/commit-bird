@@ -2,14 +2,14 @@
 [CmdletBinding(DefaultParameterSetName = 'Signed')]
 param(
     [Parameter(Mandatory)][string]$Installer,
-    [Parameter(ParameterSetName = 'Signed')][string]$Thumbprint = $env:MEETING_COPILOT_CERT_SHA1,
+    [Parameter(ParameterSetName = 'Signed')][string]$Thumbprint = $(if ($env:COMMIT_BIRD_CERT_SHA1) { $env:COMMIT_BIRD_CERT_SHA1 } else { $env:MEETING_COPILOT_CERT_SHA1 }),
     [Parameter(ParameterSetName = 'Preview', Mandatory)][switch]$UnsignedPreview
 )
 $ErrorActionPreference = 'Stop'
 $setup = Get-Item -LiteralPath $Installer
 $version = $setup.VersionInfo.FileVersion
-if ($version -notmatch '^\d+\.\d+\.\d+$' -or $setup.Name -cne "Commitbird-$version-Setup.exe") {
-    throw 'Expected the versioned Commitbird installer.'
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or $setup.Name -cne "CommitBird-$version-Setup.exe") {
+    throw 'Expected the versioned Commit Bird installer.'
 }
 function Assert-Publisher([string]$Path) {
     $signature = Get-AuthenticodeSignature -LiteralPath $Path
@@ -34,26 +34,26 @@ function Invoke-TestProcess([string]$Path, [string]$Arguments) {
 
 Assert-Publisher $setup.FullName
 $digest = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-$folder = Join-Path $env:LOCALAPPDATA 'Programs\Commitbird'
-$app = Join-Path $folder 'commitbird.exe'
+$folder = Join-Path $env:LOCALAPPDATA 'Programs\Commit Bird'
+$app = Join-Path $folder 'commit-bird.exe'
 $uninstall = Join-Path $folder 'Uninstall.exe'
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Commitbird.lnk'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Commit Bird.lnk'
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MeetingCopilot'
 foreach ($item in $folder, $shortcut, $key) {
     if (Test-Path -LiteralPath $item) { throw "Use a clean Windows profile. Already present at $item" }
 }
-if (Get-Process -Name commitbird,meeting-copilot -ErrorAction SilentlyContinue) { throw 'Commitbird is already running.' }
+if (Get-Process -Name commit-bird,commitbird,meeting-copilot -ErrorAction SilentlyContinue) { throw 'Commit Bird is already running.' }
 
 Invoke-TestProcess $setup.FullName '/S'
 Assert-Publisher $uninstall
 try {
     Assert-Publisher $app
     $entry = Get-ItemProperty -LiteralPath $key
-    if ($entry.DisplayName -cne 'Commitbird' -or $entry.DisplayVersion -ne $version -or $entry.UninstallString -ne ('"' + $uninstall + '"')) {
+    if ($entry.DisplayName -cne 'Commit Bird' -or $entry.DisplayVersion -ne $version -or $entry.UninstallString -ne ('"' + $uninstall + '"')) {
         throw 'Incorrect Windows uninstall entry.'
     }
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-    if ($link.TargetPath -ne $app -or !(Test-Path -LiteralPath (Join-Path $folder 'kite.ico'))) {
+    if ($link.TargetPath -ne $app -or !(Test-Path -LiteralPath (Join-Path $folder 'commit-bird.ico'))) {
         throw 'Missing Start menu shortcut or application icon.'
     }
     $cursor = Join-Path $folder 'cursor-helper'
@@ -65,7 +65,7 @@ try {
         Pop-Location
     }
     # Fixed sample data. No credentials, microphone or live meeting.
-    $shot = Join-Path $env:TEMP ("copilot-" + [guid]::NewGuid() + '.png')
+    $shot = Join-Path $env:TEMP ("commit-bird-" + [guid]::NewGuid() + '.png')
     Invoke-TestProcess $app "--shot ONBOARD-ASSISTANT --size 960x640 --out `"$shot`""
     if ((Get-Item -LiteralPath $shot).Length -lt 5000) { throw 'Onboarding failed to render.' }
     Remove-Item -LiteralPath $shot

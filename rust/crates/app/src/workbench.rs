@@ -6,26 +6,26 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use copilot_ai::service::AgentProvider;
-use copilot_ai::tickets::{RepositoryHint, TicketInput};
-use copilot_core::history::Meeting;
-use copilot_core::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
-use copilot_core::workbench::meetings::{MeetingExtras, MeetingExtrasStore, Speaker};
-use copilot_core::workbench::reviews::ReviewStore;
-use copilot_core::workbench::sessions::SessionStore;
-use copilot_core::workbench::{
+use commit_bird_ai::service::AgentProvider;
+use commit_bird_ai::tickets::{RepositoryHint, TicketInput};
+use commit_bird_core::history::Meeting;
+use commit_bird_core::settings::{SHORTCUT_KEYS, normalize_shortcut, setting_default};
+use commit_bird_core::workbench::meetings::{MeetingExtras, MeetingExtrasStore, Speaker};
+use commit_bird_core::workbench::reviews::ReviewStore;
+use commit_bird_core::workbench::sessions::SessionStore;
+use commit_bird_core::workbench::{
     IgnoredIssues, DraftTicket, FoundRepository, MeetingRef, MeetingWorkspaces, PERSONAL_WORKSPACE, Project, ProjectStore, Readiness, Repository, Ticket, TicketEdit, TicketStatus, TicketStore, WorkbenchSettings, Workspace,
     WorkspaceKind, WorkspaceStore, discover, github_address,
 };
-use copilot_platform::gh::Cancel;
-use copilot_core::{Env, Platform};
+use commit_bird_platform::gh::Cancel;
+use commit_bird_core::{Env, Platform};
 use gpui_kit::*;
 use tokio_util::sync::CancellationToken;
 
 pub use code::{CodeAction, CodeState};
 pub use pulls::{PullAction, PullsState};
 pub use shared::SharedState;
-use copilot_core::workbench::keys::Secret;
+use commit_bird_core::workbench::keys::Secret;
 
 use crate::agents::{AgentAction, AgentState, AgentWork};
 use crate::controller::{Action, Store, StoreEvent};
@@ -130,7 +130,7 @@ pub enum WorkbenchAction {
     /// The repository whose people are shown, in the workspace of an owner. Reads nothing.
     ChoosePeopleRepository(String),
     /// The Invite button: checks what was typed (reads only), then opens the confirm panel.
-    OpenInvite { who: String, team: Option<u64>, permission: copilot_platform::gh::Permission },
+    OpenInvite { who: String, team: Option<u64>, permission: commit_bird_platform::gh::Permission },
     InviteUnderstood(bool),
     /// Closes the confirm panel. Nothing was sent.
     InviteCancel,
@@ -659,7 +659,7 @@ impl WorkbenchServices {
     /// meetings "Ask AI" may send when no meeting was chosen.
     pub fn ask_scope(&self) -> impl Fn(&str) -> bool + 'static {
         let (meetings, active) = (self.meeting_workspaces.clone(), self.active_id());
-        move |meeting| copilot_core::workbench::same_workspace(&meetings, &active)(meeting)
+        move |meeting| commit_bird_core::workbench::same_workspace(&meetings, &active)(meeting)
     }
 
     fn save_project(&mut self, project: Project) -> Result<Project, String> {
@@ -907,7 +907,7 @@ impl WorkbenchServices {
             return Ok(None);
         }
         let project = self.ticket_destination(state, &meeting.id, project, again)?;
-        if !copilot_core::config::missing_agent_keys(env)?.is_empty() {
+        if !commit_bird_core::config::missing_agent_keys(env)?.is_empty() {
             return Err("Add your AI provider key in Settings.".into());
         }
         let provider = self.provider(env)?;
@@ -925,7 +925,7 @@ impl WorkbenchServices {
                 notes: meeting.notes.clone(),
                 repositories,
                 speakers: state.speakers(&meeting.id).iter().map(|s| s.name.clone()).collect(),
-                language: copilot_core::settings::output_language(env).to_string(),
+                language: commit_bird_core::settings::output_language(env).to_string(),
             },
             provider,
             cancel,
@@ -1128,7 +1128,7 @@ impl Store {
         let Some(s) = self.services.as_ref() else { return };
         let mut workbench = WorkbenchServices::new(s.data_dir.clone());
         workbench.gh_program = github::locate_here();
-        workbench.code.isolated = std::env::var_os("COPILOT_DATA_DIR").is_some();
+        workbench.code.isolated = commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some();
         workbench.code.find = code::terminals::find_programs;
         workbench.publish(&mut self.state.workbench);
         self.workbench = Some(workbench);
@@ -1332,7 +1332,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         let Some(w) = self.workbench.as_mut() else { return };
         let TicketJob { meeting, project, input, provider, cancel } = job;
         let token = cancel.clone();
-        let running = w.runtime().spawn(async move { copilot_ai::tickets::meeting_tickets(provider.as_ref(), &input, token).await });
+        let running = w.runtime().spawn(async move { commit_bird_ai::tickets::meeting_tickets(provider.as_ref(), &input, token).await });
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = running.await.map_err(|e| e.to_string()).and_then(|r| r);

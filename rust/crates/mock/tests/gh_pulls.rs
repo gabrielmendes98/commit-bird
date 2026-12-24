@@ -1,13 +1,13 @@
-//! The pull request part of the stateful `copilot-fake-gh`, and the two pull request writes and
-//! six reads of `copilot_platform::gh` through it. The real `gh` is never started: each test
+//! The pull request part of the stateful `commit-bird-fake-gh`, and the two pull request writes and
+//! six reads of `commit_bird_platform::gh` through it. The real `gh` is never started: each test
 //! copies the fake into its own folder, with its own scenario, state file and log.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use copilot_core::workbench::pulls::{self, Checks, ChecksState, FileContent, PullState, ReviewState};
-use copilot_mock::gh::scenarios;
-use copilot_platform::gh::{Cancel, Gh, GhError, IssueFields, IssueState, PullRead, Response, WriteRequest};
+use commit_bird_core::workbench::pulls::{self, Checks, ChecksState, FileContent, PullState, ReviewState};
+use commit_bird_mock::gh::scenarios;
+use commit_bird_platform::gh::{Cancel, Gh, GhError, IssueFields, IssueState, PullRead, Response, WriteRequest};
 use serde_json::{Value, json};
 
 const ACCEPT: &str = "Accept: application/vnd.github+json";
@@ -63,7 +63,7 @@ impl Fake {
     fn seeded(edit: impl FnOnce(&mut Value)) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join(if cfg!(windows) { "gh.exe" } else { "gh" });
-        std::fs::copy(env!("CARGO_BIN_EXE_copilot-fake-gh"), &program).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_commit-bird-fake-gh"), &program).unwrap();
         std::fs::write(dir.path().join("fake-gh-scenario.json"), scenarios::standard().to_string()).unwrap();
         let mut state = seed();
         edit(&mut state);
@@ -174,7 +174,7 @@ fn a_second_click_and_wrong_branches_are_refused_by_github() {
         fake.write("alice", &open("ticket-99-not-pushed", "main")).unwrap_err();
         fake.write("alice", &open(BRANCH, "no-such-base")).unwrap_err();
         // A branch without a commit of its own.
-        let base = copilot_mock::gh_pulls::made_up_sha(REPO, "main");
+        let base = commit_bird_mock::gh_pulls::made_up_sha(REPO, "main");
         fake.edit(|st| st["repos"][REPO]["heads"]["ticket-13"] = json!(base));
         assert!(refused(fake.write("alice", &open("ticket-13", "main"))).contains("No commits between main and ticket-13"));
         // Reading is not enough, and a private repository does not exist for a stranger.

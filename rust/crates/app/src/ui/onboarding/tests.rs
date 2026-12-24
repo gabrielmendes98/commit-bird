@@ -31,7 +31,7 @@ fn explicit_progress_overrides_first_run_and_survives_partial_setup() {
     let audio = Some("microphone".to_owned());
     for (position, expected) in [(Position::Checklist, List), (Position::Deferred, Later), (Position::Finished, Off)] {
         let p = Progress { position, audio: audio.clone() };
-        copilot_core::history::write_private_json(&path, &p).unwrap();
+        commit_bird_core::history::write_private_json(&path, &p).unwrap();
         let (next, loaded) = initial(dir.path(), &crate::shots::base_state());
         assert_eq!(next, expected);
         assert_eq!(loaded.audio, audio);

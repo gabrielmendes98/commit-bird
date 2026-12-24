@@ -1,13 +1,13 @@
-//! Test automation (only when `COPILOT_AUTOMATION=<dir>` is set): reads commands from
+//! Test automation (only when `COMMIT_BIRD_AUTOMATION=<dir>` is set): reads commands from
 //! `<dir>/commands.txt` and writes the app state to `<dir>/state.json` after each one,
 //! so end-to-end checks can drive every flow against the mock server.
 use std::path::PathBuf;
 use std::time::Duration;
 
-use copilot_core::workbench::{Readiness, TicketEdit, TicketStatus, WorkbenchSettings, WorkspaceKind};
+use commit_bird_core::workbench::{Readiness, TicketEdit, TicketStatus, WorkbenchSettings, WorkspaceKind};
 use gpui_kit::*;
 
-use copilot_core::workbench::keys::Secret;
+use commit_bird_core::workbench::keys::Secret;
 
 use crate::agents::AgentAction;
 use crate::controller::{Action, AskTarget, Store, StoreEvent};
@@ -18,7 +18,7 @@ use crate::workbench::code::{CliKind, CodeAction, Fix};
 use crate::workbench::{Filter, WorkbenchAction, WorkbenchState};
 
 pub fn start(store: Entity<Store>, cx: &mut App) {
-    let Some(dir) = std::env::var_os("COPILOT_AUTOMATION").map(PathBuf::from) else { return };
+    let Some(dir) = commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").map(PathBuf::from) else { return };
     let _ = std::fs::create_dir_all(&dir);
     let commands = dir.join("commands.txt");
     let _ = std::fs::write(&commands, "");
@@ -232,7 +232,7 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
         // auto-tickets <project name>, or nothing for none
         "auto-tickets" => WorkbenchAction::SetAutoTickets(if arg.is_empty() { None } else { Some(named(&arg)?) }),
         // agent-send <link>: what the dialog sends, with the tick. agent-back, agent-fetch: its buttons
-        "agent-send" => WorkbenchAction::Agent(AgentAction::Send { link: Secret(arg), name: "Notes for Sam · Commitbird".into(), project: w.auto_project().map(|p| p.id.clone()), consent: true }),
+        "agent-send" => WorkbenchAction::Agent(AgentAction::Send { link: Secret(arg), name: "Notes for Sam · Commit Bird".into(), project: w.auto_project().map(|p| p.id.clone()), consent: true }),
         "agent-back" => WorkbenchAction::Agent(AgentAction::CallBack),
         "agent-fetch" => WorkbenchAction::Agent(AgentAction::Fetch(w.agent.left.first()?.id.clone())),
         // room-pass <pass>: what pasting one into the dialog does. room-pass-join: its button.
@@ -334,7 +334,7 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
             let teams = || w.people.people.iter().flat_map(|p| p.teams.iter()).flat_map(|t| t.rows.iter());
             // A team that is not in the list is asked for by an id that is not one.
             let team = value("team").map(|name| teams().find(|t| t.name == name).map_or(u64::MAX, |t| t.id));
-            let permission = value("permission").map_or(Some(copilot_platform::gh::Permission::Read), crate::people::permission_named)?;
+            let permission = value("permission").map_or(Some(commit_bird_platform::gh::Permission::Read), crate::people::permission_named)?;
             WorkbenchAction::OpenInvite { who, team, permission }
         }
         "invite-understood" => WorkbenchAction::InviteUnderstood(arg != "off"),
@@ -415,10 +415,10 @@ fn code_json(store: &Store, notified: u64) -> serde_json::Value {
     let c = &w.code;
     let number = |id: &str| w.all_tickets.iter().find(|t| t.id == id).map(|t| t.number);
     let (outputs, generations) = store.terminal_counts();
-    let check = |state: &copilot_platform::git::TreeState| match state {
-        copilot_platform::git::TreeState::Gone => serde_json::json!({"state": "gone"}),
-        copilot_platform::git::TreeState::Removable { ignored } => serde_json::json!({"state": "removable", "ignored": ignored}),
-        copilot_platform::git::TreeState::Stays { reason } => serde_json::json!({"state": "stays", "reason": reason}),
+    let check = |state: &commit_bird_platform::git::TreeState| match state {
+        commit_bird_platform::git::TreeState::Gone => serde_json::json!({"state": "gone"}),
+        commit_bird_platform::git::TreeState::Removable { ignored } => serde_json::json!({"state": "removable", "ignored": ignored}),
+        commit_bird_platform::git::TreeState::Stays { reason } => serde_json::json!({"state": "stays", "reason": reason}),
     };
     serde_json::json!({
         "ticket": c.ticket.as_deref().and_then(number),
@@ -521,7 +521,7 @@ fn code_json(store: &Store, notified: u64) -> serde_json::Value {
 }
 
 /// A ticket of any workspace by its local number.
-fn by_number<'a>(w: &'a WorkbenchState, n: &str) -> Option<&'a copilot_core::workbench::Ticket> {
+fn by_number<'a>(w: &'a WorkbenchState, n: &str) -> Option<&'a commit_bird_core::workbench::Ticket> {
     let n: u64 = n.trim().parse().ok()?;
     w.all_tickets.iter().find(|t| t.number == n)
 }
@@ -599,7 +599,7 @@ fn people_json(w: &WorkbenchState) -> serde_json::Value {
 fn workspace_named(w: &WorkbenchState, name: &str) -> Option<String> {
     let name = name.trim();
     if name.eq_ignore_ascii_case("personal") {
-        return Some(copilot_core::workbench::PERSONAL_WORKSPACE.into());
+        return Some(commit_bird_core::workbench::PERSONAL_WORKSPACE.into());
     }
     w.workspaces.iter().find(|x| x.id == name || x.name.eq_ignore_ascii_case(name) || crate::github::workspace_label(x).eq_ignore_ascii_case(name)).map(|x| x.id.clone())
 }
@@ -752,7 +752,7 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         "session": s.session_started_at.is_some(),
         "workspaceShown": windows.workspace.as_ref().is_some_and(|w| crate::win::visible(w.2)),
         "trayAvailable": crate::tray::available(cx),
-        "syntheticInputs": copilot_platform::audio::synthetic_inputs(),
+        "syntheticInputs": commit_bird_platform::audio::synthetic_inputs(),
         "companion": cx.try_global::<crate::tray::TrayState>().and_then(|s| s.panel).map(|(_,hwnd)| serde_json::json!({
             "hwnd": hwnd, "controls": crate::ui::probe::all_companion(), "rect": crate::win::client_rect(hwnd),
         })),

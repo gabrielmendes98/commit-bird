@@ -12,8 +12,8 @@ use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use copilot_core::settings::*;
-use copilot_core::{Env, MemorySecretStore, SecretStore};
+use commit_bird_core::settings::*;
+use commit_bird_core::{Env, MemorySecretStore, SecretStore};
 use serde_json::{Map, Value, json};
 
 fn defaults() -> Map<String, Value> {

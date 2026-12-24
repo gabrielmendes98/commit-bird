@@ -24,7 +24,7 @@ Run the same sequence on both operating systems with an empty profile, an existi
 
 ## Implementation references
 
-[Onboarding](../../docs/kite-onboarding.md) · [Settings](../../rust/crates/app/src/ui/settings/) · [Profile paths](../../rust/crates/core/src/paths.rs) · [Native secrets](../../rust/crates/platform/src/secrets.rs)
+[Onboarding](../../docs/commit-bird-onboarding.md) · [Settings](../../rust/crates/app/src/ui/settings/) · [Profile paths](../../rust/crates/core/src/paths.rs) · [Native secrets](../../rust/crates/platform/src/secrets.rs)
 
 ## Evidence
 

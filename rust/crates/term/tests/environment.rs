@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Open, Probe, clean, installed};
-use copilot_term::{Cancel, Cli, HeadlessRun, Run, Task};
+use commit_bird_term::{Cancel, Cli, HeadlessRun, Run, Task};
 use serde_json::{Value, json};
 
 /// Every form the app uses, and one in the wrong case (the same name on Windows).
@@ -12,9 +12,9 @@ const OWN: [&str; 7] = [
     "AGENT_API_KEY",
     "AGENT_MODEL",
     "STT_PROVIDER_API_KEY",
-    "COPILOT_DATA_DIR",
-    "COPILOT_CLAUDE",
-    "MEETING_COPILOT_ANYTHING",
+    "COMMIT_BIRD_DATA_DIR",
+    "COMMIT_BIRD_CLAUDE",
+    "COMMIT_BIRD_ANYTHING",
     if cfg!(windows) { "stt_Provider" } else { "STT_PROVIDER" },
 ];
 /// What is the person's, and what a fake CLI needs.
@@ -27,7 +27,7 @@ fn check(start: &Value, what: &str) {
     for own in OWN {
         assert!(!names.contains(&own.to_uppercase()), "{what}: {own} is there");
     }
-    for begin in ["COPILOT_", "AGENT_", "STT_", "MEETING_COPILOT_"] {
+    for begin in ["COMMIT_BIRD_", "COPILOT_", "AGENT_", "STT_", "MEETING_COPILOT_"] {
         assert!(!names.iter().any(|name| name.starts_with(begin)), "{what}: {begin}");
     }
     for shared in SHARED {

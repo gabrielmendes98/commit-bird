@@ -5,7 +5,7 @@ import { shortcutLabel } from "@/lib/keys";
 import { renderMarkdown } from "@/lib/markdown";
 import { Icon } from "./Icon";
 import { KeyCombo } from "./KeyCap";
-import { Kite } from "./Kite";
+import { CommitBird } from "./CommitBird";
 import { SoundWave } from "./SoundWave";
 
 const ASK = "SCREEN_ASSIST_HOTKEY";
@@ -105,7 +105,7 @@ function Answer({ thread = false }: { thread?: boolean }) {
         <div className="answer">
             <div className="signature">
                 <span className="perch">
-                    <Kite />
+                    <CommitBird />
                 </span>
                 <span className="wordmark">{t("site.brand.name")}</span>
                 {!thread && <span className="timestamp">12:36</span>}
@@ -247,7 +247,7 @@ export function Briefing() {
                         <span>{stops.at(-1)?.time}</span>
                     </div>
                     <h2 className="briefhead">
-                        <Kite />
+                        <CommitBird />
                         <em>{t("site.cinema.briefing")}</em>
                     </h2>
                     {followUps.map(({ name, task, tone, due }) => (

@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Open, Probe, clean, shell};
-use copilot_term::{CellPoint, Colour, Event, Key, Modifiers, Rgb, Shell, Size, Snapshot};
+use commit_bird_term::{CellPoint, Colour, Event, Key, Modifiers, Rgb, Shell, Size, Snapshot};
 use serde_json::json;
 
 /// The probe as the program of the session, reading keys.
@@ -327,7 +327,7 @@ fn what_the_console_passes_on() {
     }
     assert_eq!(run("true").foreground, Colour::Rgb(Rgb::new(1, 2, 3)));
     // Windows 10 sends a colour of the fixed part of the palette as what it looks like.
-    let fixed = [Colour::Indexed(200), Colour::Rgb(copilot_term::indexed_rgb(200).unwrap())];
+    let fixed = [Colour::Indexed(200), Colour::Rgb(commit_bird_term::indexed_rgb(200).unwrap())];
     assert!(fixed.contains(&run("indexed").foreground), "{:?}", run("indexed"));
     assert!(run("bold").bold && run("under").underline);
     // And inverse text as black on white.

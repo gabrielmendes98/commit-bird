@@ -1,7 +1,7 @@
 import { accounts, organizations, type Organization } from "@/content/workspaces";
 import { t } from "@/lib/i18n";
 import { Icon } from "./Icon";
-import { Kite } from "./Kite";
+import { CommitBird } from "./CommitBird";
 import { WorkspaceArt, WorkspaceWings } from "./WorkspaceArt";
 
 const copy = (key: string, vars?: Record<string, string>) => t(`site.workspaces.${key}`, vars);
@@ -220,7 +220,7 @@ export function WorkspaceSwitcher() {
                         <div className="ws-window">
                             <div className="ws-rail" role="group" aria-label={copy("switch")}>
                                 <span className="ws-home">
-                                    <Kite />
+                                    <CommitBird />
                                 </span>
                                 <RailButton />
                                 {organizations.map((org) => (

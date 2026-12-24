@@ -1,7 +1,7 @@
 // Display-only fixtures for the Windows example. No profile URLs or external data sources.
 export const accounts = {
-    mira: { login: "mira-kite-demo", name: "Mira" },
-    leo: { login: "leo-kite-demo", name: "Leo" },
+    mira: { login: "mira-commit-bird-demo", name: "Mira" },
+    leo: { login: "leo-commit-bird-demo", name: "Leo" },
 } as const;
 
 type Account = keyof typeof accounts;

@@ -4,8 +4,8 @@
 
 use std::collections::HashSet;
 
-use copilot_core::workbench::meetings::SPEAKERS_MAX;
-use copilot_core::workbench::tickets::{
+use commit_bird_core::workbench::meetings::SPEAKERS_MAX;
+use commit_bird_core::workbench::tickets::{
     DESCRIPTION_MAX, DRAFTS_PER_MEETING_MAX, DraftTicket, EXCERPT_MAX, LINE_MAX, LINES_MAX,
     REPOSITORIES_MAX, TITLE_MAX, clamp_lines, clamp_text,
 };

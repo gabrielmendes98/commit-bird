@@ -6,11 +6,11 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use copilot_core::workbench::pulls::{self, ChangeRepository, Progress, PullDetails, PullOptions, PullPlace, PullState, StatusStep, parse_diff, pull_text, status_step, ticket_progress, warnings};
-use copilot_core::workbench::reviews::{self, Review, ReviewDiff, Verdict, parse_review, review_comment, review_files, reviewer_for};
-use copilot_core::workbench::{Ticket, TicketStatus};
-use copilot_mock::{cli, gh::scenarios};
-use copilot_platform::gh::{Cancel, Gh, PullRead, WriteRequest};
+use commit_bird_core::workbench::pulls::{self, ChangeRepository, Progress, PullDetails, PullOptions, PullPlace, PullState, StatusStep, parse_diff, pull_text, status_step, ticket_progress, warnings};
+use commit_bird_core::workbench::reviews::{self, Review, ReviewDiff, Verdict, parse_review, review_comment, review_files, reviewer_for};
+use commit_bird_core::workbench::{Ticket, TicketStatus};
+use commit_bird_mock::{cli, gh::scenarios};
+use commit_bird_platform::gh::{Cancel, Gh, PullRead, WriteRequest};
 use serde_json::{Value, json};
 
 const BRANCH: &str = "ticket-12-repair-the-login";
@@ -29,10 +29,10 @@ impl World {
             std::fs::create_dir(dir.path().join(folder)).unwrap();
         }
         let program = dir.path().join("gh").join(format!("gh{exe}"));
-        std::fs::copy(env!("CARGO_BIN_EXE_copilot-fake-gh"), &program).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_commit-bird-fake-gh"), &program).unwrap();
         std::fs::write(dir.path().join("gh").join("fake-gh-scenario.json"), scenarios::standard().to_string()).unwrap();
         for (folder, name, scenario) in [("author", "claude", cli::scenarios::work()), ("reviewer", "codex", cli::scenarios::review_findings())] {
-            std::fs::copy(env!("CARGO_BIN_EXE_copilot-fake-cli"), dir.path().join(folder).join(format!("{name}{exe}"))).unwrap();
+            std::fs::copy(env!("CARGO_BIN_EXE_commit-bird-fake-cli"), dir.path().join(folder).join(format!("{name}{exe}"))).unwrap();
             std::fs::write(dir.path().join(folder).join("fake-cli-scenario.json"), scenario.to_string()).unwrap();
         }
         let world = Self { gh: Gh::new(program), dir };
@@ -114,7 +114,7 @@ impl World {
 
 fn ticket() -> Ticket {
     serde_json::from_value(json!({
-        "id": copilot_core::workbench::new_id(), "number": 3, "title": "Repair the login", "description": "Users cannot sign in.", "acceptance": ["Sign in works"],
+        "id": commit_bird_core::workbench::new_id(), "number": 3, "title": "Repair the login", "description": "Users cannot sign in.", "acceptance": ["Sign in works"],
         "questions": [], "excerpt": "EXCERPT-MARKER", "status": "inProgress", "workspace": "personal", "meetingTitle": "MEETING-TITLE-MARKER", "createdAt": 1, "updatedAt": 1, "revision": 1,
         "remote": {"repository": "acme/board", "number": 12, "syncedRevision": 1}
     }))

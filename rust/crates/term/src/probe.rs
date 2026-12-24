@@ -1,4 +1,4 @@
-//! `copilot-term-probe`: the program the tests of this crate start instead of Claude Code or
+//! `commit-bird-term-probe`: the program the tests of this crate start instead of Claude Code or
 //! Codex, and as a small full-screen program. It is never shipped.
 //!
 //! It does what the file beside it says: `claude.exe` reads `claude.json`, a list of steps.
@@ -31,7 +31,7 @@ fn log(path: &Path, args: &[String]) {
     let line = json!({
         "args": args,
         "cwd": std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
-        "variable": std::env::var("MEETING_COPILOT_RUN").ok(),
+        "variable": std::env::var("COMMIT_BIRD_RUN").ok(),
         "term": std::env::var("TERM").ok(),
         // Only the names: the values are nobody's business, not even a test's.
         "names": std::env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned()).collect::<Vec<_>>(),

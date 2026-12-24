@@ -3,8 +3,8 @@
 
 use std::fs;
 
-use copilot_core::Env;
-use copilot_core::config::*;
+use commit_bird_core::Env;
+use commit_bird_core::config::*;
 
 fn env(pairs: &[(&str, &str)]) -> Env {
     pairs

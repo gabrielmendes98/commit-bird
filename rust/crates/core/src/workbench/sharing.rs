@@ -25,7 +25,7 @@ use super::is_id;
 use crate::text::{bounded_text, js_len};
 
 /// The label every issue of ours has.
-pub const LABEL_COPILOT: &str = "meeting-copilot";
+pub const BOARD_LABEL: &str = "meeting-copilot";
 /// A zero-width joiner, inserted where GitHub would otherwise act on the text.
 pub const ZWJ: char = '\u{200d}';
 const MARKER_START: &str = "<!-- meeting-copilot:v1 ";
@@ -53,7 +53,7 @@ fn status_of_label(label: &str) -> Option<TicketStatus> {
 
 /// The labels with their colours, for creating the ones a board repository lacks.
 pub fn labels_to_create() -> Vec<(&'static str, &'static str, &'static str)> {
-    let mut all = vec![(LABEL_COPILOT, "5319e7", "Ticket shared from Commitbird")];
+    let mut all = vec![(BOARD_LABEL, "5319e7", "Ticket shared from Commit Bird")];
     all.extend(TicketStatus::ALL.map(|s| (status_label(s), "ededed", "Column of the ticket on the board")));
     all
 }
@@ -74,8 +74,8 @@ pub fn status_from(state: &str, labels: &[String]) -> TicketStatus {
 /// The labels an issue should have for `status`: the ones it has that are not ours, the
 /// marker label, and exactly one status label.
 pub fn labels_after(current: &[String], status: TicketStatus) -> Vec<String> {
-    let mut labels: Vec<String> = current.iter().filter(|l| status_of_label(l).is_none() && l.as_str() != LABEL_COPILOT).cloned().collect();
-    labels.push(LABEL_COPILOT.into());
+    let mut labels: Vec<String> = current.iter().filter(|l| status_of_label(l).is_none() && l.as_str() != BOARD_LABEL).cloned().collect();
+    labels.push(BOARD_LABEL.into());
     labels.push(status_label(status).into());
     labels
 }
@@ -277,7 +277,7 @@ pub fn to_issue(ticket: &Ticket, options: &IssueOptions) -> Result<IssueContent,
         }
         visible.push('\n');
     }
-    visible.push_str("---\n_Shared from Commitbird. Change this ticket in the app._\n");
+    visible.push_str("---\n_Shared from Commit Bird. Change this ticket in the app._\n");
     let room = BODY_MAX.saturating_sub(comment.len() + 2);
     let visible = cut_bytes(&visible, room);
     Ok(IssueContent {
@@ -356,7 +356,7 @@ pub fn from_issue(issue: &Value) -> Option<ParsedIssue> {
         .filter(|l| l.len() <= 100)
         .map(str::to_string)
         .collect();
-    if !labels.iter().any(|l| l == LABEL_COPILOT) {
+    if !labels.iter().any(|l| l == BOARD_LABEL) {
         return None;
     }
     let marker = parse_marker(text_of(issue, "body")?)?;

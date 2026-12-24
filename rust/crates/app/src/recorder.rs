@@ -7,7 +7,7 @@
 //! polls the shortcuts (`Store::follow_recording`).
 use std::time::{Duration, Instant};
 
-use copilot_platform::hotkeys::parse_accelerator;
+use commit_bird_platform::hotkeys::parse_accelerator;
 use gpui_kit::{Context, Keystroke};
 
 use crate::controller::{Store, StoreEvent};
@@ -241,7 +241,7 @@ mod tests {
         let named = ["space", "backspace", "enter", "tab", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "insert", "delete", "escape", "back", "forward", "menu"];
         let signs = "`-=[]\\;',./~!@#$%^&*()_+{}|:\"<>?";
         let keys = named.iter().map(|key| key.to_string()).chain((1..=24).map(|n| format!("f{n}"))).chain(('a'..='z').chain('0'..='9').chain(signs.chars()).map(String::from));
-        let none: copilot_core::Env = SHORTCUT_KEYS.iter().map(|key| (key.to_string(), String::new())).collect();
+        let none: commit_bird_core::Env = SHORTCUT_KEYS.iter().map(|key| (key.to_string(), String::new())).collect();
         let mut count = 0;
         for key in keys {
             for held in ["c", "a", "w", "cs", "as", "ws", "ca", "cas"] {
@@ -250,7 +250,7 @@ mod tests {
                     continue;
                 };
                 count += 1;
-                let board = copilot_core::workbench::WorkbenchSettings { focus_hotkey: value.clone(), ..Default::default() };
+                let board = commit_bird_core::workbench::WorkbenchSettings { focus_hotkey: value.clone(), ..Default::default() };
                 assert_eq!(board.validate(&none).map(|s| s.focus_hotkey), Ok(value.clone()), "{held} {key}");
                 assert!(parse_accelerator(&value).is_ok(), "{value}");
             }

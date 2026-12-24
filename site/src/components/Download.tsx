@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import { buildLinks, links, primaryLink, windowsDownload } from "@/lib/links";
 import { DownloadThreads, DownloadTile, DownloadsFolder } from "./DownloadArt";
 import { Icon } from "./Icon";
-import { Kite } from "./Kite";
+import { CommitBird } from "./CommitBird";
 
 const { kind } = windowsDownload;
 const format = t(`site.download.format.${kind}`);
@@ -41,7 +41,7 @@ function TopLine({ back, direct = false }: { back?: string; direct?: boolean }) 
     return (
         <div className="dl-top">
             <span>
-                <Kite />
+                <CommitBird />
                 {t(direct ? "site.nav.download" : "site.brand.name")}
             </span>
             {back && (
@@ -127,7 +127,7 @@ function PlatformPicker() {
                                                 fill="currentColor"
                                             />
                                             <g transform="translate(17 12) scale(.029)">
-                                                <Kite />
+                                                <CommitBird />
                                             </g>
                                             <path
                                                 d="M1 44h56q-1 5-8 5H9q-7 0-8-5Z"
@@ -235,7 +235,7 @@ function Guide({ launch = false }: { launch?: boolean }) {
             <div className="dl-guide-body">
                 {launch ? (
                     <div className="dl-listen">
-                        <Kite />
+                        <CommitBird />
                     </div>
                 ) : (
                     <DownloadsFolder />

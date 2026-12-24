@@ -2,7 +2,7 @@
 //! the queue and performs only the final rename, after checking cancellation.
 use std::path::PathBuf;
 
-use copilot_core::context::{Document, PendingImport, document_key, document_name};
+use commit_bird_core::context::{Document, PendingImport, document_key, document_name};
 use gpui_kit::*;
 
 use crate::controller::{Store, StoreEvent};

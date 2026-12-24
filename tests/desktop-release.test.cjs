@@ -13,7 +13,7 @@ test("each desktop build signs the exact bytes for its target", async (t) => {
   const targets = ["macos-aarch64", "windows-x86_64", "macos-x86_64"];
   for (const target of targets) {
     const suffix = target === "windows-x86_64" ? "Setup.exe" : target + ".zip";
-    writeFileSync(join(dir, "Commitbird-1.2.3-" + suffix), target);
+    writeFileSync(join(dir, "CommitBird-1.2.3-" + suffix), target);
   }
   const input = {
     version: "1.2.3",

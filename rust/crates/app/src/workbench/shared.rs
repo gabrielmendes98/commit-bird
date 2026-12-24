@@ -11,12 +11,12 @@
 //!   bounded, plain text, never a path or an instruction.
 use std::collections::{BTreeMap, BTreeSet};
 
-use copilot_core::workbench::sharing::{
-    IssueContent, IssueOptions, LABEL_COPILOT, Merge, ParsedIssue, field_diffs, from_issue, is_open_for, labels_after, labels_to_create, merge, to_issue,
+use commit_bird_core::workbench::sharing::{
+    IssueContent, IssueOptions, BOARD_LABEL, Merge, ParsedIssue, field_diffs, from_issue, is_open_for, labels_after, labels_to_create, merge, to_issue,
 };
-use copilot_core::workbench::sessions::is_session_branch;
-use copilot_core::workbench::{IgnoredIssues, NewShared, Project, RepoPurpose, Synced, Ticket, TicketRepository, TicketStatus, TicketStore};
-use copilot_platform::gh::{Cancel, Gh, GhError, IssueFields, IssueState, LabelFields, WriteRequest};
+use commit_bird_core::workbench::sessions::is_session_branch;
+use commit_bird_core::workbench::{IgnoredIssues, NewShared, Project, RepoPurpose, Synced, Ticket, TicketRepository, TicketStatus, TicketStore};
+use commit_bird_platform::gh::{Cancel, Gh, GhError, IssueFields, IssueState, LabelFields, WriteRequest};
 use serde_json::Value;
 
 use super::*;
@@ -77,8 +77,8 @@ pub fn issue_url(repository: &str, number: u64) -> String {
 }
 
 pub fn poll_interval() -> u64 {
-    if std::env::var_os("COPILOT_AUTOMATION").is_some()
-        && let Some(ms) = std::env::var("COPILOT_SHARED_POLL_MS").ok().and_then(|v| v.parse::<u64>().ok())
+    if commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some()
+        && let Some(ms) = commit_bird_core::config::env_os("COMMIT_BIRD_SHARED_POLL_MS").and_then(|v| v.into_string().ok()).and_then(|v| v.parse::<u64>().ok())
     {
         return ms.max(200);
     }
@@ -87,7 +87,7 @@ pub fn poll_interval() -> u64 {
 
 pub fn check_of(row: &RepoRow) -> BoardCheck {
     match (row.role, row.public) {
-        (copilot_core::workbench::RepositoryRole::None, _) => BoardCheck::NoAccess,
+        (commit_bird_core::workbench::RepositoryRole::None, _) => BoardCheck::NoAccess,
         (_, Some(false)) => BoardCheck::Private,
         _ => BoardCheck::Public,
     }
@@ -102,7 +102,7 @@ pub enum BoardRead {
 
 /// The issues of the board that carry our label, newest change first, up to the pages limit.
 pub fn read_board(program: &std::path::Path, account: &str, repo: &str, etag: Option<&str>, cancel: &Cancel) -> Result<BoardRead, GhError> {
-    let query = [("state", "all"), ("labels", LABEL_COPILOT), ("per_page", "100"), ("sort", "updated"), ("direction", "desc")];
+    let query = [("state", "all"), ("labels", BOARD_LABEL), ("per_page", "100"), ("sort", "updated"), ("direction", "desc")];
     let response = gh(program).get_if(account, &format!("repos/{repo}/issues"), &query, etag, cancel)?;
     if response.status == 304 {
         return Ok(BoardRead::NotModified);
@@ -378,7 +378,7 @@ pub fn merge_one(tickets: &mut TicketStore, t: &Ticket, p: &ParsedIssue) -> Resu
     let Some(r) = t.remote.as_ref() else { return Ok(None) };
     let base = r.base.clone().unwrap_or_else(|| t.synced());
     let (updated_at, owner) = (p.updated_at.clone(), p.owner.clone());
-    let meta = |r: &mut copilot_core::workbench::RemoteTicket| {
+    let meta = |r: &mut commit_bird_core::workbench::RemoteTicket| {
         r.updated_at = updated_at.clone();
         r.owner = owner.clone();
         r.gone = false;
@@ -464,7 +464,7 @@ pub fn merge_issues(tickets: &mut TicketStore, ignored: &IgnoredIssues, projects
                 repositories.push(TicketRepository { repository_id: known.id.clone(), purpose: *purpose });
             }
         }
-        let remote = copilot_core::workbench::RemoteTicket {
+        let remote = commit_bird_core::workbench::RemoteTicket {
             repository: repo.to_string(),
             number: p.number,
             updated_at: p.updated_at.clone(),
@@ -482,7 +482,7 @@ pub fn merge_issues(tickets: &mut TicketStore, ignored: &IgnoredIssues, projects
 }
 
 /// The conflict of a ticket as the panel shows it: the fields that differ.
-pub fn conflict_diffs(ticket: &Ticket) -> Vec<copilot_core::workbench::sharing::FieldDiff> {
+pub fn conflict_diffs(ticket: &Ticket) -> Vec<commit_bird_core::workbench::sharing::FieldDiff> {
     ticket.remote.as_ref().and_then(|r| r.theirs.as_ref()).map(|theirs| field_diffs(&ticket.synced(), theirs)).unwrap_or_default()
 }
 

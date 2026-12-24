@@ -41,7 +41,7 @@ def main():
     bins = args.binaries.resolve()
     if os.name != "nt" or args.jobs < 1 or out.exists():
         parser.error("use Windows, a positive worker count and a new output folder")
-    for exe in ("commitbird.exe", "copilot-mock.exe", "copilot-fake-gh.exe"):
+    for exe in ("commit-bird.exe", "commit-bird-mock.exe", "commit-bird-fake-gh.exe"):
         if not (bins / exe).is_file():
             parser.error("missing " + exe + ", run cargo build --workspace first")
     # Hosted Windows desktops can be narrower than the wide layout under test.
@@ -53,15 +53,15 @@ def main():
         shutil.copy2(source.parents[1] / "scripts" / "sign-desktop-release.cjs", out)
     for path in [*source.glob("*.py"), *bins.glob("*.exe")]:
         shutil.copy2(path, out)
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", COPILOT_TEST_AUDIO="synthetic")
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", COMMIT_BIRD_TEST_AUDIO="synthetic")
 
     def group(cases):
         failures = []
         for name in cases:
             if name not in selected:
                 continue
-            other = "copilot-fake-gh.exe" if name == "pulls" else "copilot-mock.exe"
-            command = [sys.executable, "-u", out / scripts[name], out / "commitbird.exe", out / other, out / ("work-" + name)]
+            other = "commit-bird-fake-gh.exe" if name == "pulls" else "commit-bird-mock.exe"
+            command = [sys.executable, "-u", out / scripts[name], out / "commit-bird.exe", out / other, out / ("work-" + name)]
             log = out / (name + ".log")
             with log.open("wb") as stream:
                 result = subprocess.run(command, env=env, stdout=stream, stderr=subprocess.STDOUT)

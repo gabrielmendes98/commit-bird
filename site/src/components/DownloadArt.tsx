@@ -1,5 +1,5 @@
 import { lines } from "./GoldEngraving";
-import { Kite } from "./Kite";
+import { CommitBird } from "./CommitBird";
 
 // The same etched threads sweep around the tile, then meet under the setup art.
 const contours = {
@@ -77,7 +77,7 @@ export function DownloadTile() {
     return (
         <div className="dl-object" aria-hidden="true">
             <div className="dl-tile">
-                <Kite />
+                <CommitBird />
                 <span />
             </div>
         </div>
@@ -136,7 +136,7 @@ export function DownloadsFolder() {
                         strokeWidth="1.6"
                     />
                     <g transform="translate(103 38) scale(.052)">
-                        <Kite />
+                        <CommitBird />
                     </g>
                 </g>
                 <path

@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use copilot_core::workbench::pulls::{Diff, FileChange, FileDiff};
+use commit_bird_core::workbench::pulls::{Diff, FileChange, FileDiff};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -320,7 +320,7 @@ fn head(view: &Entity<PullsView>, f: &FilesView, file: &FileDiff, folded: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copilot_core::workbench::pulls::parse_diff;
+    use commit_bird_core::workbench::pulls::parse_diff;
     use core::prelude::v1::test;
 
     fn diff(paths: &[&str], line: &str) -> Arc<Diff> {

@@ -1,6 +1,6 @@
 use super::super::proc::testing::Lab;
 use super::{Cancel, ParallelTree};
-use copilot_core::workbench::new_id;
+use commit_bird_core::workbench::new_id;
 use std::path::Path;
 
 fn session(lab: &Lab, repo: &Path) -> ParallelTree {

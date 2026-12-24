@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use copilot_core::types::{AudioFrame, AudioSource, CaptureDevice};
+use commit_bird_core::types::{AudioFrame, AudioSource, CaptureDevice};
 
 use crate::audio::*;
 

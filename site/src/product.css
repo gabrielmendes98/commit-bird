@@ -282,7 +282,7 @@
         font: 580 clamp(16px, 2.15vw, 22px) var(--font-display);
         letter-spacing: -0.04em;
     }
-    .feature-signature .kite {
+    .feature-signature .commit-bird {
         width: 1.85em;
         height: auto;
     }

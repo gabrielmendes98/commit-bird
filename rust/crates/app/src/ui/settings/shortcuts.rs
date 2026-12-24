@@ -41,7 +41,7 @@ impl Shortcut {
     /// All of them, with the one of Meeting focus, which is kept with the Board.
     pub(super) fn all(state: &AppState) -> Vec<Self> {
         let main = SHORTCUTS.iter().chain(OVERLAY_SHORTCUTS).flat_map(|(_, rows)| rows.iter()).map(|(key, label)| Self::new(key, label, state.setting(key), state.shortcut_defaults.get(*key).cloned().unwrap_or_default()));
-        main.chain([Self::new(FOCUS_HOTKEY, "Meeting focus", state.workbench.focus_hotkey.clone(), copilot_core::workbench::settings::FOCUS_HOTKEY_DEFAULT.into())]).collect()
+        main.chain([Self::new(FOCUS_HOTKEY, "Meeting focus", state.workbench.focus_hotkey.clone(), commit_bird_core::workbench::settings::FOCUS_HOTKEY_DEFAULT.into())]).collect()
     }
 
     fn new(key: &'static str, label: &'static str, saved: String, default: String) -> Self {

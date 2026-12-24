@@ -6,7 +6,7 @@
 
 The existing site is prerendered. Its build checks app facts and its download flow supports a source fallback. Keep that behavior in preview until verified release files exist. Work here concerns functionality only.
 
-The official company website is `https://commitbird.com`. Follow the [Commitbird identity and migration spec](18-brand.md) for branding and domain setup. Build against test fixtures first. Authentication and checkout depend on AUTH and PAY. Release links need DIST evidence and staging needs an approved host.
+The official company website is `https://commitbird.com`. Follow the [Commit Bird identity and migration spec](18-brand.md) for branding and domain setup. Build against test fixtures first. Authentication and checkout depend on AUTH and PAY. Release links need DIST evidence and staging needs an approved host.
 
 ## Acceptance criteria
 

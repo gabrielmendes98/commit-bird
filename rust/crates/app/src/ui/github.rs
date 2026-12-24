@@ -2,8 +2,8 @@
 //! section of Settings, and the workspace of a saved meeting. Everything GitHub says is shown
 //! as plain text. Nothing here writes to GitHub (the People section is `ui::people`, the
 //! repositories of a project are in `ui::repositories`).
-use copilot_core::workbench::{Workspace, WorkspaceKind};
-use copilot_platform::gh::GhError;
+use commit_bird_core::workbench::{Workspace, WorkspaceKind};
+use commit_bird_platform::gh::GhError;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -63,7 +63,7 @@ impl GithubView {
     }
 }
 
-const PERSONAL: &str = copilot_core::workbench::PERSONAL_WORKSPACE;
+const PERSONAL: &str = commit_bird_core::workbench::PERSONAL_WORKSPACE;
 
 pub(super) fn send(store: &Entity<Store>, action: WorkbenchAction, cx: &mut App) {
     Store::dispatch(store, Action::Workbench(action), cx);

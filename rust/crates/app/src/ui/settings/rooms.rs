@@ -1,6 +1,6 @@
 //! "Rooms": the team's own room server, its key, and the passphrase.
-use copilot_core::workbench::keys::{ROOMS_KEY, ROOMS_PASSPHRASE, Secret};
-use copilot_core::workbench::settings::RoomSettings;
+use commit_bird_core::workbench::keys::{ROOMS_KEY, ROOMS_PASSPHRASE, Secret};
+use commit_bird_core::workbench::settings::RoomSettings;
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

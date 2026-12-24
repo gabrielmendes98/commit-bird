@@ -1,12 +1,12 @@
 //! Starting, pushing and closing a code session with git. The plan, the names and the records
-//! are in `copilot_core::workbench::sessions`; here they meet the repositories.
+//! are in `commit_bird_core::workbench::sessions`; here they meet the repositories.
 //!
 //! Everything blocks and can take minutes: call it from the workbench runtime.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use copilot_core::workbench::sessions::{
+use commit_bird_core::workbench::sessions::{
     CodeSession, PlannedBase, PlannedTree, Problem, SessionPlan, SessionStore, SessionTree, FINDINGS_FILE, TICKET_FILE, findings_file_is_ours, is_free, numbered, same_path, ticket_file_is_ours,
     write_ticket_file,
 };
@@ -543,8 +543,8 @@ fn is_in_use(folder: &Path) -> bool {
 mod tests {
     use super::super::proc::testing::Lab;
     use super::*;
-    use copilot_core::workbench::sessions::{PullRef, PullState, plan_session};
-    use copilot_core::workbench::{Approval, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus, new_id};
+    use commit_bird_core::workbench::sessions::{PullRef, PullState, plan_session};
+    use commit_bird_core::workbench::{Approval, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus, new_id};
 
     /// A project with clones, a ticket that changes all of them, and a data folder.
     struct Desk {

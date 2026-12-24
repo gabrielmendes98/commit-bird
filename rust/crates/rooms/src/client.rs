@@ -1,4 +1,4 @@
-//! Starts `copilot-room` and talks to it. Whatever happens to the helper, the app only sees that the
+//! Starts `commit-bird-room` and talks to it. Whatever happens to the helper, the app only sees that the
 //! connection ended: nothing here waits for it or ends with it.
 use std::io::BufReader;
 use std::path::Path;

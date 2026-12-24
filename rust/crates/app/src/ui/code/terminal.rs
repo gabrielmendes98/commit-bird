@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use copilot_term::{CursorShape, Session, Snapshot};
+use commit_bird_term::{CursorShape, Session, Snapshot};
 use gpui_kit::base::ScrollbarHandle;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -305,7 +305,7 @@ impl TerminalView {
 
     // ---------- the mouse ----------
 
-    fn point(&self, at: Point<Pixels>) -> copilot_term::CellPoint {
+    fn point(&self, at: Point<Pixels>) -> commit_bird_term::CellPoint {
         self.grid.measures.cell_at(at - self.place.origin, self.size)
     }
 
@@ -718,7 +718,7 @@ impl ScrollbarHandle for Bar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copilot_term::{Row, Style, TextRun};
+    use commit_bird_term::{Row, Style, TextRun};
     use core::prelude::v1::test;
 
     #[test]

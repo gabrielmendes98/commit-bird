@@ -2,7 +2,7 @@
 //! with the session.
 use std::collections::HashMap;
 
-use copilot_core::workbench::sessions::CodeSession;
+use commit_bird_core::workbench::sessions::CodeSession;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

@@ -136,7 +136,7 @@ impl OverlayView {
     }
 
     pub(super) fn header(&self, state: &AppState, mini: bool, cx: &Context<Self>) -> Div {
-        let bird = img(crate::assets::kite_bird()).size(px(27.));
+        let bird = img(crate::assets::brand_bird()).size(px(27.));
         let narrow = mini || self.layout == OverlayLayout::Sidecar;
         div().relative().flex_none().flex().items_center().h(px(54.))
             .gap(px(if narrow { 5. } else { 9. })).px(px(if narrow { 9. } else { 12. }))
@@ -165,7 +165,7 @@ impl OverlayView {
 
     pub(super) fn composer(&self, state: &AppState, cx: &Context<Self>) -> Div {
         let send = primary("sendOverlay", icons::SUBMIT, None)
-            .tooltip(|w, cx| Tooltip::new("Ask Commitbird").build(w, cx))
+            .tooltip(|w, cx| Tooltip::new("Ask Commit Bird").build(w, cx))
             .when(state.busy, |d| d.opacity(0.45))
             .when(!state.busy, |d| d.on_click(cx.listener(|this, _, window, cx| {
                 this.submit(this.composer.clone(), window, cx)
@@ -251,7 +251,7 @@ impl OverlayView {
 
     pub(super) fn cue_mark(&self, cx: &Context<Self>) -> Div {
         div().flex_none().relative().h(px(48.)).flex().justify_center().items_end()
-            .child(img(crate::assets::kite_bird()).size(px(30.)))
+            .child(img(crate::assets::brand_bird()).size(px(30.)))
             .child(div().absolute().top_0().child(grip(cx)))
             .child(div().absolute().top(px(8.)).right(px(10.)).child(self.close_overlay(cx)))
     }

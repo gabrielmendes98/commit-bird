@@ -1,6 +1,6 @@
 """Open an edited meeting across two Windows builds, then restore the older profile.
 
-Run with a previous app, a candidate app and copilot-mock.exe, in that order.
+Run with a previous app, a candidate app and commit-bird-mock.exe, in that order.
 Only the hidden desktop's temporary profile is touched. No audio or installers.
 """
 import argparse

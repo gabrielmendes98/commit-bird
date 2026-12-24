@@ -5,7 +5,7 @@ mod catalog;
 mod tests;
 use crate::controller::Store;
 use catalog::{CHANGED, DISK, INVALID, MAX_CATALOG};
-use copilot_core::paths::create_private_dir;
+use commit_bird_core::paths::create_private_dir;
 use gpui_kit::Context;
 use ring::digest;
 use std::io::Read;
@@ -60,10 +60,12 @@ struct Feed {
 impl Feed {
     fn new(data: &Path) -> Result<Self> {
         #[cfg(debug_assertions)]
-        let fixture = std::env::var_os("COPILOT_TEST_RELEASE_DIR")
+        let fixture = commit_bird_core::config::env_os("COMMIT_BIRD_TEST_RELEASE_DIR")
             .map(PathBuf::from)
-            .filter(|p| p.is_absolute() && std::env::var_os("COPILOT_DATA_DIR").is_some());
-        let key = option_env!("COPILOT_UPDATE_PUBLIC_KEY").map(str::to_owned);
+            .filter(|p| p.is_absolute() && commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some());
+        let key = option_env!("COMMIT_BIRD_UPDATE_PUBLIC_KEY")
+            .or(option_env!("COPILOT_UPDATE_PUBLIC_KEY"))
+            .map(str::to_owned);
         #[cfg(debug_assertions)]
         let key = match &fixture {
             Some(dir) => std::fs::read_to_string(dir.join("public.hex")).ok(),
@@ -72,7 +74,7 @@ impl Feed {
         let key = catalog::unhex(key.as_deref().ok_or(NOT_CONFIGURED)?.trim())?;
         let client = reqwest::Client::builder()
             .https_only(true)
-            .user_agent(concat!("Commitbird/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("CommitBird/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(600))
             .build()

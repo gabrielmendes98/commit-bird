@@ -7,14 +7,14 @@
 [workspace]
 
 [package]
-name = "copilot-room"
+name = "commit-bird-room"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "The calls of Commitbird's voice rooms, in a program of their own"
+description = "The calls of Commit Bird's voice rooms, in a program of their own"
 
 [dependencies]
-copilot-rooms = { path = "../crates/rooms" }
+commit-bird-rooms = { path = "../crates/rooms" }
 cpal = "0.18"
 futures-util = "0.3"
 # Exact, all three: they belong together, and gate 1 to 6 of `rust/docs/ROOMS.md` was run with them.

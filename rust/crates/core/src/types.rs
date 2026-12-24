@@ -1,5 +1,5 @@
 //! Types shared by every crate. Owned by the integrator: change only with care,
-//! because `copilot-ai`, `copilot-platform` and the app depend on them.
+//! because `commit-bird-ai`, `commit-bird-platform` and the app depend on them.
 
 use std::collections::BTreeMap;
 use std::time::Duration;

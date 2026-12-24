@@ -1,5 +1,5 @@
 // A local window-state probe. Never reads screen pixels or requests permissions.
-// Build from rust/ with clang -fobjc-arc -framework AppKit crates/platform/examples/probe_appkit.m -o /tmp/copilot-appkit
+// Build from rust/ with clang -fobjc-arc -framework AppKit crates/platform/examples/probe_appkit.m -o /tmp/commit-bird-appkit
 #import "../src/macos/windows.m"
 #include <assert.h>
 #include <stdio.h>

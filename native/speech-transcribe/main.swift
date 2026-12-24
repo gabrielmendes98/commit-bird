@@ -16,7 +16,7 @@ enum TranscribeError: LocalizedError {
         case .usage:
             return "Usage: SpeechTranscribe --watch | <file.wav> [output.json]"
         case .denied:
-            return "Speech Recognition was denied. In System Settings, allow Commitbird Speech."
+            return "Speech Recognition was denied. In System Settings, allow Commit Bird Speech."
         case .unavailable:
             return "SpeechAnalyzer transcription for this language is unavailable on this Mac. macOS 26+ is required."
         case .empty:

@@ -3,15 +3,15 @@
 //! the `gh` login of the person and stores no token. Every call here runs on the
 //! workbench's own runtime, only after the person asked for it, and can be cancelled.
 //!
-//! Which program runs: normally the one `Gh::find()` finds. When `COPILOT_DATA_DIR` is set
-//! (every test and automated run) only `COPILOT_GH` is used, and without it GitHub is off,
+//! Which program runs: normally the one `Gh::find()` finds. When `COMMIT_BIRD_DATA_DIR` is set
+//! (every test and automated run) only `COMMIT_BIRD_GH` is used, and without it GitHub is off,
 //! so a test can never reach the real `gh`.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use copilot_core::workbench::{OrganizationRole, RepositoryAccess, RepositoryRole, Workspace, WorkspaceKind, visible_to_others};
-pub use copilot_platform::gh::GhError;
-use copilot_platform::gh::{Cancel, Gh};
+use commit_bird_core::workbench::{OrganizationRole, RepositoryAccess, RepositoryRole, Workspace, WorkspaceKind, visible_to_others};
+pub use commit_bird_platform::gh::GhError;
+use commit_bird_platform::gh::{Cancel, Gh};
 use serde_json::Value;
 
 /// Pages of repositories read at most; more is said honestly on the page.
@@ -22,13 +22,13 @@ pub const MESSAGE_MAX: usize = 300;
 const AFFILIATION: &str = "owner,collaborator,organization_member";
 
 /// The program to run, by the rule above. `find` is only called without a data folder.
-pub fn locate(data_folder_set: bool, copilot_gh: Option<PathBuf>, find: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
-    if data_folder_set { copilot_gh } else { find() }
+pub fn locate(data_folder_set: bool, commit_bird_gh: Option<PathBuf>, find: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+    if data_folder_set { commit_bird_gh } else { find() }
 }
 
 /// [`locate`] for this process.
 pub fn locate_here() -> Option<PathBuf> {
-    locate(std::env::var_os("COPILOT_DATA_DIR").is_some(), std::env::var_os("COPILOT_GH").map(PathBuf::from).filter(|p| p.is_absolute()), Gh::find)
+    locate(commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some(), commit_bird_core::config::env_os("COMMIT_BIRD_GH").map(PathBuf::from).filter(|p| p.is_absolute()), Gh::find)
 }
 
 /// `text` as one line of plain text of at most `max` characters.
@@ -313,7 +313,7 @@ pub fn ask_scope_text(w: &crate::workbench::WorkbenchState) -> Option<String> {
 
 fn full_name(repository: &Value) -> Option<&str> {
     let name = repository.get("full_name")?.as_str()?;
-    (name.split('/').count() == 2 && copilot_core::workbench::github_address(&format!("https://github.com/{name}")).is_some()).then_some(name)
+    (name.split('/').count() == 2 && commit_bird_core::workbench::github_address(&format!("https://github.com/{name}")).is_some()).then_some(name)
 }
 
 /// The rows of a list answer; an entry that is not a repository is left out. `owner` keeps
@@ -342,14 +342,14 @@ pub fn candidates_from(account: &str, memberships: &Value, repositories: &Value)
         .filter(|m| m.get("state").and_then(Value::as_str).is_none_or(|s| s == "active"))
         .filter_map(|m| {
             let login = m.pointer("/organization/login")?.as_str()?;
-            copilot_core::workbench::valid_login(login).then(|| OrgChoice { login: login.to_string(), role: OrganizationRole::from_membership(m.get("role").and_then(Value::as_str).unwrap_or("member")) })
+            commit_bird_core::workbench::valid_login(login).then(|| OrgChoice { login: login.to_string(), role: OrganizationRole::from_membership(m.get("role").and_then(Value::as_str).unwrap_or("member")) })
         })
         .collect();
     let known = |login: &str| login.eq_ignore_ascii_case(account) || organizations.iter().any(|o| o.login.eq_ignore_ascii_case(login));
     let mut owners: Vec<String> = Vec::new();
     for repository in repositories.as_array().into_iter().flatten() {
         let Some(owner) = repository.pointer("/owner/login").and_then(Value::as_str) else { continue };
-        if copilot_core::workbench::valid_login(owner) && !known(owner) && !owners.iter().any(|o| o.eq_ignore_ascii_case(owner)) {
+        if commit_bird_core::workbench::valid_login(owner) && !known(owner) && !owners.iter().any(|o| o.eq_ignore_ascii_case(owner)) {
             owners.push(owner.to_string());
         }
     }
@@ -389,7 +389,7 @@ pub struct Opened {
 
 pub fn open_add(program: &std::path::Path, wanted: Option<&str>, cancel: &Cancel) -> Result<Opened, GhError> {
     let accounts = gh(program).accounts(cancel)?;
-    let usable: Vec<&copilot_platform::gh::Account> = accounts.iter().filter(|a| a.usable).collect();
+    let usable: Vec<&commit_bird_platform::gh::Account> = accounts.iter().filter(|a| a.usable).collect();
     let chosen = usable.iter().find(|a| wanted.is_some_and(|w| a.login.eq_ignore_ascii_case(w))).or_else(|| usable.iter().find(|a| a.active)).or(usable.first()).map(|a| a.login.clone()).ok_or(GhError::Expired)?;
     let candidates = candidates(program, &chosen, cancel);
     Ok(Opened { accounts: usable.iter().map(|a| a.login.clone()).collect(), account: chosen, candidates })

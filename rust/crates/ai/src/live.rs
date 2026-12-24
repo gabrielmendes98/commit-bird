@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use copilot_core::types::{AudioFrame, AudioSource};
+use commit_bird_core::types::{AudioFrame, AudioSource};
 use futures_util::future::BoxFuture;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -454,7 +454,7 @@ impl AudioPump {
     fn report_activity(&mut self, frame: &AudioFrame) {
         if !self.options.monitor_activity
             || self.source != AudioSource::System
-            || frame.device != copilot_core::CaptureDevice::System
+            || frame.device != commit_bird_core::CaptureDevice::System
             || self.last_activity.is_some_and(|at| at.elapsed() < ACTIVITY_INTERVAL)
             || !audible(&frame.samples)
         {

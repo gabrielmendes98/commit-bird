@@ -1,5 +1,5 @@
 //! Real terminals for the checks, the stills and the measurements. Only an automated run
-//! (`trial grids <file>`) or a still (`--shot TERM` or `S41` with `COPILOT_TRIAL`) can open them.
+//! (`trial grids <file>`) or a still (`--shot TERM` or `S41` with `COMMIT_BIRD_TRIAL`) can open them.
 //!
 //! The file is a JSON list, one object for each terminal, all fields optional: `shell` (an id),
 //! `cwd`, `env`, `run` (lines that are typed), `letters` and `row` (the type size), `width` and
@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use copilot_term::{CellPoint, Event, Session, Start};
+use commit_bird_term::{CellPoint, Event, Session, Start};
 use gpui_kit::*;
 use serde_json::{Value, json};
 
@@ -114,7 +114,7 @@ pub fn open(file: &Path, store: &Entity<Store>, window: &mut Window, cx: &mut Ap
     for spec in wanted {
         let text = |name: &str| spec[name].as_str().map(str::to_string);
         let number = |name: &str| spec[name].as_f64().map(|n| n as f32);
-        let shells = copilot_term::shells();
+        let shells = commit_bird_term::shells();
         let Some(shell) = shells.iter().find(|s| text("shell").is_none_or(|id| id == s.id)).cloned() else { continue };
         let mut start = Start::new(shell, text("cwd").map(Into::into).unwrap_or_else(std::env::temp_dir));
         start.clean = true;
@@ -261,9 +261,9 @@ pub(super) fn state(cx: &App) -> Option<Value> {
     Some(json!({ "grids": grids.collect::<Vec<_>>(), "events": bench.events, "clip": clipboard::text(cx) }))
 }
 
-/// For a still: the file comes from `COPILOT_TRIAL`.
+/// For a still: the file comes from `COMMIT_BIRD_TRIAL`.
 pub fn open_for_still(store: &Entity<Store>, cx: &mut App) {
-    let Some(file) = std::env::var_os("COPILOT_TRIAL") else { return };
+    let Some(file) = commit_bird_core::config::env_os("COMMIT_BIRD_TRIAL") else { return };
     if let Some(window) = cx.windows().into_iter().next() {
         let _ = window.update(cx, |_, window, cx| open(Path::new(&file), store, window, cx));
     }

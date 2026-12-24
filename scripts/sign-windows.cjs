@@ -5,15 +5,15 @@ const { existsSync, readdirSync } = require("node:fs");
 const path = require("node:path");
 
 function signingIdentity(env = process.env) {
-  const thumbprint = env.MEETING_COPILOT_CERT_SHA1?.trim().toUpperCase();
-  const store = env.MEETING_COPILOT_CERT_STORE || "CurrentUser";
+  const thumbprint = (env.COMMIT_BIRD_CERT_SHA1 || env.MEETING_COPILOT_CERT_SHA1)?.trim().toUpperCase();
+  const store = env.COMMIT_BIRD_CERT_STORE || env.MEETING_COPILOT_CERT_STORE || "CurrentUser";
   if (!/^[A-F0-9]{40}$/.test(thumbprint || "")) {
     throw new Error(
-      "Set MEETING_COPILOT_CERT_SHA1 to your Windows code-signing certificate thumbprint.",
+      "Set COMMIT_BIRD_CERT_SHA1 to your Windows code-signing certificate thumbprint.",
     );
   }
   if (!["CurrentUser", "LocalMachine"].includes(store)) {
-    throw new Error("MEETING_COPILOT_CERT_STORE must be CurrentUser or LocalMachine.");
+    throw new Error("COMMIT_BIRD_CERT_STORE must be CurrentUser or LocalMachine.");
   }
   return { thumbprint, store };
 }

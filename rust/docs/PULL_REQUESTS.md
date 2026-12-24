@@ -119,15 +119,15 @@ Nothing starts, and reads stop. A push or a create that runs finishes and is rec
 
 ### Automated runs
 
-With `COPILOT_AUTOMATION` the commands of `pulls_command` do the same as the page, and `pulls` in `state.json` has what the page shows, with the length and a fingerprint in place of each text. `CopyLink` then leaves the clipboard alone, because it belongs to the person at this PC; `copied` has the link. `COPILOT_PULLS_POLL_MS` shortens the periodic read there. With `COPILOT_DATA_DIR` git uses the data folder as its home, and only `COPILOT_GH`, `COPILOT_CLAUDE` and `COPILOT_CODEX` are started.
+With `COMMIT_BIRD_AUTOMATION` the commands of `pulls_command` do the same as the page, and `pulls` in `state.json` has what the page shows, with the length and a fingerprint in place of each text. `CopyLink` then leaves the clipboard alone, because it belongs to the person at this PC; `copied` has the link. `COMMIT_BIRD_PULLS_POLL_MS` shortens the periodic read there. With `COMMIT_BIRD_DATA_DIR` git uses the data folder as its home, and only `COMMIT_BIRD_GH`, `COMMIT_BIRD_CLAUDE` and `COMMIT_BIRD_CODEX` are started.
 
 ## Tests and fakes
 
-- `cargo test -p copilot-core -p copilot-platform -p copilot-mock`. `mock/tests/pull_flow.rs` is the whole way with two repositories; it uses `git` with temp folders and an empty configuration.
+- `cargo test -p commit-bird-core -p commit-bird-platform -p commit-bird-mock`. `mock/tests/pull_flow.rs` is the whole way with two repositories; it uses `git` with temp folders and an empty configuration.
 - The fake `gh` (`FAKE_GH_STATE`) keeps `pulls`, `heads`, `files` and `checks` for each repository, can read the heads from a local bare repository (`git`), can be without drafts (`no_drafts`), and lets a hook merge, close or push (`mutate: {repo, pull, set}`). The format is in the module doc of `mock/src/gh.rs`. Every other shape or body is refused with exit 2 and logged.
-- `copilot-fake-cli`, copied as `claude.exe` or `codex.exe`, runs the steps of `fake-cli-scenario.json` next to it: print, wait, flood, ask and wait for `y`, commit in the worktrees, start a child, answer or review in the output format of that CLI. It logs arguments, folder and names of environment variables, never a value. The format is in the module doc of `mock/src/cli.rs`.
-- The app: `cargo build -p copilot-mock`, then `cargo test -p commitbird pulls`. The tests run the workers against both fakes, local bare repositories and worktrees in a temp folder.
-- `e2e/hidden_desktop_pulls.py <app.exe> <copilot-fake-gh.exe> <workdir>` runs the app on a hidden desktop and counts every write in the log of the fake.
+- `commit-bird-fake-cli`, copied as `claude.exe` or `codex.exe`, runs the steps of `fake-cli-scenario.json` next to it: print, wait, flood, ask and wait for `y`, commit in the worktrees, start a child, answer or review in the output format of that CLI. It logs arguments, folder and names of environment variables, never a value. The format is in the module doc of `mock/src/cli.rs`.
+- The app: `cargo build -p commit-bird-mock`, then `cargo test -p commit-bird pulls`. The tests run the workers against both fakes, local bare repositories and worktrees in a temp folder.
+- `e2e/hidden_desktop_pulls.py <app.exe> <commit-bird-fake-gh.exe> <workdir>` runs the app on a hidden desktop and counts every write in the log of the fake.
 
 ## Not proven here
 

@@ -41,7 +41,7 @@
     .cd-demo .icon {
         font-size: 17px;
     }
-    .cd-demo .kite {
+    .cd-demo .commit-bird {
         width: 32px;
         height: auto;
     }
@@ -98,7 +98,7 @@
         letter-spacing: -0.03em;
         margin-bottom: 3.4cqw;
     }
-    .cd-brand .kite {
+    .cd-brand .commit-bird {
         width: 36px;
         padding: 5px;
         background: #271c21;
@@ -477,7 +477,7 @@
         box-shadow: inset 0 0 1px 1px #ffda94a6;
         background: radial-gradient(circle at 30% 10%, #634230, #241719 80%);
     }
-    .cd-seal .kite {
+    .cd-seal .commit-bird {
         width: 62%;
         position: relative;
     }
@@ -520,7 +520,7 @@
         offset-rotate: 0deg;
         filter: drop-shadow(0 1px 8px #ffae3199);
     }
-    .cd-flight .kite {
+    .cd-flight .commit-bird {
         width: 36px;
     }
     @media (hover: hover) and (pointer: fine) {
@@ -594,7 +594,7 @@
             justify-content: center;
             font-size: 14px;
         }
-        .cd-brand .kite {
+        .cd-brand .commit-bird {
             width: 28px;
             border-radius: 7px;
             padding: 4px;

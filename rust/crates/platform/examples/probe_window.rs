@@ -1,4 +1,4 @@
-//! Creates a plain magenta Win32 window and exercises `copilot_platform::window`: hide, show
+//! Creates a plain magenta Win32 window and exercises `commit_bird_platform::window`: hide, show
 //! without activation (the foreground window must not change), set_bounds, topmost,
 //! click-through (checked with `WindowFromPoint` and that the window still paints),
 //! exclude-from-capture (`GetWindowDisplayAffinity` plus a real screen capture), tool window and
@@ -13,8 +13,8 @@ fn main() {
 
 #[cfg(windows)]
 fn main() {
-    use copilot_core::Rect;
-    use copilot_platform::{screen, window};
+    use commit_bird_core::Rect;
+    use commit_bird_platform::{screen, window};
     use std::time::Duration;
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::Graphics::Gdi::CreateSolidBrush;
@@ -33,7 +33,7 @@ fn main() {
     };
 
     let instance = unsafe { GetModuleHandleW(None) }.expect("module handle");
-    let class = w!("CopilotPlatformProbeWindow");
+    let class = w!("CommitBirdPlatformProbeWindow");
     let brush = unsafe { CreateSolidBrush(COLORREF(0x00FF00FF)) }; // magenta (BGR)
     let wc = WNDCLASSW {
         lpfnWndProc: Some(proc),
@@ -48,7 +48,7 @@ fn main() {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
-            w!("Commitbird window probe"),
+            w!("Commit Bird window probe"),
             WS_POPUP | WS_BORDER,
             200,
             200,

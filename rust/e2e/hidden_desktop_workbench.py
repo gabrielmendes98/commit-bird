@@ -45,7 +45,7 @@ class PROCESS_INFORMATION(ctypes.Structure):
 
 
 # One hidden desktop for each run, so that two scripts can run at the same time.
-DESKTOP = f"copilot-hidden-workbench-{os.getpid()}"
+DESKTOP = f"commit-bird-hidden-workbench-{os.getpid()}"
 FOCUS_HOTKEY = "Ctrl+Alt+Shift+F23"
 # The id `global_hotkey` registers for it: modifiers << 16 | key (keyboard-types `Code::F23`).
 FOCUS_HOTKEY_ID = (0x1 | 0x8 | 0x200) << 16 | 182
@@ -103,8 +103,8 @@ def main():
     port = free_port()
     # About 12 seconds for the ticket answer, word by word.
     mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port), MOCK_DELAY_MS="50"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
-               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
+    env = dict(os.environ, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
+               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COMMIT_BIRD_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COMMIT_BIRD_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
     block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
     pi = PROCESS_INFORMATION()
 

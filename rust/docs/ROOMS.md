@@ -1,9 +1,9 @@
 # Voice rooms
 
 Standard Windows and Mac packages exclude rooms. The optional build needs both the `voice-rooms`
-feature on `commitbird` and its matching helper. A leftover executable alone cannot enable rooms.
+feature on `commit-bird` and its matching helper. A leftover executable alone cannot enable rooms.
 On Mac the packager sets the feature when called with `--with-rooms`. On Windows build the host
-from `rust` with `cargo build --release -p commitbird --features voice-rooms` for lab use.
+from `rust` with `cargo build --release -p commit-bird --features voice-rooms` for lab use.
 See [WORK-09 evidence](../../docs/specs/desktop-evidence.md) before enabling a distribution.
 
 A room is a call between the people of a team, with a transcript that knows who spoke. The calls run
@@ -14,7 +14,7 @@ app has no server of its own and nothing goes through one.
 
 | Part | What it does |
 | --- | --- |
-| `rust/room-helper` → `copilot-room.exe` | The call: microphone, speakers, echo cancellation, encryption, the LiveKit library. A cargo workspace of its own. |
+| `rust/room-helper` → `commit-bird-room.exe` | The call: microphone, speakers, echo cancellation, encryption, the LiveKit library. A cargo workspace of its own. |
 | `rust/crates/rooms` | What the app and the helper share: the messages on the helper's stdin and stdout, the tokens, guest passes, and the client that starts the helper. No WebRTC in it. |
 
 The calls are in a program of their own for three reasons. The library is large (its prebuilt WebRTC is
@@ -88,7 +88,7 @@ Start it from inside `rust\room-helper`: Cargo reads `.cargo\config.toml` from t
 this one links the C runtime in, as the library wants it.
 
 The headers of the library have long paths, and Windows takes 260 characters. The build folder can have
-at most 68 (`D:\code\commitbird\rust\room-helper\target` is fine). With a longer one the build stops
+at most 68 (`D:\code\commit-bird\rust\room-helper\target` is fine). With a longer one the build stops
 with `cannot open include file`. Then set a shorter folder first: `$env:CARGO_TARGET_DIR = "C:\room"`.
 
 ## The gate
@@ -99,7 +99,7 @@ them again. Microphones and speakers are WAV files with made-up voices, the serv
 
 | | Criterion | Result |
 | --- | --- | --- |
-| 1 | The helper builds and leaves the app alone | **Met.** Clean build 290 s with the download, 29.4 MB, build folder 2.0 GB. It imports 17 libraries of Windows and none of the C runtime (the same check finds 10 in the app). `cargo tree -p commitbird`: 4,320 lines, none with WebRTC or LiveKit. All unit tests of the app's workspace pass. |
+| 1 | The helper builds and leaves the app alone | **Met.** Clean build 290 s with the download, 29.4 MB, build folder 2.0 GB. It imports 17 libraries of Windows and none of the C runtime (the same check finds 10 in the app). `cargo tree -p commit-bird`: 4,320 lines, none with WebRTC or LiveKit. All unit tests of the app's workspace pass. |
 | 2 | Two hear each other, every person is a stream of their own | **Met, with a soft start.** Three people talk at once. Over nine runs a stream is 0.85 to 1.00 like what that person's helper sent, and at most 0.46 like another one (1 is the same; loudness over 5 s). The plan names no number; the limit of 0.9 in the script is our own, and the third person missed it in three of the nine runs (0.847, 0.864 and 0.897). With one speaker it is 0.98 to 1.00 like the recording. Microphone to speakers: 43 to 53 ms, without a network between them. |
 | 3 | Echo at least 15 dB lower | **Not always met, so rooms ask for headphones.** While only the others speak: 37 to 52 dB lower. While both speak, for five pairs of voices: 36, 28, 22, 15 and 9 dB. The pair with nearly the same pitch misses it. |
 | 4 | Data both ways, tokens that open one room | **Met.** 50 of 50 messages in order. A token that was changed, is too old or is signed with another secret is refused (401). With a good one nobody can list, make or close rooms, or put somebody out (401). Tokens of two rooms never meet. |

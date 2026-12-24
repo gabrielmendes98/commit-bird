@@ -83,7 +83,7 @@ pub struct Start {
     pub cwd: PathBuf,
     pub size: Size,
     /// Variables for the shell, on top of those a new terminal window gets. The app's own
-    /// (names that begin with `COPILOT_`, `AGENT_`, `STT_` or `MEETING_COPILOT_`) are never
+    /// (names that begin with `COMMIT_BIRD_`, `COPILOT_`, `AGENT_`, `STT_` or `MEETING_COPILOT_`) are never
     /// passed on, also not from here.
     pub env: Vec<(OsString, OsString)>,
     /// A CLI that is started in the shell. The shell stays open when it ends.
@@ -336,7 +336,7 @@ impl Session {
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
         #[cfg(target_os = "macos")]
-        command.env("PATH", copilot_core::paths::macos_command_path());
+        command.env("PATH", commit_bird_core::paths::macos_command_path());
         for (name, value) in &start.env {
             let name_ok = !name.is_empty() && !has(name, '=');
             if !name_ok || has(name, '\0') || has(value, '\0') {

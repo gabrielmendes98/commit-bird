@@ -1,6 +1,6 @@
-//! Local mock of the OpenAI and Groq HTTP APIs that Commitbird calls.
+//! Local mock of the OpenAI and Groq HTTP APIs that Commit Bird calls.
 //!
-//! Routes (see `docs/ARCHITECTURE.md`, section copilot-mock):
+//! Routes (see `docs/ARCHITECTURE.md`, section commit-bird-mock):
 //! - `POST /v1/chat/completions`: streamed (SSE) or plain Chat Completions with canned replies
 //! - `POST /v1/responses`: streamed Responses (the Ultrafast tier), same replies
 //! - `POST /v1/audio/transcriptions`, `POST /openai/v1/audio/transcriptions`: multipart WAV upload
@@ -173,7 +173,7 @@ pub async fn serve(
 async fn health(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     Json(json!({
         "status": "ok",
-        "service": "copilot-mock",
+        "service": "commit-bird-mock",
         "version": env!("CARGO_PKG_VERSION"),
         "delay_ms": state.config.delay.as_millis() as u64,
     }))

@@ -21,14 +21,14 @@ use crate::ui::workspace::WorkspaceView;
 pub struct Stage {
     pub workspace: Entity<WorkspaceView>,
     /// Keeps the workspace on every page, so that the off-screen checks of the other pages also
-    /// prove that nothing is missed (`COPILOT_KEEP_WORKSPACE`, automated runs only).
+    /// prove that nothing is missed (`COMMIT_BIRD_KEEP_WORKSPACE`, automated runs only).
     always: bool,
 }
 
 impl Stage {
     pub fn new(workspace: Entity<WorkspaceView>) -> Self {
-        let set = |name: &str| std::env::var_os(name).is_some();
-        Self { workspace, always: set("COPILOT_AUTOMATION") && set("COPILOT_KEEP_WORKSPACE") }
+        let set = |name: &str| commit_bird_core::config::env_os(name).is_some();
+        Self { workspace, always: set("COMMIT_BIRD_AUTOMATION") && set("COMMIT_BIRD_KEEP_WORKSPACE") }
     }
 }
 

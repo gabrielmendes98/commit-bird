@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 
-use copilot_core::types::{AudioFrame, AudioSource, CaptureDevice};
+use commit_bird_core::types::{AudioFrame, AudioSource, CaptureDevice};
 
 /// Sample rate of everything the mixer produces.
 pub const TARGET_RATE: u32 = 16_000;

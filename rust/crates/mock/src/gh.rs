@@ -1,4 +1,4 @@
-//! `copilot-fake-gh`: a stand-in for the GitHub CLI used by tests. The real `gh` is never
+//! `commit-bird-fake-gh`: a stand-in for the GitHub CLI used by tests. The real `gh` is never
 //! started by any test.
 //!
 //! It answers `--version`, `auth status [--json hosts]`, `auth token --hostname github.com
@@ -637,7 +637,7 @@ pub mod scenarios {
         scenario
     }
 
-    /// A ready-made scenario by name, for `copilot-fake-gh --dump-scenario`.
+    /// A ready-made scenario by name, for `commit-bird-fake-gh --dump-scenario`.
     pub fn named(name: &str) -> Option<Value> {
         Some(match name {
             "standard" => standard(),

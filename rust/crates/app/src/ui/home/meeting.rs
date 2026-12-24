@@ -1,6 +1,6 @@
-//! The Meeting page starts with Kite and the audio source. Once a question or
+//! The Meeting page starts with Commit Bird and the audio source. Once a question or
 //! answer arrives the conversation takes its place, keeping the composer below.
-use copilot_core::AudioSource;
+use commit_bird_core::AudioSource;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -315,9 +315,9 @@ const REST: Levels = [0.; BARS.len()];
 
 enum Feed {
     Session,
-    Input(copilot_core::CaptureDevice),
+    Input(commit_bird_core::CaptureDevice),
     Preview(crate::ui::audio::Inputs),
-    Trace(copilot_platform::audio::InputMeter),
+    Trace(commit_bird_platform::audio::InputMeter),
     Still { trace: bool },
 }
 
@@ -335,7 +335,7 @@ impl Waveform {
         Self { store, feed: Feed::Session, last: std::time::Instant::now(), levels: REST, right: REST, split: false }
     }
 
-    pub(in crate::ui) fn input(store: Entity<Store>, kind: copilot_core::CaptureDevice) -> Self {
+    pub(in crate::ui) fn input(store: Entity<Store>, kind: commit_bird_core::CaptureDevice) -> Self {
         Self { feed: Feed::Input(kind), ..Self::new(store) }
     }
 
@@ -349,14 +349,14 @@ impl Waveform {
         Self { feed: Feed::Preview(inputs), ..Self::new(store) }
     }
 
-    pub(in crate::ui) fn trace(store: Entity<Store>, meter: copilot_platform::audio::InputMeter) -> Self {
+    pub(in crate::ui) fn trace(store: Entity<Store>, meter: commit_bird_platform::audio::InputMeter) -> Self {
         Self { feed: Feed::Trace(meter), ..Self::new(store) }
     }
 }
 
 impl Render for Waveform {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use copilot_core::CaptureDevice::{Microphone, System};
+        use commit_bird_core::CaptureDevice::{Microphone, System};
         let now = std::time::Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32();
         self.last = now;
@@ -393,7 +393,7 @@ impl Render for Waveform {
     }
 }
 
-// The bars nearest Kite respond first. Smooth the attack and let speech trail
+// The bars nearest Commit Bird respond first. Smooth the attack and let speech trail
 // off more slowly, with the same time constants at different refresh rates.
 fn advance(levels: &mut Levels, target: f32, dt: f32) {
     if dt > 0.25 {
@@ -457,7 +457,7 @@ fn waves(levels: Levels, right: Option<Levels>, active: bool, trace: bool) -> im
             }
             return;
         }
-        // The narrow prep column has room for fewer bars either side of Kite.
+        // The narrow prep column has room for fewer bars either side of Commit Bird.
         let room = ((f32::from(bounds.size.width) - 108.) / 2.).max(0.);
         let count = (1 + (room / 4.5) as usize).clamp(2, BARS.len());
         let spacing = (room / (count - 1) as f32).min(8.);
@@ -478,17 +478,17 @@ fn waves(levels: Levels, right: Option<Levels>, active: bool, trace: bool) -> im
 
 /// Only the visible page mounts the volume meter.
 pub(in crate::ui) fn listening_art(view: &WorkspaceView, listening: bool) -> Div {
-    kite_wave(listening.then(|| view.page_state.waveform.clone()))
+    commit_bird_wave(listening.then(|| view.page_state.waveform.clone()))
 }
 
-pub(in crate::ui) fn kite_wave(meter: Option<Entity<Waveform>>) -> Div {
+pub(in crate::ui) fn commit_bird_wave(meter: Option<Entity<Waveform>>) -> Div {
     div().relative().w(px(398.)).h(px(80.)).flex().items_center().justify_center()
         .child(div().absolute().inset_0().child(if let Some(meter) = meter {
             meter.into_any_element()
         } else {
             waves(REST, None, false, false).into_any_element()
         }))
-        .child(img(crate::assets::kite_bird()).w(px(78.)).h(px(77.)))
+        .child(img(crate::assets::brand_bird()).w(px(78.)).h(px(77.)))
 }
 
 fn interview_hint(state: &AppState) -> String {
@@ -520,7 +520,7 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
     } else {
         ("Listen in the background", "Get a live transcript while you work in other apps. No bot joins your call.")
     };
-    // Keep the Kite anchored when the start button disappears.
+    // Keep the Commit Bird anchored when the start button disappears.
     div().w_full().min_h(px(298.)).flex().flex_col().items_center()
         .child(listening_art(view, state.listening))
         .child(div().mt(px(20.)).type_welcome().text_color(t::strong()).child(title))
@@ -626,7 +626,7 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
-    fn kite_and_compact_overlay_isolate_the_two_streams() {
+    fn commit_bird_and_compact_overlay_isolate_the_two_streams() {
         let (mut left, mut right) = (super::REST, super::REST);
         for (mic, system) in [(0., 0.85), (0.45, 0.), (0.12, 0.85), (0., 0.)] {
             for _ in 0..180 {
@@ -647,7 +647,7 @@ mod tests {
 
     #[test]
     fn small_and_large_waves_follow_voice_amplitude_instead_of_time() {
-        let meter = copilot_ai::live::AudioMeter::default();
+        let meter = commit_bird_ai::live::AudioMeter::default();
         let mut levels = super::REST;
         for pcm in [0, 270, 2300, 9000, 0] {
             meter.feed(&[pcm, -pcm, pcm, -pcm]);

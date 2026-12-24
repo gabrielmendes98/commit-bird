@@ -6,10 +6,10 @@
 //!
 //! ```no_run
 //! use std::sync::mpsc;
-//! use copilot_term::{Event, Key, Modifiers, Session, Start};
+//! use commit_bird_term::{Event, Key, Modifiers, Session, Start};
 //!
 //! // 1. Start, from a worker thread: it takes some tens of milliseconds.
-//! let shell = copilot_term::shells().into_iter().next().expect("a shell");
+//! let shell = commit_bird_term::shells().into_iter().next().expect("a shell");
 //! let (sender, events) = mpsc::channel();
 //! let session = Session::start(Start::new(shell, "C:\\work"), move |event| {
 //!     // On a thread of the session: only pass it on (with GPUI, into a channel that a
@@ -55,13 +55,13 @@
 //!     }
 //! }
 //! // Dropping the session ends the shell and everything started in it.
-//! # Ok::<(), copilot_term::StartError>(())
+//! # Ok::<(), commit_bird_term::StartError>(())
 //! ```
 //!
 //! To start Claude Code or Codex on the ticket of a folder, add a [`Run`]:
 //!
 //! ```no_run
-//! use copilot_term::{Cli, Run, Start, Task, find_cli, shells};
+//! use commit_bird_term::{Cli, Run, Start, Task, find_cli, shells};
 //!
 //! let mut start = Start::new(shells().remove(0), "C:\\sessions\\ticket-12");
 //! // `None`: not installed. Say so, and offer the shell alone.

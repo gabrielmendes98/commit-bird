@@ -10,7 +10,7 @@ fn main() {
 
 #[cfg(any(windows, target_os = "macos"))]
 fn main() {
-    use copilot_platform::single_instance::acquire;
+    use commit_bird_platform::single_instance::acquire;
     use std::process::Command;
     use std::time::{Duration, Instant};
 
@@ -26,7 +26,7 @@ fn main() {
         std::process::exit(if acquire(&args[2]).is_ok() { 0 } else { 4 });
     }
 
-    let name = format!("Commitbird Probe {}", std::process::id());
+    let name = format!("Commit Bird Probe {}", std::process::id());
     let exe = std::env::current_exe().expect("current exe");
     let first = acquire(&name).expect("first instance gets the lock");
     let enforced = first.error().is_none();

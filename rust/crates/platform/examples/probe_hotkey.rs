@@ -10,7 +10,7 @@ fn main() {
 
 #[cfg(windows)]
 fn main() {
-    use copilot_platform::hotkeys::{Hotkeys, Pressed};
+    use commit_bird_platform::hotkeys::{Hotkeys, Pressed};
     use std::time::{Duration, Instant};
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
 

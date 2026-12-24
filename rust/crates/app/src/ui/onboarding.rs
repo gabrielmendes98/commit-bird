@@ -6,7 +6,7 @@ mod sample;
 mod tests;
 
 use std::path::{Path, PathBuf};
-use copilot_core::AudioSource;
+use commit_bird_core::AudioSource;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
@@ -132,7 +132,7 @@ impl Onboarding {
     fn remember(&mut self, position: Position) -> Result<(), String> {
         self.progress.position = position;
         if let Some(path) = &self.path {
-            copilot_core::history::write_private_json(&path.join("onboarding.json"), &self.progress)?;
+            commit_bird_core::history::write_private_json(&path.join("onboarding.json"), &self.progress)?;
         }
         Ok(())
     }
@@ -156,7 +156,7 @@ impl Onboarding {
         }
     }
 
-    fn settings(&self, s: &AppState, step: Step, key: String) -> Result<copilot_core::Env, String> {
+    fn settings(&self, s: &AppState, step: Step, key: String) -> Result<commit_bird_core::Env, String> {
         let mut values = s.settings.clone();
         let mut need_key = |name: &str| -> Result<(), String> {
             if !key.trim().is_empty() {
@@ -175,8 +175,8 @@ impl Onboarding {
                 if !codex { need_key("AGENT_API_KEY")?; }
                 let provider = if codex { "codex" } else { "openai" };
                 if s.setting("AGENT_PROVIDER") != provider {
-                    let model = if codex { copilot_core::config::CODEX_DEFAULT_MODEL }
-                        else { copilot_core::settings::setting_default("AGENT_MODEL").unwrap() };
+                    let model = if codex { commit_bird_core::config::CODEX_DEFAULT_MODEL }
+                        else { commit_bird_core::settings::setting_default("AGENT_MODEL").unwrap() };
                     values.insert("AGENT_MODEL".into(), model.into());
                 }
                 values.insert("AGENT_PROVIDER".into(), provider.into());
@@ -192,7 +192,7 @@ impl Onboarding {
             Audio => { values.insert("AUDIO_SOURCE".into(), self.source.as_str().into()); }
             Finish => return Err("Setup is already complete.".into()),
         }
-        copilot_core::settings::validate_settings(&serde_json::json!(values))
+        commit_bird_core::settings::validate_settings(&serde_json::json!(values))
     }
 }
 
@@ -218,7 +218,7 @@ fn key_field(window: &mut Window, cx: &mut Context<WorkspaceView>) -> KeyEntry {
 }
 
 fn detect(cx: &mut Context<WorkspaceView>) {
-    let scan = cx.background_executor().spawn(async { copilot_term::find_cli(copilot_term::Cli::Codex).is_some() });
+    let scan = cx.background_executor().spawn(async { commit_bird_term::find_cli(commit_bird_term::Cli::Codex).is_some() });
     cx.spawn(async move |this, cx| {
         let found = scan.await;
         let _ = this.update(cx, |view, cx| {

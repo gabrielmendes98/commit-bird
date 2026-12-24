@@ -1,5 +1,5 @@
 //! A place to try the stage that only an automated run can open (`trial open` in the commands of
-//! `COPILOT_AUTOMATION`): a stand-in for a terminal that draws itself with every frame, next to
+//! `COMMIT_BIRD_AUTOMATION`): a stand-in for a terminal that draws itself with every frame, next to
 //! controls of the kit. `e2e/hidden_desktop_stage.py` uses it.
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;

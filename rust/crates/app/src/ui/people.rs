@@ -1,8 +1,8 @@
 //! The section "Members" of Settings (`docs/WORKBENCH.md`, step 4): who is in the workspace by
 //! role, the pending invitations, the invite form and its two dialogs. Everything GitHub says is
 //! shown as plain text, and the texts come from `crate::people`.
-use copilot_core::workbench::WorkspaceKind;
-use copilot_platform::gh::Permission;
+use commit_bird_core::workbench::WorkspaceKind;
+use commit_bird_platform::gh::Permission;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

@@ -6,26 +6,26 @@
 #include <stdint.h>
 #include <string.h>
 
-int32_t copilot_macos_major_version(void) {
+int32_t commit_bird_macos_major_version(void) {
     @autoreleasepool {
         return (int32_t)[[NSProcessInfo processInfo] operatingSystemVersion].majorVersion;
     }
 }
 
-int32_t copilot_macos_microphone_status(void) {
+int32_t commit_bird_macos_microphone_status(void) {
     @autoreleasepool {
         return (int32_t)[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
     }
 }
 
-bool copilot_macos_screen_granted(void) {
+bool commit_bird_macos_screen_granted(void) {
     if (@available(macOS 10.15, *)) {
         return CGPreflightScreenCaptureAccess();
     }
     return true;
 }
 
-bool copilot_macos_open_settings(const char *uri) {
+bool commit_bird_macos_open_settings(const char *uri) {
     @autoreleasepool {
         NSString *value = [NSString stringWithUTF8String:uri];
         NSURL *url = [NSURL URLWithString:value];
@@ -37,7 +37,7 @@ static bool service_available(void) {
     return [[[NSBundle mainBundle] bundlePath].pathExtension isEqualToString:@"app"];
 }
 
-int32_t copilot_macos_login_service_status(void) {
+int32_t commit_bird_macos_login_service_status(void) {
     @autoreleasepool {
         if (@available(macOS 13.0, *)) {
             if (service_available()) {
@@ -55,7 +55,7 @@ static bool report_error(char **error, NSString *message) {
     return false;
 }
 
-bool copilot_macos_login_service_set(bool enabled, char **error) {
+bool commit_bird_macos_login_service_set(bool enabled, char **error) {
     @autoreleasepool {
         if (@available(macOS 13.0, *)) {
             SMAppService *service = SMAppService.mainAppService;
@@ -66,7 +66,7 @@ bool copilot_macos_login_service_set(bool enabled, char **error) {
             NSError *failure = nil;
             BOOL success = enabled ? [service registerAndReturnError:&failure] : [service unregisterAndReturnError:&failure];
             if (enabled && service.status == SMAppServiceStatusRequiresApproval) {
-                return report_error(error, @"Allow Commitbird in System Settings → General → Login Items & Extensions to launch at login.");
+                return report_error(error, @"Allow Commit Bird in System Settings → General → Login Items & Extensions to launch at login.");
             }
             if (!success) {
                 return report_error(error, failure.localizedDescription ?: @"Could not update the macOS login item.");
@@ -86,7 +86,7 @@ static NSURL *agent_url(const char *label) {
     return [agent_directory() URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"plist"]];
 }
 
-bool copilot_macos_launch_agent_read(const char *label, char **executable, char **error) {
+bool commit_bird_macos_launch_agent_read(const char *label, char **executable, char **error) {
     @autoreleasepool {
         NSURL *url = agent_url(label);
         if (![[NSFileManager defaultManager] fileExistsAtPath:url.path]) { return true; }
@@ -100,7 +100,7 @@ bool copilot_macos_launch_agent_read(const char *label, char **executable, char 
     }
 }
 
-bool copilot_macos_launch_agent_enabled(const char *label) {
+bool commit_bird_macos_launch_agent_enabled(const char *label) {
     @autoreleasepool {
         if (@available(macOS 13.0, *)) {
             // A new plist is loaded at the next login. The approval status also detects a
@@ -111,7 +111,7 @@ bool copilot_macos_launch_agent_enabled(const char *label) {
     }
 }
 
-bool copilot_macos_launch_agent_write(const char *label, const char *executable, char **error) {
+bool commit_bird_macos_launch_agent_write(const char *label, const char *executable, char **error) {
     @autoreleasepool {
         NSFileManager *manager = [NSFileManager defaultManager];
         NSURL *url = agent_url(label);

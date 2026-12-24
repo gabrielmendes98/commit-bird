@@ -1,6 +1,6 @@
 //! The column at the right of the Board: who has which shared ticket, by how far the work is,
 //! and the people of the workspace who have none.
-use copilot_core::workbench::{Ticket, TicketStatus};
+use commit_bird_core::workbench::{Ticket, TicketStatus};
 use gpui_kit::*;
 
 use super::card::owner_of;

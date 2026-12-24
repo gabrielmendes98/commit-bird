@@ -30,7 +30,7 @@ export const env = {
     megabytes: Number.isSafeInteger(bytes) && bytes > 0 ? (bytes / 1_000_000).toFixed(1) : null,
     preview: !official && import.meta.env.VITE_DOWNLOAD_PREVIEW === "true",
     downloadUrl: official
-        ? `${repository}/releases/download/v${version}/Commitbird-${version}-Setup.exe`
+        ? `${repository}/releases/download/v${version}/CommitBird-${version}-Setup.exe`
         : configuredDownloadUrl || null,
     releasesUrl: official ? `${repository}/releases/tag/v${version}` : `${repository}/releases`,
     official,

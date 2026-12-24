@@ -1,7 +1,7 @@
 //! Port of `tests/overlay-layout.test.cjs`.
 
-use copilot_core::Rect;
-use copilot_core::layout::constrain_overlay;
+use commit_bird_core::Rect;
+use commit_bird_core::layout::constrain_overlay;
 
 fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
     Rect {

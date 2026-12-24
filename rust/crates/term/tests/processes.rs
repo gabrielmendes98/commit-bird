@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 use common::{Open, Probe, alive, clean, installed, shell, wait};
 #[cfg(windows)]
-use copilot_term::{Event, Shell};
+use commit_bird_term::{Event, Shell};
 #[cfg(windows)]
 use serde_json::json;
 
@@ -112,7 +112,7 @@ fn only_two_modules_start_processes() {
 #[cfg(target_os = "macos")]
 #[test]
 fn ending_a_terminal_ends_its_job_control_groups() {
-    use copilot_term::Shell;
+    use commit_bird_term::Shell;
     use common::{Open, clean, wait};
 
     let folder = tempfile::tempdir().unwrap();

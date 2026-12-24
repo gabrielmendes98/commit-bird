@@ -1,10 +1,10 @@
 [package]
-name = "copilot-platform"
+name = "commit-bird-platform"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-copilot-core.workspace = true
+commit-bird-core.workspace = true
 # `parse_accelerator` returns `global_hotkey::hotkey::HotKey` on every target (the app links the
 # same version), so this stays unconditional; only Windows and macOS register with the OS.
 global-hotkey = "0.10"

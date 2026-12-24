@@ -1,6 +1,6 @@
 //! Workspaces (where a project lives), what a repository role allows, and which
 //! workspace a meeting belongs to. Plain files under the data folder: no process is
-//! started and nothing touches the network. The GitHub side is `copilot-platform::gh`.
+//! started and nothing touches the network. The GitHub side is `commit-bird-platform::gh`.
 
 use std::fs;
 use std::path::PathBuf;

@@ -89,7 +89,7 @@ fn program_name() -> &'static str {
 
 fn default_dirs() -> Vec<PathBuf> {
     #[cfg(target_os = "macos")]
-    return copilot_core::paths::macos_command_folders(None, std::env::var_os("HOME"));
+    return commit_bird_core::paths::macos_command_folders(None, std::env::var_os("HOME"));
     #[cfg(not(target_os = "macos"))]
     {
     if !cfg!(windows) {
@@ -373,7 +373,7 @@ mod tests {
         assert_eq!((status.branch.as_deref(), status.commit.as_deref(), status.is_clean()), (Some(BRANCH), Some(base.as_str()), true));
         let list = git.worktrees(&work, &go()).unwrap();
         assert_eq!(list.len(), 2);
-        assert!(copilot_core::workbench::sessions::same_path(&list[1].path, &tree), "{:?}", list[1].path);
+        assert!(commit_bird_core::workbench::sessions::same_path(&list[1].path, &tree), "{:?}", list[1].path);
         assert_eq!(list[1].branch.as_deref(), Some(BRANCH));
         // The same branch or folder a second time.
         assert_eq!(git.add_worktree(&work, BRANCH, &lab.root.join("other"), &base, &go()), Err(GitError::BranchExists));

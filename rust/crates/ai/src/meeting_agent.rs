@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use copilot_core::workbench::agent_runs::{AgentService, valid_run_id};
-use copilot_core::workbench::settings::service_address;
+use commit_bird_core::workbench::agent_runs::{AgentService, valid_run_id};
+use commit_bird_core::workbench::settings::service_address;
 use futures_util::future::BoxFuture;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Method, Url};

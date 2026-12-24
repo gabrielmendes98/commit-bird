@@ -1,6 +1,6 @@
 //! The dialog before drafts are shared: where they go, as whom, who can read them there, and
 //! what leaves this PC. It stands for `shared.publish`; Publish is the only button that sends.
-use copilot_core::workbench::Ticket;
+use commit_bird_core::workbench::Ticket;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

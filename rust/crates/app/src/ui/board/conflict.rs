@@ -2,7 +2,7 @@
 //! the words that differ marked, and a button under each that keeps it.
 use std::ops::Range;
 
-use copilot_core::workbench::Ticket;
+use commit_bird_core::workbench::Ticket;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

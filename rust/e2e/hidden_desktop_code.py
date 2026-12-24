@@ -10,8 +10,8 @@ buttons of the Code page do all of this too, pressed with posted messages; outpu
 for ten seconds builds neither the workspace nor the sidebar (builds are counted, not timed); a
 Windows shutdown does not ask; and no process of the app stays after it ended.
 
-The real `gh`, `claude` and `codex` are never started: the app is given the fakes through COPILOT_GH,
-COPILOT_CLAUDE and COPILOT_CODEX, and with COPILOT_DATA_DIR set nothing else can be used. Git runs
+The real `gh`, `claude` and `codex` are never started: the app is given the fakes through COMMIT_BIRD_GH,
+COMMIT_BIRD_CLAUDE and COMMIT_BIRD_CODEX, and with COMMIT_BIRD_DATA_DIR set nothing else can be used. Git runs
 with the data folder as its home, the remotes are folders, and no network address is used. Nothing
 appears on the screen, the real mouse and keyboard are never touched (the automation file, and
 messages posted to the window of this app on the hidden desktop).
@@ -22,7 +22,7 @@ is in a terminal is checked by the unit tests of controller.rs and shortcuts.rs.
 The mock answers for the AI and the speech recognition, on this PC only.
 
 usage: python hidden_desktop_code.py <app.exe> <mock.exe> <workdir>
-(copilot-fake-gh.exe and copilot-fake-cli.exe must be next to mock.exe)
+(commit-bird-fake-gh.exe and commit-bird-fake-cli.exe must be next to mock.exe)
 """
 import ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subprocess, sys, time
 
@@ -69,7 +69,7 @@ class PROCESSENTRY32W(ctypes.Structure):
 kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wt.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
 
 # The process id keeps two runs at the same time apart.
-DESKTOP = f"copilot-hidden-code-{os.getpid()}"
+DESKTOP = f"commit-bird-hidden-code-{os.getpid()}"
 BOARD = "acme/board"
 MEETING = "33333333-3333-4333-8333-333333333331"
 results = []
@@ -132,9 +132,9 @@ def main():
     programs = os.path.join(work, "programs")
     for folder in (auto, data, programs, os.path.join(data, "tickets")):
         os.makedirs(folder)
-    shutil.copy(os.path.join(beside, "copilot-fake-gh.exe"), os.path.join(programs, "gh.exe"))
+    shutil.copy(os.path.join(beside, "commit-bird-fake-gh.exe"), os.path.join(programs, "gh.exe"))
     for name in ("claude", "codex"):
-        shutil.copy(os.path.join(beside, "copilot-fake-cli.exe"), os.path.join(programs, name + ".exe"))
+        shutil.copy(os.path.join(beside, "commit-bird-fake-cli.exe"), os.path.join(programs, name + ".exe"))
     scenario = subprocess.run([os.path.join(programs, "gh.exe"), "--dump-scenario", "workbench"], capture_output=True, text=True, check=True).stdout
     open(os.path.join(programs, "fake-gh-scenario.json"), "w", encoding="utf8").write(scenario)
     gh_state, gh_log, cli_log = (os.path.join(work, n) for n in ("ghstate.json", "ghlog.jsonl", "clilog.jsonl"))
@@ -217,10 +217,10 @@ def main():
         json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
         if not os.path.exists(os.path.join(data, "workbench-settings.json")):
             json.dump({"focusHotkey": "", "repoFolders": [], "shell": "cmd"}, open(os.path.join(data, "workbench-settings.json"), "w"))
-        env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
-                   COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1", COPILOT_GH=os.path.join(programs, "gh.exe"),
-                   COPILOT_CLAUDE=os.path.join(programs, "claude.exe"), COPILOT_CODEX=os.path.join(programs, "codex.exe"), FAKE_GH_STATE=gh_state, FAKE_GH_LOG=gh_log,
-                   FAKE_CLI_SCENARIO=cli_scenario, FAKE_CLI_LOG=cli_log, COPILOT_SHARED_POLL_MS="3600000")
+        env = dict(os.environ, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
+                   COMMIT_BIRD_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COMMIT_BIRD_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1", COMMIT_BIRD_GH=os.path.join(programs, "gh.exe"),
+                   COMMIT_BIRD_CLAUDE=os.path.join(programs, "claude.exe"), COMMIT_BIRD_CODEX=os.path.join(programs, "codex.exe"), FAKE_GH_STATE=gh_state, FAKE_GH_LOG=gh_log,
+                   FAKE_CLI_SCENARIO=cli_scenario, FAKE_CLI_LOG=cli_log, COMMIT_BIRD_SHARED_POLL_MS="3600000")
         block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
         for name in ("state.json", "commands.txt"):
             if os.path.exists(os.path.join(auto, name)):
@@ -424,7 +424,7 @@ def main():
         first = (cli_starts() or [{}])[0]
         check("Claude Code (the fake) runs in the session folder, in a terminal", os.path.normcase(first.get("cwd", "")) == os.path.normcase(session["folder"]) and first.get("cli") == "claude" and first.get("stdin_terminal") and not first.get("refused"), first)
         check("... with its questions on and no text of the ticket in its line", "default" in first.get("args", []) and not any("date filter" in a for a in first.get("args", [])), first.get("args"))
-        check("... and no key of the app in its environment", not any(n.upper().startswith(("COPILOT_", "AGENT_", "STT_")) for n in first.get("env", [])), first.get("env"))
+        check("... and no key of the app in its environment", not any(n.upper().startswith(("COMMIT_BIRD_", "AGENT_", "STT_")) for n in first.get("env", [])), first.get("env"))
         s = expect("the CLI is remembered as the author", lambda s: session_of(s, 1)["authorCli"] == "Claude Code")
         cmd("terminal-cursor 1 on")
         expect("with the cursor in its grid the terminal has the keys", lambda s: s["code"]["cursor"] is True)

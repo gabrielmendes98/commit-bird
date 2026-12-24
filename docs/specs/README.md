@@ -2,7 +2,7 @@
 
 **Draft for review on `main`.** Start with the [support matrix](01-desktop.md), then prove one complete meeting on Windows and macOS. In parallel, agree on the [account and access contract](02-backend.md) so the desktop, payment service and site can use the same examples.
 
-Use the [launch checklist](../../TODO.md) for product decisions and launch sign-off. These specs cover 128 technical acceptance checks across 18 areas. The [Commitbird identity](18-brand.md#identity) applies to the desktop app, company website and releases.
+Use the [launch checklist](../../TODO.md) for product decisions and launch sign-off. These specs cover 128 technical acceptance checks across 18 areas. The [Commit Bird identity](18-brand.md#identity) applies to the desktop app, company website and releases.
 
 ## Work tracker
 
@@ -33,7 +33,7 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | [REC · Remove Recent meetings](15-recent-meetings.md) | 3 | REC-03. Check other uses of the recent-meetings list. |
 | [THEME · Light, Dark and Auto](16-appearance.md) | 7 | THEME-02. Verify existing preferences before migration. |
 | [PERM · Required permissions at launch](17-permission-onboarding.md) | 7 | PERM-01. Check required grants on each supported OS. |
-| [BRAND · Commitbird identity and migration](18-brand.md) | 8 | BRAND-01. Map public names and compatibility identifiers before renaming files. |
+| [BRAND · Commit Bird identity and migration](18-brand.md) | 8 | BRAND-01. Map public names and compatibility identifiers before renaming files. |
 
 ## Delivery order
 
@@ -60,7 +60,7 @@ Record the decision, owner and date or link a decision record in the last column
 | D6 | Retention, deletion, recovery copies, diagnostic consent and approved support access | SEC, AUTH, API, OPS | Open |
 | D7 | Performance budgets, service alert thresholds, incident owner, beta exit criteria and accepted exceptions | MEET, OPS and release sign-off | Open |
 | D8 | Default appearance and mapping of legacy theme choices | THEME, FLAT | [Proposed migration](16-appearance.md#how-to-verify) |
-| D9 | Public company and product name, official website and visual identity | BRAND, APP, AUTH, PAY, DIST, WEB | [Commitbird · commitbird.com](18-brand.md#identity). Keep the Kite bird and gold palette. |
+| D9 | Public company and product name, official website and visual identity | BRAND, APP, AUTH, PAY, DIST, WEB | [Commit Bird · commitbird.com](18-brand.md#identity). Keep the bird and gold palette. |
 
 ## How to track work
 

@@ -94,7 +94,7 @@ def exercise(a, folder):
 
 def main():
     app, mock = map(os.path.abspath, sys.argv[1:3])
-    with tempfile.TemporaryDirectory(prefix="kite-projects-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="commit-bird-projects-") as tmp:
         folder = Path(tmp) / "Checkout UI"
         (folder / ".git").mkdir(parents=True)
         (folder / ".git" / "HEAD").write_text("ref: refs/heads/main\n")

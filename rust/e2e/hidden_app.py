@@ -80,15 +80,15 @@ class HiddenApp:
         names += ["OVERLAY_%s_HOTKEY" % n for n in ("TOGGLE", "LEFT", "RIGHT", "UP", "DOWN", "SCROLL_UP", "SCROLL_DOWN", "OPACITY_DOWN", "OPACITY_UP", "RESET")]
         self.write("settings.json", dict({n: "" for n in names}, shortcutVersion="2", STEALTH_HOTKEY=key))
         self.write("workbench-settings.json", dict({"focusHotkey": "", "repoFolders": []}, **(workbench or {})))
-        self.desktop_name = f"copilot-hidden-{name}-{os.getpid()}"
+        self.desktop_name = f"commit-bird-hidden-{name}-{os.getpid()}"
         self.desktop = user32.CreateDesktopW(self.desktop_name, None, None, 0, 0x10000000, None)
         if not self.desktop or not user32.SetThreadDesktop(self.desktop):
             sys.exit(f"cannot create the hidden desktop: {ctypes.get_last_error()}")
         port = free_port()
         self.base = f"http://127.0.0.1:{port}"
         self.mock = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port), MOCK_DELAY_MS="5", **(mock_env or {})), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.env = dict(os.environ, COPILOT_AUTOMATION=self.auto, COPILOT_DATA_DIR=self.data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
-                        COPILOT_OPENAI_BASE_URL=self.base + "/v1", COPILOT_GROQ_BASE_URL=self.base + "/openai/v1", RUST_LOG="debug")
+        self.env = dict(os.environ, COMMIT_BIRD_AUTOMATION=self.auto, COMMIT_BIRD_DATA_DIR=self.data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
+                        COMMIT_BIRD_OPENAI_BASE_URL=self.base + "/v1", COMMIT_BIRD_GROQ_BASE_URL=self.base + "/openai/v1", RUST_LOG="debug")
         self.process = None
 
     # ---- files and servers

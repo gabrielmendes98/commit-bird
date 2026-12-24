@@ -3,14 +3,14 @@ use core::prelude::v1::test;
 use std::time::{Duration, Instant};
 
 use super::*;
-use copilot_core::workbench::{RepoPurpose, TicketRepository, is_id, new_id};
+use commit_bird_core::workbench::{RepoPurpose, TicketRepository, is_id, new_id};
 use crate::github::RepoRow;
 
 struct TempDir(PathBuf);
 
 impl TempDir {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("copilot-workbench-test-{}", new_id()));
+        let dir = std::env::temp_dir().join(format!("commit-bird-workbench-test-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
@@ -34,7 +34,7 @@ fn services(dir: &TempDir, state: &mut WorkbenchState) -> WorkbenchServices {
 
 /// An environment with an agent key and an address nothing listens on.
 fn env() -> Env {
-    [("AGENT_PROVIDER", "openai"), ("AGENT_API_KEY", "test"), ("AGENT_MODEL", "gpt-6.2-sol"), ("COPILOT_OPENAI_BASE_URL", "http://127.0.0.1:9/v1")]
+    [("AGENT_PROVIDER", "openai"), ("AGENT_API_KEY", "test"), ("AGENT_MODEL", "gpt-6.2-sol"), ("COMMIT_BIRD_OPENAI_BASE_URL", "http://127.0.0.1:9/v1")]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect()
@@ -170,7 +170,7 @@ fn the_focus_shortcut_has_its_own_name_and_action() {
         assert!(hotkey_action(key).is_none());
     }
     // Its default can be registered, and is not one of the everyday Ctrl combinations.
-    assert!(copilot_platform::hotkeys::parse_accelerator("Alt+Shift+M").is_ok());
+    assert!(commit_bird_platform::hotkeys::parse_accelerator("Alt+Shift+M").is_ok());
     assert!(!shortcuts::is_contextual("Alt+Shift+M"));
 }
 
@@ -385,7 +385,7 @@ fn the_provider_is_the_workbenchs_own_and_is_built_again_after_a_save() {
     changed.insert("AGENT_PROVIDER".into(), "codex".into());
     changed.remove("AGENT_API_KEY");
     assert!(w.provider(&changed).is_ok());
-    assert!(copilot_core::config::missing_agent_keys(&changed).unwrap().is_empty());
+    assert!(commit_bird_core::config::missing_agent_keys(&changed).unwrap().is_empty());
 }
 
 // ---------- projects ----------
@@ -809,7 +809,7 @@ fn a_meeting_creates_tickets_in_its_own_workspace_and_changing_it_asks_when_tick
 
 #[test]
 fn repositories_from_github_keep_their_role_tie_a_clone_and_are_added_once() {
-    use copilot_core::workbench::RepositoryRole;
+    use commit_bird_core::workbench::RepositoryRole;
     let dir = TempDir::new();
     let mut s = WorkbenchState::default();
     let mut w = services(&dir, &mut s);
@@ -891,8 +891,8 @@ fn ask_ai_reads_at_most_eight_meetings_of_its_scope_in_the_order_given() {
 mod sharing {
     use core::prelude::v1::test;
 
-    use copilot_core::workbench::sharing::{IssueOptions, to_issue};
-    use copilot_core::workbench::{IgnoredIssues, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus, TicketStore, new_id};
+    use commit_bird_core::workbench::sharing::{IssueOptions, to_issue};
+    use commit_bird_core::workbench::{IgnoredIssues, Project, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus, TicketStore, new_id};
     use serde_json::{Value, json};
 
     use super::TempDir;
@@ -913,8 +913,8 @@ mod sharing {
     fn issue_for(title: &str, number: u64, state: &str) -> (Ticket, Value) {
         let dir = TempDir::new();
         let mut store = TicketStore::new(dir.0.clone());
-        let meeting = copilot_core::workbench::MeetingRef { id: new_id(), title: "M".into() };
-        let draft = copilot_core::workbench::DraftTicket { title: title.into(), description: "Body".into(), acceptance: vec!["Works".into()], questions: vec![], excerpt: String::new(), repository_ids: vec![new_id()], owner: None };
+        let meeting = commit_bird_core::workbench::MeetingRef { id: new_id(), title: "M".into() };
+        let draft = commit_bird_core::workbench::DraftTicket { title: title.into(), description: "Body".into(), acceptance: vec!["Works".into()], questions: vec![], excerpt: String::new(), repository_ids: vec![new_id()], owner: None };
         let ticket = store.add_drafts(&meeting, None, &[draft]).unwrap().remove(0);
         let content = to_issue(&ticket, &IssueOptions { repositories: vec![("acme/api".into(), RepoPurpose::Change)], project: "Platform".into(), include_excerpt: false }).unwrap();
         let labels: Vec<Value> = content.labels.iter().map(|l| json!({"name": l})).collect();
@@ -982,7 +982,7 @@ mod sharing {
         let t = s.store.get(&id).unwrap();
         assert_eq!((t.status, t.revision, t.approved()), (TicketStatus::Review, 2, false));
         // A local edit and a different remote change: a conflict, nothing silent.
-        s.store.edit(&id, copilot_core::workbench::TicketEdit { title: Some("Mine".into()), ..Default::default() }).unwrap();
+        s.store.edit(&id, commit_bird_core::workbench::TicketEdit { title: Some("Mine".into()), ..Default::default() }).unwrap();
         let mut theirs = moved.clone();
         theirs["labels"] = json!([{"name": "meeting-copilot"}, {"name": "copilot: in progress"}]);
         let summary = read(&mut s, std::slice::from_ref(&theirs), true);
@@ -1027,8 +1027,8 @@ mod sharing {
 
     #[test]
     fn the_periodic_read_has_its_own_interval_only_under_automation() {
-        // Without COPILOT_AUTOMATION the interval is the one of the rules: 60 seconds.
-        if std::env::var_os("COPILOT_AUTOMATION").is_none() {
+        // Without COMMIT_BIRD_AUTOMATION the interval is the one of the rules: 60 seconds.
+        if commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_none() {
             assert_eq!(poll_interval(), 60_000);
         }
     }
@@ -1036,7 +1036,7 @@ mod sharing {
 
 #[test]
 fn sharing_actions_are_told_apart_from_local_ones() {
-    use copilot_core::workbench::TicketStatus;
+    use commit_bird_core::workbench::TicketStatus;
     let w = WorkbenchState::default();
     for action in [WorkbenchAction::RefreshBoard, WorkbenchAction::PublishConfirm, WorkbenchAction::RemoveHidden, WorkbenchAction::OpenPublish { ids: vec![] }] {
         assert!(action.is_sharing(&w));
@@ -1049,7 +1049,7 @@ fn sharing_actions_are_told_apart_from_local_ones() {
 mod people {
     use core::prelude::v1::test;
 
-    use copilot_core::workbench::{Project, Repository, WorkspaceKind};
+    use commit_bird_core::workbench::{Project, Repository, WorkspaceKind};
 
     use super::TempDir;
     use crate::people::{InviteDialog, Note, People, PeopleState, Place, Rows, Seats, Team, ready_for_shot, repositories};
@@ -1098,7 +1098,7 @@ mod people {
         let dir = TempDir::new();
         let mut w = WorkbenchServices::new(dir.0.clone());
         let mut state = WorkbenchState::default();
-        let env = copilot_core::Env::new();
+        let env = commit_bird_core::Env::new();
         let add = |login: &str, kind| WorkbenchAction::AddWorkspace { kind, account: "alice".into(), login: login.into() };
         w.perform(&mut state, &env, &add("acme", WorkspaceKind::Organization)).unwrap();
         state.people = PeopleState { people: Some(read()), dialog: Some(dialog(&state.active_workspace, true)), note: Some(Note::info("x")), sent: 2, ..Default::default() };
@@ -1116,7 +1116,7 @@ mod people {
 
     #[test]
     fn people_actions_are_their_own_and_never_change_stored_data() {
-        use copilot_platform::gh::Permission;
+        use commit_bird_platform::gh::Permission;
         let actions = [
             WorkbenchAction::LoadPeople,
             WorkbenchAction::ChoosePeopleRepository("a/b".into()),
@@ -1360,7 +1360,7 @@ fn a_short_meeting_keeps_its_starting_workspace_even_when_the_board_changes() {
 
 #[test]
 fn the_names_of_a_meeting_are_kept_sent_and_forgotten() {
-    use copilot_core::workbench::meetings::Source;
+    use commit_bird_core::workbench::meetings::Source;
     let dir = TempDir::new();
     let mut s = WorkbenchState::default();
     let mut w = services(&dir, &mut s);

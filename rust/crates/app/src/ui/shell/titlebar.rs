@@ -14,7 +14,7 @@ const CAPTION_WIDTH: f32 = 46.;
 
 pub(super) fn titlebar(view: &crate::ui::workspace::WorkspaceView, state: &AppState, place: Place, window: &Window) -> Div {
     let name: SharedString = match place {
-        Place::Home => copilot_platform::DISPLAY_NAME.into(),
+        Place::Home => commit_bird_platform::DISPLAY_NAME.into(),
         Place::Workspace => super::rail::name_of(&state.workbench.active()).into(),
     };
     div()

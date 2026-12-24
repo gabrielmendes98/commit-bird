@@ -11,8 +11,8 @@ fn main() {
 
 #[cfg(windows)]
 fn main() {
-    use copilot_core::Rect;
-    use copilot_platform::screen::*;
+    use commit_bird_core::Rect;
+    use commit_bird_platform::screen::*;
     use std::time::Instant;
 
     let dir = common::out_dir();

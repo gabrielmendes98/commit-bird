@@ -44,7 +44,7 @@ pub struct AgentTarget {
     pub api_key: String,
     pub model: String,
     /// Processing tier of the model, from core's `AgentConfig`.
-    pub service_tier: Option<copilot_core::config::ServiceTier>,
+    pub service_tier: Option<commit_bird_core::config::ServiceTier>,
     /// API base URL; empty for `https://api.openai.com/v1`.
     pub base_url: String,
 }

@@ -1,5 +1,5 @@
 //! The form of Settings: its fields, what it compares with, and how it is saved.
-use copilot_core::workbench::WorkbenchSettings;
+use commit_bird_core::workbench::WorkbenchSettings;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 
@@ -137,7 +137,7 @@ impl WorkspaceView {
                     Opt::new("groq", "Groq · Cloud"),
                     Opt::new("auto", if state.has_stt_key { "Automatic · OpenAI with saved key" } else if cfg!(target_os = "macos") { "Automatic · On-device only" } else { "Choose a speech provider" }),
                 ].into_iter().filter(|o| o.value.as_ref() != "macos" || v("STT_PROVIDER") == "macos"
-                    || copilot_platform::macos_major_version().is_some_and(|version| version >= 26)).collect(),
+                    || commit_bird_platform::macos_major_version().is_some_and(|version| version >= 26)).collect(),
                 &v("STT_PROVIDER"),
                 window,
                 cx,

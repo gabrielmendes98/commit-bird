@@ -1,7 +1,7 @@
 //! How a shared ticket (a GitHub issue) is put into words: where it lives, what is wrong with it,
 //! and how long ago something was. The Board, the people of a workspace and the automation use
 //! the same words.
-use copilot_core::workbench::Ticket;
+use commit_bird_core::workbench::Ticket;
 
 use crate::workbench::one_line;
 

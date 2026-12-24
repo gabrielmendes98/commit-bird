@@ -1,7 +1,7 @@
 //! GPUI desktop adapter in AppKit points. The shared code calls the native
 //! identifier an HWND for historical reasons. On macOS it is a window number.
-use copilot_core::Rect;
-use copilot_platform::{screen, window};
+use commit_bird_core::Rect;
+use commit_bird_platform::{screen, window};
 
 fn tuple(r: Rect) -> (i32, i32, i32, i32) {
     (r.x, r.y, r.width, r.height)

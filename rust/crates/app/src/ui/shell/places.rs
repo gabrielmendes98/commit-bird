@@ -1,6 +1,6 @@
 //! Home and the workspaces: which one is shown, how to go there, and what can be done with a
 //! workspace.
-use copilot_core::workbench::{TicketStatus, Workspace, WorkspaceKind};
+use commit_bird_core::workbench::{TicketStatus, Workspace, WorkspaceKind};
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
@@ -226,7 +226,7 @@ mod tests {
         let mut state = crate::shots::shot("S20").0;
         assert!(code_sessions(&state).is_empty());
         let tickets: Vec<_> = state.workbench.all_tickets.iter().take(3).cloned().collect();
-        let session = |id: &str, ticket: &copilot_core::workbench::tickets::Ticket, closed: bool| copilot_core::workbench::sessions::CodeSession {
+        let session = |id: &str, ticket: &commit_bird_core::workbench::tickets::Ticket, closed: bool| commit_bird_core::workbench::sessions::CodeSession {
             id: id.into(),
             ticket_id: ticket.id.clone(),
             ticket_number: ticket.number,
@@ -261,7 +261,7 @@ mod tests {
         assert_eq!(last(&state), Some((tickets[1].number, true, false)));
         state.page = Page::Code;
         // The sessions of another workspace are in its own sidebar.
-        state.workbench.all_tickets = std::sync::Arc::new(tickets.into_iter().map(|t| copilot_core::workbench::tickets::Ticket { workspace: "elsewhere".into(), ..t }).collect());
+        state.workbench.all_tickets = std::sync::Arc::new(tickets.into_iter().map(|t| commit_bird_core::workbench::tickets::Ticket { workspace: "elsewhere".into(), ..t }).collect());
         assert!(code_sessions(&state).is_empty());
     }
 
@@ -270,7 +270,7 @@ mod tests {
         let w = crate::shots::shot("S24").0.workbench;
         let drafts = w.tickets.iter().filter(|t| t.status == TicketStatus::Todo && !t.approved()).count();
         assert!(drafts > 0);
-        assert_eq!(waiting(&w, copilot_core::workbench::PERSONAL_WORKSPACE), drafts);
+        assert_eq!(waiting(&w, commit_bird_core::workbench::PERSONAL_WORKSPACE), drafts);
         assert_eq!(waiting(&w, "elsewhere"), 0);
     }
 }

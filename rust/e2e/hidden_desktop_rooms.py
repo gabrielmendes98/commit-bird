@@ -1,11 +1,11 @@
 """Runs the app on a hidden Windows desktop and goes into made-up voice rooms: joining, the people and
 who speaks, muting, the notes of this PC and of somebody else, guests with a pass, and every way a
-call ends. The helper program is copilot-fake-room: no microphone, no speakers, no connection.
+call ends. The helper program is commit-bird-fake-room: no microphone, no speakers, no connection.
 
 That the real helper and a real LiveKit server do what the fake pretends is shown by rooms_gate.py.
 The rules of hidden_app.py hold.
 usage: python hidden_desktop_rooms.py <app.exe> <mock.exe> <workdir>
-(copilot-fake-room.exe is taken from the folder of the mock)
+(commit-bird-fake-room.exe is taken from the folder of the mock)
 """
 import base64, hashlib, hmac, json, os, shutil, sys, time
 
@@ -35,7 +35,7 @@ def main():
     # The helper reads and writes files beside itself, so every run has its own.
     helper = os.path.join(work, "helper")
     os.makedirs(helper)
-    program = shutil.copy(os.path.join(os.path.dirname(mock), "copilot-fake-room.exe"), os.path.join(helper, "copilot-room.exe"))
+    program = shutil.copy(os.path.join(os.path.dirname(mock), "commit-bird-fake-room.exe"), os.path.join(helper, "commit-bird-room.exe"))
 
     def log(event=None):
         try:
@@ -77,13 +77,13 @@ def main():
         a.cmd("quit")
         a.ended()
         a.kill()
-        a.env["COPILOT_ROOM_HELPER"] = os.path.relpath(program, work)
+        a.env["COMMIT_BIRD_ROOM_HELPER"] = os.path.relpath(program, work)
         a.start()
         check("a program that is not named by its full path is not started", not room(a.state())["helper"])
         a.cmd("quit")
         a.ended()
         a.kill()
-        a.env["COPILOT_ROOM_HELPER"] = program
+        a.env["COMMIT_BIRD_ROOM_HELPER"] = program
         a.start()
         a.page("board")
         s = a.wait(lambda s: "room0" in s["probes"])
@@ -121,7 +121,7 @@ def main():
         join = log("join")[-1]
         check("the token is for ten minutes, with four rights and the name", join["seconds"] == 600 and sorted(join["rights"]) == ["canPublish", "canPublishData", "canSubscribe", "roomJoin"] and join["identity"] == "name.Nina", join)
         check("the room has a name that says nothing about the project", join["room"].startswith("copilot-") and len(join["room"]) == 40 and "heckout" not in join["room"], join["room"])
-        check("the helper gets no argument and no key in its environment", not join["args"] and join["passphrase"] and not any("KEY" in v or "COPILOT" in v or "TOKEN" in v for v in join["variables"]), (join["args"], join["variables"]))
+        check("the helper gets no argument and no key in its environment", not join["args"] and join["passphrase"] and not any("KEY" in v or "COMMIT_BIRD" in v or "COPILOT" in v or "TOKEN" in v for v in join["variables"]), (join["args"], join["variables"]))
         check("joining says to use headphones", "headphones" in a.notice(a.wait(lambda s: "headphones" in a.notice(s))), a.notice())
         s = a.wait(lambda s: "roomPanel" in s["probes"] and "roomPerson1" in s["probes"])
         check("the panel and the people are there", all(n in s["probes"] for n in ("roomPanel", "roomMute", "roomDeafen", "roomLeave", "roomTakeNotes", "roomPerson0", "roomPerson1")), sorted(s["probes"]))

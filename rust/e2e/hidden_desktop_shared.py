@@ -8,11 +8,11 @@ of a public repository, Meeting focus (no read, no write, messages held), a writ
 it reached GitHub is not repeated, access removed hides the cache, the periodic read, and that no
 token is in any file.
 
-The real `gh` is never started: the app is given the fake (copilot-fake-gh) through COPILOT_GH, and
-with COPILOT_DATA_DIR set nothing else can be used. Nothing appears on the screen, the real mouse and
+The real `gh` is never started: the app is given the fake (commit-bird-fake-gh) through COMMIT_BIRD_GH, and
+with COMMIT_BIRD_DATA_DIR set nothing else can be used. Nothing appears on the screen, the real mouse and
 keyboard are never touched (the automation file only), and no network address is used.
 usage: python hidden_desktop_shared.py <app.exe> <mock.exe> <workdir>
-(copilot-fake-gh.exe must be next to mock.exe; the mock itself is not started)
+(commit-bird-fake-gh.exe must be next to mock.exe; the mock itself is not started)
 """
 import ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subprocess, sys, threading, time, urllib.request
 
@@ -47,7 +47,7 @@ class PROCESS_INFORMATION(ctypes.Structure):
 
 
 # One hidden desktop for each run, so that two scripts can run at the same time.
-DESKTOP = f"copilot-hidden-shared-{os.getpid()}"
+DESKTOP = f"commit-bird-hidden-shared-{os.getpid()}"
 ALICE_TOKEN, BOB_TOKEN = "ghp_alice_fake_token_0001", "ghp_bob_fake_token_0002"
 MEETING = "33333333-3333-4333-8333-333333333331"
 # Texts that must never reach GitHub. They sit in the transcript, the notes, the meeting title,
@@ -70,7 +70,7 @@ def uuid(n):
 def main():
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
-    fake = os.path.join(os.path.dirname(mock), "copilot-fake-gh.exe")
+    fake = os.path.join(os.path.dirname(mock), "commit-bird-fake-gh.exe")
     gh_dir = os.path.join(work, "gh")
     os.makedirs(gh_dir)
     shutil.copy(fake, os.path.join(gh_dir, "gh.exe"))
@@ -145,9 +145,9 @@ def main():
         json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
         if not os.path.exists(os.path.join(data, "workbench-settings.json")):
             json.dump({"focusHotkey": "", "repoFolders": []}, open(os.path.join(data, "workbench-settings.json"), "w"))
-        env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
-                   COPILOT_OPENAI_BASE_URL="http://127.0.0.1:9/v1", COPILOT_GROQ_BASE_URL="http://127.0.0.1:9/openai/v1",
-                   COPILOT_GH=os.path.join(gh_dir, "gh.exe"), FAKE_GH_STATE=state_file, FAKE_GH_LOG=log_file, COPILOT_SHARED_POLL_MS=poll_ms)
+        env = dict(os.environ, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
+                   COMMIT_BIRD_OPENAI_BASE_URL="http://127.0.0.1:9/v1", COMMIT_BIRD_GROQ_BASE_URL="http://127.0.0.1:9/openai/v1",
+                   COMMIT_BIRD_GH=os.path.join(gh_dir, "gh.exe"), FAKE_GH_STATE=state_file, FAKE_GH_LOG=log_file, COMMIT_BIRD_SHARED_POLL_MS=poll_ms)
         block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
         for name in ("state.json", "commands.txt"):
             try:

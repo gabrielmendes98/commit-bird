@@ -84,7 +84,7 @@ def exercise(a):
     folder = Path(a.path("meetings"))
     with ThreadingHTTPServer(("127.0.0.1", 0), DelayedNotes) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        a.env["COPILOT_OPENAI_BASE_URL"] = f"http://127.0.0.1:{server.server_port}/v1"
+        a.env["COMMIT_BIRD_OPENAI_BASE_URL"] = f"http://127.0.0.1:{server.server_port}/v1"
         try:
             a.start()
             original, bounds = start("Alex will check the rollout on Tuesday.")

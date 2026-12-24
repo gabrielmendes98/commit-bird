@@ -1,6 +1,6 @@
-//! `copilot-fake-cli`: a stand-in for Claude Code and Codex used by tests. The real CLIs are
+//! `commit-bird-fake-cli`: a stand-in for Claude Code and Codex used by tests. The real CLIs are
 //! never started by any test. Copy the program as `claude.exe` or `codex.exe` (or name the CLI
-//! in the scenario) and give the app its path in `COPILOT_CLAUDE` / `COPILOT_CODEX`.
+//! in the scenario) and give the app its path in `COMMIT_BIRD_CLAUDE` / `COMMIT_BIRD_CODEX`.
 //!
 //! It reads the scenario named in `FAKE_CLI_SCENARIO` (or `fake-cli-scenario.json` next to the
 //! program) and appends JSON lines to `FAKE_CLI_LOG` (or `fake-cli-log.jsonl` next to it):

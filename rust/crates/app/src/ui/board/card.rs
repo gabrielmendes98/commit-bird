@@ -1,7 +1,7 @@
 //! A ticket on the Board: who has it, what it is about, where it belongs, and what can be done
 //! with it. The buttons that move it lie over its upper edge while the pointer or the keyboard
 //! is on the card.
-use copilot_core::workbench::{RepoPurpose, Ticket, TicketStatus};
+use commit_bird_core::workbench::{RepoPurpose, Ticket, TicketStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

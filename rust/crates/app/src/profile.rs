@@ -5,7 +5,7 @@ use std::path::Path;
 
 const FORMAT: &str = "1";
 const UNREADABLE: &str = "The profile version could not be verified. Check folder access or restore a complete compatible backup. Your data was left untouched.";
-const NEWER: &str = "This profile needs a different version of Commitbird. Install the matching app or restore a compatible backup. Your data was left untouched.";
+const NEWER: &str = "This profile needs a different version of Commit Bird. Install the matching app or restore a compatible backup. Your data was left untouched.";
 
 pub fn check(data: &Path) -> Result<(), &'static str> {
     let marker = data.join("profile-format");
@@ -14,11 +14,11 @@ pub fn check(data: &Path) -> Result<(), &'static str> {
         Ok(_) => Err(NEWER),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             // Legacy profiles have the same v1 layout. Never replace an existing marker.
-            copilot_core::paths::create_private_dir(data).map_err(|_| UNREADABLE)?;
+            commit_bird_core::paths::create_private_dir(data).map_err(|_| UNREADABLE)?;
             if marker.is_symlink() {
                 return Err(UNREADABLE);
             }
-            copilot_core::paths::write_file_atomic(&marker, FORMAT.as_bytes())
+            commit_bird_core::paths::write_file_atomic(&marker, FORMAT.as_bytes())
                 .map_err(|_| UNREADABLE)
         }
         Err(_) => Err(UNREADABLE),

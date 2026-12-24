@@ -156,7 +156,7 @@ impl Job<'_> {
             command.env_remove(name);
         }
         #[cfg(target_os = "macos")]
-        command.env("PATH", copilot_core::paths::macos_command_path());
+        command.env("PATH", commit_bird_core::paths::macos_command_path());
         command
             .current_dir(self.cwd)
             .stdin(if self.input.is_some() { Stdio::piped() } else { Stdio::null() })
@@ -336,7 +336,7 @@ impl Scratch {
     pub(crate) fn new(what: &str) -> Option<Self> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-        let name = format!("copilot-{what}-{}-{}-{time:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let name = format!("commit-bird-{what}-{}-{}-{time:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let path = std::env::temp_dir().join(name);
         // Fails when it exists, so nobody else can have prepared it.
         std::fs::create_dir(&path).ok()?;

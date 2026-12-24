@@ -35,7 +35,7 @@ def main():
         if not agent(s)["available"]:
             # Simulate an upgrade with a service key. A stale send action must do nothing.
             a.kill()
-            a.env.update(COPILOT_AGENT_BASE_URL=a.base, MEETING_AGENT_API_KEY=KEY)
+            a.env.update(COMMIT_BIRD_AGENT_BASE_URL=a.base, MEETING_AGENT_API_KEY=KEY)
             a.start()
             a.page("meeting")
             s = a.wait(lambda s: "quickCheck" in s["probes"])
@@ -73,7 +73,7 @@ def main():
         a.kill()
 
         # ---- the dialog, by mouse and keyboard
-        a.env.update(COPILOT_AGENT_BASE_URL=a.base, MEETING_AGENT_API_KEY=KEY)
+        a.env.update(COMMIT_BIRD_AGENT_BASE_URL=a.base, MEETING_AGENT_API_KEY=KEY)
         a.start()
         a.cmd("add-project Checkout")
         a.wait(lambda s: s["projects"])
@@ -110,7 +110,7 @@ def main():
         check("the agent is sent, and the dialog goes", agent(s)["form"] is None and agent(s)["run"]["place"] == "Google Meet", agent(s))
         check("the project of the dialog gets the tickets", s["autoTickets"] == "Checkout", s["autoTickets"])
         asked = runs()[-1]["asked"]
-        check("the service is told the name and one line for the chat", asked["bot_name"].endswith("Commitbird") and "this meeting is being transcribed with Commitbird." in asked.get("initial_chat_message", ""), asked)
+        check("the service is told the name and one line for the chat", asked["bot_name"].endswith("Commit Bird") and "this meeting is being transcribed with Commit Bird." in asked.get("initial_chat_message", ""), asked)
         kept = a.read("agent-runs.json")
         check("the list of runs has no link and no key", runs()[-1]["id"] in kept and "abc-good-run" not in kept and KEY not in kept, kept)
 

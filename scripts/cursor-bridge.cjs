@@ -17,8 +17,8 @@ function mergeText(full, piece) {
 async function answer(request, sdk, onText, signal) {
   signal.throwIfAborted();
   const owned = !request.scratchDir;
-  const folder = owned ? await fs.mkdtemp(path.join(os.tmpdir(), 'copilot-cursor-')) : await fs.realpath(request.scratchDir);
-  if (!owned && (path.dirname(folder) !== await fs.realpath(os.tmpdir()) || !path.basename(folder).startsWith('copilot-cursor-') || (await fs.readdir(folder)).length)) {
+  const folder = owned ? await fs.mkdtemp(path.join(os.tmpdir(), 'commit-bird-cursor-')) : await fs.realpath(request.scratchDir);
+  if (!owned && (path.dirname(folder) !== await fs.realpath(os.tmpdir()) || !path.basename(folder).startsWith('commit-bird-cursor-') || (await fs.readdir(folder)).length)) {
     throw new Error('Invalid Cursor workspace.');
   }
   let agent;
@@ -70,7 +70,7 @@ async function answer(request, sdk, onText, signal) {
 }
 
 async function main() {
-  const emit = value => process.stdout.write(`COPILOT_CURSOR ${JSON.stringify(value)}\n`);
+  const emit = value => process.stdout.write(`COMMIT_BIRD_CURSOR ${JSON.stringify(value)}\n`);
   // The SDK may log initialization messages. Keep them off the response protocol.
   console.log = console.info = (...args) => console.error(...args);
   const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });

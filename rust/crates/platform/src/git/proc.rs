@@ -204,7 +204,7 @@ pub(super) struct SignIn<'a> {
 
 /// The variable with the path of `gh`. The helper is a line for a shell, so the path never
 /// becomes part of it.
-const HELPER_PROGRAM: &str = "MEETING_COPILOT_GH";
+const HELPER_PROGRAM: &str = "COMMIT_BIRD_GH";
 
 /// Both settings are for https://github.com only: the empty one drops the helpers of the person
 /// for this host and this call, the other one is ours. Other hosts and SSH keep what the person
@@ -213,7 +213,7 @@ const HELPER: [&str; 4] = [
     "-c",
     "credential.https://github.com.helper=",
     "-c",
-    "credential.https://github.com.helper=!\"$MEETING_COPILOT_GH\" auth git-credential",
+    "credential.https://github.com.helper=!\"$COMMIT_BIRD_GH\" auth git-credential",
 ];
 
 pub(super) struct Limits {
@@ -346,7 +346,7 @@ pub(super) fn run(call: &Call, cancel: &Cancel) -> Result<Output, RunError> {
     #[cfg(target_os = "macos")]
     {
         use std::os::unix::process::CommandExt;
-        process.env("PATH", copilot_core::paths::macos_command_path());
+        process.env("PATH", commit_bird_core::paths::macos_command_path());
         process.process_group(0);
     }
     for (name, _) in std::env::vars_os().filter(|(name, _)| is_removed(name)) {
@@ -789,7 +789,7 @@ mod tests {
         assert_eq!(shapes, expected);
         assert_eq!(
             HELPER,
-            ["-c", "credential.https://github.com.helper=", "-c", "credential.https://github.com.helper=!\"$MEETING_COPILOT_GH\" auth git-credential"]
+            ["-c", "credential.https://github.com.helper=", "-c", "credential.https://github.com.helper=!\"$COMMIT_BIRD_GH\" auth git-credential"]
         );
         assert!(HELPER[3].contains(HELPER_PROGRAM));
     }
@@ -927,7 +927,7 @@ mod tests {
         let lab = Lab::new();
         let work = lab.cloned("api", "main");
         let log = lab.root.join("seen");
-        let seen = |text: &str| format!("echo \"{text} token=${{GH_TOKEN:-none}} gh=${{MEETING_COPILOT_GH:+set}}\" >> '{}'", log.to_string_lossy().replace('\\', "/"));
+        let seen = |text: &str| format!("echo \"{text} token=${{GH_TOKEN:-none}} gh=${{COMMIT_BIRD_GH:+set}}\" >> '{}'", log.to_string_lossy().replace('\\', "/"));
         lab.hook(&work, "post-checkout", &seen("add"));
         lab.hook(&work, "pre-push", &seen("push"));
         let base = lab.run(&work, &["rev-parse", "HEAD"]);

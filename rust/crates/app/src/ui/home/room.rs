@@ -1,6 +1,6 @@
 //! The dialogs of the voice rooms: the notes, a pass for a guest, joining with a pass, and what is
 //! missing before the first room.
-use copilot_core::workbench::keys::Secret;
+use commit_bird_core::workbench::keys::Secret;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

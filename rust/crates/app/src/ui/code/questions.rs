@@ -1,5 +1,5 @@
 //! The questions before something ends: a terminal, a session, the app.
-use copilot_platform::git::{TreeCheck, TreeState};
+use commit_bird_platform::git::{TreeCheck, TreeState};
 use gpui_kit::*;
 
 use super::page::code;
@@ -57,7 +57,7 @@ pub fn questions(view: &mut WorkspaceView, state: &AppState, window: &mut Window
             let (quit, keep) = (store.clone(), store.clone());
             let button = kit::button("code-quit", "Quit").danger().probe("codeQuitNow").on_click(move |_, _, cx| Store::dispatch(&quit, code(CodeAction::AnswerQuit(true)), cx));
             let rest = div().flex().flex_col().gap(px(8.)).children(lines.iter().skip(1).map(|line| kit::help(line.clone())));
-            kit::dialog("Quit Commitbird?")
+            kit::dialog("Quit Commit Bird?")
                 .sentence(lines.first().cloned().unwrap_or_default())
                 .body(rest)
                 .cancel("Keep open")

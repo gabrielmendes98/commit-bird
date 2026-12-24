@@ -1,4 +1,4 @@
-# Windows releases for Commitbird
+# Windows releases for Commit Bird
 
 Build the integrated `rust-app` commit on Windows x64. Use the Rust MSVC toolchain, Windows SDK signing tools, Node and the root npm dependencies. The separate voice room helper is outside this package.
 
@@ -6,21 +6,21 @@ The installer bundles Node with the Cursor helper and needs the matching Node li
 
 ## Sign the package
 
-Use a trusted Windows code-signing certificate backed by its private key in the Personal store. Set `MEETING_COPILOT_CERT_SHA1` to its 40-character thumbprint in the build shell. The default store is `CurrentUser`. For the machine store also set `MEETING_COPILOT_CERT_STORE=LocalMachine`. Keep keys, passwords and binaries out of the repository.
+Use a trusted Windows code-signing certificate backed by its private key in the Personal store. Set `COMMIT_BIRD_CERT_SHA1` to its 40-character thumbprint in the build shell. The default store is `CurrentUser`. For the machine store also set `COMMIT_BIRD_CERT_STORE=LocalMachine`. Keep keys, passwords and binaries out of the repository.
 
 ```powershell
 npm ci
 node scripts/package-windows.cjs --sign
 ```
 
-The packager signs a copy of the desktop executable, the NSIS uninstaller before embedding it, and the final setup. It uses SHA-256 and RFC 3161 timestamps. Each [SignTool](https://learn.microsoft.com/windows/win32/seccrypto/using-signtool-to-sign-a-file) check must succeed. The installer also includes the optional Cursor SDK runtime from the locked npm dependencies and the Node binary used for packaging. Use an official Node distribution that includes its license. The output goes to `rust/target/release/signed/Commitbird-<version>-Setup.exe`. Stop on any build error, even if an older file exists there.
+The packager signs a copy of the desktop executable, the NSIS uninstaller before embedding it, and the final setup. It uses SHA-256 and RFC 3161 timestamps. Each [SignTool](https://learn.microsoft.com/windows/win32/seccrypto/using-signtool-to-sign-a-file) check must succeed. The installer also includes the optional Cursor SDK runtime from the locked npm dependencies and the Node binary used for packaging. Use an official Node distribution that includes its license. The output goes to `rust/target/release/signed/CommitBird-<version>-Setup.exe`. Stop on any build error, even if an older file exists there.
 
 ## Check the exact file on a fresh Windows desktop
 
 Copy the signed setup and [the test script](../scripts/test-windows-installer.ps1) to a clean, disposable Windows machine. Use the public thumbprint of the signing certificate. The test computer needs no private key. Substitute the current version.
 
 ```powershell
-./test-windows-installer.ps1 -Installer ./Commitbird-0.1.0-Setup.exe -Thumbprint $env:MEETING_COPILOT_CERT_SHA1
+./test-windows-installer.ps1 -Installer ./CommitBird-0.1.0-Setup.exe -Thumbprint $env:COMMIT_BIRD_CERT_SHA1
 ```
 
 The test refuses to replace an existing installation. It checks the signer and timestamp on all three executables, installs under the current account, verifies the Start menu and Windows uninstall entry, renders onboarding with sample data and removes the app. Keep the resulting `.exe.tested.json` file for the download check. A successful test leaves no installed copy.
@@ -31,7 +31,7 @@ For a **local unsigned preview** omit `--sign` when packaging, use the setup dir
 
 The [Windows installer workflow](../.github/workflows/windows-installer.yml) runs on a push to `codex/verify-windows`. A push shares that commit and its history with the repository. It also supports manual dispatch when available on the default branch.
 
-- With the repository variable `MEETING_COPILOT_CERT_SHA1`, it downloads the matching signed candidate from the project's GitHub release for the Rust version. The runner must be able to read that asset. It uploads the test report on success. Use a release candidate accessible to the runner or test locally on a clean VM before making the stable release public.
+- With the repository variable `COMMIT_BIRD_CERT_SHA1`, it downloads the matching signed candidate from the project's GitHub release for the Rust version. The runner must be able to read that asset. It uploads the test report on success. Use a release candidate accessible to the runner or test locally on a clean VM before making the stable release public.
 - Without the variable, it builds an unsigned preview on one runner and tests on a second, fresh runner. The unsigned artifact is retained for one day. This checks packaging and leaves the official download unchanged.
 
 ## Connect the public release
@@ -41,7 +41,7 @@ Publish the exact tested installer in the project's [GitHub Releases](https://gi
 Run the following commands from the landing page checkout on Windows with the matching publisher thumbprint set and no `VITE_DOWNLOAD_*` overrides.
 
 ```powershell
-./scripts/connect-windows-release.ps1 -Report ./Commitbird-0.1.0-Setup.exe.tested.json
+./scripts/connect-windows-release.ps1 -Report ./CommitBird-0.1.0-Setup.exe.tested.json
 npm --prefix site run build
 ```
 

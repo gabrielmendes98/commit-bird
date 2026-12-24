@@ -17,15 +17,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use copilot_core::workbench::pulls::{
+use commit_bird_core::workbench::pulls::{
     Checks, Diff, PULL_BODY_MAX, PULL_TITLE_MAX, PullDetails, PullReview, PullWarning, ReviewState, StatusStep, already_posted, parse_checks, parse_diff, parse_files, parse_pull, parse_pull_reviews, plain_line, pull_text, pulls_of_branch,
     status_step, warnings,
 };
-use copilot_core::workbench::reviews::{ReviewDiff, cli_id, cli_label, parse_review, review_comment, review_files, reviewer_for};
-use copilot_core::workbench::sessions::{Claim, CodeSession, SessionTree, text_hash};
-use copilot_core::workbench::{ChangeRepository, Progress, PullOptions, PullPlace, PullRef, PullState, RepoPurpose, Review, RepositoryRole, allowed, new_id, ticket_progress};
-use copilot_platform::gh::{Gh, GhError, PullRead, Response, WriteRequest};
-use copilot_platform::git::{Changes, Git, GitError, GitHubAccess, push_tree, tree_work};
+use commit_bird_core::workbench::reviews::{ReviewDiff, cli_id, cli_label, parse_review, review_comment, review_files, reviewer_for};
+use commit_bird_core::workbench::sessions::{Claim, CodeSession, SessionTree, text_hash};
+use commit_bird_core::workbench::{ChangeRepository, Progress, PullOptions, PullPlace, PullRef, PullState, RepoPurpose, Review, RepositoryRole, allowed, new_id, ticket_progress};
+use commit_bird_platform::gh::{Gh, GhError, PullRead, Response, WriteRequest};
+use commit_bird_platform::git::{Changes, Git, GitError, GitHubAccess, push_tree, tree_work};
 use serde_json::{Value, json};
 
 use super::*;
@@ -1292,7 +1292,7 @@ pub struct ReviewJob {
 /// returns, the CLI and everything it started have ended. (Tests give another function.)
 type RunReview<'a> = dyn Fn(&ReviewJob, &Cancel) -> Result<String, String> + 'a;
 
-/// The runner of `copilot-term`. It has a cancel of its own, which follows ours.
+/// The runner of `commit-bird-term`. It has a cancel of its own, which follows ours.
 fn run_headless(job: &ReviewJob, cancel: &Cancel) -> Result<String, String> {
     struct Ended<'a>(&'a AtomicBool);
     impl Drop for Ended<'_> {
@@ -1301,8 +1301,8 @@ fn run_headless(job: &ReviewJob, cancel: &Cancel) -> Result<String, String> {
         }
     }
     let Some((_, kind)) = CLIS.iter().find(|(id, _)| *id == job.cli) else { return Err("This AI tool is not known.".into()) };
-    let run = copilot_term::HeadlessRun { cli: job.program.clone(), kind: *kind, cwd: job.folder.clone(), timeout: job.timeout, output_limit: job.output_max };
-    let (stop, ended) = (copilot_term::Cancel::new(), AtomicBool::new(false));
+    let run = commit_bird_term::HeadlessRun { cli: job.program.clone(), kind: *kind, cwd: job.folder.clone(), timeout: job.timeout, output_limit: job.output_max };
+    let (stop, ended) = (commit_bird_term::Cancel::new(), AtomicBool::new(false));
     std::thread::scope(|scope| {
         scope.spawn(|| {
             while !ended.load(Ordering::SeqCst) {
@@ -1317,11 +1317,11 @@ fn run_headless(job: &ReviewJob, cancel: &Cancel) -> Result<String, String> {
     })
 }
 
-const CLIS: [(&str, copilot_term::Cli); 2] = [("claude", copilot_term::Cli::ClaudeCode), ("codex", copilot_term::Cli::Codex)];
+const CLIS: [(&str, commit_bird_term::Cli); 2] = [("claude", commit_bird_term::Cli::ClaudeCode), ("codex", commit_bird_term::Cli::Codex)];
 
 /// The CLIs on this PC, by id. Only looks at files.
 fn find_clis() -> Vec<(&'static str, PathBuf)> {
-    CLIS.iter().filter_map(|(id, cli)| Some((*id, copilot_term::find_cli(*cli)?))).collect()
+    CLIS.iter().filter_map(|(id, cli)| Some((*id, commit_bird_term::find_cli(*cli)?))).collect()
 }
 
 /// The folder of one run. It is removed with everything in it when the run ends, however it ends.
@@ -1601,12 +1601,12 @@ impl PullServices {
 fn git_here(data: &Path) -> Result<Git, String> {
     let program = Git::find().ok_or_else(|| GitError::NotInstalled.message())?;
     let git = Git::new(program);
-    Ok(if std::env::var_os("COPILOT_DATA_DIR").is_some() { git.isolated(data) } else { git })
+    Ok(if commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some() { git.isolated(data) } else { git })
 }
 
 fn poll_interval() -> u64 {
-    let automation = std::env::var_os("COPILOT_AUTOMATION").is_some();
-    let wanted = automation.then(|| std::env::var("COPILOT_PULLS_POLL_MS").ok()?.parse::<u64>().ok()).flatten();
+    let automation = commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some();
+    let wanted = automation.then(|| commit_bird_core::config::env_os("COMMIT_BIRD_PULLS_POLL_MS").and_then(|v| v.into_string().ok())?.parse::<u64>().ok()).flatten();
     wanted.map_or(POLL_MS, |ms| ms.max(200))
 }
 
@@ -2725,7 +2725,7 @@ fn review_message(number: u64, review: &Review, dropped: usize, moved: &[String]
 
 // ---------- automated runs ----------
 
-/// The commands of this part (`COPILOT_AUTOMATION`). `<n>` is the number of a ticket on this PC,
+/// The commands of this part (`COMMIT_BIRD_AUTOMATION`). `<n>` is the number of a ticket on this PC,
 /// `<repo>` the name of a repository in its session.
 ///
 /// ```text
@@ -2853,7 +2853,7 @@ pub fn pulls_json(w: &WorkbenchState) -> Value {
 #[cfg(test)]
 mod tests {
     //! The workers against the two fakes: bare repositories and worktrees in a temp folder, git
-    //! with the settings of that folder, `copilot-fake-gh` and `copilot-fake-cli`. Nothing here
+    //! with the settings of that folder, `commit-bird-fake-gh` and `commit-bird-fake-cli`. Nothing here
     //! reaches the network or a real CLI.
     use core::prelude::v1::test;
     use std::process::Command;
@@ -2889,7 +2889,7 @@ mod tests {
         }
     }
 
-    /// One of the fakes, as `cargo build -p copilot-mock` makes it.
+    /// One of the fakes, as `cargo build -p commit-bird-mock` makes it.
     fn fake(name: &str) -> PathBuf {
         let exe = std::env::current_exe().unwrap();
         let directory = exe.parent().unwrap();
@@ -2908,7 +2908,7 @@ mod tests {
             _ => None,
         }.expect("expected a Cargo unit-test executable in the build profile");
         let built = profile.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        assert!(built.is_file(), "build it first: cargo build -p copilot-mock ({})", built.display());
+        assert!(built.is_file(), "build it first: cargo build -p commit-bird-mock ({})", built.display());
         built
     }
 
@@ -2936,12 +2936,12 @@ mod tests {
         }
 
         fn build(shared: bool, work: bool) -> Self {
-            let dir = std::env::temp_dir().join(format!("copilot-pulls-PATH-MARKER-{}", new_id()));
+            let dir = std::env::temp_dir().join(format!("commit-bird-pulls-PATH-MARKER-{}", new_id()));
             for folder in ["gh", "data", "session"] {
                 std::fs::create_dir_all(dir.join(folder)).unwrap();
             }
             let gh = dir.join("gh").join(format!("gh{}", std::env::consts::EXE_SUFFIX));
-            std::fs::copy(fake("copilot-fake-gh"), &gh).unwrap();
+            std::fs::copy(fake("commit-bird-fake-gh"), &gh).unwrap();
             let scenario = json!({"version": "2.80.0", "auth": {"mode": "json", "accounts": [{"login": "alice", "active": true, "state": "success"}, {"login": "bob", "active": false, "state": "success"}]},
                 "tokens": {"alice": "gho_TOKENMARKERalice0000000000000000000", "bob": "gho_TOKENMARKERbob000000000000000000000"}, "routes": []});
             std::fs::write(dir.join("gh/fake-gh-scenario.json"), scenario.to_string()).unwrap();
@@ -3160,7 +3160,7 @@ mod tests {
             let folder = self.dir.join("codex");
             std::fs::create_dir_all(&folder).unwrap();
             let program = folder.join(format!("codex{}", std::env::consts::EXE_SUFFIX));
-            std::fs::copy(fake("copilot-fake-cli"), &program).unwrap();
+            std::fs::copy(fake("commit-bird-fake-cli"), &program).unwrap();
             std::fs::write(folder.join("fake-cli-scenario.json"), json!({"steps": steps}).to_string()).unwrap();
             program
         }
@@ -3777,7 +3777,7 @@ mod tests {
     /// The shape of a session file as the off-screen script writes it (`e2e/hidden_desktop_pulls.py`).
     #[test]
     fn a_session_file_of_the_script_is_read() {
-        let dir = std::env::temp_dir().join(format!("copilot-pulls-session-{}", new_id()));
+        let dir = std::env::temp_dir().join(format!("commit-bird-pulls-session-{}", new_id()));
         std::fs::create_dir_all(dir.join("sessions")).unwrap();
         let (id, folder) = (new_id(), dir.join("work"));
         let tree = json!({

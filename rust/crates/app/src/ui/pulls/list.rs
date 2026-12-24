@@ -2,8 +2,8 @@
 //! has none yet.
 use std::collections::BTreeSet;
 
-use copilot_core::workbench::pulls::PullState;
-use copilot_core::workbench::{PullRef, RepoPurpose, Ticket};
+use commit_bird_core::workbench::pulls::PullState;
+use commit_bird_core::workbench::{PullRef, RepoPurpose, Ticket};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

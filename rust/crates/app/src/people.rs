@@ -14,8 +14,8 @@
 //!   only after it was checked.
 use std::path::Path;
 
-use copilot_core::workbench::{OrganizationRole, RepositoryRole, Workspace, WorkspaceKind, visible_to_others};
-use copilot_platform::gh::{Cancel, Email, Gh, GhError, Invitee, Login, Permission, Repo, WriteRequest};
+use commit_bird_core::workbench::{OrganizationRole, RepositoryRole, Workspace, WorkspaceKind, visible_to_others};
+use commit_bird_platform::gh::{Cancel, Email, Gh, GhError, Invitee, Login, Permission, Repo, WriteRequest};
 use serde_json::Value;
 
 use crate::github::{bounded_to, error_text, gh, org_role_text, role_text, unanswered_text, visibility_text};

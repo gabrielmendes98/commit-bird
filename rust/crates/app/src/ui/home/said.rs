@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
-use copilot_core::workbench::meetings::{Speaker, speaker_of};
+use commit_bird_core::workbench::meetings::{Speaker, speaker_of};
 
 use super::chat::paragraphs;
 use crate::theme as t;
@@ -143,7 +143,7 @@ impl Said {
 mod tests {
     use super::{STEP, Said, with_names};
     use crate::ui::home::chat::paragraphs;
-    use copilot_core::workbench::meetings::Speaker;
+    use commit_bird_core::workbench::meetings::Speaker;
     use core::prelude::v1::test;
 
     #[test]

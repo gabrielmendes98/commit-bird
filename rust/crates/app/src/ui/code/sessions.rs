@@ -10,7 +10,7 @@ use crate::{
     },
     workbench::code::{CodeAction, CodeState, ProjectFolder, ProjectSession},
 };
-use copilot_platform::git::{Cancel, Git, ParallelTree};
+use commit_bird_platform::git::{Cancel, Git, ParallelTree};
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;

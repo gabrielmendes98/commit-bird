@@ -1,5 +1,5 @@
 //! Voice rooms: one for each project, on the team's own room server. The call itself is in the helper
-//! program (`copilot_rooms`); here is who is in it, who takes the notes, and what becomes of them.
+//! program (`commit_bird_rooms`); here is who is in it, who takes the notes, and what becomes of them.
 //!
 //! One person takes the notes, with their own transcription key. Their app tells the others, who see
 //! the same lines, and saves the meeting. What comes from the room is data: who sent it is known from
@@ -9,15 +9,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use copilot_ai::speakers::{SpeakerEvent, SpeakerSession};
-use copilot_core::history::now_ms;
-use copilot_core::workbench::PERSONAL_WORKSPACE;
-use copilot_core::workbench::keys::{ROOMS_KEY, ROOMS_PASSPHRASE, Secret, WorkbenchKeys};
-use copilot_core::workbench::meetings::{MeetingExtras, Source, Speaker, Spoken, single_line, speaker_name};
-use copilot_core::workbench::settings::RoomSettings;
-use copilot_core::workbench::workspaces::valid_login;
-use copilot_rooms::token::{GUEST_SECONDS, GUEST_START, MEMBER_SECONDS, Pass, RoomKey, room_name, server_host, token};
-use copilot_rooms::{Command, End, Event, HelperRoom, Join, News, Person, Room};
+use commit_bird_ai::speakers::{SpeakerEvent, SpeakerSession};
+use commit_bird_core::history::now_ms;
+use commit_bird_core::workbench::PERSONAL_WORKSPACE;
+use commit_bird_core::workbench::keys::{ROOMS_KEY, ROOMS_PASSPHRASE, Secret, WorkbenchKeys};
+use commit_bird_core::workbench::meetings::{MeetingExtras, Source, Speaker, Spoken, single_line, speaker_name};
+use commit_bird_core::workbench::settings::RoomSettings;
+use commit_bird_core::workbench::workspaces::valid_login;
+use commit_bird_rooms::token::{GUEST_SECONDS, GUEST_START, MEMBER_SECONDS, Pass, RoomKey, room_name, server_host, token};
+use commit_bird_rooms::{Command, End, Event, HelperRoom, Join, News, Person, Room};
 use gpui_kit::Context;
 use serde::{Deserialize, Serialize};
 
@@ -478,18 +478,18 @@ pub struct RoomWork {
 }
 
 /// The helper: beside this program. A run with a data folder of its own, which is every test, takes
-/// only an explicit absolute `COPILOT_ROOM_HELPER`, so that it never opens a real microphone.
-pub const ROOM_PROGRAM: &str = if cfg!(windows) { "copilot-room.exe" } else { "copilot-room" };
+/// only an explicit absolute `COMMIT_BIRD_ROOM_HELPER`, so that it never opens a real microphone.
+pub const ROOM_PROGRAM: &str = if cfg!(windows) { "commit-bird-room.exe" } else { "commit-bird-room" };
 
 fn program() -> Option<PathBuf> {
     // A developer/test profile may supply a fake helper. A standard install must
     // not start offering calls because an old optional binary is still on disk.
-    if !cfg!(feature = "voice-rooms") && !(cfg!(debug_assertions) && std::env::var_os("COPILOT_DATA_DIR").is_some()) {
+    if !cfg!(feature = "voice-rooms") && !(cfg!(debug_assertions) && commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some()) {
         return None;
     }
-    let given = std::env::var_os("COPILOT_ROOM_HELPER").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file());
+    let given = commit_bird_core::config::env_os("COMMIT_BIRD_ROOM_HELPER").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file());
     let beside = || std::env::current_exe().ok()?.parent().map(|folder| folder.join(ROOM_PROGRAM)).filter(|p| p.is_file());
-    crate::github::locate(std::env::var_os("COPILOT_DATA_DIR").is_some(), given, beside)
+    crate::github::locate(commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some(), given, beside)
 }
 
 impl RoomWork {
@@ -553,7 +553,7 @@ fn shared_name(state: &WorkbenchState, project: &str) -> Option<String> {
 fn guest_pass(state: &WorkbenchState, project: &str, guest: &str, address: String, key: &RoomKey, passphrase: Option<String>, now: u64) -> Option<Pass> {
     let room = shared_name(state, project)?;
     let title = state.all_projects.iter().find(|p| p.id == project).map(|p| one_line(&p.name));
-    let random = copilot_core::workbench::new_id().replace('-', "");
+    let random = commit_bird_core::workbench::new_id().replace('-', "");
     let identity = format!("{GUEST_START}{}", &random[..12.min(random.len())]);
     let token = token(key, &room, &identity, &format!("{GUEST} · {guest}"), now, GUEST_SECONDS);
     Some(Pass { address, token, passphrase, title })
@@ -793,7 +793,7 @@ impl Store {
         let workspace = view.workspace.clone();
         let transcriber = {
             let Some(s) = self.services.as_ref() else { return Err("This action is not available in preview mode.".into()) };
-            if !copilot_core::config::missing_transcription_keys(&s.env)?.is_empty() {
+            if !commit_bird_core::config::missing_transcription_keys(&s.env)?.is_empty() {
                 return Err("Add your transcription API key in Settings.".into());
             }
             s.transcriber()?
@@ -895,7 +895,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copilot_rooms::FakeRoom;
+    use commit_bird_rooms::FakeRoom;
 
     fn person(identity: &str, name: &str) -> Person {
         Person { identity: identity.into(), name: name.into() }
@@ -1100,7 +1100,7 @@ mod tests {
 
     /// The workbench of one PC: a workspace of GitHub with one project. The ids are made on each PC.
     fn pc(number: u32, login: &str, board: Option<&str>) -> (WorkbenchState, String) {
-        use copilot_core::workbench::{Project, Workspace, WorkspaceKind};
+        use commit_bird_core::workbench::{Project, Workspace, WorkspaceKind};
         let workspace = Workspace { id: format!("workspace-{number}"), kind: WorkspaceKind::Organization, name: login.into(), account: Some(format!("person-{number}")), login: Some(login.into()) };
         let mut project = Project::new("Checkout");
         (project.id, project.workspace, project.board_repository) = (format!("project-{number}"), workspace.id.clone(), board.map(Into::into));

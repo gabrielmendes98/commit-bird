@@ -65,7 +65,7 @@ test('failed and cancelled runs close their SDK agent and remove temporary conte
 });
 
 test('the Rust parent can own a private workspace and arbitrary directories are rejected', async () => {
-  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'copilot-cursor-'));
+  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'commit-bird-cursor-'));
   try {
     const { sdk, record } = fakeSdk([], { status: 'success', result: 'OK' });
     assert.equal(await answer({ ...request, scratchDir: scratch }, sdk, () => {}, new AbortController().signal), 'OK');

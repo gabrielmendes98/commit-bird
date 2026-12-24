@@ -28,7 +28,7 @@ pub fn shells() -> Vec<Shell> {
 /// The absolute folders of PATH. A relative entry would depend on the current folder.
 pub(crate) fn path_folders(env: Lookup) -> Vec<PathBuf> {
     #[cfg(target_os = "macos")]
-    return copilot_core::paths::macos_command_folders(env("PATH"), env("HOME"));
+    return commit_bird_core::paths::macos_command_folders(env("PATH"), env("HOME"));
     #[cfg(not(target_os = "macos"))]
     env("PATH").map(|path| std::env::split_paths(&path).filter(|p| p.is_absolute()).collect()).unwrap_or_default()
 }

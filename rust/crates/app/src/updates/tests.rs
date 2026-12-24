@@ -30,13 +30,17 @@ fn signed_metadata_binds_the_platform_and_blocks_rollback() {
     m["sequence"] = 2.into();
     m["version"] = "99.0.0".into();
     assert!(check(&m, "wrong-cpu").is_err());
-    for (i, cpu) in ["windows-x86_64", "macos-aarch64", "macos-x86_64"]
-        .iter()
-        .enumerate()
-    {
+    for (i, (cpu, filename)) in [
+        ("windows-x86_64", "CommitBird-99.0.0-Setup.exe"),
+        ("macos-aarch64", "CommitBird-99.0.0-macos-aarch64.zip"),
+        ("macos-x86_64", "CommitBird-99.0.0-macos-x86_64.zip"),
+    ].into_iter().enumerate() {
         m["sequence"] = (i + 3).into();
         m["assets"][0]["target"] = json!(cpu);
-        assert!(matches!(check(&m, cpu), Ok(Status::Available(_))));
+        let Ok(Status::Available(update)) = check(&m, cpu) else {
+            panic!("missing offer for {cpu}");
+        };
+        assert_eq!(update.filename, filename);
         let mut changed = m.clone();
         changed["notes"] = "changed".into();
         assert_eq!(check(&changed, cpu), Err(INVALID));

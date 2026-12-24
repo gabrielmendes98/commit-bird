@@ -124,7 +124,7 @@ impl Store {
         let file = s.data_dir.join("terminal-layout.json");
         let mut snapshot = Saved::from_code(&self.state.workbench.code);
         snapshot.open = self.state.page == crate::model::Page::Code;
-        if let Err(e) = copilot_core::history::write_private_json(&file, &snapshot) {
+        if let Err(e) = commit_bird_core::history::write_private_json(&file, &snapshot) {
             eprintln!("Unable to save terminal layout: {e}");
         }
     }

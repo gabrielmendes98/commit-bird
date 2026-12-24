@@ -309,7 +309,7 @@ mod tests {
     #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn second_acquire_signals_the_first() {
-        let name = format!("copilot-platform-test-{}", std::process::id());
+        let name = format!("commit-bird-platform-test-{}", std::process::id());
         let first = acquire(&name).expect("first acquire");
         assert!(first.error().is_none());
         assert!(!first.poll_signals());

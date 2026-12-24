@@ -6,8 +6,8 @@
 //! (which part is open, the chosen file, what is being typed) is kept in [`PullsView`], which
 //! follows the state once per frame. Every text here comes from GitHub, from commits or from an AI
 //! tool, so it is only ever shown as plain text.
-use copilot_core::workbench::TicketStatus;
-use copilot_core::workbench::pulls::{Checks, ChecksState, PullRef, PullState};
+use commit_bird_core::workbench::TicketStatus;
+use commit_bird_core::workbench::pulls::{Checks, ChecksState, PullRef, PullState};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::*;
@@ -377,7 +377,7 @@ fn step_banner(store: &Entity<Store>, w: &WorkbenchState, ticket: &str) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copilot_core::workbench::pulls::{PullReview, ReviewState};
+    use commit_bird_core::workbench::pulls::{PullReview, ReviewState};
     use core::prelude::v1::test;
 
     #[test]

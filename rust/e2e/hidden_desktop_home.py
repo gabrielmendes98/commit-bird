@@ -40,7 +40,7 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
 
 
-DESKTOP = f"copilot-hidden-home-{os.getpid()}"
+DESKTOP = f"commit-bird-hidden-home-{os.getpid()}"
 # The longest stop of the window that is allowed, in milliseconds.
 STOP = 50
 results = []
@@ -128,8 +128,8 @@ def main():
         sys.exit(f"cannot create the hidden desktop: {ctypes.get_last_error()}")
     port = free_port()
     mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port), MOCK_DELAY_MS="5"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
-               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
+    env = dict(os.environ, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
+               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COMMIT_BIRD_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COMMIT_BIRD_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
     si, pi = STARTUPINFOW(), PROCESS_INFORMATION()
     si.cb, si.lpDesktop = ctypes.sizeof(si), DESKTOP
 
@@ -508,7 +508,7 @@ def main():
             os.makedirs(folder)
         json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
         json.dump({"focusHotkey": ""}, open(os.path.join(data, "workbench-settings.json"), "w"))
-        start(dict(env, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_API_KEY=""))
+        start(dict(env, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, AGENT_API_KEY=""))
         wait(lambda s: s.get("overlayRect"), 20)
         resize(1280, 800)
         cmd("page meeting")

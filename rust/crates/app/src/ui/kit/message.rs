@@ -7,7 +7,7 @@ use crate::theme::{self as t, TypeStyles as _};
 
 /// Who wrote it, when, and what. Tools show at the upper right while the pointer is on it.
 ///
-/// `kit::message("answer-3", "Commitbird").tag("App").time("12:37").body(text).tools([copy, retry])`
+/// `kit::message("answer-3", "Commit Bird").tag("App").time("12:37").body(text).tools([copy, retry])`
 pub fn message(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Message {
     Message { id: id.into(), name: name.into(), picture: None, tag: None, note: None, time: None, body: vec![], tools: vec![], by_key: false, error: false, look: Look::Rest, probe: None }
 }

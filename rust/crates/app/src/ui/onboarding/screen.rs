@@ -21,7 +21,7 @@ pub(super) fn symbol(icon: impl Into<icons::Mark>, chosen: bool) -> Div {
 }
 
 pub(super) fn wordmark(width: f32) -> impl IntoElement {
-    img(crate::assets::kite_wordmark()).w(px(width)).h(px(width * 132. / 992.)).flex_none()
+    img(crate::assets::commit_bird_wordmark()).w(px(width)).h(px(width * 110. / 787.)).flex_none()
 }
 
 fn side(step: Step, cx: &Context<WorkspaceView>) -> Div {
@@ -39,7 +39,7 @@ fn side(step: Step, cx: &Context<WorkspaceView>) -> Div {
         if n < 3 { rows = rows.child(div().w(px(1.)).h(px(44.)).ml(px(14.)).bg(t::border())); }
     }
     col().w(px(264.)).flex_none().p(px(28.)).bg(t::chrome()).border_r_1().border_color(t::divider())
-        .child(row().child(img(crate::assets::kite_bird()).size(px(30.))).child(wordmark(158.)))
+        .child(row().child(img(crate::assets::brand_bird()).size(px(30.))).child(wordmark(158.)))
         .child(rows).child(div().flex_1().min_h(px(28.)))
         .child(button("setupTrySample", "Try a sample meeting", Event::TrySample, cx).quiet().icon(icons::PLAY))
 }
@@ -104,7 +104,7 @@ fn transcription(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) 
 
 fn audio_options(o: &Onboarding, audio: &crate::ui::audio::Readiness, cx: &Context<WorkspaceView>) -> Div {
     let testing = audio.testing();
-    let mut options = col().gap(px(8.)).child(heading("Check your audio", "Choose what Commitbird should listen to."));
+    let mut options = col().gap(px(8.)).child(heading("Check your audio", "Choose what Commit Bird should listen to."));
     for (id, source, text, icon) in [
         ("testSystem", AudioSource::System, "Hear the other people on your call.", icons::LISTEN),
         ("testMic", AudioSource::Microphone, "Capture your voice or an in-person meeting.", icons::MIC),

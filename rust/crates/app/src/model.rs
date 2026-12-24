@@ -128,7 +128,7 @@ pub struct MeetingItem {
 impl MeetingItem {
     /// Nobody gave it a name: its title is only the time it began.
     pub fn unnamed(&self) -> bool {
-        self.title == copilot_core::history::meeting_title(self.started_at)
+        self.title == commit_bird_core::history::meeting_title(self.started_at)
     }
     /// The title for a place that shows the date as well.
     pub fn name(&self) -> String {
@@ -238,7 +238,7 @@ pub struct AppState {
     pub overlay_opacity: f32,
     pub latest_reply: String,
     pub reply_edit: ReplyEdit,
-    pub saved_answers: Result<copilot_core::saved_answers::SavedAnswers, String>,
+    pub saved_answers: Result<commit_bird_core::saved_answers::SavedAnswers, String>,
     pub transcript: String,
     /// From which byte of the transcript on words were heard at which time (milliseconds since
     /// 1970). It is kept beside the text: what is saved and what the AI gets has no times.
@@ -248,7 +248,7 @@ pub struct AppState {
     pub busy: bool,
     pub listening: bool,
     /// Chosen on Meeting for the next session, including any resumes.
-    pub meeting_audio: Option<copilot_core::AudioSource>,
+    pub meeting_audio: Option<commit_bird_core::AudioSource>,
     pub live: bool,
     pub session_started_at: Option<Instant>,
     pub conversation: Vec<Turn>,
@@ -294,7 +294,7 @@ pub struct Elsewhere<'a> {
     /// No more words come.
     pub over: bool,
     pub transcript: &'a String,
-    pub speakers: &'a [copilot_core::workbench::meetings::Speaker],
+    pub speakers: &'a [commit_bird_core::workbench::meetings::Speaker],
 }
 
 impl AppState {
@@ -328,10 +328,10 @@ impl AppState {
             || (self.has_stt_key && self.settings.get("STT_PROVIDER").is_none_or(|v| v != "macos"))
     }
 
-    pub fn audio_source(&self) -> copilot_core::AudioSource {
+    pub fn audio_source(&self) -> commit_bird_core::AudioSource {
         self.meeting_audio
-            .or_else(|| self.settings.get("AUDIO_SOURCE").and_then(|s| copilot_core::AudioSource::parse(s)))
-            .unwrap_or(copilot_core::AudioSource::System)
+            .or_else(|| self.settings.get("AUDIO_SOURCE").and_then(|s| commit_bird_core::AudioSource::parse(s)))
+            .unwrap_or(commit_bird_core::AudioSource::System)
     }
 
     pub fn clock(&self) -> Option<String> {

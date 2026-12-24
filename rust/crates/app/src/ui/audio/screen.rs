@@ -15,7 +15,7 @@ fn button(id: &'static str, label: &'static str, event: Event, cx: &Context<Work
 }
 
 pub(in crate::ui) fn check_wave(audio: &Readiness) -> Div {
-    home::kite_wave(audio.preview.clone())
+    home::commit_bird_wave(audio.preview.clone())
 }
 
 fn label(k: CaptureDevice) -> &'static str {
@@ -335,7 +335,7 @@ pub(in crate::ui) fn quick(v: &WorkspaceView, s: &AppState, window: &Window, cx:
     } else if two {
         "Microphone on the left · System audio on the right"
     } else {
-        "Check what Commitbird can hear before you start."
+        "Check what Commit Bird can hear before you start."
     };
     let room = shell::body_height(window, s) - if window.viewport_size().width < t::PEOPLE_FROM { px(112.) } else { px(72.) };
     let compact = room < px(440.);
@@ -434,7 +434,7 @@ pub(in crate::ui) fn prep(v: &WorkspaceView, s: &AppState, window: &Window, cx: 
         .child(
             col()
                 .gap(px(5.))
-                .child(row().child(img(crate::assets::kite_bird()).size(px(30.)))
+                .child(row().child(img(crate::assets::brand_bird()).size(px(30.)))
                     .child(div().type_display().text_color(t::strong()).child("Device check")))
                 .child(kit::help("System audio captures all sound on the selected output. Let everyone know before listening.")),
         )

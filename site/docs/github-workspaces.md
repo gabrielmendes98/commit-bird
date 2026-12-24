@@ -2,12 +2,12 @@
 
 **Approved design · Switcher with gold wings · Windows app**
 
-The [interactive example](../src/components/WorkspaceSwitcher.tsx) runs entirely in the browser. Amber and Tide start on the rail so visitors can switch between two existing boards immediately. The wings beside the Kite lift on first view and when a visitor clicks or taps to change workspaces. Keyboard controls and reduced motion show the result immediately.
+The [interactive example](../src/components/WorkspaceSwitcher.tsx) runs entirely in the browser. Amber and Tide start on the rail so visitors can switch between two existing boards immediately. The wings beside the Commit Bird lift on first view and when a visitor clicks or taps to change workspaces. Keyboard controls and reduced motion show the result immediately.
 
 | Fictional account | Existing workspaces                                        | Available to add |
 | ----------------- | ---------------------------------------------------------- | ---------------- |
-| `mira-kite-demo`  | `amber-demo` with Checkout and `tide-demo` with Storefront | `fern-demo`      |
-| `leo-kite-demo`   | None                                                       | `coast-demo`     |
+| `mira-commit-bird-demo`  | `amber-demo` with Checkout and `tide-demo` with Storefront | `fern-demo`      |
+| `leo-commit-bird-demo`   | None                                                       | `coast-demo`     |
 
 Use **Add workspace** or **+** to open the inline picker. It shows the organizations for the selected account. New workspaces start empty. **Done** or Escape restores the prior view. Replay restores the initial rail and Amber board. The [fixture](../src/content/workspaces.ts) supplies every identity at build time. The [browser script](../src/workspaces.ts) changes only local page state.
 

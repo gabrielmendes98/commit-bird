@@ -23,8 +23,8 @@ const write = (name, data) => writeFileSync(join(dir, name), data);
 write('public.hex', publicHex(privateKey));
 const targets = ['windows-x86_64'];
 async function issue(sequence, state, version, platforms = targets) {
-  write('Commitbird-' + version + '-Setup.exe', 'test bytes');
-  write('Commitbird-' + version + '-macos-aarch64.zip', 'other bytes');
+  write('CommitBird-' + version + '-Setup.exe', 'test bytes');
+  write('CommitBird-' + version + '-macos-aarch64.zip', 'other bytes');
   const envelope = await catalog(dir, {
     version, sequence, notes: 'Fixture notes', expires: Math.floor(Date.now() / 1000) + 3600,
     targets: platforms, withdrawn: state === 'withdrawn',
@@ -63,7 +63,7 @@ def exercise(a, feed):
         click("checkUpdates")
         expect(f"release {name} is {state}", state)
 
-    a.env.update(COPILOT_TEST_RELEASE_DIR=str(feed), COPILOT_TEST_AUDIO="synthetic", STT_PROVIDER="auto", STT_PROVIDER_API_KEY="")
+    a.env.update(COMMIT_BIRD_TEST_RELEASE_DIR=str(feed), COMMIT_BIRD_TEST_AUDIO="synthetic", STT_PROVIDER="auto", STT_PROVIDER_API_KEY="")
     # Hold a test-only shortcut as another program would. Saving an unrelated key must still work.
     a.write("settings.json", {**json.loads(a.read("settings.json")), "FULL_SCREENSHOT_HOTKEY": "Ctrl+Alt+Shift+F23"})
     first = a.start()
@@ -141,7 +141,7 @@ def exercise(a, feed):
     offer("mac", "failed")
     offer("bad", "failed")
     offer("new", "available")
-    asset = feed / "Commitbird-99.0.0-Setup.exe"
+    asset = feed / "CommitBird-99.0.0-Setup.exe"
     updates = Path(a.data, "updates")
     asset.write_bytes(b"cut")
     click("downloadUpdate")

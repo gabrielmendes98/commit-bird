@@ -205,11 +205,11 @@ def main():
         try:
             for name in ("claude", "codex"):
                 exe = root / (name + ".exe")
-                shutil.copyfile(Path(mock).with_name("copilot-fake-cli.exe"), exe)
-                a.env["COPILOT_" + name.upper()] = str(exe)
+                shutil.copyfile(Path(mock).with_name("commit-bird-fake-cli.exe"), exe)
+                a.env["COMMIT_BIRD_" + name.upper()] = str(exe)
             scenario, log = root / "scenario.json", root / "starts.jsonl"
             scenario.write_text(json.dumps({"runs": [{"steps": [{"print": "Ready\n"}, {"echo_lines": True}]}]}))
-            a.env.update(FAKE_CLI_LOG=str(log), FAKE_CLI_SCENARIO=str(scenario), COPILOT_TEST_AUDIO="synthetic")
+            a.env.update(FAKE_CLI_LOG=str(log), FAKE_CLI_SCENARIO=str(scenario), COMMIT_BIRD_TEST_AUDIO="synthetic")
             exercise(a, folder, log)
         finally:
             a.close()

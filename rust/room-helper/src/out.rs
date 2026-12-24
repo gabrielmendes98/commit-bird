@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
-use copilot_rooms::protocol::{End, Event, Sound, write_event, write_sound};
+use commit_bird_rooms::protocol::{End, Event, Sound, write_event, write_sound};
 
 /// Sound that may wait for an app that does not read: ten seconds of three people. What comes after
 /// is lost. An event never is.

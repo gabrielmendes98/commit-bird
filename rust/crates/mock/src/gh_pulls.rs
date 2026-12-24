@@ -1,4 +1,4 @@
-//! Pull requests in the stateful mode of `copilot-fake-gh` (see [`crate::gh`] for the format):
+//! Pull requests in the stateful mode of `commit-bird-fake-gh` (see [`crate::gh`] for the format):
 //! the six reads and the two writes the app has. A pull request can only be opened as a draft
 //! from a ticket branch, and a review can only be a comment; every other shape or body is
 //! refused before it gets here. A merge or a close is something the test does, with a hook or in

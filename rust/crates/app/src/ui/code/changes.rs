@@ -3,8 +3,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use copilot_core::workbench::pulls::{PullRef, PullState};
-use copilot_core::workbench::sessions::CodeSession;
+use commit_bird_core::workbench::pulls::{PullRef, PullState};
+use commit_bird_core::workbench::sessions::CodeSession;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -372,7 +372,7 @@ mod tests {
 
     #[test]
     fn the_button_follows_the_pull_requests_that_are_there() {
-        use copilot_core::workbench::pulls::PullState::{Closed, Merged, Open};
+        use commit_bird_core::workbench::pulls::PullState::{Closed, Merged, Open};
         let sha = |c: char| c.to_string().repeat(40);
         let pull = |name: &str, number, state| PullRef::new(&format!("acme/{name}"), number, true, state, &sha('a'), 1).unwrap();
         // The session of two repositories with these pull requests, and the work read in them.

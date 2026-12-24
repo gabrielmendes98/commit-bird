@@ -1,4 +1,4 @@
-//! Commitbird core: configuration, settings, history, modes and the context
+//! Commit Bird core: configuration, settings, history, modes and the context
 //! library. No GPUI, no OS calls beyond the filesystem.
 pub mod types;
 pub use types::*;

@@ -32,11 +32,11 @@ After merge or confirmed close, the app checks that all session commits reached 
 
 On Windows, CLI detection tries PATH and normal installer locations first. It also checks for bundled CLI executables in the Codex and Claude desktop installations. A missing tool leaves the shell and any installed tool available. After installing a CLI, choose **Check again**.
 
-For a reproducible Windows test, run `python e2e/hidden_desktop_direct.py target/debug/commitbird.exe target/debug/copilot-mock.exe` from the Rust directory. Build `copilot-fake-cli.exe` alongside the mock first. The test uses disposable folders, real shells and local CLI stand-ins.
+For a reproducible Windows test, run `python e2e/hidden_desktop_direct.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe` from the Rust directory. Build `commit-bird-fake-cli.exe` alongside the mock first. The test uses disposable folders, real shells and local CLI stand-ins.
 
-Run `python e2e/hidden_desktop_layout.py target/debug/commitbird.exe target/debug/copilot-mock.exe` to test the keyboard shortcuts, meeting handoff, panes and session restoration using the same fixtures.
+Run `python e2e/hidden_desktop_layout.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe` to test the keyboard shortcuts, meeting handoff, panes and session restoration using the same fixtures.
 
-Run `python e2e/hidden_desktop_subsessions.py target/debug/commitbird.exe target/debug/copilot-mock.exe` to exercise sidebar resizing, session management, restart and cleanup.
+Run `python e2e/hidden_desktop_subsessions.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe` to exercise sidebar resizing, session management, restart and cleanup.
 
 ## Ticket sessions and Git
 
@@ -44,15 +44,15 @@ For work tracked by an approved ticket, Code creates a folder with `TICKET.md` a
 
 | Part | Where | What it does |
 |---|---|---|
-| Names, plan, `TICKET.md`, records | `copilot-core::workbench::sessions` | Pure: files only, no process |
-| Git | `copilot-platform::git` | Starts git, reads its answers |
-| Check, create, push, close | `copilot-platform::git` (`session.rs`) | Joins the two |
+| Names, plan, `TICKET.md`, records | `commit-bird-core::workbench::sessions` | Pure: files only, no process |
+| Git | `commit-bird-platform::git` | Starts git, reads its answers |
+| Check, create, push, close | `commit-bird-platform::git` (`session.rs`) | Joins the two |
 
-Everything in `copilot-platform::git` blocks. Call it from the workbench runtime with a `Cancel`.
+Everything in `commit-bird-platform::git` blocks. Call it from the workbench runtime with a `Cancel`.
 
 ### From a ticket to a session
 
-1. `sessions_root(&settings, data)` gives the folder for all sessions. It is `sessions_folder` of the workbench settings when set (a full path), else `Commitbird/sessions` in the home folder, or in the data folder when `COPILOT_DATA_DIR` is set.
+1. `sessions_root(&settings, data)` gives the folder for all sessions. It is `sessions_folder` of the workbench settings when set (a full path), else `Commit Bird/sessions` in the home folder, or in the data folder when `COMMIT_BIRD_DATA_DIR` is set.
 2. `plan_session(&ticket, project, &root)` says what will be made, or every `Problem` in plain words: not approved, no Change repository, a repository that is not on this PC, a folder that exists already, a path that is too long. Nothing is made.
 3. `check_plan(&git, plan, access, &cancel)` looks at the repositories with git, fetches the default branch and fills in where the work starts. `plan.notes` has one line for each thing the person should know. Show the plan and the notes before the next step.
 4. `create_session(&git, &plan, &mut store, &cancel)` makes the folder, the worktrees one after the other, `TICKET.md` and the record.
@@ -123,7 +123,7 @@ SSH remotes use the person's own key. For https on github.com, give `GitHubAcces
 
 ```
 -c credential.https://github.com.helper=
--c credential.https://github.com.helper=!"$MEETING_COPILOT_GH" auth git-credential
+-c credential.https://github.com.helper=!"$COMMIT_BIRD_GH" auth git-credential
 ```
 
 and `GH_TOKEN` in the environment of that one fetch or push. The first line switches off the person's helpers for this host and this call; other hosts keep theirs and never see the token. The active account of `gh` is not switched.
@@ -146,14 +146,14 @@ That `gh auth git-credential get` answers from `GH_TOKEN`:
 
 ## Terminal
 
-Status: library, crate `copilot-term` in `rust/crates/term`. The automated tests use the real shells of one Windows 10 PC (build 19045) and a fake CLI. The real ones were tried by hand on 2026-12-19 in Windows PowerShell: Claude Code 2.1.353 (plan, work, review) and Codex 0.179.0-alpha.5.1 of the desktop app (start in a terminal, review).
+Status: library, crate `commit-bird-term` in `rust/crates/term`. The automated tests use the real shells of one Windows 10 PC (build 19045) and a fake CLI. The real ones were tried by hand on 2026-12-19 in Windows PowerShell: Claude Code 2.1.353 (plan, work, review) and Codex 0.179.0-alpha.5.1 of the desktop app (start in a terminal, review).
 
 Built on `portable-pty` (the pseudo console) and `alacritty_terminal` (the screen). The crate docs have a short example with the snapshot and the events.
 
 ### What it gives the app
 
 - `shells() -> Vec<Shell { id, name, program }>`: Windows PowerShell, PowerShell 7, Command Prompt, Git Bash, only those that are there. Git Bash is found beside git, never by its name: the `bash.exe` in System32 starts WSL. Looks at files, starts nothing.
-- `find_cli(Cli::ClaudeCode | Cli::Codex) -> Option<PathBuf>`: PATH, then the folders of the installers, then the newest `codex.exe` in `%LOCALAPPDATA%\OpenAI\Codex\bin\<build>`, where the desktop app of Codex keeps it. With `COPILOT_DATA_DIR` set only `COPILOT_CLAUDE` and `COPILOT_CODEX` count, so an automated run cannot reach a real CLI.
+- `find_cli(Cli::ClaudeCode | Cli::Codex) -> Option<PathBuf>`: PATH, then the folders of the installers, then the newest `codex.exe` in `%LOCALAPPDATA%\OpenAI\Codex\bin\<build>`, where the desktop app of Codex keeps it. With `COMMIT_BIRD_DATA_DIR` set only `COMMIT_BIRD_CLAUDE` and `COMMIT_BIRD_CODEX` count, so an automated run cannot reach a real CLI.
 - `Session::start(Start, events) -> Result<Session, StartError>`: a shell in a folder, with a CLI in it when `Start::run` is set. Call it from a worker. Every other call returns at once and may come from the UI thread.
 - `Session`: `write`, `key`, `paste`, `focus`, `wheel`, `resize`, `scroll`, `scroll_to_bottom`, `select_start`, `select_word`, `select_line`, `select_extend`, `select_all`, `select_clear`, `selected_text`, `snapshot`, `generation`, `title`, `exit`, `is_running`, `processes`, `kill`, `set_palette`. Dropping a session ends it.
 - `Event { Changed, Title, Bell, Exited { code, killed } }` through one callback: at most one `Changed` per frame (60 a second), the last change is always told, `Exited` is the last event.
@@ -168,7 +168,7 @@ Built on `portable-pty` (the pseudo console) and `alacritty_terminal` (the scree
 - The CLI starts in the folder of the session or not at all. The line goes there once more after the start-up files of the person, which can have left it. Windows PowerShell does not even start in a folder with `[` in its name.
 - The questions of the CLI stay on. Plan: `--permission-mode plan` (Claude Code), `--sandbox read-only --ask-for-approval on-request` (Codex). Work and Open: `--permission-mode default`, `--sandbox workspace-write --ask-for-approval on-request`. These are named because Claude Code starts in its auto mode without the flag since version 2.1.283, where a classifier answers instead of the person. A test lists every argument vector and looks for the words that switch questions off.
 - The Codex of the desktop app gets `--no-daemon` in a terminal: it has no background server and refuses to start without the flag. Others do not get it, because older versions do not know it.
-- The variables of the app (`COPILOT_*`, `AGENT_*`, `STT_*`, `MEETING_COPILOT_*`) reach neither the shell nor the CLI nor the review, so its API keys stay in the app. `OPENAI_*`, `GROQ_*`, `ANTHROPIC_*`, `GH_TOKEN` and `GITHUB_TOKEN` are the person's and go on.
+- The variables of the app (`COMMIT_BIRD_*`, `AGENT_*`, `STT_*`, `COMMIT_BIRD_*`) reach neither the shell nor the CLI nor the review, so its API keys stay in the app. `OPENAI_*`, `GROQ_*`, `ANTHROPIC_*`, `GH_TOKEN` and `GITHUB_TOKEN` are the person's and go on.
 - Processes start in two modules only: `session.rs` and `headless.rs`. A test looks for others.
 - Each session is in a job object: ending it ends everything started in it, also after a crash of the app, and all of it runs below normal priority. The console host of Windows, which does most of the work of heavy output, is in it too.
 - Programs cannot read or write the clipboard (OSC 52). Titles are plain text of at most 200 characters. The address of a link is given as plain text and never opened.
@@ -232,7 +232,7 @@ What follows for the UI:
 
 ### Measured
 
-On the PC of the tests (16 threads, Windows 10), with `cargo test -p copilot-term -- --nocapture`, three runs in a row while other builds ran now and then. The terminals are 160 by 30.
+On the PC of the tests (16 threads, Windows 10), with `cargo test -p commit-bird-term -- --nocapture`, three runs in a row while other builds ran now and then. The terminals are 160 by 30.
 
 - Two terminals that write without a pause, both drawn at every change: a thread that sleeps 10 ms wakes 0.5 to 1.0 ms late (median), 1.1 to 1.2 ms (99th percentile), 1.7 to 5.1 ms (worst of about 750). Without them: 0.9 to 1.0, 1.1 and 1.1 to 1.2 ms. In an earlier run beside heavier work of other programs the 99th percentile was 11 ms with the terminals and 18 ms without.
 - `snapshot()` took at most 2.2 ms during the heaviest output, 9 ms once in that earlier run.
@@ -264,7 +264,7 @@ A worker never changes the session store of the app. It gets a clone, and afterw
 
 ### Drawing a terminal
 
-- `store.terminal(tab)` gives the live `copilot_term::Session`. The view takes its snapshot and sends it keys. It never goes through an action.
+- `store.terminal(tab)` gives the live `commit_bird_term::Session`. The view takes its snapshot and sends it keys. It never goes through an action.
 - `store.on_terminal_output(tab, draw)` calls `draw` when there is something new, usually `view.update(cx, |_, cx| cx.notify())`. Keep what it returns in the view: dropping it ends the calls. `draw` must not change the store.
 - `store.terminal_cursor(tab, inside)` is for the grid to say when it gets and loses the keyboard.
 
@@ -281,7 +281,7 @@ GPUI draws a view again together with every view it lies in, so a terminal insid
 - While a page has a slot, the workspace is drawn again only when something of its own changes: the store, the workspace view, or an entity that is drawn as a view, like the text fields. Any other entity must notify the workspace view when it changes. The select of the kit does that itself. Pages without a slot are drawn as before.
 - A text field with the focus builds the workspace twice a second, because its cursor blinks.
 
-`e2e/hidden_desktop_stage.py` proves it with a stand-in that draws with every frame. With `COPILOT_KEEP_WORKSPACE=1` in an automated run every page is kept like this, so the other scripts check that no page misses a change.
+`e2e/hidden_desktop_stage.py` proves it with a stand-in that draws with every frame. With `COMMIT_BIRD_KEEP_WORKSPACE=1` in an automated run every page is kept like this, so the other scripts check that no page misses a change.
 
 ### The view of a terminal
 
@@ -297,7 +297,7 @@ With the keyboard in a terminal every key goes to the program, except those four
 
 A row is laid out once (`grid.rs`) and found again when it moved. Frames and blocks are drawn by `boxes.rs` to the edges of their cells. A colour of the palette (`theme::terminal_palette`) is made lighter or darker when it could not be read on its background; a colour that a program mixed itself stays.
 
-`e2e/hidden_desktop_terminal.py` types, pastes, selects, copies, scrolls and resizes with real shells. With `measure` as its last argument it prints the time of a frame, the CPU and the time from a key to its character. A still is made with `COPILOT_TRIAL=<file> commitbird --shot TERM --out <png> --size 1280x800`; the file is described in `ui/code/bench.rs`.
+`e2e/hidden_desktop_terminal.py` types, pastes, selects, copies, scrolls and resizes with real shells. With `measure` as its last argument it prints the time of a frame, the CPU and the time from a key to its character. A still is made with `COMMIT_BIRD_TRIAL=<file> commit-bird --shot TERM --out <png> --size 1280x800`; the file is described in `ui/code/bench.rs`.
 
 ### The page
 
@@ -365,12 +365,12 @@ The everyday Ctrl shortcuts of the app are registered system-wide while the over
 
 ### Automated runs
 
-With `COPILOT_DATA_DIR` set, git has the data folder as its home (`gitconfig` in it is the only one), sessions are made in it, shells start without the files of the person, and only `COPILOT_CLAUDE` and `COPILOT_CODEX` count as CLIs. The commands start with `code-` (see `code_action` in `automation.rs`), and `terminal-text <n> <text>` types into a terminal. `state.json` has a `code` object with paths, names and states, never the content of a file or a terminal. `storeNotified` in it counts how often the store told the windows to draw.
+With `COMMIT_BIRD_DATA_DIR` set, git has the data folder as its home (`gitconfig` in it is the only one), sessions are made in it, shells start without the files of the person, and only `COMMIT_BIRD_CLAUDE` and `COMMIT_BIRD_CODEX` count as CLIs. The commands start with `code-` (see `code_action` in `automation.rs`), and `terminal-text <n> <text>` types into a terminal. `state.json` has a `code` object with paths, names and states, never the content of a file or a terminal. `storeNotified` in it counts how often the store told the windows to draw.
 
 Tests: `workbench::code::tests` (real git in a temporary folder, terminals without a process), `controller::tests` and `shortcuts::tests` (the everyday shortcuts). `e2e/hidden_desktop_code.py` runs the whole flow on a hidden desktop with a fake GitHub and a fake CLI:
 
 ```
-python e2e/hidden_desktop_code.py target/debug/commitbird.exe target/debug/copilot-mock.exe <an empty folder>
+python e2e/hidden_desktop_code.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe <an empty folder>
 ```
 
 One script at a time on a PC: every automated app registers Ctrl+Alt+Shift+F24 for the whole PC, and the second one shows an error in its overlay instead. The work folder must be short (125 characters at most), or the paths of the sessions pass the 260 characters of Windows.

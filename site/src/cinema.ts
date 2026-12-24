@@ -23,8 +23,8 @@ function player(root: HTMLElement) {
     const answer = find(".answer");
     const perch = find(".perch");
     const bird = perch.querySelector("svg")!;
-    const near = find<SVGPathElement>(".kite-near");
-    const far = find<SVGPathElement>(".kite-far");
+    const near = find<SVGPathElement>(".commit-bird-near");
+    const far = find<SVGPathElement>(".commit-bird-far");
     const voice = root.querySelectorAll<HTMLElement>(".sound i");
     const speaker = root.querySelector<HTMLElement>(".portrait");
     const paper = root.querySelector<HTMLElement>(".paper");

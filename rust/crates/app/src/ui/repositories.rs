@@ -3,7 +3,7 @@
 //! here writes to GitHub.
 use std::collections::BTreeSet;
 
-use copilot_core::workbench::{Project, Repository, RepositoryRole};
+use commit_bird_core::workbench::{Project, Repository, RepositoryRole};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

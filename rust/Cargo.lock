@@ -1097,18 +1097,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "commitbird"
+name = "commit-bird"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-channel",
  "base64 0.22.1",
  "chrono",
- "copilot-ai",
- "copilot-core",
- "copilot-platform",
- "copilot-rooms",
- "copilot-term",
+ "commit-bird-ai",
+ "commit-bird-core",
+ "commit-bird-platform",
+ "commit-bird-rooms",
+ "commit-bird-term",
  "global-hotkey",
  "gpui-kit",
  "image",
@@ -1188,13 +1188,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "copilot-ai"
+name = "commit-bird-ai"
 version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "copilot-core",
+ "commit-bird-core",
  "futures-util",
  "regex",
  "reqwest",
@@ -1209,7 +1209,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "copilot-core"
+name = "commit-bird-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
@@ -1226,15 +1226,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "copilot-mock"
+name = "commit-bird-mock"
 version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "copilot-ai",
- "copilot-core",
- "copilot-platform",
- "copilot-rooms",
+ "commit-bird-ai",
+ "commit-bird-core",
+ "commit-bird-platform",
+ "commit-bird-rooms",
  "futures-util",
  "hyper",
  "hyper-util",
@@ -1247,11 +1247,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "copilot-platform"
+name = "commit-bird-platform"
 version = "0.1.0"
 dependencies = [
  "cc",
- "copilot-core",
+ "commit-bird-core",
  "cpal",
  "global-hotkey",
  "image",
@@ -1264,7 +1264,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "copilot-rooms"
+name = "commit-bird-rooms"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
@@ -1276,11 +1276,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "copilot-term"
+name = "commit-bird-term"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
- "copilot-core",
+ "commit-bird-core",
  "libc",
  "portable-pty",
  "serde_json",

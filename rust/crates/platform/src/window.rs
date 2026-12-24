@@ -7,13 +7,13 @@
 //! Windows uses physical pixels. macOS uses AppKit window numbers and logical points.
 //! Run window operations on the main thread.
 
-use copilot_core::Rect;
+use commit_bird_core::Rect;
 
 pub use imp::*;
 
 #[cfg(windows)]
 mod imp {
-    use copilot_core::Rect;
+    use commit_bird_core::Rect;
     use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, POINT, RECT};
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect};
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
@@ -313,7 +313,7 @@ mod imp;
 
 #[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
-    use copilot_core::Rect;
+    use commit_bird_core::Rect;
 
     fn unsupported<T>() -> Result<T, String> {
         Err(crate::not_supported("Window control"))

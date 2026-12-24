@@ -1,4 +1,4 @@
-//! An agent in a remote meeting (`copilot_ai::meeting_agent`): sent by a person, one at a time,
+//! An agent in a remote meeting (`commit_bird_ai::meeting_agent`): sent by a person, one at a time,
 //! followed on the workbench runtime while everything else goes on. What it heard is saved like any
 //! other meeting, and then the service is asked to delete its copy.
 //!
@@ -8,12 +8,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use copilot_ai::meeting_agent::{AgentError, AgentStatus, Cause, Invitation, MeetingAgent, MeetingLink, News, Outcome, Pace, Segment, follow, meeting_agent};
-use copilot_core::history::{meeting_title, now_ms};
-use copilot_core::workbench::agent_runs::{AgentRun, AgentRuns, AgentService};
-use copilot_core::workbench::keys::{Secret, WorkbenchKeys};
-use copilot_core::workbench::meetings::{MeetingExtras, Source, Speaker, Spoken, single_line};
-use copilot_core::workbench::settings::{AGENT_NAME_MAX, AgentSettings};
+use commit_bird_ai::meeting_agent::{AgentError, AgentStatus, Cause, Invitation, MeetingAgent, MeetingLink, News, Outcome, Pace, Segment, follow, meeting_agent};
+use commit_bird_core::history::{meeting_title, now_ms};
+use commit_bird_core::workbench::agent_runs::{AgentRun, AgentRuns, AgentService};
+use commit_bird_core::workbench::keys::{Secret, WorkbenchKeys};
+use commit_bird_core::workbench::meetings::{MeetingExtras, Source, Speaker, Spoken, single_line};
+use commit_bird_core::workbench::settings::{AGENT_NAME_MAX, AgentSettings};
 use gpui_kit::Context;
 
 use crate::controller::{Store, StoreEvent};
@@ -26,7 +26,7 @@ use crate::workbench::{Message, WorkbenchState, quoted};
 pub(crate) const CAN_SEND_AGENT: bool = cfg!(feature = "meeting-agent");
 
 /// The end of the name of every agent.
-const APP: &str = "Commitbird";
+const APP: &str = "Commit Bird";
 pub const CONSENT: &str = "Transcribing a meeting can need the consent of the people in it. Tell them before you start.";
 pub(crate) const NO_CONSENT: &str = "Confirm that the people in this meeting know that it is being transcribed.";
 
@@ -185,13 +185,13 @@ fn notice(name: &str) -> String {
 }
 
 fn pace() -> Pace {
-    if std::env::var_os("COPILOT_AUTOMATION").is_some() || cfg!(test) {
+    if commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some() || cfg!(test) {
         return Pace { look: Duration::from_millis(200), longest: Duration::from_secs(1), give_up: Duration::from_secs(10) };
     }
     Pace::default()
 }
 
-/// Where the key and the link go. A test says it with `COPILOT_AGENT_BASE_URL` and never reaches a
+/// Where the key and the link go. A test says it with `COMMIT_BIRD_AGENT_BASE_URL` and never reaches a
 /// real service. Anywhere else only Settings counts: the environment can come from a `.env` file that
 /// happens to be there, and Settings would still show the usual address.
 fn service_at(isolated: bool, given: Option<&str>, settings: &AgentSettings) -> Result<String, String> {
@@ -270,7 +270,7 @@ impl Store {
             return Err(format!("This agent was sent with {}. Choose it in Settings, Meeting agent, first.", service.label()));
         }
         let Some(key) = w.agent.keys.get(service.key()) else { return Err(format!("Add your key of {} in Settings, Meeting agent.", service.label())) };
-        let address = service_at(w.isolated(), s.env.get("COPILOT_AGENT_BASE_URL").map(String::as_str), &settings)?;
+        let address = service_at(w.isolated(), commit_bird_core::config::env_value(&s.env, "COMMIT_BIRD_AGENT_BASE_URL").map(String::as_str), &settings)?;
         meeting_agent(service, &address, settings.model(), key)
     }
 
@@ -555,10 +555,10 @@ mod tests {
     #[test]
     fn the_agent_says_whose_notes_it_takes() {
         let settings = AgentSettings::default();
-        assert_eq!(default_name(&settings, Some("Nina")), "Notes for Nina · Commitbird");
-        assert_eq!(default_name(&settings, None), "Notes · Commitbird");
-        assert_eq!(notice("Notes for Nina · Commitbird"), "Notes for Nina: this meeting is being transcribed with Commitbird.");
-        assert_eq!(notice("Minutes"), "Minutes: this meeting is being transcribed with Commitbird.");
+        assert_eq!(default_name(&settings, Some("Nina")), "Notes for Nina · Commit Bird");
+        assert_eq!(default_name(&settings, None), "Notes · Commit Bird");
+        assert_eq!(notice("Notes for Nina · Commit Bird"), "Notes for Nina: this meeting is being transcribed with Commit Bird.");
+        assert_eq!(notice("Minutes"), "Minutes: this meeting is being transcribed with Commit Bird.");
         let own = AgentSettings { name: Some("Minutes".into()), ..settings };
         assert_eq!(default_name(&own, Some("Nina")), "Minutes");
         assert_eq!(person(true), None);

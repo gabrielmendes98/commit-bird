@@ -5,8 +5,8 @@ The [core](../crates/core/tests/parity_replay.rs) and [AI](../crates/ai/tests/pa
 Run either suite from `rust/` without Node or live credentials.
 
 ```sh
-cargo test --locked -p copilot-core --test parity_replay
-cargo test --locked -p copilot-ai --test parity_replay
+cargo test --locked -p commit-bird-core --test parity_replay
+cargo test --locked -p commit-bird-ai --test parity_replay
 ```
 
 ## File format

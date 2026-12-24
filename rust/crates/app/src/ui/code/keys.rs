@@ -1,5 +1,5 @@
 //! Where a key goes while a terminal has the keyboard, and what a paste becomes.
-use copilot_term::{Key, Modifiers};
+use commit_bird_term::{Key, Modifiers};
 use gpui_kit::Keystroke;
 
 /// A key that belongs to the tabs around the terminal, not to the program in it.

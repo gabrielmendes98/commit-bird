@@ -1,5 +1,5 @@
 //! The shot `KIT`: every control of the kit in every state, on one page. It is the reference for
-//! who builds a page (`commitbird.exe --shot KIT --out kit.png`), and never shown in the app.
+//! who builds a page (`commit-bird.exe --shot KIT --out kit.png`), and never shown in the app.
 use gpui_kit::component::input::{InputState, TextareaState};
 
 use super::*;
@@ -279,8 +279,8 @@ fn messages() -> Div {
                 .flex_col()
                 .gap(px(16.))
                 .child(message("m-1", "You").time("10:02 AM").body("What should I say about the release?"))
-                .child(message("m-2", "Commitbird").tag("AI").time("10:02 AM").look(Look::Hover).tools(tools()).body(answer).body(embed().child("Priya owns the retry fix by Thursday.")))
-                .child(message("m-3", "Commitbird").tag("AI").time("10:03 AM").error(true).body("The provider did not answer. Try again.")),
+                .child(message("m-2", "Commit Bird").tag("AI").time("10:02 AM").look(Look::Hover).tools(tools()).body(answer).body(embed().child("Priya owns the retry fix by Thursday.")))
+                .child(message("m-3", "Commit Bird").tag("AI").time("10:03 AM").error(true).body("The provider did not answer. Try again.")),
         )
         .child(code_line("m-code", "gh auth refresh -s admin:org"))
         .child(composer().child(div().flex_1().type_label().text_color(t::placeholder()).child("Ask anything")).child(button("cm-a", "Ask AI").primary().shortcut("Ctrl+Enter")))

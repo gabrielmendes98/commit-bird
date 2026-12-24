@@ -20,7 +20,7 @@ pub enum ProjectSession {
     },
     Merge {
         id: String,
-        review: copilot_platform::git::ParallelReview,
+        review: commit_bird_platform::git::ParallelReview,
     },
     Rename {
         id: String,
@@ -90,7 +90,7 @@ impl CodeState {
         if let Some(error) = self.session_name_error(from, name, false) {
             return Err(error.into());
         }
-        let id = copilot_core::workbench::new_id();
+        let id = commit_bird_core::workbench::new_id();
         self.folders.push(ProjectFolder {
             id: id.clone(),
             name: name.trim().to_string(),
@@ -206,10 +206,10 @@ mod tests {
 
     #[test]
     fn restored_paths_are_bound_to_the_session_and_shared_uses_the_project_root() {
-        let data = std::env::temp_dir().join(copilot_core::workbench::new_id());
+        let data = std::env::temp_dir().join(commit_bird_core::workbench::new_id());
         let mut f = base();
         f.folder = data.join("project");
-        f.id = copilot_core::workbench::new_id();
+        f.id = commit_bird_core::workbench::new_id();
         f.isolated = Some(super::super::Isolation {
             path: data.join("parallel").join(&f.id),
             parent: "main".into(),
@@ -225,7 +225,7 @@ mod tests {
         let shared = code.current_folder().unwrap();
         assert!(shared.isolated.is_none());
         assert_eq!(shared.path(), f.folder);
-        f.id = copilot_core::workbench::new_id();
+        f.id = commit_bird_core::workbench::new_id();
         assert!(f.tree(&data).is_err());
     }
 

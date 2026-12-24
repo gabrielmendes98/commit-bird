@@ -1,7 +1,7 @@
 //! A project keeps its registered root. Only terminal launches and change views
 //! use the linked worktree. No ticket, remote, or automatic staging is involved.
 use super::{CodeState, Context, Message, Page, ProjectFolder, Store, TabKind, terminals};
-use copilot_platform::git::{Cancel, ParallelReview, ParallelTree};
+use commit_bird_platform::git::{Cancel, ParallelReview, ParallelTree};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -98,7 +98,7 @@ impl Store {
         if let Some(error) = code.session_name_error(&source, &name, false) {
             return Err(error.into());
         }
-        let id = copilot_core::workbench::new_id();
+        let id = commit_bird_core::workbench::new_id();
         let root = self.services.as_ref().ok_or("Storage is unavailable.")?.data_dir.join("parallel");
         let tree = ParallelTree::new(&source.folder, &root, &id)?;
         let from = source.id.clone();

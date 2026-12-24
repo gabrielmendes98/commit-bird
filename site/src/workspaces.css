@@ -106,7 +106,7 @@
         background: radial-gradient(circle at 30% 25%, #65412c, #26181a 60%);
     }
 
-    .ws-wings .kite {
+    .ws-wings .commit-bird {
         width: 63%;
         height: auto;
     }
@@ -262,7 +262,7 @@
         width: 92%;
         border-bottom: 1px solid #4a4b50;
     }
-    .ws-home .kite {
+    .ws-home .commit-bird {
         width: 76%;
         height: auto;
     }

@@ -1,9 +1,9 @@
-//! Gates 2 to 6 of `rust/docs/ROOMS.md`: real calls between copies of `copilot-room`, through a
+//! Gates 2 to 6 of `rust/docs/ROOMS.md`: real calls between copies of `commit-bird-room`, through a
 //! LiveKit server that this program starts on this PC. The voices are made up and come from files.
 //! No device, no account and no other computer is used.
 //!
 //! ```text
-//! cargo run --release -p copilot-rooms --example gate -- <livekit-server.exe> <copilot-room.exe> <new folder> [address]
+//! cargo run --release -p commit-bird-rooms --example gate -- <livekit-server.exe> <commit-bird-room.exe> <new folder> [address]
 //! ```
 //!
 //! `address` is where the sound goes: one of this PC, but not 127.0.0.1, which the library skips.
@@ -17,9 +17,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use copilot_rooms::token::{MEMBER_SECONDS, RoomKey, token};
-use copilot_rooms::wav::{Wav, loudness, voice};
-use copilot_rooms::{Command, End, Event, HelperRoom, Join, News, Room, SOUND_RATE};
+use commit_bird_rooms::token::{MEMBER_SECONDS, RoomKey, token};
+use commit_bird_rooms::wav::{Wav, loudness, voice};
+use commit_bird_rooms::{Command, End, Event, HelperRoom, Join, News, Room, SOUND_RATE};
 
 type Tried<T> = Result<T, String>;
 
@@ -543,7 +543,7 @@ fn address(asked: Option<&String>) -> Option<Ipv4Addr> {
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     let (Some([server, helper, folder]), Some(at)) = (arguments.first_chunk::<3>(), address(arguments.get(3))) else {
-        eprintln!("gate <livekit-server.exe> <copilot-room.exe> <new folder> [an address of this PC, not 127.0.0.1]");
+        eprintln!("gate <livekit-server.exe> <commit-bird-room.exe> <new folder> [an address of this PC, not 127.0.0.1]");
         return ExitCode::from(2);
     };
     // The helpers run in a folder of their own.

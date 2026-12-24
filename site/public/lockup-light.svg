@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 986 192" width="986" height="192">
-  <title>Commitbird — Kite signature</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1015 192" width="1015" height="192">
+  <title>Commit Bird — signature</title>
   <g transform="translate(-24 -26) scale(.222)">
   <g fill="#FFAD00">
     <path d="M136 336C280 431 511 498 705 516L439 632C292 603 162 481 136 336Z"/>
@@ -15,10 +15,14 @@
     <use href="#m" x="123"/>
     <path id="i" d="M430 27H447V100H430Z M428 9.5a10.5 10.5 0 1 0 21 0a10.5 10.5 0 1 0-21 0Z"/>
     <path d="M465 10L482 5V27H502V42H482V76C482 83 485 86 492 86Q497 86 503 84V99Q497 102 489 102C473 102 465 94 465 78V42H454V27H465Z"/>
-    <path id="b" d="M512 0H529V37C534 30 542 25 553 25C572 25 587 41 587 63.5S572 102 553 102C542 102 534 97 529 90V100H512ZM529 63.5C529 77 537 86.5 549 86.5C561 86.5 569.5 77 569.5 63.5S561 40.5 549 40.5C537 40.5 529 50 529 63.5Z"/>
+    <g transform="translate(535 0)">
+    <path d="M0 0H41C62 0 75 10 75 26C75 37 70 44 61 48C73 52 79 60 79 72C79 90 65 100 43 100H0Z M18 16V41H40C51 41 57 36 57 28C57 20 51 16 40 16Z M18 57V84H43C54 84 61 79 61 70C61 61 54 57 43 57Z"/>
+    </g>
+    <g transform="translate(29 0)">
     <use href="#i" x="167"/>
     <path d="M627 100V27H644V40C649 30 657 25 670 25V43C654 42 644 50 644 66V100Z"/>
-    <use href="#b" transform="translate(1261 0) scale(-1 1)"/>
+    <path transform="translate(1261 0) scale(-1 1)" d="M512 0H529V37C534 30 542 25 553 25C572 25 587 41 587 63.5S572 102 553 102C542 102 534 97 529 90V100H512ZM529 63.5C529 77 537 86.5 549 86.5C561 86.5 569.5 77 569.5 63.5S561 40.5 549 40.5C537 40.5 529 50 529 63.5Z"/>
+    </g>
   </g>
   </g>
 </svg>

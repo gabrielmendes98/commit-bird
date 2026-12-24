@@ -3,13 +3,13 @@
 and Ask AI isolation, the cancel of a slow call by Meeting focus, restart, and that no token is
 stored anywhere.
 
-The real `gh` is never started: the app is given the fake (copilot-fake-gh) through COPILOT_GH,
-and with COPILOT_DATA_DIR set nothing else can be used. Same rules as hidden_desktop.py: nothing
+The real `gh` is never started: the app is given the fake (commit-bird-fake-gh) through COMMIT_BIRD_GH,
+and with COMMIT_BIRD_DATA_DIR set nothing else can be used. Same rules as hidden_desktop.py: nothing
 appears on the screen, the real mouse and keyboard are never touched (posted window messages and
 the automation file only), and the only network address is the mock server on its own free port.
 One check records the system audio for a few seconds (no microphone) and sends it to the mock only.
 usage: python hidden_desktop_github.py <app.exe> <mock.exe> <workdir>
-(copilot-fake-gh.exe must be next to mock.exe)
+(commit-bird-fake-gh.exe must be next to mock.exe)
 """
 import ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subprocess, sys, threading, time, urllib.request
 
@@ -44,7 +44,7 @@ class PROCESS_INFORMATION(ctypes.Structure):
 
 
 # One hidden desktop for each run, so that two scripts can run at the same time.
-DESKTOP = f"copilot-hidden-github-{os.getpid()}"
+DESKTOP = f"commit-bird-hidden-github-{os.getpid()}"
 MEETINGS = ["22222222-2222-4222-8222-222222222221", "22222222-2222-4222-8222-222222222222", "22222222-2222-4222-8222-222222222223"]
 ALICE_TOKEN, BOB_TOKEN = "ghp_alice_fake_token_0001", "ghp_bob_fake_token_0002"
 results = []
@@ -66,7 +66,7 @@ def main():
     auto, data = (os.path.join(work, n) for n in ("auto", "data"))
     for folder in (auto, data, os.path.join(data, "meetings")):
         os.makedirs(folder)
-    fake = os.path.join(os.path.dirname(mock), "copilot-fake-gh.exe")
+    fake = os.path.join(os.path.dirname(mock), "commit-bird-fake-gh.exe")
     gh_dirs = {}
     for name in ("standard", "workbench", "not_signed_in", "restricted", "slow"):
         folder = os.path.join(work, "gh-" + name)
@@ -113,11 +113,11 @@ def main():
         return [] if clear else json.loads(body)
 
     def start(gh_name, with_gh=True):
-        env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
-                   STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
-        env.pop("COPILOT_GH", None)
+        env = dict(os.environ, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
+                   STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COMMIT_BIRD_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COMMIT_BIRD_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
+        env.pop("COMMIT_BIRD_GH", None)
         if with_gh:
-            env["COPILOT_GH"] = os.path.join(gh_dirs[gh_name], "gh.exe")
+            env["COMMIT_BIRD_GH"] = os.path.join(gh_dirs[gh_name], "gh.exe")
         block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
         for name in ("state.json", "commands.txt"):
             try:

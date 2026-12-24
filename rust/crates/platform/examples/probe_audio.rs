@@ -11,8 +11,8 @@ fn main() {
 
 #[cfg(windows)]
 fn main() {
-    use copilot_core::{AudioFrame, AudioSource, CaptureDevice};
-    use copilot_platform::audio::{peak, start_capture};
+    use commit_bird_core::{AudioFrame, AudioSource, CaptureDevice};
+    use commit_bird_platform::audio::{peak, start_capture};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
@@ -164,8 +164,8 @@ struct Timing {
 }
 
 #[cfg(windows)]
-fn timing(frames: &[copilot_core::AudioFrame]) -> Timing {
-    let duration = |f: &copilot_core::AudioFrame| f.samples.len() as f64 / f64::from(f.channels) / f64::from(f.sample_rate);
+fn timing(frames: &[commit_bird_core::AudioFrame]) -> Timing {
+    let duration = |f: &commit_bird_core::AudioFrame| f.samples.len() as f64 / f64::from(f.channels) / f64::from(f.sample_rate);
     let mut t = Timing { first_at: 0.0, last_end: 0.0, coverage: 0.0, max_gap_ms: 0.0, max_overlap_ms: 0.0, mean_block_ms: 0.0, backwards: 0 };
     let Some(first) = frames.first() else { return t };
     t.first_at = first.at.as_secs_f64();
@@ -195,7 +195,7 @@ fn timing(frames: &[copilot_core::AudioFrame]) -> Timing {
 
 /// First-channel samples whose capture time falls inside `window` (seconds), and the rate.
 #[cfg(windows)]
-fn channel0_in_window(frames: &[copilot_core::AudioFrame], window: (f64, f64)) -> (Vec<f32>, u32) {
+fn channel0_in_window(frames: &[commit_bird_core::AudioFrame], window: (f64, f64)) -> (Vec<f32>, u32) {
     let mut out = Vec::new();
     let mut rate = 0;
     for frame in frames {

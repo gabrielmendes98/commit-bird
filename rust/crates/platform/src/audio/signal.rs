@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use copilot_core::AudioFrame;
+use commit_bird_core::AudioFrame;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Reading {
@@ -47,7 +47,7 @@ impl InputMeter {
         }
         let len = frame.samples.len();
         let energy = frame.samples.iter().map(|x| if x.is_finite() { x * x } else { 0. }).sum::<f32>();
-        // Same -54 dBFS floor and -12 dBFS ceiling as the mixed Kite.
+        // Same -54 dBFS floor and -12 dBFS ceiling as the mixed Commit Bird.
         let level = ((10. * (energy / len as f32).log10() + 54.) / 42.).clamp(0., 1.);
         // A display reader must never stall the device callback.
         if let Ok(mut s) = self.0.try_lock() {
@@ -88,7 +88,7 @@ impl InputMeter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copilot_core::CaptureDevice::{Microphone, System};
+    use commit_bird_core::CaptureDevice::{Microphone, System};
 
     #[test]
     fn separate_endpoints_track_quiet_loud_silence_and_disconnect() {

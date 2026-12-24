@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n";
-import { Kite } from "./Kite";
+import { CommitBird } from "./CommitBird";
 import { GoldEngraving } from "./GoldEngraving";
 import { Icon, type IconName } from "./Icon";
 import { ProductChoice, ProductStill, type Capture, type Crop } from "./ProductStill";
@@ -82,7 +82,7 @@ export function FeatureCloseup() {
         >
             <div className="feature-heading">
                 <div className="feature-signature">
-                    <Kite />
+                    <CommitBird />
                     {t("site.brand.name")}
                 </div>
                 <h3 id="feature-title" className="product-title">

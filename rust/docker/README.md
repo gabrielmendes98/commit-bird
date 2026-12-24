@@ -1,6 +1,6 @@
-# copilot-mock
+# commit-bird-mock
 
-A local stand-in for the OpenAI and Groq HTTP APIs, so Commitbird can be run and tested without real API keys. The source is in `rust/crates/mock`. Replies are deterministic.
+A local stand-in for the OpenAI and Groq HTTP APIs, so Commit Bird can be run and tested without real API keys. The source is in `rust/crates/mock`. Replies are deterministic.
 
 ## Start and stop
 
@@ -18,8 +18,8 @@ To run it without Docker:
 
 ```sh
 cd rust
-cargo run -p copilot-mock                           # listens on 0.0.0.0:8787
-HOST=127.0.0.1 PORT=9000 cargo run -p copilot-mock  # loopback only, so Windows shows no firewall prompt
+cargo run -p commit-bird-mock                           # listens on 0.0.0.0:8787
+HOST=127.0.0.1 PORT=9000 cargo run -p commit-bird-mock  # loopback only, so Windows shows no firewall prompt
 ```
 
 | Variable | Default | Meaning |
@@ -33,8 +33,8 @@ HOST=127.0.0.1 PORT=9000 cargo run -p copilot-mock  # loopback only, so Windows 
 Set these in the app's environment or `.env`. Any non-empty key works, because the mock only checks that the key is sent as `Bearer`:
 
 ```sh
-COPILOT_OPENAI_BASE_URL=http://127.0.0.1:8787/v1
-COPILOT_GROQ_BASE_URL=http://127.0.0.1:8787/openai/v1
+COMMIT_BIRD_OPENAI_BASE_URL=http://127.0.0.1:8787/v1
+COMMIT_BIRD_GROQ_BASE_URL=http://127.0.0.1:8787/openai/v1
 AGENT_API_KEY=mock-key
 STT_PROVIDER=groq            # or openai
 STT_PROVIDER_API_KEY=mock-key

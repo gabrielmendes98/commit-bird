@@ -59,10 +59,10 @@ pub(super) fn section(view: &WorkspaceView) -> Div {
     super::rows()
         .child(kit::section_title("Theme").mb(px(12.)))
         .child(themes(view))
-        .child(kit::help("Applies to the workspace, overlay, terminal and Kite icon when you save.").mt(px(8.)).mb(px(18.)))
+        .child(kit::help("Applies to the workspace, overlay, terminal and Commit Bird icon when you save.").mt(px(8.)).mb(px(18.)))
         .child(kit::settings_row("Overlay display", "The screen the floating overlay opens on.").control(kit::select(&f.display)).width(super::CONTROL))
         .child(
-            kit::settings_row("Open at login", "Starts Commitbird when you sign in.")
+            kit::settings_row("Open at login", "Starts Commit Bird when you sign in.")
                 .control(kit::switch("auto-launch", f.auto_launch).probe("autoLaunch").on_change(view.edit(|f, on| f.auto_launch = on)))
                 .last(),
         )

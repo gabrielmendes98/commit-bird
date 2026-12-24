@@ -1,4 +1,4 @@
-//! Native helpers the app needs alongside `copilot-platform::window`:
+//! Native helpers the app needs alongside `commit-bird-platform::window`:
 //! raw HWND access and screen capture of a window's client area for reference stills.
 use gpui_kit::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -9,7 +9,7 @@ pub fn hwnd_of(window: &Window) -> Option<isize> {
         #[cfg(target_os = "macos")]
         RawWindowHandle::AppKit(h) => {
             // SAFETY: GPUI owns this view throughout the borrow on the main thread.
-            unsafe { copilot_platform::window::number_for_view(h.ns_view.as_ptr()) }
+            unsafe { commit_bird_platform::window::number_for_view(h.ns_view.as_ptr()) }
         }
         _ => None,
     }
@@ -75,7 +75,7 @@ mod imp {
                 let _ = SetForegroundWindow(h(hwnd));
             }
         }
-        copilot_platform::window::realign(hwnd);
+        commit_bird_platform::window::realign(hwnd);
         set_animations(hwnd, true);
     }
 
@@ -102,7 +102,7 @@ mod imp {
             let _ = SetWindowPos(h(hwnd), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
         // The display affinity may have changed while the window was hidden.
-        copilot_platform::window::realign(hwnd);
+        commit_bird_platform::window::realign(hwnd);
     }
 
     pub fn show_and_focus(hwnd: isize) {
@@ -115,7 +115,7 @@ mod imp {
             let _ = SetForegroundWindow(h(hwnd));
             let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetActiveWindow(h(hwnd));
         }
-        copilot_platform::window::realign(hwnd);
+        commit_bird_platform::window::realign(hwnd);
     }
 
     pub fn restore_normal(hwnd: isize) {

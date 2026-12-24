@@ -1,5 +1,5 @@
 //! Codex as the meeting assistant: the provider that asks the CLI of the person instead of a
-//! service with a key. The run itself, without any tool, is [`copilot_term::MeetingRun`].
+//! service with a key. The run itself, without any tool, is [`commit_bird_term::MeetingRun`].
 //!
 //! The answer comes as a whole at the end, so `on_text` is called once. An error never leads to
 //! a question to another provider: that would be paid with a key the person did not choose.
@@ -8,11 +8,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use copilot_ai::openai::ABORTED_MESSAGE;
-use copilot_ai::request::AgentRequest;
-use copilot_ai::service::{AgentProvider, BoxFuture};
-use copilot_core::workbench::new_id;
-use copilot_term::{Cancel, Cli, MeetingError, MeetingRun, find_cli};
+use commit_bird_ai::openai::ABORTED_MESSAGE;
+use commit_bird_ai::request::AgentRequest;
+use commit_bird_ai::service::{AgentProvider, BoxFuture};
+use commit_bird_core::workbench::new_id;
+use commit_bird_term::{Cancel, Cli, MeetingError, MeetingRun, find_cli};
 use tokio_util::sync::CancellationToken;
 
 /// An answer takes some seconds. A screenshot question has no button to stop it.
@@ -158,7 +158,7 @@ fn message(request: &AgentRequest, id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copilot_ai::request::ImageInput;
+    use commit_bird_ai::request::ImageInput;
 
     fn provider(program: PathBuf) -> CodexProvider {
         CodexProvider { program: Some(program), runs: Arc::default(), ..CodexProvider::new("") }
@@ -170,7 +170,7 @@ mod tests {
 
     /// The fake of the workspace, with what it has to do beside it.
     fn fake(folder: &std::path::Path, scenario: &serde_json::Value) -> Option<PathBuf> {
-        let built = std::env::current_exe().ok()?.parent()?.parent()?.join(format!("copilot-fake-cli{}", std::env::consts::EXE_SUFFIX));
+        let built = std::env::current_exe().ok()?.parent()?.parent()?.join(format!("commit-bird-fake-cli{}", std::env::consts::EXE_SUFFIX));
         let program = folder.join(format!("codex{}", std::env::consts::EXE_SUFFIX));
         std::fs::copy(built, &program).ok()?;
         std::fs::write(folder.join("fake-cli-scenario.json"), scenario.to_string()).ok()?;
@@ -178,7 +178,7 @@ mod tests {
     }
 
     fn folder(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("copilot-codex-test-{name}-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("commit-bird-codex-test-{name}-{}", new_id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder
     }
@@ -215,9 +215,9 @@ mod tests {
     #[tokio::test]
     async fn an_answer_comes_once_and_a_question_can_be_given_up() {
         let work = folder("run");
-        // `cargo test -p commitbird` alone does not build the fake.
+        // `cargo test -p commit-bird` alone does not build the fake.
         let Some(program) = fake(&work, &serde_json::json!({"steps": [{"answer": "  **Sim**, às 15h.\n"}]})) else {
-            return println!("skipped: copilot-fake-cli is not built");
+            return println!("skipped: commit-bird-fake-cli is not built");
         };
         let codex = Arc::new(provider(program));
         let mut texts = Vec::new();

@@ -1,9 +1,9 @@
 # Minimal Cargo workspace used only by docker/Dockerfile, copied over Cargo.toml inside the build.
-# It holds copilot-mock alone, so the Linux image builds without the Windows-only crates (GPUI,
+# It holds commit-bird-mock alone, so the Linux image builds without the Windows-only crates (GPUI,
 # WASAPI, Win32) of the full workspace. Cargo.lock from the real workspace is reused, so locked
 # versions stay the same; cargo prunes the entries this workspace does not need.
 #
-# Keep [workspace.package] and the dependencies copilot-mock inherits in sync with ../Cargo.toml.
+# Keep [workspace.package] and the dependencies commit-bird-mock inherits in sync with ../Cargo.toml.
 
 [workspace]
 resolver = "2"

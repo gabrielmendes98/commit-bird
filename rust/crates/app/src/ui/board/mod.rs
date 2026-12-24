@@ -1,7 +1,7 @@
 //! The Board: four columns of tickets, who has them, the ticket that is open, and the dialog
 //! that shares drafts. Ticket texts come from an AI over speech and from GitHub, so they are
 //! only ever shown as plain text.
-use copilot_core::workbench::{Ticket, TicketStatus, WorkspaceKind};
+use commit_bird_core::workbench::{Ticket, TicketStatus, WorkspaceKind};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;

@@ -1,6 +1,6 @@
 //! Actions on the latest answer. Shortening never appends a chat turn,
 //! flushes speech, reads the screen or replaces the original answer.
-use copilot_ai::request::AgentRequest;
+use commit_bird_ai::request::AgentRequest;
 use gpui_kit::Context;
 use tokio_util::sync::CancellationToken;
 

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use copilot_rooms::protocol::{SOUND_RATE, Sound};
+use commit_bird_rooms::protocol::{SOUND_RATE, Sound};
 use libwebrtc::native::apm::AudioProcessingModule;
 use libwebrtc::native::audio_resampler::AudioResampler;
 use tokio::sync::mpsc::UnboundedSender;
@@ -199,7 +199,7 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copilot_rooms::wav::{loudness, voice};
+    use commit_bird_rooms::wav::{loudness, voice};
 
     #[test]
     fn voices_are_mixed_and_a_late_one_makes_no_noise() {

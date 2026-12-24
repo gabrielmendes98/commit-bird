@@ -93,7 +93,7 @@ def exercise(a):
 
     for name in ("settings.json", "onboarding.json"):
         os.remove(a.path(name))
-    a.env.pop("COPILOT_CODEX", None)
+    a.env.pop("COMMIT_BIRD_CODEX", None)
     a.start()
     click("setupStart")
     check("no CLI defaults to the OpenAI key field", shown("setupAgentKey"))
@@ -105,10 +105,10 @@ def exercise(a):
 
 def main():
     app, mock = map(os.path.abspath, sys.argv[1:3])
-    with tempfile.TemporaryDirectory(prefix="kite-onboarding-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="commit-bird-onboarding-") as tmp:
         a = HiddenApp("onboarding", app, mock, os.path.join(tmp, "desktop"), "Ctrl+Alt+F18")
         try:
-            a.env["COPILOT_CODEX"] = mock  # Only file detection is needed.
+            a.env["COMMIT_BIRD_CODEX"] = mock  # Only file detection is needed.
             exercise(a)
         finally:
             a.close()

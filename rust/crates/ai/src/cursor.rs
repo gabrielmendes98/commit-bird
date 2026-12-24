@@ -49,10 +49,10 @@ impl Bridge {
             // Its JavaScript is not code to codesign, so it cannot be in Contents/Helpers.
             candidates.push(folder.join("../Resources/cursor-helper"));
         }
-        if let Some(explicit) = std::env::var_os("COPILOT_CURSOR_HELPER_DIR") {
+        if let Some(explicit) = commit_bird_core::config::env_os("COMMIT_BIRD_CURSOR_HELPER_DIR") {
             let explicit = PathBuf::from(explicit);
             if !explicit.is_absolute() {
-                return Err("COPILOT_CURSOR_HELPER_DIR must be an absolute directory.".into());
+                return Err("COMMIT_BIRD_CURSOR_HELPER_DIR must be an absolute directory.".into());
             }
             candidates.insert(0, explicit);
         }
@@ -75,7 +75,7 @@ impl Bridge {
                 });
             }
         }
-        Err("The Cursor helper is unavailable. Install it or reinstall Commitbird.".into())
+        Err("The Cursor helper is unavailable. Install it or reinstall Commit Bird.".into())
     }
 }
 
@@ -107,7 +107,7 @@ impl CursorProvider {
         // Parent-owned scratch survives normal cancellation only until the child
         // exits. TempDir also cleans up after a forced shutdown of the SDK process.
         let mut scratch_builder = tempfile::Builder::new();
-        scratch_builder.prefix("copilot-cursor-");
+        scratch_builder.prefix("commit-bird-cursor-");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -237,7 +237,7 @@ async fn responses(
         .await
         .map_err(|_| "Could not read the Cursor response.")?
     {
-        let Some(data) = line.strip_prefix("COPILOT_CURSOR ") else {
+        let Some(data) = line.strip_prefix("COMMIT_BIRD_CURSOR ") else {
             continue;
         };
         match serde_json::from_str::<Event>(data).map_err(|_| "Invalid Cursor response.")? {
@@ -290,7 +290,7 @@ mod tests {
 
     #[tokio::test]
     async fn cursor_protocol_accumulates_text_and_ignores_sdk_logs() {
-        let frames = b"SDK startup\nCOPILOT_CURSOR {\"type\":\"text\",\"text\":\"Hi\"}\nCOPILOT_CURSOR {\"type\":\"text\",\"text\":\"Hi there\"}\nCOPILOT_CURSOR {\"type\":\"done\",\"text\":\"Hi there\"}\n";
+        let frames = b"SDK startup\nCOMMIT_BIRD_CURSOR {\"type\":\"text\",\"text\":\"Hi\"}\nCOMMIT_BIRD_CURSOR {\"type\":\"text\",\"text\":\"Hi there\"}\nCOMMIT_BIRD_CURSOR {\"type\":\"done\",\"text\":\"Hi there\"}\n";
         let mut updates = Vec::new();
         let answer = responses(&frames[..], &mut |text| updates.push(text.to_string()))
             .await
@@ -301,12 +301,12 @@ mod tests {
 
     #[tokio::test]
     async fn cursor_protocol_reports_helper_errors_and_incomplete_output() {
-        let frames = b"COPILOT_CURSOR {\"type\":\"error\",\"text\":\"Failed\"}\n";
+        let frames = b"COMMIT_BIRD_CURSOR {\"type\":\"error\",\"text\":\"Failed\"}\n";
         assert_eq!(
             responses(&frames[..], &mut |_| {}).await.unwrap_err(),
             "Failed"
         );
-        let frames = b"COPILOT_CURSOR invalid\n";
+        let frames = b"COMMIT_BIRD_CURSOR invalid\n";
         assert_eq!(
             responses(&frames[..], &mut |_| {}).await.unwrap_err(),
             "Invalid Cursor response."

@@ -6,7 +6,7 @@ pub const MIC_LIMIT: &str =
     "Microphone capture requires macOS 15 or later. Choose System audio on this Mac.";
 
 pub fn mic_supported() -> bool {
-    copilot_platform::macos_major_version().is_none_or(|version| version >= 15)
+    commit_bird_platform::macos_major_version().is_none_or(|version| version >= 15)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,14 +67,14 @@ impl Store {
             let Some(services) = self.services.as_ref() else {
                 return;
             };
-            if copilot_platform::macos_major_version().is_none_or(|v| v < 26) {
+            if commit_bird_platform::macos_major_version().is_none_or(|v| v < 26) {
                 return;
             }
             let language = self.state.setting("MEETING_AUDIO_LANGUAGE");
             let locale = language.clone();
             self.state.speech = Speech::Checking;
             let probe = services.runtime.spawn(async move {
-                let Ok(speech) = copilot_ai::stt::MacosTranscriber::new(&locale) else {
+                let Ok(speech) = commit_bird_ai::stt::MacosTranscriber::new(&locale) else {
                     return Speech::Unavailable;
                 };
                 match speech.model_status().await.as_deref() {

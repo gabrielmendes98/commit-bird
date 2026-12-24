@@ -1,12 +1,12 @@
 [package]
-name = "copilot-term"
+name = "commit-bird-term"
 version.workspace = true
 edition.workspace = true
-description = "Terminal sessions without UI, and the runner of one CLI review, for Commitbird"
+description = "Terminal sessions without UI, and the runner of one CLI review, for Commit Bird"
 
 # The stand-in for Claude Code and Codex in the tests of this crate. Never shipped.
 [[bin]]
-name = "copilot-term-probe"
+name = "commit-bird-term-probe"
 path = "src/probe.rs"
 test = false
 
@@ -35,7 +35,7 @@ windows = { version = "0.62", features = [
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-copilot-core.workspace = true
+commit-bird-core.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

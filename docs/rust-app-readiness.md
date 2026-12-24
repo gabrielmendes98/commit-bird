@@ -26,7 +26,7 @@ See [TESTING.md](../rust/TESTING.md) for the Windows suite. Run the [LiveKit gat
 
 - Two complete Code runs passed 189 checks each. The title test changes the second terminal from a one-character title to an overflowing one and compares both tabs, their close buttons and Add.
 - The direct project tests passed 30 checks. Pull requests passed 196, including both reviewer directions, cancellation, malformed output, missing authors, stale findings, the three-round pause and local commits newer than the open pull request.
-- All 80 starts with a fresh process and repeated hard stops of the same disposable profile succeeded. The slowest took 1.98 seconds. No cause was established for the earlier isolated startup failure. Repeat with `python e2e/hidden_desktop_restart.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe target/new-restart 80`.
+- All 80 starts with a fresh process and repeated hard stops of the same disposable profile succeeded. The slowest took 1.98 seconds. No cause was established for the earlier isolated startup failure. Repeat with `python e2e/hidden_desktop_restart.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe target/new-restart 80`.
 - Each of three local room runs passed all 30 checks. The third speaker scored 0.999, 0.983 and 0.992. The test now collects enough reference audio for the original five-second comparison. This change concerns the test's recording window.
 
 ## Before release

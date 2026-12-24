@@ -4,7 +4,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use copilot_core::workbench::sessions::{is_commit, is_session_branch};
+use commit_bird_core::workbench::sessions::{is_commit, is_session_branch};
 
 use super::error::GitError;
 
@@ -55,7 +55,7 @@ pub(super) struct ProjectBranch(String);
 
 impl ProjectBranch {
     pub(super) fn new(id: &str) -> Result<Self, GitError> {
-        if !copilot_core::workbench::is_id(id) { return Err(GitError::BadName); }
+        if !commit_bird_core::workbench::is_id(id) { return Err(GitError::BadName); }
         Ok(Self(format!("copilot/session-{id}")))
     }
     pub(super) fn as_str(&self) -> &str { &self.0 }

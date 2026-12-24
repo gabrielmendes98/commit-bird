@@ -1,7 +1,7 @@
 //! The rail: Home, a button per workspace, Add workspace.
 use std::rc::Rc;
 
-use copilot_core::workbench::{Workspace, WorkspaceKind};
+use commit_bird_core::workbench::{Workspace, WorkspaceKind};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

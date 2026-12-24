@@ -1,6 +1,6 @@
 //! The tickets of a saved meeting: one line with what there is, and a dialog that asks where new
 //! ones go.
-use copilot_core::workbench::DraftTicket;
+use commit_bird_core::workbench::DraftTicket;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

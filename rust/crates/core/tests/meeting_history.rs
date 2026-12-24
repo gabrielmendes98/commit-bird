@@ -2,11 +2,11 @@
 
 use std::fs;
 
-use copilot_core::history::{Meeting, MeetingHistory};
-use copilot_core::modes::{BUILT_IN_MODES, MeetingModes, ModeReferences};
+use commit_bird_core::history::{Meeting, MeetingHistory};
+use commit_bird_core::modes::{BUILT_IN_MODES, MeetingModes, ModeReferences};
 use regex::Regex;
 
-fn ids(items: &[copilot_core::history::MeetingListItem]) -> Vec<&str> {
+fn ids(items: &[commit_bird_core::history::MeetingListItem]) -> Vec<&str> {
     items.iter().map(|item| item.id.as_str()).collect()
 }
 

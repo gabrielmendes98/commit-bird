@@ -135,7 +135,7 @@ fn find_program(dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
 
 fn default_dirs() -> Vec<PathBuf> {
     #[cfg(target_os = "macos")]
-    return copilot_core::paths::macos_command_folders(None, std::env::var_os("HOME"));
+    return commit_bird_core::paths::macos_command_folders(None, std::env::var_os("HOME"));
     #[cfg(not(target_os = "macos"))]
     {
     let mut dirs = Vec::new();

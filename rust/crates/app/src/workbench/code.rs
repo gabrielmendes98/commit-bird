@@ -8,11 +8,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use copilot_core::workbench::reviews::{cli_id, cli_label};
-use copilot_core::workbench::sessions::{CodeSession, Problem, SessionPlan, plan_session, sessions_root};
-use copilot_platform::git::{self, FileChange, Git, GitHubAccess, StartError, Started, TreeCheck, TreeState};
+use commit_bird_core::workbench::reviews::{cli_id, cli_label};
+use commit_bird_core::workbench::sessions::{CodeSession, Problem, SessionPlan, plan_session, sessions_root};
+use commit_bird_platform::git::{self, FileChange, Git, GitHubAccess, StartError, Started, TreeCheck, TreeState};
 
-use copilot_term::Task;
+use commit_bird_term::Task;
 
 use super::*;
 
@@ -863,7 +863,7 @@ impl WorkbenchServices {
         let id = match code.preferred_folder(&p.workspace, project, repository) {
             Some(f) => f.id.clone(),
             None => {
-                let id = copilot_core::workbench::new_id();
+                let id = commit_bird_core::workbench::new_id();
                 code.folders.push(ProjectFolder {
                     id: id.clone(), name: project_sessions::main_name(), preferred: true, isolated: None,
                     workspace: p.workspace, project: p.id, repository: repository.into(),

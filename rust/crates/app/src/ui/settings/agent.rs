@@ -8,7 +8,7 @@ use crate::ui::fields::{self, Opt};
 use crate::ui::kit;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::code::CliKind;
-use copilot_core::config::CODEX_DEFAULT_MODEL;
+use commit_bird_core::config::CODEX_DEFAULT_MODEL;
 
 /// `agentModels` in `src/application/app.js:5-21`.
 pub fn agent_models(provider: &str) -> Vec<(&'static str, &'static str, Option<&'static str>)> {

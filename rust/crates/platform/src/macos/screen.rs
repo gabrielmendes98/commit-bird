@@ -1,5 +1,5 @@
 use super::{DisplayInfo, ScreenImage};
-use copilot_core::Rect;
+use commit_bird_core::Rect;
 use std::process::Command;
 
 unsafe extern "C" {

@@ -1,7 +1,7 @@
 //! `generateMeetingNotes` (`src/agent.ts:127`): long meetings are summarized in bounded
 //! sections, then the sections are combined.
 
-use copilot_core::history::Meeting;
+use commit_bird_core::history::Meeting;
 use tokio_util::sync::CancellationToken;
 
 use crate::js;

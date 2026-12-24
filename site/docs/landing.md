@@ -1,6 +1,6 @@
 # The landing page
 
-[Kite in flight](kite-flight.md) documents the Bank animation, gold palette and responsive layout.
+[Commit Bird in flight](commit-bird-flight.md) documents the Bank animation, gold palette and responsive layout.
 
 **Route:** `/`. **Rules it follows:** [../README.md](../README.md).
 
@@ -15,13 +15,13 @@
 One column of sections, each inside a 1200 px wide column. Gold accents on deep plum frame the Dark theme of the Windows app.
 
 ```
-┌ ▣ Commitbird    What you get · One meeting · Outcomes · …    GitHub ┐
+┌ ▣ Commit Bird    What you get · One meeting · Outcomes · …    GitHub ┐
 │ HERO                                                                     │
 │  Headline in two lines                                                   │
 │  Live answers and code                 [main button]  Follow a decision ↓│
 │                         Windows and macOS · your own key · no app account │
 │  Spotlight    Shared checkout slide and Marcus’s question                │
-│               Ctrl + Enter → Kite → answer                              │
+│               Ctrl + Enter → Commit Bird → answer                              │
 │               Playback controls                                         │
 ├ WHAT YOU GET                                                             │
 │  Gallery     Glance · Meeting · Briefing · Follow-up                     │
@@ -40,7 +40,7 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 ├ DOWNLOAD     Windows · Other platforms · Guided setup                    │
 ├ SET UP YOUR FIRST MEETING                                                │
 ├ PRIVACY AND PERMISSIONS   Your computer ⇄ the provider you choose        │
-├ CLOSING BAND: headline + [main button]      │  still Kite illustration   │
+├ CLOSING BAND: headline + [main button]      │  still Commit Bird illustration   │
 └ FOOTER: the name · on this page · get it · what it needs · small print   ┘
 ```
 
@@ -55,9 +55,9 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 ### Hero
 
 - “From meetings to working code” introduces live answers, the recap and the Windows coding workflow. **Follow a decision** goes to the checkout alert. **Get the app** goes to the Windows panel with an option for other platforms. The two groups stack below 1024 px.
-- **Spotlight** shows a checkout slide shared during the weekly product sync. Marcus asks what remains before launch. The slide dims, the caption rises and the Kite banks from the Ask shortcut to a compact answer. Elena will check the terms with Legal and Daniel will send help article drafts by Friday.
+- **Spotlight** shows a checkout slide shared during the weekly product sync. Marcus asks what remains before launch. The slide dims, the caption rises and the Commit Bird banks from the Ask shortcut to a compact answer. Elena will check the terms with Legal and Daniel will send help article drafts by Friday.
 - On a phone the speaker sits above the question, the answer takes the width of the slide and secondary call controls give way to the shortcut.
-- See [Kite in flight](kite-flight.md) for the timing, replay controls and static fallback.
+- See [Commit Bird in flight](commit-bird-flight.md) for the timing, replay controls and static fallback.
 
 ### What you get
 
@@ -123,7 +123,7 @@ The [Switcher example](github-workspaces.md) follows checkout alert #24 into Amb
 
 ### Download
 
-**Get the app** opens the dark panel with the gold Kite tile. The primary action downloads the [Windows file](../README.md#downloads). **Other platforms** switches to the champagne panel with Windows and macOS side by side, stacked on a phone. **View build steps** shows the Mac instructions and links to the main branch.
+**Get the app** opens the dark panel with the gold Commit Bird tile. The primary action downloads the [Windows file](../README.md#downloads). **Other platforms** switches to the champagne panel with Windows and macOS side by side, stacked on a phone. **View build steps** shows the Mac instructions and links to the main branch.
 
 The [setup guide](../src/components/Download.tsx) opens when a visitor requests the Windows file. Its middle step matches the file type. The first launch step links to Spotlight and the meeting setup section. Visitors can open the guide directly or retry the download.
 
@@ -145,7 +145,7 @@ Three native disclosures at `#permissions` explain recording controls, transcrip
 
 ### Closing band
 
-The closing band pairs a still Kite and a gold waveform on plum with the main button. The wave rises slightly as it scrolls into view in browsers that support scroll-driven animation. The session shortcut appears as text below the button, with the Mac modifier on a separate line.
+The closing band pairs a still Commit Bird and a gold waveform on plum with the main button. The wave rises slightly as it scrolls into view in browsers that support scroll-driven animation. The session shortcut appears as text below the button, with the Mac modifier on a separate line.
 
 ### Footer
 
@@ -161,7 +161,7 @@ The page offers the Windows app and the macOS app. They share their default shor
 
 - **Widths:** checked at 375, 768, 1280 and 1440 px. No horizontal scroll at any of them.
 - **Phone:** one column. The overlay drops its key row and toolbar. The clock line is hidden and the four stops stack, each with its time. Stills keep their shape and scale down.
-- Each scene plays once on entry. The 720 ms Kite flight works at all widths. Gold strands ripple continuously beside the headline and in the transition. Reduced motion keeps the page still.
+- Each scene plays once on entry. The 720 ms Commit Bird flight works at all widths. Gold strands ripple continuously beside the headline and in the transition. Reduced motion keeps the page still.
 - **Keyboard:** every link shows a visible focus ring. Nothing inside an overlay example is a tab stop.
 - **Head:** `width=device-width`, the title and description from the catalog, the app icon as favicon. No canonical address until a domain exists.
 

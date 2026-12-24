@@ -6,11 +6,11 @@
 //! out the marks that tell a program it is a paste). So the findings go into `FINDINGS.md`, and a
 //! new terminal starts with a fixed sentence about that file. A CLI that is still open is closed
 //! first, when the person agrees, or the person pastes the sentence.
-use copilot_core::workbench::reviews::{Review, Verdict, findings_file};
-use copilot_core::workbench::sessions::{PAIR_ROUNDS, write_findings_file};
-use copilot_core::workbench::PullState;
-use copilot_core::workbench::sessions::SessionTree;
-use copilot_term::{FIX, Task};
+use commit_bird_core::workbench::reviews::{Review, Verdict, findings_file};
+use commit_bird_core::workbench::sessions::{PAIR_ROUNDS, write_findings_file};
+use commit_bird_core::workbench::PullState;
+use commit_bird_core::workbench::sessions::SessionTree;
+use commit_bird_term::{FIX, Task};
 
 use super::super::pulls::{PullSpot, review_trees, tree_names};
 use super::*;

@@ -1,6 +1,6 @@
 """Opt-in smoke test of the Rust GPUI app on a logged-in macOS desktop.
 
-Usage: python3 rust/e2e/macos_desktop.py /path/to/commitbird --run
+Usage: python3 rust/e2e/macos_desktop.py /path/to/commit-bird --run
 The app's workspace, overlay, and menu bar item will appear briefly. The script
 uses file automation only, an isolated profile, and a temporary global shortcut.
 It never captures sound/screens, starts transcription, or contacts providers.
@@ -50,15 +50,15 @@ def child_environment(auto, data):
            if key in os.environ}
     env.update(
         PATH="/usr/bin:/bin:/usr/sbin:/sbin",
-        COPILOT_AUTOMATION=str(auto),
-        COPILOT_DATA_DIR=str(data),
+        COMMIT_BIRD_AUTOMATION=str(auto),
+        COMMIT_BIRD_DATA_DIR=str(data),
         AGENT_API_KEY="",
         STT_PROVIDER_API_KEY="",
         OPENAI_API_KEY="",
         GROQ_API_KEY="",
         CURSOR_API_KEY="",
-        COPILOT_OPENAI_BASE_URL="http://127.0.0.1:1/v1",
-        COPILOT_GROQ_BASE_URL="http://127.0.0.1:1/openai/v1",
+        COMMIT_BIRD_OPENAI_BASE_URL="http://127.0.0.1:1/v1",
+        COMMIT_BIRD_GROQ_BASE_URL="http://127.0.0.1:1/openai/v1",
         NO_PROXY="127.0.0.1,localhost",
     )
     return env
@@ -217,7 +217,7 @@ class Desktop:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("app", type=Path, help="Rust binary or Commitbird.app bundle")
+    parser.add_argument("app", type=Path, help="Rust binary or CommitBird.app bundle")
     parser.add_argument("--run", action="store_true", help="opt in to opening windows on the current desktop")
     parser.add_argument("--timeout", type=float, default=20, help="maximum seconds per assertion or graceful quit")
     parser.add_argument("--stealth-hotkey", default="Command+Ctrl+Alt+Shift+F19",
@@ -233,12 +233,12 @@ def main():
         parser.error("invalid --stealth-hotkey")
     app = args.app.expanduser().resolve()
     if app.suffix == ".app":
-        app = app / "Contents" / "MacOS" / "commitbird"
+        app = app / "Contents" / "MacOS" / "commit-bird"
     if not app.is_file() or not os.access(app, os.X_OK):
         parser.error(f"cannot execute {app}")
 
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix="copilot-macos-desktop-") as folder:
+    with tempfile.TemporaryDirectory(prefix="commit-bird-macos-desktop-") as folder:
         desktop = Desktop(app, Path(folder), args.timeout, args.stealth_hotkey)
         try:
             desktop.exercise()

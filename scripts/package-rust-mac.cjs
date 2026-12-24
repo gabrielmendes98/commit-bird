@@ -14,9 +14,9 @@ function signingPlan(output, requested, temporary = false) {
     .filter(({ name }) => /^(Developer ID Application|Apple Development|Mac Developer):/.test(name));
   const matches = requested ? identities.filter(({ hash, name }) => hash.toLowerCase() === requested.toLowerCase() || name === requested) : identities;
   if (!matches.length) throw new Error(requested
-    ? 'The requested signing certificate is unavailable. Install it with its private key, or choose another certificate with MEETING_COPILOT_SIGNING_IDENTITY.'
+    ? 'The requested signing certificate is unavailable. Install it with its private key, or choose another certificate with COMMIT_BIRD_SIGNING_IDENTITY.'
     : 'No stable signing certificate is installed. In Xcode Settings → Accounts → Manage Certificates, create an Apple Development certificate, then retry. Temporary signing changes the app identity on updates and can leave Screen Recording enabled but unusable. To explicitly accept that limitation, use npm run package:rust:mac:local.');
-  if (matches.length > 1) throw new Error('Multiple signing certificates are available. Set MEETING_COPILOT_SIGNING_IDENTITY to the exact certificate name or SHA-1 hash so updates keep the same identity.');
+  if (matches.length > 1) throw new Error('Multiple signing certificates are available. Set COMMIT_BIRD_SIGNING_IDENTITY to the exact certificate name or SHA-1 hash so updates keep the same identity.');
   const selected = matches[0];
   return { identity: selected.hash, type: selected.name.startsWith('Developer ID Application:') ? 'distribution' : 'development', temporary: false };
 }
@@ -27,9 +27,9 @@ function appPlist(version) {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>dev.gabrielocc.meeting-copilot</string>
-  <key>CFBundleName</key><string>Commitbird</string>
-  <key>CFBundleDisplayName</key><string>Commitbird</string>
-  <key>CFBundleExecutable</key><string>commitbird</string>
+  <key>CFBundleName</key><string>Commit Bird</string>
+  <key>CFBundleDisplayName</key><string>Commit Bird</string>
+  <key>CFBundleExecutable</key><string>commit-bird</string>
   <key>CFBundleIconFile</key><string>AppIcon.icns</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -39,25 +39,31 @@ function appPlist(version) {
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Commitbird transcribes your microphone when you select it as an audio source.</string>
-  <key>NSAudioCaptureUsageDescription</key><string>Commitbird captures system audio to transcribe meetings.</string>
-  <key>NSScreenCaptureUsageDescription</key><string>Commitbird captures system audio and screenshots you request.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Commitbird uses macOS speech recognition when you select on-device transcription.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Commit Bird transcribes your microphone when you select it as an audio source.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Commit Bird captures system audio to transcribe meetings.</string>
+  <key>NSScreenCaptureUsageDescription</key><string>Commit Bird captures system audio and screenshots you request.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Commit Bird uses macOS speech recognition when you select on-device transcription.</string>
 </dict></plist>`;
 }
 
-function prepareIcon(resources, scratch) {
-  const iconset = path.join(scratch, 'AppIcon.iconset');
-  fs.mkdirSync(iconset);
-  const source = path.join(root, 'brand/kite/icons/kite-1024.png');
-  for (const size of [16, 32, 128, 256, 512]) {
-    for (const scale of [1, 2]) {
-      const pixels = String(size * scale);
-      const file = `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`;
-      execFileSync('/usr/bin/sips', ['-z', pixels, pixels, source, '--out', path.join(iconset, file)], { stdio: ['ignore', 'ignore', 'inherit'] });
-    }
-  }
-  execFileSync('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', path.join(resources, 'AppIcon.icns')], { stdio: 'inherit' });
+// Bundle the checked-in PNGs directly. Both the app and Speech helper use the
+// same artwork, including the small drawing at 16 pt on Retina displays.
+function prepareIcon(resources) {
+  const images = [
+    ['icp4', '16'], ['icp5', '32'], ['ic07', '128'], ['ic08', '256'], ['ic09', '512'],
+    ['ic11', '16@2x'], ['ic12', '64'], ['ic13', '256'], ['ic14', '512'], ['ic10', '1024'],
+  ];
+  const chunks = images.map(([type, size]) => {
+    const png = fs.readFileSync(path.join(root, 'brand/commit-bird/icons', `commit-bird-${size}.png`));
+    const header = Buffer.alloc(8);
+    header.write(type);
+    header.writeUInt32BE(8 + png.length, 4);
+    return Buffer.concat([header, png]);
+  });
+  const header = Buffer.alloc(8);
+  header.write('icns');
+  header.writeUInt32BE(8 + chunks.reduce((total, chunk) => total + chunk.length, 0), 4);
+  fs.writeFileSync(path.join(resources, 'AppIcon.icns'), Buffer.concat([header, ...chunks]));
 }
 
 function publish(staged, output, backup) {
@@ -93,42 +99,42 @@ function main() {
   if (args.some(arg => !['--temporary-signing', '--with-rooms'].includes(arg))) throw new Error('Usage: node scripts/package-rust-mac.cjs [--temporary-signing] [--with-rooms]');
   const temporary = args.includes('--temporary-signing');
   const identities = temporary ? '' : execFileSync('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' });
-  const plan = signingPlan(identities, process.env.MEETING_COPILOT_SIGNING_IDENTITY?.trim() || process.env.CSC_NAME?.trim(), temporary);
-  const env = { ...process.env, MACOSX_DEPLOYMENT_TARGET: '13.0', MEETING_COPILOT_HELPER_SIGNING_IDENTITY: plan.identity };
+  const plan = signingPlan(identities, process.env.COMMIT_BIRD_SIGNING_IDENTITY?.trim() || process.env.MEETING_COPILOT_SIGNING_IDENTITY?.trim() || process.env.CSC_NAME?.trim(), temporary);
+  const env = { ...process.env, MACOSX_DEPLOYMENT_TARGET: '13.0', COMMIT_BIRD_HELPER_SIGNING_IDENTITY: plan.identity, MEETING_COPILOT_HELPER_SIGNING_IDENTITY: plan.identity };
   const options = { cwd: rust, env, stdio: 'inherit' };
   const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1'], { cwd: rust, env, encoding: 'utf8' }));
-  const { version } = metadata.packages.find(pkg => pkg.name === 'commitbird');
+  const { version } = metadata.packages.find(pkg => pkg.name === 'commit-bird');
   const plist = appPlist(version);
-  execFileSync('cargo', ['build', '--locked', '--release', '-p', 'commitbird', '--bin', 'commitbird',
+  execFileSync('cargo', ['build', '--locked', '--release', '-p', 'commit-bird', '--bin', 'commit-bird',
     ...(args.includes('--with-rooms') ? ['--features', 'voice-rooms'] : [])], options);
   let roomProgram;
   if (args.includes('--with-rooms')) {
     const roomDir = path.join(rust, 'room-helper');
     const roomMetadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1'], { cwd: roomDir, env, encoding: 'utf8' }));
-    execFileSync('cargo', ['build', '--locked', '--release', '--bin', 'copilot-room'], { ...options, cwd: roomDir });
-    roomProgram = path.join(roomMetadata.target_directory, 'release', 'copilot-room');
+    execFileSync('cargo', ['build', '--locked', '--release', '--bin', 'commit-bird-room'], { ...options, cwd: roomDir });
+    roomProgram = path.join(roomMetadata.target_directory, 'release', 'commit-bird-room');
   }
 
   const release = path.join(metadata.target_directory, 'release');
-  if (!fs.existsSync(path.join(release, 'commitbird'))) throw new Error('Release binary not found. Build for the host architecture.');
+  if (!fs.existsSync(path.join(release, 'commit-bird'))) throw new Error('Release binary not found. Build for the host architecture.');
   const outputDir = path.join(release, 'mac');
   fs.mkdirSync(outputDir, { recursive: true });
-  const scratch = fs.mkdtempSync(path.join(outputDir, '.staging-'));
-  const staged = path.join(scratch, 'Commitbird.app');
+  const scratch = fs.mkdtempSync(path.join(outputDir, 'commit-bird-staging-'));
+  const staged = path.join(scratch, 'CommitBird.app');
   const contents = path.join(staged, 'Contents');
   const macos = path.join(contents, 'MacOS');
   const resources = path.join(contents, 'Resources');
   const helpers = path.join(contents, 'Helpers');
   try {
     for (const directory of [macos, resources, helpers]) fs.mkdirSync(directory, { recursive: true });
-    fs.copyFileSync(path.join(release, 'commitbird'), path.join(macos, 'commitbird'));
+    fs.copyFileSync(path.join(release, 'commit-bird'), path.join(macos, 'commit-bird'));
     if (roomProgram) {
-      const room = path.join(macos, 'copilot-room');
+      const room = path.join(macos, 'commit-bird-room');
       fs.copyFileSync(roomProgram, room);
       execFileSync('/usr/bin/codesign', ['--force', '--sign', plan.identity, room], { stdio: 'inherit' });
     }
     fs.writeFileSync(path.join(contents, 'Info.plist'), plist);
-    prepareIcon(resources, scratch);
+    prepareIcon(resources);
     execFileSync('/bin/bash', [path.join(root, 'scripts/build-rust-mac-helpers.sh'), macos, helpers], options);
     const cursor = path.join(resources, 'cursor-helper');
     stageCursorHelper(cursor);
@@ -136,7 +142,7 @@ function main() {
     execFileSync('/usr/bin/plutil', ['-lint', path.join(contents, 'Info.plist')], { stdio: 'inherit' });
     execFileSync('/usr/bin/codesign', ['--force', '--sign', plan.identity, staged], { stdio: 'inherit' });
     execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged], { stdio: 'inherit' });
-    const output = path.join(outputDir, 'Commitbird.app');
+    const output = path.join(outputDir, 'CommitBird.app');
     publish(staged, output, `${scratch}.previous.app`);
     console.log(temporary ? 'Ad-hoc signed local preview' : 'Signed macOS app', output);
   } finally {
@@ -144,7 +150,7 @@ function main() {
   }
 }
 
-module.exports = { appPlist, signingPlan };
+module.exports = { appPlist, signingPlan, prepareIcon };
 if (require.main === module) {
   try { main(); }
   catch (error) { console.error(error.message); process.exitCode = 1; }

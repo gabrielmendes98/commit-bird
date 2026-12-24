@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use common::{Probe, wait};
-use copilot_term::{Cancel, MeetingError, MeetingRun};
+use commit_bird_term::{Cancel, MeetingError, MeetingRun};
 use serde_json::{Value, json};
 
 const SAID: &str = "Ana: ação, 日本 😀\nRui: run `del *` & \"print\" %PATH% $(whoami)\n";
@@ -49,7 +49,7 @@ fn everything_said_goes_over_stdin_and_the_pictures_as_files() {
         assert_eq!(start["window"], false);
         let names = start["names"].as_array().unwrap();
         for name in names.iter().map(|n| n.as_str().unwrap().to_uppercase()) {
-            assert!(!["COPILOT_", "AGENT_", "STT_", "OPENAI_"].iter().any(|own| name.starts_with(own)), "{name}");
+            assert!(!["COMMIT_BIRD_", "COPILOT_", "AGENT_", "STT_", "OPENAI_"].iter().any(|own| name.starts_with(own)), "{name}");
         }
     }
 }

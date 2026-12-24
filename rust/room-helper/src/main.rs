@@ -1,6 +1,6 @@
-//! `copilot-room`: one call of Commitbird's voice rooms.
+//! `commit-bird-room`: one call of Commit Bird's voice rooms.
 //!
-//! The app starts it and talks to it on stdin and stdout (`copilot_rooms::protocol`). It joins one
+//! The app starts it and talks to it on stdin and stdout (`commit_bird_rooms::protocol`). It joins one
 //! room, carries the voices, and ends. It writes no log and no file, and the token and the
 //! passphrase reach it only through stdin.
 //!
@@ -14,7 +14,7 @@ mod out;
 
 use std::process::ExitCode;
 
-use copilot_rooms::protocol::{Command, read_command};
+use commit_bird_rooms::protocol::{Command, read_command};
 
 fn main() -> ExitCode {
     let files = match files::Files::from(std::env::args().skip(1)) {
@@ -36,7 +36,7 @@ fn main() -> ExitCode {
         }
     });
     let Some(Command::Join { address, token, passphrase }) = commands.blocking_recv() else {
-        eprintln!("This program is started by Commitbird.");
+        eprintln!("This program is started by Commit Bird.");
         return ExitCode::from(2);
     };
     let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_all().build() else {

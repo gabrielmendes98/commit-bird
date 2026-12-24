@@ -1,9 +1,9 @@
-//! Kite floating window. The three presentations share capture, the latest
+//! Commit Bird floating window. The three presentations share capture, the latest
 //! answer, the composer, and the two independent scroll handles.
 mod content;
 mod controls;
 
-use copilot_core::workbench::settings::OverlayLayout;
+use commit_bird_core::workbench::settings::OverlayLayout;
 use std::time::Duration;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};

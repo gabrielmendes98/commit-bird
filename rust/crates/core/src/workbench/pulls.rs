@@ -937,7 +937,7 @@ pub fn pull_text(ticket: &Ticket, commits: &[String], options: &PullOptions) -> 
     }
     let board = ticket.remote.as_ref().filter(|board| options.include_board_reference && board.number > 0 && is_repository(&board.repository));
     let reference = board.map_or(String::new(), |board| format!("Refs {}#{}\n\n", board.repository, board.number));
-    let end = format!("{reference}---\n_Draft opened by a person from Commitbird._\n");
+    let end = format!("{reference}---\n_Draft opened by a person from Commit Bird._\n");
     // Only the part before the reference is ever cut.
     let body = cut_bytes(body.trim_end(), PULL_BODY_MAX - end.len() - 2);
     PullText { title: cut_title(&neutralize(&name, false)), body: format!("{body}\n\n{end}") }

@@ -143,7 +143,7 @@ impl Desktop {
     pub fn flush(&self) {
         if let Some(file) = &self.file {
             if let Ok(data) = serde_json::to_vec(&self.layout) {
-                if let Err(err) = copilot_core::paths::write_file_atomic(file, &data) {
+                if let Err(err) = commit_bird_core::paths::write_file_atomic(file, &data) {
                     eprintln!("Could not save window layout: {err}");
                 }
             }
@@ -366,7 +366,7 @@ fn palette(window: &mut Window, cx: &mut App) {
     }
     let Some(view) = current(cx) else { return };
     let input = fields::new_input("", "Find a page, project, workspace or display…", false, window, cx);
-    let displays = copilot_platform::screen::displays().unwrap_or_default();
+    let displays = commit_bird_platform::screen::displays().unwrap_or_default();
     let chosen = std::rc::Rc::new(Cell::new(0usize));
     let at = chosen.clone();
     cx.subscribe(&input, move |_, e: &gpui_kit::component::input::InputEvent, cx| {

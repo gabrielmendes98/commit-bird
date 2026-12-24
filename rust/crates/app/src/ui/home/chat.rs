@@ -12,7 +12,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use copilot_core::workbench::meetings::{Speaker, speaker_of};
+use commit_bird_core::workbench::meetings::{Speaker, speaker_of};
 
 use crate::controller::{Action, Store};
 use crate::model::{AppState, ReplyEdit, Status, heard_time};
@@ -103,7 +103,7 @@ fn conversation(state: &AppState, asked: Option<&str>) -> Vec<Line> {
         Status::Error if !text.is_empty() => Some(Line::new(Kind::Failed, text.to_string())),
         Status::Answer if state.busy && !text.is_empty() && last != Some(text) => Some(Line::new(Kind::Answering, text.to_string())),
         Status::Thinking if state.busy && !text.is_empty() => Some(Line::new(Kind::Working, text.to_string())),
-        _ if state.chat_active => Some(Line::new(Kind::Working, "Commitbird is working…")),
+        _ if state.chat_active => Some(Line::new(Kind::Working, "Commit Bird is working…")),
         _ => None,
     };
     let reply = state.latest_reply.as_str();
@@ -439,7 +439,7 @@ impl Chat {
         if matches!(line.kind, Kind::Answered | Kind::Answering) {
             let body = markdown::speaker_answer(&line.text, &|code| row.act(Action::CopyText(code)));
             column = column.child(div().flex().items_center().justify_center().gap(px(9.)).type_heading().text_color(t::brand())
-                .child(img(crate::assets::kite_bird()).size(px(30.))).child("Commitbird"))
+                .child(img(crate::assets::brand_bird()).size(px(30.))).child("Commit Bird"))
                 .child(body);
             if line.current {
                 column = column.child(row.reply_actions(last.entity_id().as_u64()).justify_center());
@@ -457,7 +457,7 @@ impl Render for Chat {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = &self.store.read(cx).state;
         if self.of == Of::Conversation && !self.rows.is_empty()
-            && state.workbench.settings.meeting_layout == copilot_core::workbench::settings::MeetingLayout::SpeakerFocus
+            && state.workbench.settings.meeting_layout == commit_bird_core::workbench::settings::MeetingLayout::SpeakerFocus
         {
             return self.speaker(cx);
         }
@@ -594,7 +594,7 @@ fn head(name: SharedString, beside: impl IntoIterator<Item = SharedString>) -> D
         .flex()
         .gap(px(8.))
         .whitespace_nowrap()
-        .child(div().type_body().font_weight(t::WEIGHT_NAME).text_color(if name == "Commitbird" { t::brand() } else { t::strong() }).child(name))
+        .child(div().type_body().font_weight(t::WEIGHT_NAME).text_color(if name == "Commit Bird" { t::brand() } else { t::strong() }).child(name))
         .children(beside.into_iter().map(|text| kit::small(text).mt(px(5.))))
 }
 
@@ -608,7 +608,7 @@ impl Render for MessageView {
             Kind::Heard if line.who.is_some() => ("", kit::avatar(line.who.clone().unwrap_or_default(), 40.).into_any_element()),
             Kind::Heard | Kind::HeardMore => ("Meeting audio", kit::avatar("Meeting audio", 40.).icon(icons::AUDIO).into_any_element()),
             Kind::Asked => ("You", kit::avatar("You", 40.).icon(icons::PERSON).into_any_element()),
-            _ => ("Commitbird", kit::AppPicture.into_any_element()),
+            _ => ("Commit Bird", kit::AppPicture.into_any_element()),
         };
         let mode = self.mode.clone().filter(|_| self.mode_is_new);
         let name = line.who.clone().unwrap_or(name.into());
@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn what_an_agent_heard_has_the_name_of_everybody_who_spoke() {
-        use copilot_core::workbench::meetings::Spoken;
+        use commit_bird_core::workbench::meetings::Spoken;
         let mut spoken = Spoken::default();
         spoken.say(Some("Priya"), "Hello.");
         spoken.say(Some("Bob"), "Priya: I pay for it.");

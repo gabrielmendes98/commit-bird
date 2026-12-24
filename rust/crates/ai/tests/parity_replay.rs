@@ -1,8 +1,8 @@
 //! Replays the behaviour recorded from the original TypeScript app
-//! (`rust/parity/fixtures/*.json`, see `rust/parity/README.md`) against copilot-ai.
+//! (`rust/parity/fixtures/*.json`, see `rust/parity/README.md`) against commit-bird-ai.
 //!
 //! Every case lands in exactly one bucket, and each test prints its counts
-//! (`cargo test -p copilot-ai --test parity_replay -- --nocapture`):
+//! (`cargo test -p commit-bird-ai --test parity_replay -- --nocapture`):
 //! - exact: the port returns the recorded output, or fails with the recorded message;
 //! - mapped: exact after a fixture-wide normalization listed in [`ALLOWED`] (case `*`);
 //! - allowed: a documented difference; the entry pins the port's own result;
@@ -23,20 +23,20 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use copilot_ai::audio::{NO_AUDIO_MESSAGE, SILENT_AUDIO_MESSAGE, assert_wav_has_audio, wav_has_audio};
-use copilot_ai::auto_answer::{is_acknowledgment, is_interview_prompt};
-use copilot_ai::notes::meeting_notes;
-use copilot_ai::openai::OpenAiProvider;
-use copilot_ai::request::{
+use commit_bird_ai::audio::{NO_AUDIO_MESSAGE, SILENT_AUDIO_MESSAGE, assert_wav_has_audio, wav_has_audio};
+use commit_bird_ai::auto_answer::{is_acknowledgment, is_interview_prompt};
+use commit_bird_ai::notes::meeting_notes;
+use commit_bird_ai::openai::OpenAiProvider;
+use commit_bird_ai::request::{
     AgentRequest, AskInput, ChatTurn, ask_with_context_request, full_screenshot_request,
     screenshot_request,
 };
-use copilot_ai::service::{AgentProvider, AgentTarget, create_agent_provider};
-use copilot_ai::stt::{CloudTranscriber, SttTarget};
-use copilot_core::config::{SttProvider, read_agent_config, read_transcription_config};
-use copilot_core::context::ContextLibrary;
-use copilot_core::settings::output_language;
-use copilot_core::types::Env;
+use commit_bird_ai::service::{AgentProvider, AgentTarget, create_agent_provider};
+use commit_bird_ai::stt::{CloudTranscriber, SttTarget};
+use commit_bird_core::config::{SttProvider, read_agent_config, read_transcription_config};
+use commit_bird_core::context::ContextLibrary;
+use commit_bird_core::settings::output_language;
+use commit_bird_core::types::Env;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -128,7 +128,7 @@ const ALLOWED: &[Allowed] = &[
         fixture: "transcription_config",
         case: "createTranscriptionProvider: macos",
         port: Port::NotReplayable,
-        reason: "the macOS speech adapter is not ported; copilot-ai only has the cloud transcriber",
+        reason: "the macOS speech adapter is not ported; commit-bird-ai only has the cloud transcriber",
     },
 ];
 
@@ -355,7 +355,7 @@ impl TempDir {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "copilot-ai-parity-{}-{}",
+            "commit-bird-ai-parity-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         ));
@@ -729,7 +729,7 @@ fn openai_request(request: &Value) -> AgentRequest {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|image| copilot_ai::request::ImageInput {
+            .map(|image| commit_bird_ai::request::ImageInput {
                 base64: image["data"].as_str().unwrap().into(),
                 mime: image["mimeType"].as_str().unwrap().into(),
             })
@@ -889,7 +889,7 @@ async fn cloud_stt_replays() {
 }
 
 // ---------------------------------------------------------------------------
-// Provider factories (the rest of these fixtures is replayed by copilot-core)
+// Provider factories (the rest of these fixtures is replayed by commit-bird-core)
 
 #[test]
 fn agent_config_create_provider_replays() {

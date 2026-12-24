@@ -2,7 +2,7 @@ import { t } from "@/lib/i18n";
 import { shortcutLabel } from "@/lib/keys";
 import { primaryLink } from "@/lib/links";
 import { ButtonLink } from "./ButtonLink";
-import { Kite } from "./Kite";
+import { CommitBird } from "./CommitBird";
 import { SoundWave } from "./SoundWave";
 
 export function ClosingBand() {
@@ -23,7 +23,7 @@ export function ClosingBand() {
                 </div>
                 <div className="band-art">
                     <SoundWave repeat />
-                    <Kite />
+                    <CommitBird />
                 </div>
             </div>
         </section>

@@ -5,8 +5,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use copilot_core::history::{Meeting, write_private_json};
-use copilot_core::workbench::is_id;
+use commit_bird_core::history::{Meeting, write_private_json};
+use commit_bird_core::workbench::is_id;
 use gpui_kit::Context;
 use serde::{Deserialize, Serialize};
 
@@ -277,7 +277,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copilot_core::workbench::new_id;
+    use commit_bird_core::workbench::new_id;
 
     #[test]
     fn pending_work_survives_restart_and_finishing_removes_only_its_record() {

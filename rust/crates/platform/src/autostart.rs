@@ -217,11 +217,11 @@ mod imp {
     use std::ptr;
 
     unsafe extern "C" {
-        fn copilot_macos_login_service_status() -> i32;
-        fn copilot_macos_login_service_set(enabled: bool, error: *mut *mut c_char) -> bool;
-        fn copilot_macos_launch_agent_read(label: *const c_char, executable: *mut *mut c_char, error: *mut *mut c_char) -> bool;
-        fn copilot_macos_launch_agent_write(label: *const c_char, executable: *const c_char, error: *mut *mut c_char) -> bool;
-        fn copilot_macos_launch_agent_enabled(label: *const c_char) -> bool;
+        fn commit_bird_macos_login_service_status() -> i32;
+        fn commit_bird_macos_login_service_set(enabled: bool, error: *mut *mut c_char) -> bool;
+        fn commit_bird_macos_launch_agent_read(label: *const c_char, executable: *mut *mut c_char, error: *mut *mut c_char) -> bool;
+        fn commit_bird_macos_launch_agent_write(label: *const c_char, executable: *const c_char, error: *mut *mut c_char) -> bool;
+        fn commit_bird_macos_launch_agent_enabled(label: *const c_char) -> bool;
     }
 
     const NOT_REGISTERED: i32 = 0;
@@ -248,12 +248,12 @@ mod imp {
     }
 
     fn service_status(name: &str) -> i32 {
-        if name == crate::APP_NAME { unsafe { copilot_macos_login_service_status() } } else { -1 }
+        if name == crate::APP_NAME { unsafe { commit_bird_macos_login_service_status() } } else { -1 }
     }
 
     fn service_set(enabled: bool) -> Result<(), String> {
         let mut error = ptr::null_mut();
-        result(unsafe { copilot_macos_login_service_set(enabled, &mut error) }, error)
+        result(unsafe { commit_bird_macos_login_service_set(enabled, &mut error) }, error)
     }
 
     fn agent_set(name: &str, exe_path: Option<&Path>) -> Result<(), String> {
@@ -263,14 +263,14 @@ mod imp {
             CString::new(path).map_err(|_| "The login item path is invalid.".to_string())
         }).transpose()?;
         let mut error = ptr::null_mut();
-        let success = unsafe { copilot_macos_launch_agent_write(label.as_ptr(), executable.as_ref().map_or(ptr::null(), |s| s.as_ptr()), &mut error) };
+        let success = unsafe { commit_bird_macos_launch_agent_write(label.as_ptr(), executable.as_ref().map_or(ptr::null(), |s| s.as_ptr()), &mut error) };
         result(success, error)
     }
 
     fn agent_command(name: &str) -> Result<Option<String>, String> {
         let mut executable = ptr::null_mut();
         let mut error = ptr::null_mut();
-        let success = unsafe { copilot_macos_launch_agent_read(label(name).as_ptr(), &mut executable, &mut error) };
+        let success = unsafe { commit_bird_macos_launch_agent_read(label(name).as_ptr(), &mut executable, &mut error) };
         let executable = take_string(executable);
         result(success, error)?;
         Ok(executable.map(|path| run_command(Path::new(&path))))
@@ -287,7 +287,7 @@ mod imp {
 
     pub fn enabled(name: &str) -> Result<bool, String> {
         if service_status(name) == ENABLED { return Ok(true); }
-        Ok(agent_command(name)?.is_some() && unsafe { copilot_macos_launch_agent_enabled(label(name).as_ptr()) })
+        Ok(agent_command(name)?.is_some() && unsafe { commit_bird_macos_launch_agent_enabled(label(name).as_ptr()) })
     }
 
     pub fn set(name: &str, enabled: bool, exe_path: &Path) -> Result<(), String> {
@@ -311,7 +311,7 @@ mod imp {
 
         #[test]
         fn login_agent_label_is_safe_and_distinct() {
-            let name = label("../Commitbird & 😃");
+            let name = label("../Commit Bird & 😃");
             assert!(name.to_str().unwrap().chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '.'));
             assert_ne!(label("a"), label("A"));
         }
@@ -344,8 +344,8 @@ mod tests {
     #[test]
     fn run_command_quotes_the_path() {
         assert_eq!(
-            run_command(Path::new(r"C:\Program Files\Commitbird Desktop\commitbird.exe")),
-            r#""C:\Program Files\Commitbird Desktop\commitbird.exe""#
+            run_command(Path::new(r"C:\Program Files\Commit Bird Desktop\commit-bird.exe")),
+            r#""C:\Program Files\Commit Bird Desktop\commit-bird.exe""#
         );
     }
 

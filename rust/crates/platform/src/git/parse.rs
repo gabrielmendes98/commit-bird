@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use copilot_core::workbench::sessions::is_commit;
+use commit_bird_core::workbench::sessions::is_commit;
 
 use super::error::{GitError, clean, hide_credentials};
 

@@ -1,6 +1,6 @@
 //! Main-thread AppKit operations. Only the initial GPUI view conversion borrows
 //! a pointer. All subsequent operations look up a live NSWindow by number.
-use copilot_core::Rect;
+use commit_bird_core::Rect;
 use std::ffi::c_void;
 
 unsafe extern "C" {

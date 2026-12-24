@@ -1,6 +1,6 @@
 //! One pull request, or the committed work of a ticket that has none yet: title and tags, then one
 //! of its parts.
-use copilot_core::workbench::pulls::{PullRef, PullReview, ReviewState};
+use commit_bird_core::workbench::pulls::{PullRef, PullReview, ReviewState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

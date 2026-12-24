@@ -9,8 +9,8 @@
   <key>CFBundleVersion</key>
   <string>0.1.0</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Commitbird transcribes your microphone when you select it as an audio source.</string>
+  <string>Commit Bird transcribes your microphone when you select it as an audio source.</string>
   <key>NSScreenCaptureUsageDescription</key>
-  <string>Commitbird needs to capture system audio to transcribe meeting clips.</string>
+  <string>Commit Bird needs to capture system audio to transcribe meeting clips.</string>
 </dict>
 </plist>

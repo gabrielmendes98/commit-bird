@@ -49,10 +49,10 @@ def main():
     print("\n".join(lines(out / "test.log", "echo", "test ")) if (out / "test.log").exists() else "")
     # The app has another build folder than the helper.
     others = {k: v for k, v in os.environ.items() if k != "CARGO_TARGET_DIR"}
-    built = ok and subprocess.run(["cargo", "build", "--release", "-p", "copilot-rooms", "--example", "gate"], cwd=RUST, env=others).returncode == 0
+    built = ok and subprocess.run(["cargo", "build", "--release", "-p", "commit-bird-rooms", "--example", "gate"], cwd=RUST, env=others).returncode == 0
     if not built:
         sys.exit("The build or a test failed. The logs are in " + str(out))
-    gate = [RUST / "target/release/examples/gate.exe", server, target / "release/copilot-room.exe", out / "calls", *sys.argv[3:]]
+    gate = [RUST / "target/release/examples/gate.exe", server, target / "release/commit-bird-room.exe", out / "calls", *sys.argv[3:]]
     ok = step("the gate", gate, RUST, out / "gate.log")
     print("\n".join(lines(out / "gate.log", "PASS", "FAIL")))
     print((out / "gate.log").read_text("utf-8", "replace").splitlines()[-1])

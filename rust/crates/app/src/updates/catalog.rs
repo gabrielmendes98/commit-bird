@@ -1,7 +1,7 @@
 //! Signed metadata, shared by discovery and the final pre-handoff check.
 //! URLs and filenames are derived locally. No commands or links come from the feed.
 use super::{Status, Update, VERSION};
-use copilot_core::paths::write_file_atomic;
+use commit_bird_core::paths::write_file_atomic;
 use ring::{digest, signature};
 use semver::Version;
 use serde::Deserialize;
@@ -110,8 +110,8 @@ pub fn verify(
         return Err(INVALID);
     }
     let filename = match target {
-        "windows-x86_64" => format!("Commitbird-{version}-Setup.exe"),
-        "macos-aarch64" | "macos-x86_64" => format!("Commitbird-{version}-{target}.zip"),
+        "windows-x86_64" => format!("CommitBird-{version}-Setup.exe"),
+        "macos-aarch64" | "macos-x86_64" => format!("CommitBird-{version}-{target}.zip"),
         _ => return Err("This platform does not support desktop updates."),
     };
     Ok(Status::Available(Update {

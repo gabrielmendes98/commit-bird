@@ -4,7 +4,7 @@
 //! name `{key}.{service}` (keyring's default), e.g. `AGENT_API_KEY.Meeting Copilot`.
 //! macOS uses a generic password in Keychain identified by service and account (key).
 
-use copilot_core::SecretStore;
+use commit_bird_core::SecretStore;
 
 /// [`SecretStore`] backed by the OS credential store, service [`crate::APP_NAME`] by default.
 #[derive(Clone, Debug)]

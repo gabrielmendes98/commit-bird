@@ -47,7 +47,7 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
 
 
-DESKTOP = f"copilot-hidden-terminal-{os.getpid()}"
+DESKTOP = f"commit-bird-hidden-terminal-{os.getpid()}"
 CTRL, SHIFT, ALT = 0x11, 0x10, 0x12
 results = []
 
@@ -75,9 +75,9 @@ def main():
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
-               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
-    env.pop("COPILOT_KEEP_WORKSPACE", None)
+    env = dict(os.environ, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
+               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COMMIT_BIRD_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COMMIT_BIRD_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
+    env.pop("COMMIT_BIRD_KEEP_WORKSPACE", None)
     block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
     pi, si = PROCESS_INFORMATION(), STARTUPINFOW()
     si.cb, si.lpDesktop = ctypes.sizeof(si), DESKTOP

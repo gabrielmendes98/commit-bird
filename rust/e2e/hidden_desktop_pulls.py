@@ -11,14 +11,14 @@ with exactly the text of the dialog, the accounts, and that no meeting text, fol
 Pair programming: off at first, the findings of a review go to a new terminal of the CLI that wrote the
 code or are copied for the person, and an open question of that CLI is never answered by the app.
 
-The real `gh`, `claude` and `codex` are never started: the app gets the fakes through COPILOT_GH,
-COPILOT_CLAUDE and COPILOT_CODEX, and with COPILOT_DATA_DIR set nothing else can be used. git runs
+The real `gh`, `claude` and `codex` are never started: the app gets the fakes through COMMIT_BIRD_GH,
+COMMIT_BIRD_CLAUDE and COMMIT_BIRD_CODEX, and with COMMIT_BIRD_DATA_DIR set nothing else can be used. git runs
 with the settings of a folder in <workdir>. Nothing appears on the screen, the real mouse and keyboard
 are never touched (the automation file, and at the end presses that are posted as messages to the window
 on the hidden desktop), the clipboard is left alone (it belongs to the person at
 this PC), and no network address is used.
-usage: python hidden_desktop_pulls.py <app.exe> <copilot-fake-gh.exe> <workdir>
-(copilot-fake-cli.exe must be next to copilot-fake-gh.exe)
+usage: python hidden_desktop_pulls.py <app.exe> <commit-bird-fake-gh.exe> <workdir>
+(commit-bird-fake-cli.exe must be next to commit-bird-fake-gh.exe)
 """
 import ctypes, ctypes.wintypes as wt, json, os, shutil, stat, subprocess, sys, time
 
@@ -49,7 +49,7 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
 
 
-DESKTOP = f"copilot-hidden-pulls-{os.getpid()}"
+DESKTOP = f"commit-bird-hidden-pulls-{os.getpid()}"
 BOARD = "acme/board"
 NAMES = ("api", "web")
 TOKEN_WORD = "fake_token"  # in both tokens of the standard scenario
@@ -88,7 +88,7 @@ def main():
     data, auto, tools, code = (os.path.join(work, name) for name in ("data", "auto", "tools", PATHWORD))
     for folder in (data, auto, code, os.path.join(tools, "gh"), os.path.join(tools, "claude"), os.path.join(tools, "codex")):
         os.makedirs(folder)
-    fake_cli = os.path.join(os.path.dirname(fake), "copilot-fake-cli.exe")
+    fake_cli = os.path.join(os.path.dirname(fake), "commit-bird-fake-cli.exe")
     gh, claude, codex = (os.path.join(tools, name, name + ".exe") for name in ("gh", "claude", "codex"))
     shutil.copy(fake, gh)
     for program in (claude, codex):
@@ -217,12 +217,12 @@ def main():
         json.dump(settings, open(os.path.join(data, "settings.json"), "w"))
         if not os.path.exists(os.path.join(data, "workbench-settings.json")):
             json.dump({"focusHotkey": "", "repoFolders": []}, open(os.path.join(data, "workbench-settings.json"), "w"))
-        env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
-                   COPILOT_OPENAI_BASE_URL="http://127.0.0.1:9/v1", COPILOT_GROQ_BASE_URL="http://127.0.0.1:9/openai/v1",
-                   COPILOT_GH=gh, FAKE_GH_STATE=state_file, FAKE_GH_LOG=log_file, COPILOT_SHARED_POLL_MS="3600000", COPILOT_PULLS_POLL_MS=poll_ms)
-        for name in ("COPILOT_CLAUDE", "COPILOT_CODEX", "FAKE_CLI_SCENARIO", "FAKE_CLI_LOG"):
+        env = dict(os.environ, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
+                   COMMIT_BIRD_OPENAI_BASE_URL="http://127.0.0.1:9/v1", COMMIT_BIRD_GROQ_BASE_URL="http://127.0.0.1:9/openai/v1",
+                   COMMIT_BIRD_GH=gh, FAKE_GH_STATE=state_file, FAKE_GH_LOG=log_file, COMMIT_BIRD_SHARED_POLL_MS="3600000", COMMIT_BIRD_PULLS_POLL_MS=poll_ms)
+        for name in ("COMMIT_BIRD_CLAUDE", "COMMIT_BIRD_CODEX", "FAKE_CLI_SCENARIO", "FAKE_CLI_LOG"):
             env.pop(name, None)
-        env.update({"COPILOT_" + name.upper(): program for name, program in (("claude", claude), ("codex", codex)) if name in clis})
+        env.update({"COMMIT_BIRD_" + name.upper(): program for name, program in (("claude", claude), ("codex", codex)) if name in clis})
         block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
         for name in ("state.json", "commands.txt"):
             if os.path.exists(os.path.join(auto, name)):

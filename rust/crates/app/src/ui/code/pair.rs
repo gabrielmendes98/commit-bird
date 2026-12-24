@@ -1,7 +1,7 @@
 //! The bar of pair programming over the terminals of a session: what the other CLI says about the
 //! committed work, and the one press that comes next. Not there while it is off in Settings.
-use copilot_core::workbench::reviews::cli_label;
-use copilot_core::workbench::sessions::{CodeSession, PAIR_ROUNDS};
+use commit_bird_core::workbench::reviews::cli_label;
+use commit_bird_core::workbench::sessions::{CodeSession, PAIR_ROUNDS};
 use gpui_kit::*;
 
 use super::page::code;

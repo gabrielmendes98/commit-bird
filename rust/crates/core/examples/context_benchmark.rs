@@ -7,14 +7,14 @@ fn main() {
     let path = args.next().expect("document path");
     let runs: usize = args.next().expect("number of runs").parse().unwrap();
     assert!(runs > 0);
-    let expected = copilot_core::context::extract_text(&path).unwrap();
+    let expected = commit_bird_core::context::extract_text(&path).unwrap();
     for _ in 0..5 {
-        black_box(copilot_core::context::extract_text(&path).unwrap());
+        black_box(commit_bird_core::context::extract_text(&path).unwrap());
     }
     let mut samples = Vec::with_capacity(runs);
     for _ in 0..runs {
         let start = Instant::now();
-        let text = black_box(copilot_core::context::extract_text(&path).unwrap());
+        let text = black_box(commit_bird_core::context::extract_text(&path).unwrap());
         samples.push(start.elapsed().as_secs_f64() * 1000.0);
         assert_eq!(text, expected);
     }

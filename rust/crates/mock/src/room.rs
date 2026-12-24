@@ -1,4 +1,4 @@
-//! `copilot-fake-room`: the stand-in for `copilot-room`, the program for voice rooms. It opens no
+//! `commit-bird-fake-room`: the stand-in for `commit-bird-room`, the program for voice rooms. It opens no
 //! microphone, no speakers and no connection. The app starts it with almost no environment, so
 //! everything is in files next to it:
 //!
@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use copilot_rooms::protocol::{read_command, write_event, write_sound};
-use copilot_rooms::{Command, End, Event, Person, SOUND_RATE, Sound, wav};
+use commit_bird_rooms::protocol::{read_command, write_event, write_sound};
+use commit_bird_rooms::{Command, End, Event, Person, SOUND_RATE, Sound, wav};
 use serde_json::{Value, json};
 
 /// Sound comes in pieces this long, as from the helper.

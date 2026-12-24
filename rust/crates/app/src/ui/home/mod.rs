@@ -34,7 +34,7 @@ mod transcript;
 
 use chat::{Chat, Of};
 pub use context::{context, takes_files};
-pub(super) use meeting::{Waveform, audio_label, kite_wave};
+pub(super) use meeting::{Waveform, audio_label, commit_bird_wave};
 pub(super) use agent::open as open_agent;
 pub use meeting::{answered, ask, meeting, new_question, question_changed};
 pub use meetings::{ask_history, history, history_failed, history_opened, meeting_edited, meeting_shown};

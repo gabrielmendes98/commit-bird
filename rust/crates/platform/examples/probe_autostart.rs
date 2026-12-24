@@ -10,8 +10,8 @@ fn main() {
 
 #[cfg(windows)]
 fn main() {
-    use copilot_platform::APP_NAME;
-    use copilot_platform::autostart::*;
+    use commit_bird_platform::APP_NAME;
+    use commit_bird_platform::autostart::*;
 
     let exe = std::env::current_exe().expect("current exe");
     let before = auto_launch_command().expect("read Run value");

@@ -108,7 +108,7 @@ def exercise(a):
 
 def main():
     app, mock = map(os.path.abspath, sys.argv[1:3])
-    with tempfile.TemporaryDirectory(prefix="kite-recap-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="commit-bird-recap-") as tmp:
         a = HiddenApp("recap", app, mock, os.path.join(tmp, "test"), "Ctrl+Shift+Alt+F18")
         try:
             exercise(a)

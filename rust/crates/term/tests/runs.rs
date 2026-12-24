@@ -6,7 +6,7 @@ mod common;
 use std::path::Path;
 
 use common::{Open, Probe, clean, installed, shell};
-use copilot_term::{Cli, Key, Modifiers, Run, Session, StartError, Task};
+use commit_bird_term::{Cli, Key, Modifiers, Run, Session, StartError, Task};
 use serde_json::{Value, json};
 
 const PLAN: &str =
@@ -35,7 +35,7 @@ fn check(start: &Value, args: &[&str], folder: &Path, what: &str) {
     assert_eq!(stands, std::fs::canonicalize(folder).unwrap(), "{what}");
     assert_eq!(start["variable"], Value::Null, "{what}");
     let names = start["names"].as_array().unwrap();
-    assert!(!names.contains(&json!("MEETING_COPILOT_FOLDER")) && !names.contains(&json!("MSYS2_ARG_CONV_EXCL")), "{what}");
+    assert!(!names.contains(&json!("COMMIT_BIRD_FOLDER")) && !names.contains(&json!("MSYS2_ARG_CONV_EXCL")), "{what}");
     assert_eq!(start["term"], "xterm-256color", "{what}");
     assert_eq!(start["window"], false, "{what}");
     if cfg!(windows) {

@@ -133,7 +133,7 @@ impl Recap {
         ]
     }
     fn path(&self) -> Option<std::path::PathBuf> {
-        copilot_core::history::MeetingHistory::new(self.dir.as_ref()?.clone())
+        commit_bird_core::history::MeetingHistory::new(self.dir.as_ref()?.clone())
             .follow_up_file(&self.id)
             .ok()
     }
@@ -148,7 +148,7 @@ impl Recap {
                 .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
                 .map_err(|e| e.to_string())
         } else {
-            copilot_core::history::write_private_json(&file, &(&draft, &self.generated))
+            commit_bird_core::history::write_private_json(&file, &(&draft, &self.generated))
         };
         self.failed = result.is_err();
         self.dirty = false;
@@ -558,7 +558,7 @@ fn follow_up(view: &WorkspaceView, content: &Content, selection: &[bool], window
         .gap(px(12.))
         .child(
             row()
-                .child(img(crate::assets::kite_bird()).size(px(23.)))
+                .child(img(crate::assets::brand_bird()).size(px(23.)))
                 .child(kit::section_title("Follow-up email"))
                 .child(div().flex_1())
                 .child(kit::small("Draft")),
@@ -664,7 +664,7 @@ pub(super) fn body(view: &WorkspaceView, state: &AppState, id: &str, notes: &str
         .gap(px(13.))
         .items_start()
         .cursor_text()
-        .child(img(crate::assets::kite_bird()).size(px(if brief { 32. } else { 24. })))
+        .child(img(crate::assets::brand_bird()).size(px(if brief { 32. } else { 24. })))
         .child(
             div()
                 .flex_1()

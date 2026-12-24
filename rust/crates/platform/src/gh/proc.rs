@@ -250,7 +250,7 @@ pub(super) fn run(
     #[cfg(target_os = "macos")]
     {
         use std::os::unix::process::CommandExt;
-        process.env("PATH", copilot_core::paths::macos_command_path());
+        process.env("PATH", commit_bird_core::paths::macos_command_path());
         process.process_group(0);
     }
     let piped = matches!(command, Command::Write { write, .. } if write.has_body());

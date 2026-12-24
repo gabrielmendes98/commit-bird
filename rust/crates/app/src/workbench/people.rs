@@ -9,7 +9,7 @@
 //!   an answer is never repeated.
 //! - Meeting focus: no read or write starts, reads are cancelled, a write that started finishes
 //!   and its message is held.
-use copilot_platform::gh::Permission;
+use commit_bird_platform::gh::Permission;
 
 use super::*;
 use crate::people::{self, CancelDialog, InviteDialog, Note, Outcome, People, Place, PeopleState, Ready, Wanted, Who};

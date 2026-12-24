@@ -4,9 +4,9 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use copilot_core::text::{js_len, js_trim};
-use copilot_core::workbench::tickets::{DESCRIPTION_MAX, TITLE_MAX};
-use copilot_core::workbench::{FoundRepository, Project, Readiness, Repository, WorkbenchSettings};
+use commit_bird_core::text::{js_len, js_trim};
+use commit_bird_core::workbench::tickets::{DESCRIPTION_MAX, TITLE_MAX};
+use commit_bird_core::workbench::{FoundRepository, Project, Readiness, Repository, WorkbenchSettings};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

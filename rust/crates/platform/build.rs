@@ -5,7 +5,7 @@ fn main() {
             println!("cargo:rerun-if-changed={file}");
             build.file(file);
         }
-        build.flag("-fobjc-arc").compile("copilot_macos");
+        build.flag("-fobjc-arc").compile("commit_bird_macos");
         for framework in [
             "AppKit",
             "AVFoundation",

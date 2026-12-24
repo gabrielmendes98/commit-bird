@@ -13,7 +13,7 @@ def exercise(a):
         check(name, condition(s), a.notice(s))
         return s
 
-    a.env["COPILOT_TEST_AUDIO"] = "synthetic"
+    a.env["COMMIT_BIRD_TEST_AUDIO"] = "synthetic"
     settings = dict(json.loads(a.read("settings.json")), AUDIO_SOURCE="both", AUTO_ANSWER="off")
     a.write("settings.json", settings)
     a.write("meeting-modes.json", {"selected": "coding-interview", "custom": []})

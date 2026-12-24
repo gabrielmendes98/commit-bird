@@ -71,7 +71,7 @@ pub struct WorkbenchSettings {
     /// Missing in older files, which means Personal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_workspace: Option<String>,
-    /// The folder for the code sessions. Missing means `Commitbird/sessions` in the home
+    /// The folder for the code sessions. Missing means `Commit Bird/sessions` in the home
     /// folder (see `sessions::sessions_root`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions_folder: Option<PathBuf>,

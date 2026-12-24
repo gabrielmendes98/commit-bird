@@ -3,7 +3,7 @@ import { checkoutTicket } from "@/content/workspaces";
 import { t } from "@/lib/i18n";
 import { CodeArt, ToolMark } from "./CodeArt";
 import { Icon } from "./Icon";
-import { Kite } from "./Kite";
+import { CommitBird } from "./CommitBird";
 
 const copy = (key: string, tool?: string) =>
     t("site.code." + key, { number: checkoutTicket.number, tool: tool ?? "" });
@@ -22,7 +22,7 @@ function StartingPoint() {
     return (
         <div className="cd-lead">
             <div className="cd-brand">
-                <Kite />
+                <CommitBird />
                 {copy("example")}
             </div>
             <h2>
@@ -224,7 +224,7 @@ function PairReview() {
                 </div>
                 <Findings />
                 <div className="cd-seal">
-                    <Kite />
+                    <CommitBird />
                 </div>
             </div>
             <div className="cd-actions">
@@ -255,7 +255,7 @@ function PullRequest() {
         <div className="cd-pull" hidden>
             <div className="pr-frame">
                 <div className="pr-label">
-                    <Kite />
+                    <CommitBird />
                     {copy("draftDetail")}
                 </div>
                 <h2>
@@ -364,7 +364,7 @@ export function CodeDemo() {
                     <path pathLength="1" />
                 </svg>
                 <span className="cd-flight">
-                    <Kite />
+                    <CommitBird />
                 </span>
             </fieldset>
             <span role="status" className="sr-only"></span>

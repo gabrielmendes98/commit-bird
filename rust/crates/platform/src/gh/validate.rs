@@ -244,7 +244,7 @@ pub struct Sha(String);
 
 impl Sha {
     pub fn new(text: &str) -> Result<Self, GhError> {
-        if copilot_core::workbench::pulls::is_sha(text) { Ok(Self(text.to_string())) } else { Err(GhError::NoAccess) }
+        if commit_bird_core::workbench::pulls::is_sha(text) { Ok(Self(text.to_string())) } else { Err(GhError::NoAccess) }
     }
 
     pub fn as_str(&self) -> &str {

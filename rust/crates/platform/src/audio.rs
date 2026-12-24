@@ -6,7 +6,7 @@
 //! the two. Unlike ScreenCaptureKit, the app's own audio is not excluded (it plays none).
 //!
 //! Frames are delivered as the devices produce them, in the device's own rate and channel count
-//! (the `copilot-ai` mixer resamples). [`AudioFrame::at`] is the capture time of the frame's first
+//! (the `commit-bird-ai` mixer resamples). [`AudioFrame::at`] is the capture time of the frame's first
 //! sample measured from the start of the session on one clock shared by both devices (the
 //! performance counter WASAPI timestamps with). While audio capture is running a silent render
 //! stream keeps the output device active, because WASAPI loopback delivers no packets at all
@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use copilot_core::{AudioFrame, AudioSource, CaptureDevice};
+use commit_bird_core::{AudioFrame, AudioSource, CaptureDevice};
 
 /// Swift `CaptureError.noAudio`, Windows wording: for when a session ends without any frame.
 #[cfg(not(target_os = "macos"))]
@@ -37,7 +37,7 @@ pub const MICROPHONE_DENIED_MESSAGE: &str =
     "Microphone access is unavailable. Allow desktop apps in Windows Settings → Privacy → Microphone.";
 #[cfg(target_os = "macos")]
 pub const MICROPHONE_DENIED_MESSAGE: &str =
-    "Microphone access is unavailable. Allow Commitbird in Privacy & Security → Microphone.";
+    "Microphone access is unavailable. Allow Commit Bird in Privacy & Security → Microphone.";
 
 /// A capture timestamp further than this from the callback time is treated as bogus
 /// (`abs(presentation - now) < 2` in `main.swift` `mix`).
@@ -242,9 +242,9 @@ impl CaptureHandle {
 }
 
 pub fn synthetic_inputs() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("COPILOT_DATA_DIR").is_some()
-        && std::env::var_os("COPILOT_AUTOMATION").is_some()
-        && std::env::var("COPILOT_TEST_AUDIO").as_deref() == Ok("synthetic")
+    cfg!(debug_assertions) && commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some()
+        && commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some()
+        && commit_bird_core::config::env_os("COMMIT_BIRD_TEST_AUDIO").as_deref() == Some(std::ffi::OsStr::new("synthetic"))
 }
 
 pub fn start_selected(source: AudioSource, selection: &Selection, tx: Sender<AudioFrame>) -> Result<CaptureHandle, String> {
@@ -315,7 +315,7 @@ mod imp {
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let thread_shared = shared.clone();
         let thread = std::thread::Builder::new()
-            .name("copilot-audio-capture".into())
+            .name("commit-bird-audio-capture".into())
             .spawn(move || run(kind, tx, origin, choice, thread_shared, ready_tx, stop_rx))
             .map_err(|e| format!("Could not start audio capture: {e}"))?;
         match ready_rx.recv() {
@@ -725,7 +725,7 @@ mod tests {
         let origin = 7 * S;
         let first = frame_offset(8 * S, 8 * S + 12_000_000, origin, 441, 44_100);
         let second = frame_offset(8 * S + 10_000_000, 8 * S + 22_000_000, origin, 441, 44_100);
-        assert_eq!(second - first, copilot_core::samples_to_duration(441, 44_100));
+        assert_eq!(second - first, commit_bird_core::samples_to_duration(441, 44_100));
     }
 
     #[test]

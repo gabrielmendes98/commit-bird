@@ -1,4 +1,4 @@
-//! Reference-still harness: `commitbird --shot S01 --out file.png` renders a fixed
+//! Reference-still harness: `commit-bird --shot S01 --out file.png` renders a fixed
 //! state (the same data as `cook/refsrc/*/mock.js`), captures the window and exits.
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -182,7 +182,7 @@ pub fn base_state() -> AppState {
         agent_ready: true,
         has_stt_key: true,
         updates: Default::default(),
-        speech: crate::readiness::Speech::initial(copilot_platform::macos_major_version()),
+        speech: crate::readiness::Speech::initial(commit_bird_platform::macos_major_version()),
         languages: languages(),
         displays: vec![("1".into(), "Built-in Display".into())],
         modes: vec![
@@ -228,7 +228,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
     let window = match id {
         "AUDIO-QUICK" | "AUDIO-PREP" | "AUDIO-MONITOR" | "AUDIO-REPAIR" => {
             if matches!(id, "AUDIO-MONITOR" | "AUDIO-REPAIR") { s = shot("CONVERSATION").0; }
-            s.meeting_audio = Some(copilot_core::AudioSource::Both);
+            s.meeting_audio = Some(commit_bird_core::AudioSource::Both);
             ShotWindow::Workspace
         }
         id if id.starts_with("ONBOARD-") => {
@@ -238,14 +238,14 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             ShotWindow::Workspace
         }
         "CONVERSATION" | "LIVE-SPLIT" | "SPEAKER" | "SPEAKER-CODE" => {
-            use copilot_core::workbench::settings::MeetingLayout;
+            use commit_bird_core::workbench::settings::MeetingLayout;
             s = shot(if id == "SPEAKER-CODE" { "P02" } else { "S02" }).0;
             s.workbench.settings.meeting_layout = match id {
                 "LIVE-SPLIT" => MeetingLayout::LiveSplit,
                 "CONVERSATION" => MeetingLayout::Conversation,
                 _ => MeetingLayout::SpeakerFocus,
             };
-            s.meeting_audio = Some(copilot_core::AudioSource::Both);
+            s.meeting_audio = Some(commit_bird_core::AudioSource::Both);
             if id != "SPEAKER-CODE" {
                 s.transcript = "I can watch checkout errors for the first 24 hours.\n\nWe agreed on 10% to start. Anything above 1% errors and we hold.\n\nCould we just launch to everyone on Thursday? Sales has already announced the date.".into();
                 s.latest_reply = "Let's start with **10% on Thursday**. If checkout errors stay below 1% for 24 hours, we can decide on Friday whether to open it up to everyone.".into();
@@ -281,7 +281,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         // An agent in a remote meeting: its line, what it hears, its end, and the dialog that sends it.
         "AGENT" | "AGENT-HEARD" | "AGENT-END" | "AGENT-LEFT" | "AGENT-FORM" | "AGENT-KEY" => {
             use crate::agents::{AgentForm, AgentView};
-            use copilot_ai::meeting_agent::AgentStatus;
+            use commit_bird_ai::meeting_agent::AgentStatus;
             s = shot("AFTER").0;
             let agent = &mut s.workbench.agent;
             agent.keys = if id == "AGENT-KEY" { vec![] } else { vec![Default::default()] };
@@ -298,7 +298,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
                     run.over = true;
                     agent.run = Some(run);
                 }
-                "AGENT-LEFT" => agent.left = std::sync::Arc::new(vec![copilot_core::workbench::agent_runs::AgentRun { id: "x".into(), service: Default::default(), started_at: 0, workspace: None, meeting_id: None }]),
+                "AGENT-LEFT" => agent.left = std::sync::Arc::new(vec![commit_bird_core::workbench::agent_runs::AgentRun { id: "x".into(), service: Default::default(), started_at: 0, workspace: None, meeting_id: None }]),
                 _ => agent.form = Some(AgentForm::default()),
             }
             s.page = if id == "AGENT-HEARD" { Page::Transcript } else { Page::Meeting };
@@ -332,10 +332,10 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
                 _ => None,
             };
             if id == "ROOM-PASS" {
-                use copilot_rooms::token::{Pass, RoomKey, token};
+                use commit_bird_rooms::token::{Pass, RoomKey, token};
                 let key = RoomKey { id: "APInobody".into(), secret: "nobody".into() };
                 let pass = Pass { address: "wss://rooms.acme.example".into(), token: token(&key, "room", "guest.1f", "Guest · Nina Weber", 1_000, 3_600), passphrase: None, title: Some("Checkout".into()) };
-                room.offer = crate::rooms::Offer::read(&copilot_core::workbench::keys::Secret(pass.text()), 1_000).ok();
+                room.offer = crate::rooms::Offer::read(&commit_bird_core::workbench::keys::Secret(pass.text()), 1_000).ok();
             }
             if id == "ROOM-NOTES" {
                 s.page = Page::Transcript;
@@ -394,7 +394,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.listening = id == "LISTEN";
             s.session_started_at = Some(Instant::now());
             s.clock_override = Some("00:04".into());
-            s.meeting_audio = Some(copilot_core::AudioSource::Both);
+            s.meeting_audio = Some(commit_bird_core::AudioSource::Both);
             ShotWindow::Workspace
         }
         // The first page, with some meetings behind one.
@@ -435,7 +435,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             ShotWindow::Workspace
         }
         "KIT" => ShotWindow::Kit,
-        // Terminals: `COPILOT_TRIAL` names the file that says which.
+        // Terminals: `COMMIT_BIRD_TRIAL` names the file that says which.
         "TERM" => {
             s.page = Page::Code;
             ShotWindow::Workspace
@@ -445,7 +445,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.workbench = code_setup();
             ShotWindow::Workspace
         }
-        // Its terminals are the ones of the file in `COPILOT_TRIAL`, by the name of the tab.
+        // Its terminals are the ones of the file in `COMMIT_BIRD_TRIAL`, by the name of the tab.
         "S41" => {
             s.page = Page::Code;
             s.workbench = code_session();
@@ -455,14 +455,14 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         "S41D" => {
             s.page = Page::Code;
             s.workbench = code_session();
-            let diff = std::sync::Arc::new(copilot_core::workbench::pulls::parse_diff(SAMPLE_PATCH.as_bytes()));
+            let diff = std::sync::Arc::new(commit_bird_core::workbench::pulls::parse_diff(SAMPLE_PATCH.as_bytes()));
             let read = crate::workbench::pulls::LocalRead { head: "8f39f40".into(), diff, uncommitted: 1, read_at: 1_764_234_000_000 };
             s.workbench.pulls.changes = Some(crate::workbench::pulls::LocalChanges { ticket: SAMPLE_TICKET.into(), repository: "checkout-api".into(), branch: "ticket-1-checkout-retry".into(), read: Some(read) });
             ShotWindow::Workspace
         }
         // The questions before a session is closed, and before the app quits.
         "S41C" => {
-            use copilot_platform::git::{TreeCheck, TreeState};
+            use commit_bird_platform::git::{TreeCheck, TreeState};
             s.page = Page::Code;
             s.workbench = code_session();
             let code = &mut s.workbench.code;
@@ -474,7 +474,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         }
         // Pair programming: findings to send, and the question while the author is still open.
         "S41P" | "S41PA" => {
-            use copilot_core::workbench::reviews::{Finding, Review, Severity, Verdict};
+            use commit_bird_core::workbench::reviews::{Finding, Review, Severity, Verdict};
             s.page = Page::Code;
             s.workbench = code_session();
             s.workbench.settings.pair_programming = Some(true);
@@ -509,7 +509,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             ShotWindow::Workspace
         }
         "S45" => {
-            use copilot_core::workbench::{Workspace, WorkspaceKind};
+            use commit_bird_core::workbench::{Workspace, WorkspaceKind};
             s.page = Page::Board;
             s.workbench = shared_board(false);
             // A rail that is long enough for a tooltip below the open menu.
@@ -552,7 +552,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         }
         "S27" => {
             use crate::github::{RepoPanel, RepoRow};
-            use copilot_core::workbench::RepositoryRole::*;
+            use commit_bird_core::workbench::RepositoryRole::*;
             s.page = Page::Projects;
             s.workbench = organization();
             let row = |name: &str, public: bool, role| RepoRow { full_name: format!("acme-tools/{name}"), public: Some(public), role };
@@ -577,7 +577,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         }
         "S29" => {
             use crate::github::{AddPanel, Candidates, OrgChoice};
-            use copilot_core::workbench::OrganizationRole;
+            use commit_bird_core::workbench::OrganizationRole;
             s.page = Page::Board;
             s.workbench = organization();
             s.workbench.github.program = true;
@@ -627,7 +627,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             ShotWindow::Workspace
         }
         "RECAP" | "RECAP-BOARD" | "RECAP-MAIL" | "RECAP-TRANSCRIPT" => {
-            use copilot_core::workbench::meetings::{MeetingExtras, Speaker};
+            use commit_bird_core::workbench::meetings::{MeetingExtras, Speaker};
             let speakers = ["Maya", "Leo", "You"].map(|name| Speaker { name: name.to_owned(), login: None }).to_vec();
             std::sync::Arc::make_mut(&mut s.workbench.meeting_extras).insert("a1".into(), MeetingExtras { speakers, ..Default::default() });
             s.page = Page::History;
@@ -745,20 +745,20 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             ShotWindow::Overlay { transcript_open: false }
         }
         "S13" => {
-            s.overlay = OverlayState { status: Status::Error, text: "Add your API keys in Commitbird → Settings to get started.".into(), label: None };
+            s.overlay = OverlayState { status: Status::Error, text: "Add your API keys in Commit Bird → Settings to get started.".into(), label: None };
             ShotWindow::Overlay { transcript_open: false }
         }
         "CUE-READY" => {
-            s.workbench.settings.overlay_layout = copilot_core::workbench::settings::OverlayLayout::CueStrip;
+            s.workbench.settings.overlay_layout = commit_bird_core::workbench::settings::OverlayLayout::CueStrip;
             s.overlay = OverlayState {
                 status: Status::Idle,
-                text: "Recording stopped. Commitbird is ready when you are.".into(),
+                text: "Recording stopped. Commit Bird is ready when you are.".into(),
                 label: None,
             };
             ShotWindow::Overlay { transcript_open: false }
         }
         "GLANCE" | "CUE-STRIP" | "SIDECAR" | "OVERLAY-MORE" => {
-            use copilot_core::workbench::settings::OverlayLayout;
+            use commit_bird_core::workbench::settings::OverlayLayout;
             let layout = match id {
                 "CUE-STRIP" => OverlayLayout::CueStrip,
                 "SIDECAR" => OverlayLayout::Sidecar,
@@ -837,7 +837,7 @@ const NOTES: &str = "## Decisions\n- The 2.4 release stays paused until the paym
 /// The same board in the organization workspace `acme-tools` (account alice), with the
 /// access of each repository as the last refresh said it.
 fn organization() -> crate::workbench::WorkbenchState {
-    use copilot_core::workbench::{RepositoryAccess, Workspace, WorkspaceKind};
+    use commit_bird_core::workbench::{RepositoryAccess, Workspace, WorkspaceKind};
     use std::sync::Arc;
     let mut w = workbench();
     let acme = Workspace { id: "w1".into(), kind: WorkspaceKind::Organization, name: "acme-tools".into(), account: Some("alice".into()), login: Some("acme-tools".into()) };
@@ -867,7 +867,7 @@ fn organization() -> crate::workbench::WorkbenchState {
 /// The organization board with shared tickets and drafts. With `conflict`, ticket 3 changed
 /// here and on GitHub; without it, it is a draft.
 fn shared_board(conflict: bool) -> crate::workbench::WorkbenchState {
-    use copilot_core::workbench::{RemoteTicket, Synced};
+    use commit_bird_core::workbench::{RemoteTicket, Synced};
     use std::sync::Arc;
     let mut w = organization();
     w.github.program = true;
@@ -920,7 +920,7 @@ fn people(owner: bool) -> crate::workbench::WorkbenchState {
     w.github.connection = Connection::Connected(vec![AccountView { login: "alice".into(), active: true, ready: Some(Ok(())) }]);
     let person = |login: &str, manages: bool| Person { login: login.into(), role: if manages { "Owner" } else { "Member" }.into(), manages };
     let rows = vec![person(if owner { "alice" } else { "marco-dias" }, true), person("priya-n", true), person(if owner { "marco-dias" } else { "alice" }, false), person("sam-okafor", false)];
-    let days_ago = |days: i64| copilot_core::history::iso_string(crate::workbench::now_ms() as i64 - days * 86_400_000 - 60_000).unwrap_or_default();
+    let days_ago = |days: i64| commit_bird_core::history::iso_string(crate::workbench::now_ms() as i64 - days * 86_400_000 - 60_000).unwrap_or_default();
     let pending = vec![
         Pending { id: 41, who: Who::Login("lena-fischer".into()), role: "Member".into(), inviter: "priya-n".into(), date: days_ago(3), expired: false },
         Pending { id: 42, who: Who::Email("joao@acme.example".into()), role: "Member".into(), inviter: "alice".into(), date: days_ago(1), expired: false },
@@ -942,11 +942,11 @@ fn people(owner: bool) -> crate::workbench::WorkbenchState {
 /// A ticket with two repositories that is about to be started; Codex is not installed.
 fn code_setup() -> crate::workbench::WorkbenchState {
     use crate::workbench::code::{CliInfo, CliKind, Phase, Setup, ShellInfo};
-    use copilot_core::workbench::RepoPurpose;
-    use copilot_core::workbench::sessions::{PlannedBase, PlannedTree, SessionPlan, TicketFolder};
+    use commit_bird_core::workbench::RepoPurpose;
+    use commit_bird_core::workbench::sessions::{PlannedBase, PlannedTree, SessionPlan, TicketFolder};
     let mut w = workbench();
     let ticket = w.all_tickets.iter().find(|t| t.approved() && t.project_id.is_some()).cloned().expect("an approved ticket");
-    let folder = std::path::PathBuf::from(format!("C:\\Users\\alice\\Commitbird\\sessions\\ticket-{}-checkout-retry", ticket.number));
+    let folder = std::path::PathBuf::from(format!("C:\\Users\\alice\\Commit Bird\\sessions\\ticket-{}-checkout-retry", ticket.number));
     let branch = format!("ticket-{}-checkout-retry", ticket.number);
     let tree = |name: &str, commit: &str| PlannedTree {
         repository_id: name.into(),
@@ -991,9 +991,9 @@ fn code_setup() -> crate::workbench::WorkbenchState {
 /// none yet, and one that is open with its files, what people said and an Auto-review.
 fn pulls(id: &str) -> crate::workbench::WorkbenchState {
     use crate::workbench::pulls::{PullRow, PullView, TicketPulls};
-    use copilot_core::workbench::pulls::{Checks, Progress, PullDetails, PullRef, PullReview, PullState, ReviewState, parse_diff};
-    use copilot_core::workbench::reviews::{Finding, Review, Severity, Verdict};
-    use copilot_core::workbench::sessions::{CodeSession, SessionTree, session_branch};
+    use commit_bird_core::workbench::pulls::{Checks, Progress, PullDetails, PullRef, PullReview, PullState, ReviewState, parse_diff};
+    use commit_bird_core::workbench::reviews::{Finding, Review, Severity, Verdict};
+    use commit_bird_core::workbench::sessions::{CodeSession, SessionTree, session_branch};
     use std::sync::Arc;
     const MINUTE: i64 = 60_000;
     const HOUR: i64 = 60 * MINUTE;
@@ -1100,7 +1100,7 @@ fn pulls(id: &str) -> crate::workbench::WorkbenchState {
     if id != "S42" {
         let diff = parse_diff(PATCH.as_bytes());
         let row = rows[1].clone();
-        let sum = |count: fn(&copilot_core::workbench::pulls::FileDiff) -> u64| diff.files.iter().map(count).sum();
+        let sum = |count: fn(&commit_bird_core::workbench::pulls::FileDiff) -> u64| diff.files.iter().map(count).sum();
         s.open = Some((row.pull.repository.clone(), row.pull.number));
         s.details = Some(Arc::new(PullView {
             details: PullDetails {
@@ -1256,7 +1256,7 @@ fn code_too_much(w: &mut crate::workbench::WorkbenchState) {
 /// The session of the same ticket: Claude Code at work in one terminal, a shell in the other.
 fn code_session() -> crate::workbench::WorkbenchState {
     use crate::workbench::code::{CliKind, Tab, TabKind, TreeRead, WorkFile, WorkRead};
-    use copilot_core::workbench::sessions::{CodeSession, SessionTree};
+    use commit_bird_core::workbench::sessions::{CodeSession, SessionTree};
     let mut w = code_setup();
     let plan = w.code.setup.take().and_then(|setup| setup.plan).expect("a plan");
     let session = CodeSession {
@@ -1325,7 +1325,7 @@ fn code_session() -> crate::workbench::WorkbenchState {
 
 /// Two projects and eight tickets, for the stills of the WORK pages.
 fn workbench() -> crate::workbench::WorkbenchState {
-    use copilot_core::workbench::{Approval, Project, Readiness, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus};
+    use commit_bird_core::workbench::{Approval, Project, Readiness, RepoPurpose, Repository, Ticket, TicketRepository, TicketStatus};
     use std::sync::Arc;
     let repository = |id: &str, github: Option<&str>, path: Option<&str>| Repository {
         id: id.into(),
@@ -1338,7 +1338,7 @@ fn workbench() -> crate::workbench::WorkbenchState {
     let project = |id: &str, name: &str, repositories: Vec<Repository>, board: Option<&str>| Project {
         id: id.into(),
         name: name.into(),
-        workspace: copilot_core::workbench::PERSONAL_WORKSPACE.into(),
+        workspace: commit_bird_core::workbench::PERSONAL_WORKSPACE.into(),
         repositories,
         board_repository: board.map(Into::into),
     };
@@ -1367,7 +1367,7 @@ fn workbench() -> crate::workbench::WorkbenchState {
             excerpt: "The retry logic double-charges when the gateway times out, so I have a patch in review and I'd like to test it in staging tomorrow.".into(),
             suggested_owner: None,
             status,
-            workspace: copilot_core::workbench::PERSONAL_WORKSPACE.into(),
+            workspace: commit_bird_core::workbench::PERSONAL_WORKSPACE.into(),
             project_id: project.map(Into::into),
             repositories: [purpose(change, RepoPurpose::Change), purpose(reference, RepoPurpose::Reference)].concat(),
             meeting_id: Some(if meeting == "Weekly product sync" { "a1" } else { "a2" }.into()),
@@ -1407,7 +1407,7 @@ fn workbench() -> crate::workbench::WorkbenchState {
 
 /// The eleven built-in modes as the original lists them (titles, groups, icons).
 pub fn full_modes() -> Vec<ModeInfo> {
-    copilot_core::modes::MeetingModes::new(std::env::temp_dir().join("copilot-shot-modes-none.json"))
+    commit_bird_core::modes::MeetingModes::new(std::env::temp_dir().join("commit-bird-shot-modes-none.json"))
         .list()
         .modes
         .into_iter()
@@ -1432,7 +1432,7 @@ pub fn save_png(path: &str, width: u32, height: u32, rgba: Vec<u8>) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copilot_core::workbench::TicketStatus;
+    use commit_bird_core::workbench::TicketStatus;
 
     #[test]
     fn the_workbench_stills_show_what_the_shot_list_asks_for() {
@@ -1450,7 +1450,7 @@ mod tests {
         assert!(empty.page == Page::Board && empty.workbench.tickets.is_empty());
         let projects = state("S23");
         let w = &projects.workbench;
-        use copilot_core::workbench::Readiness::{NotOnThisPc, Ready};
+        use commit_bird_core::workbench::Readiness::{NotOnThisPc, Ready};
         let ready: Vec<_> = w.projects[0].repositories.iter().map(|r| w.repository_status(r)).collect();
         assert_eq!((projects.page, ready), (Page::Projects, vec![Some(Ready), Some(Ready), Some(NotOnThisPc)]));
         let focus = state("S24");
@@ -1513,7 +1513,7 @@ mod tests {
         // Every pull request belongs to a ticket of the board that changes that repository.
         for row in s.list.iter() {
             let ticket = list.workbench.tickets.iter().find(|t| t.id == row.ticket).unwrap();
-            assert!(copilot_core::workbench::sessions::is_session_branch(&row.branch), "{}", row.branch);
+            assert!(commit_bird_core::workbench::sessions::is_session_branch(&row.branch), "{}", row.branch);
             assert!(ticket.number == row.ticket_number && ticket.repositories.iter().any(|r| r.repository_id == row.name), "{}", row.title);
         }
         let files = state("S43").workbench.pulls;

@@ -39,12 +39,12 @@ fn overlay_options(x: f32, y: f32, width: f32, height: f32) -> WindowOptions {
 pub fn workspace_options(x: f32, y: f32) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(crate::theme::WINDOW.0), px(crate::theme::WINDOW.1))))),
-        titlebar: Some(TitlebarOptions { title: Some(copilot_platform::DISPLAY_NAME.into()), appears_transparent: true, traffic_light_position: None }),
+        titlebar: Some(TitlebarOptions { title: Some(commit_bird_platform::DISPLAY_NAME.into()), appears_transparent: true, traffic_light_position: None }),
         window_min_size: Some(size(px(crate::theme::WINDOW_MIN.0), px(crate::theme::WINDOW_MIN.1))),
         focus: true,
         show: true,
         kind: WindowKind::Normal,
-        app_id: Some("meeting-copilot".into()),
+        app_id: Some("commit-bird".into()),
         ..Default::default()
     }
 }
@@ -122,7 +122,7 @@ pub fn request_close(window: &mut Window, cx: &mut App) {
         if room { details.push("You’ll leave the voice room."); }
         if agent { details.push("Quitting won’t recall a meeting agent. You can recover its transcript when you reopen the app."); }
         if dirty { details.push("Unsaved changes will be discarded."); }
-        let mut dialog = kit::dialog("Quit Commitbird?").sentence(details.join(" "));
+        let mut dialog = kit::dialog("Quit Commit Bird?").sentence(details.join(" "));
         if session && crate::tray::available(cx) {
             dialog = dialog.body(kit::button("close-to-tray", "Keep meeting in tray").raised().probe("closeToTray")
                 .on_click(|_, window, cx| {
@@ -168,7 +168,7 @@ pub fn fit_overlay(window: &mut Window, width: f32, content: f32) {
     }
     // Keep the top centre steady when a layout changes or the panel collapses.
     window.resize(size(px(width), px(height)));
-    let r = copilot_layout(x + (w - target.0) / 2, y, target.0, target.1, ax, ay, aw, ah);
+    let r = commit_bird_layout(x + (w - target.0) / 2, y, target.0, target.1, ax, ay, aw, ah);
     if (r.0, r.1) != (x, y) {
         win::move_client(hwnd, r.0, r.1);
     }
@@ -194,7 +194,7 @@ pub fn start_overlay_autosize(cx: &mut App) {
 
 /// `constrainOverlay` from `src/overlay-layout.ts`.
 #[allow(clippy::too_many_arguments)]
-pub fn copilot_layout(x: i32, y: i32, w: i32, h: i32, ax: i32, ay: i32, aw: i32, ah: i32) -> (i32, i32, i32, i32) {
+pub fn commit_bird_layout(x: i32, y: i32, w: i32, h: i32, ax: i32, ay: i32, aw: i32, ah: i32) -> (i32, i32, i32, i32) {
     let width = w.min(aw);
     let height = h.min(ah);
     (x.max(ax).min(ax + aw - width), y.max(ay).min(ay + ah - height), width, height)
@@ -242,12 +242,12 @@ pub fn set_protection(enabled: bool, cx: &App) -> Result<(), String> {
     let panel = cx.try_global::<crate::tray::TrayState>().and_then(|s| s.panel).map(|p| p.1);
     let handles = [windows.overlay.as_ref().map(|o| o.2), windows.workspace.as_ref().map(|w| w.2), panel];
     let handles: Vec<_> = handles.into_iter().flatten().collect();
-    apply_to_windows(&handles, enabled, copilot_platform::window::set_exclude_from_capture)
+    apply_to_windows(&handles, enabled, commit_bird_platform::window::set_exclude_from_capture)
 }
 
 /// Always attempt every restore operation, even if the previous one failed.
 pub fn configure_stealth(enabled: bool, cx: &App) -> Result<(), String> {
-    use copilot_platform::window;
+    use commit_bird_platform::window;
     let windows = cx.global::<AppWindows>();
     let mut result = Ok(());
     if let Some((_, _, hwnd)) = &windows.overlay {
@@ -277,7 +277,7 @@ pub fn on_store_event(event: &StoreEvent, cx: &mut App) {
         // `overlay.focus()`: the keyboard goes to the composer, not to the app in front.
         StoreEvent::FocusComposer => {
             if let Some((_, _, hwnd)) = cx.try_global::<AppWindows>().and_then(|w| w.overlay.clone()) {
-                if !copilot_platform::window::focus(hwnd) {
+                if !commit_bird_platform::window::focus(hwnd) {
                     win::show_and_focus(hwnd);
                 }
             }
@@ -286,7 +286,7 @@ pub fn on_store_event(event: &StoreEvent, cx: &mut App) {
             if let Some((_, _, hwnd)) = cx.try_global::<AppWindows>().and_then(|w| w.overlay.clone()) {
                 let (x, y, w, h) = win::client_rect(hwnd);
                 let (ax, ay, aw, ah) = win::work_area_at(x + dx, y + dy);
-                let r = copilot_layout(x + dx, y + dy, w, h, ax, ay, aw, ah);
+                let r = commit_bird_layout(x + dx, y + dy, w, h, ax, ay, aw, ah);
                 win::move_client(hwnd, r.0, r.1);
             }
         }
@@ -294,7 +294,7 @@ pub fn on_store_event(event: &StoreEvent, cx: &mut App) {
             if let Some((_, _, hwnd)) = cx.try_global::<AppWindows>().and_then(|w| w.overlay.clone()) {
                 let (_, _, w, h) = win::client_rect(hwnd);
                 let (ax, ay, aw, ah) = overlay_work_area(cx);
-                let r = copilot_layout(ax + (aw - w) / 2, ay + 32, w, h, ax, ay, aw, ah);
+                let r = commit_bird_layout(ax + (aw - w) / 2, ay + 32, w, h, ax, ay, aw, ah);
                 win::move_client(hwnd, r.0, r.1);
             }
         }
@@ -378,7 +378,7 @@ pub fn overlay_work_area(cx: &App) -> (i32, i32, i32, i32) {
         }
         other => {
             if let Ok(index) = other.parse::<usize>() {
-                if let Ok(displays) = copilot_platform::screen::displays() {
+                if let Ok(displays) = commit_bird_platform::screen::displays() {
                     if let Some(d) = displays.iter().find(|d| d.index == index) {
                         return (d.work_area.x, d.work_area.y, d.work_area.width, d.work_area.height);
                     }

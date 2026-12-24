@@ -2,7 +2,7 @@
 //! this PC. The app looks for a CLI and shows how to install one; it never installs anything.
 use std::path::PathBuf;
 
-use copilot_core::workbench::WorkbenchSettings;
+use commit_bird_core::workbench::WorkbenchSettings;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 

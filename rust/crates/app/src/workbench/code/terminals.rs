@@ -15,13 +15,13 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use copilot_core::workbench::new_id;
-use copilot_term::{Cli, Event, Run, Start, Task};
+use commit_bird_core::workbench::new_id;
+use commit_bird_term::{Cli, Event, Run, Start, Task};
 
 use super::*;
 
 /// The live terminal of the app.
-pub type Live = copilot_term::Session;
+pub type Live = commit_bird_term::Session;
 
 /// What the view of a terminal registers: it draws itself again, usually
 /// `view.update(cx, |_, cx| cx.notify())`.
@@ -452,8 +452,8 @@ pub(super) fn quit_step(asked: bool, counting: bool, terminals: bool) -> QuitSte
 
 /// The CLIs and shells of this PC, as the state keeps them. Reads the disk.
 pub fn find_programs() -> Programs {
-    let clis = CliKind::ALL.into_iter().map(|kind| CliInfo { kind, path: copilot_term::find_cli(term_cli(kind)) }).collect();
-    let shells = copilot_term::shells().into_iter().map(|s| ShellInfo { id: s.id.into(), name: s.name }).collect();
+    let clis = CliKind::ALL.into_iter().map(|kind| CliInfo { kind, path: commit_bird_term::find_cli(term_cli(kind)) }).collect();
+    let shells = commit_bird_term::shells().into_iter().map(|s| ShellInfo { id: s.id.into(), name: s.name }).collect();
     Programs { clis, shells }
 }
 
@@ -484,7 +484,7 @@ struct Launched {
 impl Launch {
     /// Takes some tens of milliseconds.
     fn run(self, send: impl Fn(Signal) + Send + 'static) -> Result<Launched, String> {
-        let mut shells = copilot_term::shells();
+        let mut shells = commit_bird_term::shells();
         let at = shells.iter().position(|s| Some(s.id) == self.shell.as_deref()).unwrap_or(0);
         if shells.is_empty() {
             return Err("No shell was found on this PC.".into());
@@ -497,7 +497,7 @@ impl Launch {
         }
         let mut start = Start::new(shell, self.folder);
         if let Some((kind, task)) = self.cli {
-            let cli = copilot_term::find_cli(term_cli(kind)).ok_or_else(|| format!("{} was not found. Install it, or open a terminal without it.", kind.label()))?;
+            let cli = commit_bird_term::find_cli(term_cli(kind)).ok_or_else(|| format!("{} was not found. Install it, or open a terminal without it.", kind.label()))?;
             start.run = Some(Run { cli, kind: term_cli(kind), task });
         }
         if let Some(data) = self.place.data() {

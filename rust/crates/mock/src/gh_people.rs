@@ -1,4 +1,4 @@
-//! People in the stateful mode of `copilot-fake-gh` (see [`crate::gh`] for the format):
+//! People in the stateful mode of `commit-bird-fake-gh` (see [`crate::gh`] for the format):
 //! organizations with members, teams, a plan and invitations, the users that exist, and the
 //! collaborators and invitations of a repository. Only the four writes the app has are
 //! answered; every other shape or body is refused before it gets here.

@@ -5,9 +5,9 @@ pub(crate) use recovery::{Phase, Work};
 
 use std::path::PathBuf;
 
-use copilot_core::history::{Meeting, now_ms};
-use copilot_core::workbench::meetings::{MeetingExtras, Source};
-use copilot_core::workbench::transcript_file::{ImportedTranscript, read_transcript};
+use commit_bird_core::history::{Meeting, now_ms};
+use commit_bird_core::workbench::meetings::{MeetingExtras, Source};
+use commit_bird_core::workbench::transcript_file::{ImportedTranscript, read_transcript};
 use gpui_kit::{Context, PathPromptOptions};
 
 use crate::controller::{Store, StoreEvent};
@@ -64,7 +64,7 @@ impl Store {
         let id = meeting.id.clone();
         self.pending_auto_notes.insert(id.clone());
         let job = s.runtime.spawn(async move {
-            copilot_ai::notes::meeting_recap(provider.as_ref(), &meeting, &language)
+            commit_bird_ai::notes::meeting_recap(provider.as_ref(), &meeting, &language)
                 .await.map(|recap| (meeting, recap))
         });
         cx.spawn(async move |this, cx| {
@@ -87,7 +87,7 @@ impl Store {
 
     /// Both automatic notes and explicit rewrites finish here. The store
     /// serializes this read and write with Save and Delete, without an await.
-    pub(crate) fn apply_recap(&mut self, requested: &Meeting, recap: &copilot_ai::notes::Recap, cx: &mut Context<Self>) {
+    pub(crate) fn apply_recap(&mut self, requested: &Meeting, recap: &commit_bird_ai::notes::Recap, cx: &mut Context<Self>) {
         let Some(s) = &self.services else { return };
         match s.history.apply_generated_recap(requested, &recap.notes, recap.title.as_deref()) {
             Ok(Some(m)) => {

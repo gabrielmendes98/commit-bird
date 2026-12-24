@@ -33,7 +33,7 @@ function initCodeDemo(root: HTMLElement) {
     reduced.addEventListener("change", stop);
 
     // Keep the two ends of the flight in the same coordinate system even when
-    // the source was in the previous view. Only the Kite and gold trace move.
+    // the source was in the previous view. Only the Commit Bird and gold trace move.
     function fly(from: DOMRect, to: HTMLElement, typing: boolean) {
         const box = demo.getBoundingClientRect(),
             target = to.getBoundingClientRect();
@@ -50,14 +50,14 @@ function initCodeDemo(root: HTMLElement) {
         );
         const path = `M${x} ${y} C${bend} ${Math.max(24, y - rise)} ${x + dx * 0.83} ${Math.max(24, endY - rise * 0.72)} ${endX} ${endY}`;
         const trail = get<SVGPathElement>(".cd-trail path");
-        const kite = get(".cd-flight");
+        const commitBird = get(".cd-flight");
         trail.setAttribute("d", path);
-        kite.style.offsetPath = `path("${path}")`;
+        commitBird.style.offsetPath = `path("${path}")`;
         const duration = Math.min(1160, 660 + distance * 0.85);
         const timing = { duration, easing: "cubic-bezier(.28,.08,.21,1)" };
         const sign = dx < 0 ? -1 : 1;
         animations.push(
-            kite.animate(
+            commitBird.animate(
                 [
                     {
                         offsetDistance: "0%",

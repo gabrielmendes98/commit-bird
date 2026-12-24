@@ -6,7 +6,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use copilot_core::types::{AudioFrame, AudioSource, CaptureDevice};
+use commit_bird_core::types::{AudioFrame, AudioSource, CaptureDevice};
 use futures_util::future::BoxFuture;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_util::sync::CancellationToken;

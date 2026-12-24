@@ -42,10 +42,10 @@ On the **Meeting** page or in a voice room, choose a project under **When this m
 
 A transcript under 400 characters and the **No tickets** choice both skip automatic drafting. Neither changes the meeting’s workspace.
 
-To check restart recovery on Windows, build `commitbird` and `copilot-mock` and run the following from the Rust directory. The check uses a disposable profile, synthetic audio and a local test provider.
+To check restart recovery on Windows, build `commit-bird` and `commit-bird-mock` and run the following from the Rust directory. The check uses a disposable profile, synthetic audio and a local test provider.
 
 ```powershell
-python e2e/hidden_desktop_recovery.py target/debug/commitbird.exe target/debug/copilot-mock.exe
+python e2e/hidden_desktop_recovery.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe
 ```
 
 ## Unattended meetings (paused)
@@ -69,13 +69,13 @@ You need an account at one of two services, with a key of your own. The app has 
 
 When the app was closed in between, the Meeting page offers the transcript. Nothing is fetched by itself.
 
-**Where the key and the link go.** Only to the address in Settings. `COPILOT_AGENT_BASE_URL` counts only in a run with a data folder of its own (`COPILOT_DATA_DIR`), which is how the tests run: the environment can also come from a `.env` file, and Settings would not show it.
+**Where the key and the link go.** Only to the address in Settings. `COMMIT_BIRD_AGENT_BASE_URL` counts only in a run with a data folder of its own (`COMMIT_BIRD_DATA_DIR`), which is how the tests run: the environment can also come from a `.env` file, and Settings would not show it.
 
 **The live connection** gets no key, and its address comes from an answer of the service. The app opens it only to the same host, or within `skribby.io` for the usual address. Otherwise the log says that it was not opened, and the words come when the app asks again. Skribby's documents do not name the host, so this was not seen with the real service.
 
-### TODO — Commitbird’s own service for unattended meetings
+### TODO — Commit Bird’s own service for unattended meetings
 
-- [ ] Build a Commitbird–hosted agent for meetings the user cannot attend. Keep background listening on this PC as the default for attended calls. Sending an agent must always be an explicit choice.
+- [ ] Build a Commit Bird–hosted agent for meetings the user cannot attend. Keep background listening on this PC as the default for attended calls. Sending an agent must always be an explicit choice.
 - [ ] Reuse the provider interface in `ai/src/meeting_agent.rs` alongside Skribby and Vexa. Support a visible participant name, consent confirmation, lobby refusal, recall and clear failure states. Never send an agent automatically if local audio fails.
 - [ ] Verify that a user can close the desktop app after dispatch, reopen it and recover one transcript and recap. Test remote deletion and retry after an interruption. Keep meeting links and passcodes out of logs and saved meeting records.
 

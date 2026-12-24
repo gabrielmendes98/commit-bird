@@ -2,9 +2,9 @@
 
 Choose **White**, **Original** or **Dark** under **Settings → Desktop → Theme**. The sample cards show the three appearances side by side. **Save settings** updates all windows, the terminal palette and the tray icon. **Reset** discards unsaved edits. The app reads `appearance` from `workbench-settings.json` at startup and falls back to Dark for older installations or unrecognised names.
 
-The [Kite identity guide](../../brand/kite/index.html) contains the source artwork and exports. Use the small drawing for the 18 px title mark and the tray, including their high-density renditions. The rail uses the square tile and applies its own corner mask. Interface icons come from Lucide (ISC licence, shipped with gpui-kit) or are drawn in code.
+The [Commit Bird identity guide](../../brand/commit-bird/index.html) contains the source artwork and exports. Use the small drawing for the 18 px title mark and the tray, including their high-density renditions. The rail uses the square tile and applies its own corner mask. Interface icons come from Lucide (ISC licence, shipped with gpui-kit) or are drawn in code.
 
-The [Kite workspace guide](../../docs/kite-workspace.md) shows the nine pages around Meeting, their empty states and compact layouts, with native screenshots and reproduction commands.
+The [Commit Bird workspace guide](../../docs/commit-bird-workspace.md) shows the nine pages around Meeting, their empty states and compact layouts, with native screenshots and reproduction commands.
 
 ## Rules
 
@@ -28,7 +28,7 @@ The [Kite workspace guide](../../docs/kite-workspace.md) shows the nine pages ar
 | Primary control | #560E61 | #FFAD00 | #FFC35A |
 | Text on a primary control | #FFFFFF | #321339 | #171417 |
 
-Use `on_brand()` for text and symbols on the primary control. Green indicates success and red indicates danger in every appearance. Test contrast across all three palettes when changing a role. Set `COPILOT_SHOT_THEME` to `white`, `original` or `dark` with `--shot SET:desktop` to check the selector using sample data.
+Use `on_brand()` for text and symbols on the primary control. Green indicates success and red indicates danger in every appearance. Test contrast across all three palettes when changing a role. Set `COMMIT_BIRD_SHOT_THEME` to `white`, `original` or `dark` with `--shot SET:desktop` to check the selector using sample data.
 
 All sizes are logical pixels.
 
@@ -83,13 +83,13 @@ Home (our mark), a short separator, one button per workspace (Personal first), t
 
 ### Session panel and user panel
 - Session panel, only while a session is open: "Listening" in green (or "Paused", "Recording") with the clock, the page it belongs to, and two icon buttons: Pause or Resume, End. Same place and size as a call panel.
-- User panel: round picture with a status mark (the GitHub picture with initials as a fallback, or a computer on a neutral circle when no account is connected), the name ("This PC", or the account of the workspace) and the status line ("Ready when you are", "Copilot is working"), then icon buttons: Meeting focus, Floating widget, Settings.
+- User panel: round picture with a status mark (the GitHub picture with initials as a fallback, or a computer on a neutral circle when no account is connected), the name ("This PC", or the account of the workspace) and the status line ("Ready when you are", "Commit Bird is working"), then icon buttons: Meeting focus, Floating widget, Settings.
 
 ### GitHub pictures
 
 Use `kit::avatar(login, size).github()` only for GitHub identities. Keep the picture inside the existing circle and leave the status dot outside it. The rail uses the same image with a 12 px corner radius. The cache in [avatars.rs](../crates/app/src/avatars.rs) shares requests across views by lowercase login and runs up to four downloads at once. It retries failed lookups on demand after five minutes. Startup keeps the newest 512 cached pictures.
 
-For an offline screenshot, point `COPILOT_DATA_DIR` at an isolated folder containing `github-avatars/gh-alice.png` and `github-avatars/gh-acme-tools.png`, then use `--shot S20`. Missing or invalid fixtures show initials. Test and screenshot runs with a custom data folder never fetch pictures from GitHub.
+For an offline screenshot, point `COMMIT_BIRD_DATA_DIR` at an isolated folder containing `github-avatars/gh-alice.png` and `github-avatars/gh-acme-tools.png`, then use `--shot S20`. Missing or invalid fixtures show initials. Test and screenshot runs with a custom data folder never fetch pictures from GitHub.
 
 ### Header
 Icon and title of the page, a thin divider, one muted line that says what the page is for, then the tools of the page at the right as icon buttons (text buttons only for the main action).
@@ -108,14 +108,14 @@ A shortcut is recorded, not typed (`kit::shortcut_field`, `recorder.rs`): a clic
 
 ## Floating overlay
 
-[Glance, Cue strip and Sidecar](../../docs/kite-overlay.md) share the same floating window and follow the desktop theme. The layout changes immediately from the overlay menu or the Meeting and overlay settings. The window resizes around its top centre, including when collapsed. The main Meeting layout stays independent.
+[Glance, Cue strip and Sidecar](../../docs/commit-bird-overlay.md) share the same floating window and follow the desktop theme. The layout changes immediately from the overlay menu or the Meeting and overlay settings. The window resizes around its top centre, including when collapsed. The main Meeting layout stays independent.
 
 ## Pages
 
 | Page | Follows | What it has |
 |---|---|---|
-| Meeting | a text channel | The header switches between Conversation (default), Live split and Speaker focus. The app remembers the choice. Live split uses two panes when at least 850 px are available, otherwise it offers tabs. Speaker focus enlarges the latest answer and collapses earlier turns. The active header waveform shares the listening meter. Suggested follow-ups fill an empty composer. The empty page shows the Kite, a waveform, Start listening with its shortcut, and an audio source selector for the current meeting. While listening with motion enabled, the waveform follows mixed audio volume. The bars rise by up to 18% and settle back to their resting heights in silence. Suggested questions in the header fill the composer. The sidebar has the timer, pause, resume and end controls. Setup errors offer a route to Settings. The composer supports screenshots, screen context and mode selection. Ask AI becomes primary when a question is ready. Messages show You and Copilot, mode changes, streaming replies, copy controls and Improve. The latest completed answer offers Shorten, Restore and Save. Cancel a rewrite with Stop shortening. Save and Copy use the version on screen. New chat is in the header. |
-| Transcript | a channel that is read only | What was heard as messages in paragraphs, the newest above the foot, under a block that says when it began. The time stands in the margin when the minute changes, without AM or PM, which the first message has. It follows new speech unless scrolled up. The header offers Copy. Before speech arrives, Kite shows the session state and next step. During capture, the volume meter moves to the footer when words appear |
+| Meeting | a text channel | The header switches between Conversation (default), Live split and Speaker focus. The app remembers the choice. Live split uses two panes when at least 850 px are available, otherwise it offers tabs. Speaker focus enlarges the latest answer and collapses earlier turns. The active header waveform shares the listening meter. Suggested follow-ups fill an empty composer. The empty page shows the Commit Bird, a waveform, Start listening with its shortcut, and an audio source selector for the current meeting. While listening with motion enabled, the waveform follows mixed audio volume. The bars rise by up to 18% and settle back to their resting heights in silence. Suggested questions in the header fill the composer. The sidebar has the timer, pause, resume and end controls. Setup errors offer a route to Settings. The composer supports screenshots, screen context and mode selection. Ask AI becomes primary when a question is ready. Messages show You and Commit Bird, mode changes, streaming replies, copy controls and Improve. The latest completed answer offers Shorten, Restore and Save. Cancel a rewrite with Stop shortening. Save and Copy use the version on screen. New chat is in the header. |
+| Transcript | a channel that is read only | What was heard as messages in paragraphs, the newest above the foot, under a block that says when it began. The time stands in the margin when the minute changes, without AM or PM, which the first message has. It follows new speech unless scrolled up. The header offers Copy. Before speech arrives, Commit Bird shows the session state and next step. During capture, the volume meter moves to the footer when words appear |
 | Saved meetings | a forum channel | Saved answers in the header opens local bookmarks with Read, Copy and Remove controls. Bookmarks stay out of meeting searches and archive prompts. Cards show the meeting date, title, preview, duration and available notes or transcript. The field at the foot names the meetings it asks. A meeting opens as a post: notes, one row for its tickets (new ones ask for the project in a dialog), transcript, the question as the composer. Export and Copy in the header, the rest in a menu |
 | Context library | attachments | The notes in a field that grows, files as rows with a sign for their kind, size and state. Files are read in the background, one after another: a row shows each, and it can be left out meanwhile. The whole page takes files that are dropped on it |
 | Modes | the roles editor | List at the left, editor at the right, the unsaved bar at the bottom. Own modes are deleted from the menu in the head, after a question |

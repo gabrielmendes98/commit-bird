@@ -10,7 +10,7 @@ const repo = "https://github.com/gabrielmendes98/meeting-copilot";
 const pin = { version: "9.8.7", bytes: 14_444_000, sha256: "a".repeat(64) };
 
 async function render(release, preview = false) {
-    const outDir = await mkdtemp(path.join(tmpdir(), "commitbird-downloads-"));
+    const outDir = await mkdtemp(path.join(tmpdir(), "commit-bird-downloads-"));
     try {
         await build({
             logLevel: "silent",
@@ -33,13 +33,14 @@ async function render(release, preview = false) {
         });
         const entry = pathToFileURL(path.join(outDir, "entry-server.js"));
         const { head, html } = (await import(entry.href)).render();
-        assert.match(head, /<title>Commitbird \|/);
+        assert.match(head, /<title>Commit Bird \|/);
         assert.ok(head.includes('rel="canonical" href="https://commitbird.com/"'));
         assert.ok(
-            head.includes('property="og:image" content="https://commitbird.com/commitbird.png"'),
+            head.includes('property="og:image" content="https://commitbird.com/commit-bird.png"'),
         );
-        assert.ok(html.includes('alt="Commitbird"'));
-        assert.doesNotMatch(html, /Meeting Copilot|checkout\.svg/i);
+        assert.ok(html.includes('alt="Commit Bird"'));
+        assert.doesNotMatch(html, /Meeting Copilot|\bKite\b|checkout\.svg/i);
+        assert.doesNotMatch(html, /\bCommitbird\b/);
         return html;
     } finally {
         await rm(outDir, { recursive: true, force: true });
@@ -62,7 +63,7 @@ const source = await render({ version: null, bytes: null, sha256: null });
 checkLinks(source, `${repo}/archive/refs/heads/main.zip`);
 assert.doesNotMatch(source, /Signed installer|Unsigned preview/);
 const signed = await render(pin);
-checkLinks(signed, `${repo}/releases/download/v9.8.7/Commitbird-9.8.7-Setup.exe`);
+checkLinks(signed, `${repo}/releases/download/v9.8.7/CommitBird-9.8.7-Setup.exe`);
 assert.ok(signed.includes(`${repo}/releases/tag/v9.8.7`));
 assert.match(signed, /v9\.8\.7 · 14\.4 MB · Signed installer/);
 const preview = await render(pin, true);

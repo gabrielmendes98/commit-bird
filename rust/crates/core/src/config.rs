@@ -16,12 +16,26 @@ use crate::types::Env;
 pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 pub const DEFAULT_GROQ_BASE_URL: &str = "https://api.groq.com/openai/v1";
 /// Overrides the OpenAI API base URL (agent and OpenAI transcription).
-pub const OPENAI_BASE_URL_KEY: &str = "COPILOT_OPENAI_BASE_URL";
+pub const OPENAI_BASE_URL_KEY: &str = "COMMIT_BIRD_OPENAI_BASE_URL";
 /// Overrides the Groq OpenAI-compatible base URL (Groq transcription).
-pub const GROQ_BASE_URL_KEY: &str = "COPILOT_GROQ_BASE_URL";
+pub const GROQ_BASE_URL_KEY: &str = "COMMIT_BIRD_GROQ_BASE_URL";
+
+/// Prefer the new name, including when explicitly set to an empty value.
+/// Keep existing local overrides working without changing the process environment.
+fn legacy_key(key: &str) -> Option<String> {
+    key.strip_prefix("COMMIT_BIRD_").map(|suffix| format!("COPILOT_{suffix}"))
+}
+
+pub fn env_os(key: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(key).or_else(|| std::env::var_os(legacy_key(key)?))
+}
+
+pub fn env_value<'a>(env: &'a Env, key: &str) -> Option<&'a String> {
+    env.get(key).or_else(|| env.get(&legacy_key(key)?))
+}
 
 fn trimmed<'a>(env: &'a Env, key: &str) -> Option<&'a str> {
-    env.get(key)
+    env_value(env, key)
         .map(|value| js_trim(value))
         .filter(|value| !value.is_empty())
 }
@@ -34,12 +48,12 @@ fn base_url(env: &Env, key: &str, default: &str) -> String {
         .to_string()
 }
 
-/// `COPILOT_OPENAI_BASE_URL` without trailing slashes, or the OpenAI API.
+/// `COMMIT_BIRD_OPENAI_BASE_URL` without trailing slashes, or the OpenAI API.
 pub fn openai_base_url(env: &Env) -> String {
     base_url(env, OPENAI_BASE_URL_KEY, DEFAULT_OPENAI_BASE_URL)
 }
 
-/// `COPILOT_GROQ_BASE_URL` without trailing slashes, or the Groq API.
+/// `COMMIT_BIRD_GROQ_BASE_URL` without trailing slashes, or the Groq API.
 pub fn groq_base_url(env: &Env) -> String {
     base_url(env, GROQ_BASE_URL_KEY, DEFAULT_GROQ_BASE_URL)
 }
@@ -409,6 +423,20 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn current_endpoint_overrides_take_precedence_over_legacy_names() {
+        let mut env = Env::from([
+            ("COPILOT_OPENAI_BASE_URL".into(), "http://localhost:8787/v1/".into()),
+            ("COPILOT_GROQ_BASE_URL".into(), "http://localhost:8787/openai/v1/".into()),
+        ]);
+        assert_eq!(openai_base_url(&env), "http://localhost:8787/v1");
+        assert_eq!(groq_base_url(&env), "http://localhost:8787/openai/v1");
+        env.insert(OPENAI_BASE_URL_KEY.into(), "http://localhost:9000/v1".into());
+        env.insert(GROQ_BASE_URL_KEY.into(), String::new());
+        assert_eq!(openai_base_url(&env), "http://localhost:9000/v1");
+        assert_eq!(groq_base_url(&env), DEFAULT_GROQ_BASE_URL);
     }
 
     #[test]

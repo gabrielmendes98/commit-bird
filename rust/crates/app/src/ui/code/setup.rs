@@ -1,7 +1,7 @@
 //! A ticket before its work starts: what will be made, what is in the way, and the two ways to
 //! start. Nothing was made yet.
-use copilot_core::workbench::Ticket;
-use copilot_core::workbench::sessions::{PlannedTree, SessionPlan};
+use commit_bird_core::workbench::Ticket;
+use commit_bird_core::workbench::sessions::{PlannedTree, SessionPlan};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

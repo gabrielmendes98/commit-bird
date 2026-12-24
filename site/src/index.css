@@ -11,7 +11,7 @@
 @import "./download.css";
 @import "./story.css";
 
-/* Champagne on deep plum. The Kite master and the app's status colours keep their own inks. */
+/* Champagne on deep plum. The Commit Bird master and the app's status colours keep their own inks. */
 @theme {
     --color-graphite: #110f13;
     --color-stage: #18151a;
@@ -1613,7 +1613,7 @@
         mask-image: radial-gradient(ellipse 32% 63% at 50% 50%, transparent 43%, #000 82%);
     }
 
-    .band-art .kite {
+    .band-art .commit-bird {
         width: min(42vw, 225px);
         height: auto;
     }
@@ -2025,7 +2025,7 @@
             font-size: 64px;
         }
 
-        .band-art .kite {
+        .band-art .commit-bird {
             width: min(22vw, 280px);
         }
 

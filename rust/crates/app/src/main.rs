@@ -1,4 +1,4 @@
-//! Commitbird desktop application. Rust and GPUI with native platform services.
+//! Commit Bird desktop application. Rust and GPUI with native platform services.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agents;
@@ -68,7 +68,7 @@ fn main() {
     let shot = shots::parse_args();
     // `app.requestSingleInstanceLock()` + `second-instance` (`src/main.ts:1011`).
     let instance = if shot.is_none() {
-        match copilot_platform::single_instance::acquire(&instance_name(std::env::var_os("COPILOT_DATA_DIR").as_deref())) {
+        match commit_bird_platform::single_instance::acquire(&instance_name(commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").as_deref())) {
             Ok(instance) => Some(instance),
             Err(running) => {
                 if let Err(e) = running.signal() {
@@ -92,6 +92,7 @@ fn main() {
 /// One instance per data folder: an isolated test run never takes over, or hands its
 /// launch to, the user's own running app.
 // Keep the original lock so an upgrade cannot open a second writer for the same profile.
+/// Use the same lock as earlier versions to prevent simultaneous profile writes.
 fn instance_name(data_dir: Option<&std::ffi::OsStr>) -> String {
     use std::hash::{Hash, Hasher};
     match data_dir {
@@ -106,8 +107,8 @@ fn instance_name(data_dir: Option<&std::ffi::OsStr>) -> String {
 
 fn initial_state() -> model::AppState {
     let mut state = shots::base_state();
-    state.languages = copilot_core::settings::MEETING_LANGUAGES.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
-    state.displays = copilot_platform::screen::displays()
+    state.languages = commit_bird_core::settings::MEETING_LANGUAGES.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    state.displays = commit_bird_platform::screen::displays()
         .unwrap_or_default()
         .iter()
         .enumerate()
@@ -116,18 +117,18 @@ fn initial_state() -> model::AppState {
     state
 }
 
-fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &mut App) {
-    // Test isolation: COPILOT_DATA_DIR replaces the normal profile folder and keeps keys in memory.
-    let (secrets, data_dir): (Arc<dyn copilot_core::SecretStore>, std::path::PathBuf) = match std::env::var_os("COPILOT_DATA_DIR") {
-        Some(dir) => (Arc::new(copilot_core::MemorySecretStore::default()), dir.into()),
-        None => (Arc::new(copilot_platform::secrets::KeyringSecretStore::new()), copilot_core::paths::app_data_dir()),
+fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx: &mut App) {
+    // Test isolation: COMMIT_BIRD_DATA_DIR replaces the normal profile folder and keeps keys in memory.
+    let (secrets, data_dir): (Arc<dyn commit_bird_core::SecretStore>, std::path::PathBuf) = match commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR") {
+        Some(dir) => (Arc::new(commit_bird_core::MemorySecretStore::default()), dir.into()),
+        None => (Arc::new(commit_bird_platform::secrets::KeyringSecretStore::new()), commit_bird_core::paths::app_data_dir()),
     };
     if let Err(reason) = profile::check(&data_dir) {
         profile::show_error(reason, cx);
         return;
     }
     let services = services::Services::new(secrets, data_dir);
-    let network = std::env::var_os("COPILOT_DATA_DIR").is_none().then(|| services.runtime.handle().clone());
+    let network = commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_none().then(|| services.runtime.handle().clone());
     avatars::init(&services.data_dir, network, cx);
     let mut store_value = Store::with_services(initial_state(), services);
     store_value.start_workbench();
@@ -162,7 +163,7 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
 
     // Hotkeys live on the main thread, which pumps their Win32 messages.
     store.update(cx, |s, cx| {
-        match copilot_platform::hotkeys::Hotkeys::new() {
+        match commit_bird_platform::hotkeys::Hotkeys::new() {
             Ok(h) => s.services.as_mut().unwrap().hotkeys = Some(h),
             Err(e) => s.notify_user(e, true, cx),
         }
@@ -202,10 +203,10 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
                 store.update(cx, |s, cx| s.resume_quiet_turn(cx));
                 let pressed = store.update(cx, |s, _| s.services.as_mut().and_then(|svc| svc.hotkeys.as_mut()).map(|h| h.poll()).unwrap_or_default());
                 for (name, state) in pressed {
-                    if state != copilot_platform::hotkeys::Pressed::Down {
+                    if state != commit_bird_platform::hotkeys::Pressed::Down {
                         continue;
                     }
-                    if std::env::var("COPILOT_DEBUG").is_ok() {
+                    if commit_bird_core::config::env_os("COMMIT_BIRD_DEBUG").is_some() {
                         eprintln!("hotkey {name}");
                     }
                     if let Some(action) = shortcuts::action_for(&name).or_else(|| workbench::hotkey_action(&name)) {
@@ -254,13 +255,13 @@ fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &m
 fn run_shot(args: shots::ShotArgs, cx: &mut App) {
     let (mut state, kind) = shots::shot(&args.id);
     // Stills may use offline avatar fixtures in an isolated data folder.
-    if let Some(dir) = std::env::var_os("COPILOT_DATA_DIR") {
+    if let Some(dir) = commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR") {
         avatars::init(std::path::Path::new(&dir), None, cx);
     }
     // Stills never read or write a user's settings.
-    let choice = match std::env::var("COPILOT_SHOT_THEME").as_deref() {
-        Ok("white") => theme::Appearance::White,
-        Ok("original") => theme::Appearance::Original,
+    let choice = match commit_bird_core::config::env_os("COMMIT_BIRD_SHOT_THEME").and_then(|v| v.into_string().ok()).as_deref() {
+        Some("white") => theme::Appearance::White,
+        Some("original") => theme::Appearance::Original,
         _ => theme::Appearance::default(),
     };
     state.workbench.settings.appearance = Some(choice);

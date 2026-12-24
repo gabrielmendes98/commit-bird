@@ -41,8 +41,8 @@ impl Cli {
     /// The variable that names the program in tests and automated runs.
     fn variable(self) -> &'static str {
         match self {
-            Self::ClaudeCode => "COPILOT_CLAUDE",
-            Self::Codex => "COPILOT_CODEX",
+            Self::ClaudeCode => "COMMIT_BIRD_CLAUDE",
+            Self::Codex => "COMMIT_BIRD_CODEX",
         }
     }
 }
@@ -203,14 +203,14 @@ pub(crate) fn review_args(kind: Cli, answer: &Path, sandbox: Option<&str>) -> Ve
 }
 
 /// The CLI on this PC, or `None`. Looks at files, starts nothing: first in PATH, then in the
-/// folders the installers use. When `COPILOT_DATA_DIR` is set (every test and automated run)
-/// only `COPILOT_CLAUDE` and `COPILOT_CODEX` count, so that such a run cannot reach a real one.
+/// folders the installers use. When `COMMIT_BIRD_DATA_DIR` is set (every test and automated run)
+/// only `COMMIT_BIRD_CLAUDE` and `COMMIT_BIRD_CODEX` count, so that such a run cannot reach a real one.
 pub fn find_cli(cli: Cli) -> Option<PathBuf> {
-    find(cli, &|name| std::env::var_os(name))
+    find(cli, &commit_bird_core::config::env_os)
 }
 
 fn find(cli: Cli, env: Lookup) -> Option<PathBuf> {
-    if env("COPILOT_DATA_DIR").is_some() {
+    if env("COMMIT_BIRD_DATA_DIR").is_some() {
         return env(cli.variable()).map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file());
     }
     let names = names(cli, env);
@@ -255,7 +255,7 @@ pub(crate) fn meeting_args(answer: &Path, images: &[PathBuf], model: Option<&str
 /// takes it from the configuration of the person, which a review leaves out. Without it every
 /// command, also one that only reads, waits for an approval that nobody can give there.
 pub(crate) fn windows_sandbox() -> Option<&'static str> {
-    cfg!(windows).then(|| sandbox_of(&|name| std::env::var_os(name)))
+    cfg!(windows).then(|| sandbox_of(&commit_bird_core::config::env_os))
 }
 
 /// The one the person has set up, else the one that needs no administrator
@@ -263,7 +263,7 @@ pub(crate) fn windows_sandbox() -> Option<&'static str> {
 /// the configuration of this PC.
 fn sandbox_of(env: Lookup) -> &'static str {
     const FALLBACK: &str = "unelevated";
-    if env("COPILOT_DATA_DIR").is_some() {
+    if env("COMMIT_BIRD_DATA_DIR").is_some() {
         return FALLBACK;
     }
     let home = env("CODEX_HOME").map(PathBuf::from).or_else(|| env("USERPROFILE").map(|home| PathBuf::from(home).join(".codex")));
@@ -469,7 +469,7 @@ mod tests {
             assert_eq!(ask("CODEX_HOME", &folder), expected, "{text}");
         }
         std::fs::write(folder.join("config.toml"), "[windows]\nsandbox = \"elevated\"\n").unwrap();
-        let automated = sandbox_of(&|name| matches!(name, "COPILOT_DATA_DIR" | "USERPROFILE").then(|| home.path().as_os_str().to_os_string()));
+        let automated = sandbox_of(&|name| matches!(name, "COMMIT_BIRD_DATA_DIR" | "USERPROFILE").then(|| home.path().as_os_str().to_os_string()));
         assert_eq!(automated, "unelevated");
     }
 
@@ -589,12 +589,12 @@ mod tests {
         let name = if cfg!(windows) { "claude.exe" } else { "claude" };
         let (real, fake) = (root.path().join(name), root.path().join("fake"));
         std::fs::write(&real, b"not run").unwrap();
-        let mut variables = vec![("COPILOT_DATA_DIR", root.path().to_path_buf()), ("PATH", root.path().to_path_buf())];
+        let mut variables = vec![("COMMIT_BIRD_DATA_DIR", root.path().to_path_buf()), ("PATH", root.path().to_path_buf())];
         let look = |variables: &[(&str, PathBuf)], cli| {
             find(cli, &|name| variables.iter().find(|(n, _)| *n == name).map(|(_, v)| v.clone().into_os_string()))
         };
         assert_eq!(look(&variables, Cli::ClaudeCode), None);
-        variables.push(("COPILOT_CLAUDE", fake.clone()));
+        variables.push(("COMMIT_BIRD_CLAUDE", fake.clone()));
         assert_eq!(look(&variables, Cli::ClaudeCode), None);
         std::fs::write(&fake, b"not run").unwrap();
         assert_eq!(look(&variables, Cli::ClaudeCode), Some(fake));

@@ -1,6 +1,6 @@
-# Commitbird · [commitbird.com](https://commitbird.com)
+# Commit Bird · [commitbird.com](https://commitbird.com)
 
-The public page that says what Commitbird does and sends a visitor to get it. It presents the Rust desktop app in [`../rust`](../rust/README.md) for Windows and macOS. The pictures on the page are of the Windows app, and the page says so.
+The public page that says what Commit Bird does and sends a visitor to get it. It presents the Rust desktop app in [`../rust`](../rust/README.md) for Windows and macOS. The product tour uses Windows screenshots. Refresh the captures with the [new brand](../docs/specs/18-brand.md#tracker) before publishing.
 
 The page itself is specified in [docs/landing.md](docs/landing.md). This file holds the rules every page of the site follows.
 
@@ -40,7 +40,7 @@ Every user-facing string, the page title and description included, goes through 
 
 ### Cinematic examples
 
-[Spotlight, Gold Thread and Briefing](src/components/Cinema.tsx) illustrate one fictional meeting. The page renders their final frames at build time. [Playback](src/cinema.ts) runs locally and uses no microphone, screen capture or external service. See [the timing and visual checks](docs/kite-flight.md).
+[Spotlight, Gold Thread and Briefing](src/components/Cinema.tsx) illustrate one fictional meeting. The page renders their final frames at build time. [Playback](src/cinema.ts) runs locally and uses no microphone, screen capture or external service. See [the timing and visual checks](docs/commit-bird-flight.md).
 
 ### The interactive product tour and meeting timeline
 
@@ -82,12 +82,12 @@ For a preview, set `VITE_DOWNLOAD_URL` before building to an HTTPS URL or a root
 
 Run `node scripts/package-windows.cjs` at the root of the **main** checkout with its root npm dependencies installed. From the landing page checkout, pass the Rust checkout as the first argument. The script builds the locked Rust release and uses the NSIS toolset from electron-builder. The first run may download the compiler.
 
-The unsigned output in `rust/target/release/` is for local evaluation. It installs the desktop app and a Kite shortcut for the current Windows account. Removing it leaves meeting history and settings intact. The separate voice room helper is outside this package. Sign and verify the release before publishing. Keep binaries and signing material out of Git.
+The unsigned output in `rust/target/release/` is for local evaluation. It installs the desktop app and a Commit Bird shortcut for the current Windows account. Removing it leaves meeting history and settings intact. The separate voice room helper is outside this package. Sign and verify the release before publishing. Keep binaries and signing material out of Git.
 
 For a local build, run these commands from `site/` on the merged branch. Replace the filename when the version changes. The local preview label and file size come from the build settings.
 
 ```powershell
-$installer = Get-Item '../rust/target/release/Commitbird-0.1.0-Setup.exe'
+$installer = Get-Item '../rust/target/release/CommitBird-0.1.0-Setup.exe'
 $env:VITE_DOWNLOAD_URL = '/' + $installer.Name
 $env:VITE_DOWNLOAD_VERSION = $installer.VersionInfo.FileVersion
 $env:VITE_DOWNLOAD_BYTES = [string]$installer.Length
@@ -113,13 +113,13 @@ Use a fresh shell for a normal build. Follow the [Windows release guide](../docs
 
 ### Identity
 
-The header, footer, overlay demo and favicon use the [Kite exports](public/). The SVG masters and guide live in [brand/kite](../brand/kite/README.md). Run `node brand/kite/export.cjs` from the repository root on `main` to refresh the site artwork. The landing page pairs deep plum and ivory with champagne gold. The application retains its own theme and status colours.
+The header, footer, overlay demo and favicon use the [Commit Bird exports](public/). The SVG masters and guide live in [brand/commit-bird](../brand/commit-bird/README.md). Run `node brand/commit-bird/export.cjs` from the repository root on `main` to refresh the site artwork. The landing page pairs deep plum and ivory with champagne gold. The application retains its own theme and status colours.
 
 - [Colour tokens](src/index.css) define the page ground (`graphite`, `#110F13`), text (`ink`, `#FAF5ED`), headline accent (`sand`, `#F7CA7E`), primary action (`signal`, `#EFBF70`) and focus ring (`signal-bright`, `#FFDDA0`).
-- [Kite](src/components/Kite.tsx) uses the untiled paths from `brand/kite/bird.svg` so the wings can move independently. Keep these paths in sync when updating the master. [SoundWave](src/components/SoundWave.tsx) draws the gold waveform once at build time. CSS staggers the strands for a continuous ripple beside the headline and lifts the wave on scroll behind the closing bird.
+- [Commit Bird](src/components/CommitBird.tsx) uses the untiled paths from `brand/commit-bird/bird.svg` so the wings can move independently. Keep these paths in sync when updating the master. [SoundWave](src/components/SoundWave.tsx) draws the gold waveform once at build time. CSS staggers the strands for a continuous ripple beside the headline and lifts the wave on scroll behind the closing bird.
 - Status colours (recording red, reply blue, listening amber) appear only inside the overlay, where the app uses them. Whoever speaks in the drawn call is marked in `sand`, a warm neutral.
 - Type: Bricolage Grotesque for headlines, Instrument Serif italic for the gold line, the system interface font for text (Segoe UI on Windows, as in the app), JetBrains Mono for keys and times.
-- The [Codex icon](../brand/providers/README.md) identifies the integration in the coding demo. Keep it separate from the Kite identity.
+- The [Codex icon](../brand/providers/README.md) identifies the integration in the coding demo. Keep it separate from the Commit Bird identity.
 
 ### Copy
 
@@ -171,16 +171,16 @@ The [gallery and close-ups](src/components/ProductTour.tsx) and [decision trail]
 To refresh the workspace tour and product stills, run these commands in the `rust/` directory on Windows. Copy the resulting PNGs into `site/public/shots/`. The Glance overlay is a separate capture.
 
 ```powershell
-cargo build --locked -p commitbird
-$env:COPILOT_SHOT_THEME = "dark"
-.\target\debug\commitbird.exe --shot S08 --size 1280x800 --out window-history.png
-.\target\debug\commitbird.exe --shot S07 --size 1280x800 --out window-transcript.png
-.\target\debug\commitbird.exe --shot P07 --size 1280x800 --out window-modes.png
-.\target\debug\commitbird.exe --shot CONVERSATION --size 940x620 --out product-live.png
-.\target\debug\commitbird.exe --shot RECAP --size 1180x800 --out product-briefing.png
-.\target\debug\commitbird.exe --shot RECAP-BOARD --size 1180x800 --out product-board.png
-.\target\debug\commitbird.exe --shot RECAP-MAIL --size 1180x800 --out product-followup.png
-.\target\debug\commitbird.exe --shot RECAP-TRANSCRIPT --size 1180x800 --out product-transcript.png
+cargo build --locked -p commit-bird
+$env:COMMIT_BIRD_SHOT_THEME = "dark"
+.\target\debug\commit-bird.exe --shot S08 --size 1280x800 --out window-history.png
+.\target\debug\commit-bird.exe --shot S07 --size 1280x800 --out window-transcript.png
+.\target\debug\commit-bird.exe --shot P07 --size 1280x800 --out window-modes.png
+.\target\debug\commit-bird.exe --shot CONVERSATION --size 940x620 --out product-live.png
+.\target\debug\commit-bird.exe --shot RECAP --size 1180x800 --out product-briefing.png
+.\target\debug\commit-bird.exe --shot RECAP-BOARD --size 1180x800 --out product-board.png
+.\target\debug\commit-bird.exe --shot RECAP-MAIL --size 1180x800 --out product-followup.png
+.\target\debug\commit-bird.exe --shot RECAP-TRANSCRIPT --size 1180x800 --out product-transcript.png
 ```
 
 Check that no hover tooltip obscures the content. The desktop tour shows the top of Saved meetings and Modes and the bottom of Transcript. On smaller screens, CSS frames each pane at its native size with horizontal scrolling when needed. At 42:10 the example meeting reuses the Saved meetings pane and marks the first card. Recheck the crops and highlight when replacing a still.
@@ -201,4 +201,4 @@ Check that no hover tooltip obscures the content. The desktop tour shows the top
 - [ ] One run of the app against a real AI provider.
 - [ ] One real call, so the page can say which call apps it was tried with.
 - [ ] A privacy text, and its link in the footer.
-- [x] A [social preview image](public/commitbird.png).
+- [x] A [social preview image](public/commit-bird.png).

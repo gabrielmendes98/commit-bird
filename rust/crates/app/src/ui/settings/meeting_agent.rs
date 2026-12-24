@@ -1,7 +1,7 @@
 //! "Meeting agent": the service that sends an agent to a remote meeting, and the key for it.
-use copilot_core::workbench::agent_runs::AgentService;
-use copilot_core::workbench::keys::Secret;
-use copilot_core::workbench::settings::{AGENT_MODEL, AgentSettings};
+use commit_bird_core::workbench::agent_runs::AgentService;
+use commit_bird_core::workbench::keys::Secret;
+use commit_bird_core::workbench::settings::{AGENT_MODEL, AgentSettings};
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -27,7 +27,7 @@ impl AgentForm {
         let w = &state.workbench;
         let s = w.settings.agent.clone().unwrap_or_default();
         let services = AgentService::ALL.into_iter().map(|service| Opt::new(service.id(), service.label())).collect();
-        let usual = agents::default_name(&AgentSettings::default(), agents::person(std::env::var_os("COPILOT_DATA_DIR").is_some() || crate::shots::active()).as_deref());
+        let usual = agents::default_name(&AgentSettings::default(), agents::person(commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some() || crate::shots::active()).as_deref());
         Self {
             service: fields::new_select(services, s.service.id(), window, cx),
             key: fields::new_input("", "Paste the key of your account there", true, window, cx),

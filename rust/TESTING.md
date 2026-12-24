@@ -6,17 +6,17 @@ Use a Mac with Xcode, the macOS 26 SDK and a logged-in graphical desktop. The fo
 
 ```sh
 export MACOSX_DEPLOYMENT_TARGET=13.0
-cargo build --locked -p copilot-mock --bins
+cargo build --locked -p commit-bird-mock --bins
 cargo test --locked --workspace --no-fail-fast
-cargo build --locked -p commitbird
-clang -fobjc-arc -framework AppKit -Wall -Wextra -Werror crates/platform/examples/probe_appkit.m -o /tmp/copilot-appkit
-/tmp/copilot-appkit
-python3 e2e/macos_desktop.py target/debug/commitbird --run
+cargo build --locked -p commit-bird
+clang -fobjc-arc -framework AppKit -Wall -Wextra -Werror crates/platform/examples/probe_appkit.m -o /tmp/commit-bird-appkit
+/tmp/commit-bird-appkit
+python3 e2e/macos_desktop.py target/debug/commit-bird --run
 ```
 
 The last step opens visible windows and temporarily registers Command+Control+Option+Shift+F19. Pass `--stealth-hotkey` with a free accelerator if needed. You can pass a packaged `.app` instead of the debug executable. This checks opening, the overlay, menu bar presence, local speech preferences, stealth recovery and quitting. A passing smoke test cannot verify the receiver's view of screen sharing.
 
-For hardware checks use the signed [macOS bundle](README.md) and a disposable `COPILOT_DATA_DIR`. With consent, check microphone and system audio separately and together, then unplug and switch an input. Exercise denied access and recovery in System Settings, stop during startup and try local transcription on macOS 26+. Test the interactive screenshot cancel path and restoration on two displays with different scaling. Confirm sharing behavior from a second computer using [the compatibility matrix](../docs/stealth-compatibility.md). Use a disposable OS account for Keychain and login-item checks. A data-directory override deliberately bypasses both services.
+For hardware checks use the signed [macOS bundle](README.md) and a disposable `COMMIT_BIRD_DATA_DIR`. With consent, check microphone and system audio separately and together, then unplug and switch an input. Exercise denied access and recovery in System Settings, stop during startup and try local transcription on macOS 26+. Test the interactive screenshot cancel path and restoration on two displays with different scaling. Confirm sharing behavior from a second computer using [the compatibility matrix](../docs/stealth-compatibility.md). Use a disposable OS account for Keychain and login-item checks. A data-directory override deliberately bypasses both services.
 
 ## Windows
 
@@ -29,20 +29,20 @@ The answers and the transcript come from a mock server. They are scripted, so th
 **Window 1, the mock server.** Leave it open.
 
 ```powershell
-cd D:\meeting-copilot\rust; $env:HOST="127.0.0.1"; cargo run -p copilot-mock
+cd D:\commit-bird\rust; $env:HOST="127.0.0.1"; cargo run -p commit-bird-mock
 ```
 
 **Window 2, the app.** Run both lines in the same window.
 
 ```powershell
-$env:COPILOT_OPENAI_BASE_URL="http://127.0.0.1:8787/v1"; $env:COPILOT_GROQ_BASE_URL="http://127.0.0.1:8787/openai/v1"; $env:AGENT_API_KEY="mock"; $env:STT_PROVIDER="openai"; $env:STT_PROVIDER_API_KEY="mock"; $env:COPILOT_DATA_DIR="$env:TEMP\commitbird-test"
+$env:COMMIT_BIRD_OPENAI_BASE_URL="http://127.0.0.1:8787/v1"; $env:COMMIT_BIRD_GROQ_BASE_URL="http://127.0.0.1:8787/openai/v1"; $env:AGENT_API_KEY="mock"; $env:STT_PROVIDER="openai"; $env:STT_PROVIDER_API_KEY="mock"; $env:COMMIT_BIRD_DATA_DIR="$env:TEMP\commit-bird-test"
 ```
 
 ```powershell
-cd D:\meeting-copilot\rust; cargo run -p commitbird
+cd D:\commit-bird\rust; cargo run -p commit-bird
 ```
 
-`COPILOT_DATA_DIR` keeps test data in a temporary folder and API keys in memory, so your real settings are not touched.
+`COMMIT_BIRD_DATA_DIR` keeps test data in a temporary folder and API keys in memory, so your real settings are not touched.
 
 ## Tests
 
@@ -115,11 +115,11 @@ With Codex installed and signed in (it uses your plan, so ask with made-up text)
 - [ ] Ask for a long text and click **Stop**. It stops at once, and the next question works.
 - [ ] Choose **OpenAI** again and save. The key is still stored.
 
-Without Codex or its plan, `python e2e/hidden_desktop_codex.py <app.exe> <copilot-mock.exe> <folder>` does the same with a stand-in, off the screen (`copilot-fake-cli.exe` has to be beside the mock).
+Without Codex or its plan, `python e2e/hidden_desktop_codex.py <app.exe> <commit-bird-mock.exe> <folder>` does the same with a stand-in, off the screen (`commit-bird-fake-cli.exe` has to be beside the mock).
 
 ### 10. Windows integration
 - [ ] Close the workspace with X. The app keeps running.
-- [ ] Right-click the tray icon, **Open Commitbird**. The workspace returns.
+- [ ] Right-click the tray icon, **Open Commit Bird**. The workspace returns.
 - [ ] Run the app command again in a third window (set the environment line there too). It exits at once and the first app's workspace comes to the front.
 - [ ] Tray icon, **Quit**. The app closes.
 
@@ -132,7 +132,7 @@ Safe with the mock, without an account:
 
 These need an account, a second person or a real device. No automatic check did them:
 
-- [ ] **A room on two PCs.** Build `copilot-room.exe` (see the README), enter the address and the key of a LiveKit project of your team in **Settings → Rooms** on both, and join the same project. Talk, once with headphones and once with speakers. Listen for an echo, and for the first word of somebody who just came.
+- [ ] **A room on two PCs.** Build `commit-bird-room.exe` (see the README), enter the address and the key of a LiveKit project of your team in **Settings → Rooms** on both, and join the same project. Talk, once with headphones and once with speakers. Listen for an echo, and for the first word of somebody who just came.
 - [ ] Start the notes on one PC. The other one shows by whom. End them: only the first PC saves the meeting, with both names.
 - [ ] **Copy a guest pass**, and join with it on a PC that has no key. The dialog shows the server before you press **Join**, and the guest is not offered to take notes.
 - [ ] **An agent in a real Google Meet and a real Teams meeting.** It asks to join, has the name you gave it, and writes one line in the chat. Afterwards the names are right and the copy at the service is gone. With Skribby, see whether lines come while people speak: if the log says that the live connection leads away from Skribby, its host has to be added in `ai/src/meeting_agent.rs`. Try Zoom once, to see whether it gets in at all.
@@ -172,7 +172,7 @@ Choose shortcuts with care: each one works in every app. With `Shift+Tab` as **F
 App stuck or hidden:
 
 ```powershell
-Stop-Process -Name commitbird
+Stop-Process -Name commit-bird
 ```
 
 Shortcut does nothing: another app may own it. Change it in Settings.
@@ -188,7 +188,7 @@ Invoke-RestMethod http://127.0.0.1:8787/health
 Press Ctrl+C in window 1, then remove the test data:
 
 ```powershell
-Remove-Item -Recurse "$env:TEMP\commitbird-test"
+Remove-Item -Recurse "$env:TEMP\commit-bird-test"
 ```
 
 ## Report a problem

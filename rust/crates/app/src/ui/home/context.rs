@@ -59,7 +59,7 @@ pub fn context(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
                 .child(div().flex_1().child(kit::section_title("Your notes")))
                 .when(saved, |d| d.child(div().relative().flex().items_center().gap(px(4.)).text_color(t::green_text()).child(kit::icon(icons::CHECK, 12.)).child(kit::small("Saved")).child(probe("contextSaved")))),
         )
-        .child(kit::help("Commitbird uses these notes across meeting modes.").mt(px(4.)))
+        .child(kit::help("Commit Bird uses these notes across meeting modes.").mt(px(4.)))
         .child(div().mt(px(10.)).child(kit::grow_area(&ps.context_text, "contextText", window, cx)))
         .child(
             div()

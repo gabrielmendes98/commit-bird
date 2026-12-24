@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use copilot_rooms::Person;
-use copilot_rooms::protocol::{Command, DATA_MAX, End, Event};
-use copilot_rooms::token::is_server_address;
+use commit_bird_rooms::Person;
+use commit_bird_rooms::protocol::{Command, DATA_MAX, End, Event};
+use commit_bird_rooms::token::is_server_address;
 use futures_util::StreamExt as _;
 use libwebrtc::audio_frame::AudioFrame;
 use libwebrtc::audio_source::native::NativeAudioSource;

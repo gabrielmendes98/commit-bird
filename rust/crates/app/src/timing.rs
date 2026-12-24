@@ -1,5 +1,5 @@
 //! A stopwatch for `e2e/hidden_desktop_speed.py`. It runs only in an automated run
-//! (`COPILOT_AUTOMATION`) and measures what a person in a meeting waits for, inside the app,
+//! (`COMMIT_BIRD_AUTOMATION`) and measures what a person in a meeting waits for, inside the app,
 //! because the state file of the automation is written only every 100 ms.
 //!
 //! - `time overlay`: from an action to the overlay painted with its result;
@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use copilot_core::{AudioFrame, CaptureDevice};
+use commit_bird_core::{AudioFrame, CaptureDevice};
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
@@ -87,7 +87,7 @@ pub fn overlay_painted() {
 
 /// A meeting starts to listen. An automated run keeps a way to speak into it.
 pub fn listening(audio: &Sender<AudioFrame>) {
-    if std::env::var_os("COPILOT_AUTOMATION").is_some()
+    if commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some()
         && let Ok(mut timing) = TIMING.lock()
     {
         timing.audio = Some((audio.clone(), Instant::now()));

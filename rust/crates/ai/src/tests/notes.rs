@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
-use copilot_core::history::{Meeting, meeting_title};
+use commit_bird_core::history::{Meeting, meeting_title};
 use crate::notes::{meeting_notes, meeting_recap, NOTES_SECTION_UNITS};
 use crate::prompts::{COMBINE_NOTES_PROMPT, NOTES_PROMPT, response_language};
 use crate::request::AgentRequest;

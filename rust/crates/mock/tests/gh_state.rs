@@ -1,10 +1,10 @@
-//! The stateful issues mode of `copilot-fake-gh` (`FAKE_GH_STATE`). The real `gh` is never
+//! The stateful issues mode of `commit-bird-fake-gh` (`FAKE_GH_STATE`). The real `gh` is never
 //! started; the built fake runs with a temp scenario, state file and log.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use copilot_mock::gh::scenarios;
+use commit_bird_mock::gh::scenarios;
 use serde_json::{Value, json};
 
 const ACCEPT: &str = "Accept: application/vnd.github+json";
@@ -45,7 +45,7 @@ impl World {
         let mut scenario = scenarios::standard();
         scenario["tokens"] = tokens();
         std::fs::write(dir.path().join("scenario.json"), scenario.to_string()).unwrap();
-        let example = Command::new(env!("CARGO_BIN_EXE_copilot-fake-gh")).arg("--dump-state-example").output().unwrap();
+        let example = Command::new(env!("CARGO_BIN_EXE_commit-bird-fake-gh")).arg("--dump-state-example").output().unwrap();
         let mut state: Value = serde_json::from_slice(&example.stdout).unwrap();
         edit(&mut state);
         std::fs::write(dir.path().join("state.json"), state.to_string()).unwrap();
@@ -61,7 +61,7 @@ impl World {
     }
 
     fn command(&self, account: Option<&str>) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_copilot-fake-gh"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_commit-bird-fake-gh"));
         cmd.env("FAKE_GH_SCENARIO", self.file("scenario.json"))
             .env("FAKE_GH_STATE", self.file("state.json"))
             .env("FAKE_GH_LOG", self.file("log.jsonl"))

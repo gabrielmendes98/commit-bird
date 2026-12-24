@@ -103,7 +103,7 @@ pub fn status(kind: PermissionKind) -> PermissionStatus {
     }
 }
 
-/// The microphone privacy status for desktop apps such as Commitbird.
+/// The microphone privacy status for desktop apps such as Commit Bird.
 pub fn microphone_status() -> PermissionStatus {
     imp::microphone_status()
 }
@@ -197,15 +197,15 @@ mod imp {
     use std::time::{Duration, Instant};
 
     unsafe extern "C" {
-        fn copilot_macos_microphone_status() -> i32;
-        fn copilot_macos_screen_granted() -> bool;
-        fn copilot_macos_open_settings(uri: *const c_char) -> bool;
+        fn commit_bird_macos_microphone_status() -> i32;
+        fn commit_bird_macos_screen_granted() -> bool;
+        fn commit_bird_macos_open_settings(uri: *const c_char) -> bool;
     }
 
     pub fn status(kind: PermissionKind) -> PermissionStatus {
         match kind {
             PermissionKind::Screen => {
-                if unsafe { copilot_macos_screen_granted() } {
+                if unsafe { commit_bird_macos_screen_granted() } {
                     PermissionStatus::Granted
                 } else {
                     // Core Graphics exposes only whether access is currently granted.
@@ -219,7 +219,7 @@ mod imp {
 
     pub fn microphone_status() -> PermissionStatus {
         // AVAuthorizationStatus values are defined in AVFoundation.
-        match unsafe { copilot_macos_microphone_status() } {
+        match unsafe { commit_bird_macos_microphone_status() } {
             0 => PermissionStatus::NotDetermined,
             1 => PermissionStatus::Restricted,
             2 => PermissionStatus::Denied,
@@ -229,7 +229,7 @@ mod imp {
     }
 
     fn speech_status() -> Option<PermissionStatus> {
-        let helper = copilot_core::paths::native_helper("speech-transcribe").ok()?;
+        let helper = commit_bird_core::paths::native_helper("speech-transcribe").ok()?;
         let directory = tempfile::tempdir().ok()?;
         let output = directory.path().join("status.json");
         let mut child = Command::new(helper).arg("--permission-status").arg(&output)
@@ -259,7 +259,7 @@ mod imp {
 
     pub fn open(uri: &str) -> Result<(), String> {
         let uri = CString::new(uri).map_err(|_| "Invalid System Settings URI.".to_string())?;
-        if unsafe { copilot_macos_open_settings(uri.as_ptr()) } {
+        if unsafe { commit_bird_macos_open_settings(uri.as_ptr()) } {
             Ok(())
         } else {
             Err("Could not open macOS System Settings.".into())

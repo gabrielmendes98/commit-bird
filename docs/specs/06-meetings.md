@@ -35,7 +35,7 @@ Run the [desktop checks](../../rust/TESTING.md) with Windows cases `audio`, `lis
 
 ## Implementation references
 
-[Audio readiness](../kite-audio.md) · [Capture](../../rust/crates/platform/src/audio.rs) · [Live session](../../rust/crates/ai/src/live.rs) · [Interview checks](../../rust/e2e/hidden_desktop_interview.py) · [Mac smoke test](../../rust/e2e/macos_desktop.py)
+[Audio readiness](../commit-bird-audio.md) · [Capture](../../rust/crates/platform/src/audio.rs) · [Live session](../../rust/crates/ai/src/live.rs) · [Interview checks](../../rust/e2e/hidden_desktop_interview.py) · [Mac smoke test](../../rust/e2e/macos_desktop.py)
 
 ## Evidence
 

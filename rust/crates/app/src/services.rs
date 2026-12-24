@@ -3,17 +3,17 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use copilot_ai::live::{LiveSession, Transcribe};
-use copilot_ai::service::{AgentProvider, AgentTarget, create_agent_provider};
-use copilot_ai::stt::{CloudTranscriber, SttTarget};
-use copilot_core::config;
-use copilot_core::context::ContextLibrary;
-use copilot_core::history::MeetingHistory;
-use copilot_core::modes::MeetingModes;
-use copilot_core::settings::SettingsStore;
-use copilot_core::{Env, SecretStore};
-use copilot_platform::audio::CaptureHandle;
-use copilot_platform::hotkeys::Hotkeys;
+use commit_bird_ai::live::{LiveSession, Transcribe};
+use commit_bird_ai::service::{AgentProvider, AgentTarget, create_agent_provider};
+use commit_bird_ai::stt::{CloudTranscriber, SttTarget};
+use commit_bird_core::config;
+use commit_bird_core::context::ContextLibrary;
+use commit_bird_core::history::MeetingHistory;
+use commit_bird_core::modes::MeetingModes;
+use commit_bird_core::settings::SettingsStore;
+use commit_bird_core::{Env, SecretStore};
+use commit_bird_platform::audio::CaptureHandle;
+use commit_bird_platform::hotkeys::Hotkeys;
 use tokio_util::sync::CancellationToken;
 
 pub struct Services {
@@ -94,7 +94,7 @@ impl Services {
     pub fn shortcut(&self, key: &str) -> String {
         match self.env.get(key) {
             Some(v) => v.trim().to_string(),
-            None => copilot_core::settings::setting_default(key).unwrap_or("").to_string(),
+            None => commit_bird_core::settings::setting_default(key).unwrap_or("").to_string(),
         }
     }
 
@@ -121,7 +121,7 @@ impl Services {
         let language = self.env.get("MEETING_AUDIO_LANGUAGE").map(String::as_str).unwrap_or("en-US");
         match cfg.provider {
             #[cfg(target_os = "macos")]
-            config::SttProvider::Macos => Ok(Arc::new(copilot_ai::stt::MacosTranscriber::new(language)?)),
+            config::SttProvider::Macos => Ok(Arc::new(commit_bird_ai::stt::MacosTranscriber::new(language)?)),
             #[cfg(not(target_os = "macos"))]
             config::SttProvider::Macos => Err("On-device transcription is not available on Windows yet. Choose OpenAI or Groq transcription in Settings.".into()),
             _ => {
@@ -151,6 +151,6 @@ impl Services {
     }
 
     pub fn output_language(&self) -> String {
-        copilot_core::settings::output_language(&self.env).to_string()
+        commit_bird_core::settings::output_language(&self.env).to_string()
     }
 }

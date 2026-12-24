@@ -66,10 +66,10 @@ def exercise(a):
     history = Path(a.path("meetings"))
     jobs = Path(a.path("meeting-recovery"))
     words = "Sam will review the release checklist for next week and share the results by Wednesday. " * 9
-    a.env["COPILOT_TEST_AUDIO"] = "synthetic"
+    a.env["COMMIT_BIRD_TEST_AUDIO"] = "synthetic"
     with ThreadingHTTPServer(("127.0.0.1", 0), Gate) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        a.env["COPILOT_OPENAI_BASE_URL"] = f"http://127.0.0.1:{server.server_port}/v1"
+        a.env["COMMIT_BIRD_OPENAI_BASE_URL"] = f"http://127.0.0.1:{server.server_port}/v1"
         try:
             if not a.start()["syntheticInputs"]:
                 raise AssertionError("This test needs synthetic audio")
@@ -205,7 +205,7 @@ def exercise(a):
 
 def main():
     app, mock = map(os.path.abspath, sys.argv[1:3])
-    with tempfile.TemporaryDirectory(prefix="copilot-recovery-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="commit-bird-recovery-") as tmp:
         a = HiddenApp("recovery", app, mock, os.path.join(tmp, "profile"), "Ctrl+Shift+F17")
         try:
             exercise(a)

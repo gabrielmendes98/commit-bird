@@ -93,7 +93,7 @@
         gap: 8px;
     }
 
-    .dl-top .kite {
+    .dl-top .commit-bird {
         width: clamp(26px, 4.1cqw, 38px);
         height: auto;
     }
@@ -201,7 +201,7 @@
         color: var(--color-sand);
     }
 
-    /* The tile uses the same untiled Kite as the hero. */
+    /* The tile uses the same untiled Commit Bird as the hero. */
     .dl-object {
         position: relative;
         display: grid;
@@ -278,7 +278,7 @@
         background: linear-gradient(124deg, transparent 5%, #fcd5b419 23%, transparent 41%);
     }
 
-    .dl-tile .kite {
+    .dl-tile .commit-bird {
         width: 69%;
         height: auto;
         position: relative;
@@ -322,7 +322,7 @@
         mask-image: linear-gradient(0deg, #000b 6%, transparent 44%);
     }
 
-    .dl-picker .dl-top .kite {
+    .dl-picker .dl-top .commit-bird {
         background: #261c21;
         padding: 5px;
         border-radius: 9px;
@@ -480,7 +480,7 @@
         place-items: center;
     }
 
-    .dl-listen .kite {
+    .dl-listen .commit-bird {
         width: clamp(76px, 13cqw, 120px);
         height: auto;
     }

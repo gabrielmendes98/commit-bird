@@ -1,10 +1,10 @@
 [package]
-name = "copilot-ai"
+name = "commit-bird-ai"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-copilot-core.workspace = true
+commit-bird-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

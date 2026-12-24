@@ -7,7 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use copilot_core::context::{
+use commit_bird_core::context::{
     ContextLibrary, Document, MAX_CONTEXT_CHARACTERS, MAX_DOCUMENT_BYTES, document_key,
     extract_text,
 };

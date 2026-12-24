@@ -1,9 +1,9 @@
-//! The writes and the conditional read of `copilot_platform::gh` against the stateful
-//! `copilot-fake-gh`. The real `gh` is never started: each test copies the fake into its own
+//! The writes and the conditional read of `commit_bird_platform::gh` against the stateful
+//! `commit-bird-fake-gh`. The real `gh` is never started: each test copies the fake into its own
 //! folder, with its own scenario, state file and log.
 
-use copilot_mock::gh::scenarios;
-use copilot_platform::gh::{Cancel, Gh, GhError, IssueFields, IssueState, LabelFields, WriteRequest};
+use commit_bird_mock::gh::scenarios;
+use commit_bird_platform::gh::{Cancel, Gh, GhError, IssueFields, IssueState, LabelFields, WriteRequest};
 use serde_json::{Value, json};
 
 struct Fake {
@@ -15,7 +15,7 @@ impl Fake {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join(if cfg!(windows) { "gh.exe" } else { "gh" });
-        std::fs::copy(env!("CARGO_BIN_EXE_copilot-fake-gh"), &program).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_commit-bird-fake-gh"), &program).unwrap();
         std::fs::write(dir.path().join("fake-gh-scenario.json"), scenarios::standard().to_string()).unwrap();
         let repo = |private: bool, perms: Value| json!({"private": private, "permissions": perms, "labels": [], "issues": [], "next_number": 1, "seq": 0, "branches": ["main"]});
         let state = json!({"clock": 0, "faults": [], "hooks": [], "repos": {

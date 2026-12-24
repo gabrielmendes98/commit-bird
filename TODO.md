@@ -1,4 +1,4 @@
-# Commitbird production launch
+# Commit Bird production launch
 
 The release is ready when someone can download a trusted installer on either supported platform, sign in, buy a plan, complete a real meeting, reopen its notes, and manage or cancel their subscription. The release team must also be able to diagnose a failed payment or install, restore service, and ship a fix.
 
@@ -12,8 +12,8 @@ For implementation and verification, use the [technical launch plan](docs/specs/
 
 ## Decide what the first paid release promises
 
-- [x] **Use Commitbird as the public company and product name and [commitbird.com](https://commitbird.com) as the official company website.** Keep the Kite bird icon and gold palette. [Brand decision](docs/specs/18-brand.md#identity)
-- [ ] **Roll out Commitbird across the desktop app, website and distribution.** [Brand migration spec](docs/specs/18-brand.md)
+- [x] **Use Commit Bird as the public company and product name and [commitbird.com](https://commitbird.com) as the official company website.** Keep the bird icon and gold palette. [Brand decision](docs/specs/18-brand.md#identity)
+- [ ] **Roll out Commit Bird across the desktop app, website and distribution.** [Brand migration spec](docs/specs/18-brand.md)
   - [ ] Confirm domain control, renewal ownership and support email delivery. Complete the launch-market name and trademark review.
   - [ ] Update the wordmark, app, site, installers, release links, documentation and tests. Verify that existing clients can still find and authenticate updates.
   - [ ] Test a fresh install, upgrade and rollback on Windows and macOS. Preserve meetings, credentials, settings, permissions and project links.

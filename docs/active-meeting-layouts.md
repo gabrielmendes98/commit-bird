@@ -1,6 +1,6 @@
-# Active meeting layouts for Commitbird
+# Active meeting layouts for Commit Bird
 
-**Decision** — Conversation is the default. Live split and Speaker focus are optional views of the same meeting. Keep the Kite identity, gray Dark theme, and existing Listen first entry screen. Support Original and White through the same theme tokens.
+**Decision** — Conversation is the default. Live split and Speaker focus are optional views of the same meeting. Keep the Commit Bird identity, gray Dark theme, and existing Listen first entry screen. Support Original and White through the same theme tokens.
 
 ## Implemented in the Rust app
 
@@ -8,7 +8,7 @@ Choose a layout from the Meeting header once listening starts or a question appe
 
 | Native screenshot | What to check |
 | --- | --- |
-| [Conversation](active-meeting-layouts/native-conversation.png) | Kite responses, turn separators, suggested questions and the live header waveform |
+| [Conversation](active-meeting-layouts/native-conversation.png) | Commit Bird responses, turn separators, suggested questions and the live header waveform |
 | [Live split](active-meeting-layouts/native-live-split.png) | Independently scrolling transcript and conversation at 1280 × 800 |
 | [Speaker focus](active-meeting-layouts/native-speaker-focus.png) | Latest turn, centered short answers and expandable earlier conversation |
 | [Compact Live split](active-meeting-layouts/native-compact-split.png) | Conversation and Transcript tabs at 940 × 620 |
@@ -17,7 +17,7 @@ The screenshots use synthetic data. Reproduce them with the Rust app's `--shot` 
 
 ### Reply actions
 
-- **Shorten** sends only the answer text to the selected assistant. The [floating overlay](kite-overlay.md) shows the same version as Meeting. The app keeps the original for future questions. Stop, errors, empty results and rewrites that are no shorter leave the original intact. **Restore** switches back without calling the provider.
+- **Shorten** sends only the answer text to the selected assistant. The [floating overlay](commit-bird-overlay.md) shows the same version as Meeting. The app keeps the original for future questions. Stop, errors, empty results and rewrites that are no shorter leave the original intact. **Restore** switches back without calling the provider.
 - **Save** keeps the displayed version. **Saved** removes that bookmark. Both versions can be saved independently. **Saved meetings → Saved answers** lists local copies newest first, with controls to read, copy and remove them. This works without audio capture.
 - [Reply controller](../rust/crates/app/src/controller/replies.rs) and [local storage](../rust/crates/core/src/saved_answers.rs) handle these actions separately from the transcript and recorded meeting archive.
 
@@ -27,7 +27,7 @@ These screenshots show the approved Dark theme concepts with the same sample mee
 
 ### Conversation (default)
 
-![Conversation with a chronological thread and Kite responses](active-meeting-layouts/conversation.png)
+![Conversation with a chronological thread and Commit Bird responses](active-meeting-layouts/conversation.png)
 
 ### Live split
 
@@ -43,22 +43,22 @@ Keep the existing workspace rail, navigation and sidebar timer with pause, resum
 
 Keep one composer below the content with screenshot actions, draft, screen context, mode, Ask AI and Stop. Suggested questions may fill the draft but must never submit it. Reuse existing Copy and Improve actions and their eligibility rules. Shorten and Save are available on the latest completed reply in all three layouts. The shared actions use the same display state across layout changes. Suggested follow-ups remain fixed prompts.
 
-Use the existing Kite asset for Copilot, a restrained gold accent for primary actions, green for listening and established warning/error colors. Use real timestamps only when available. Retain reduced-motion behavior. Check the header waveform against the captured audio level. Stop repainting when paused, hidden or motion is reduced.
+Use the existing Commit Bird asset for Commit Bird, a restrained gold accent for primary actions, green for listening and established warning/error colors. Use real timestamps only when available. Retain reduced-motion behavior. Check the header waveform against the captured audio level. Stop repainting when paused, hidden or motion is reduced.
 
 ## Three views
 
 | Layout | Main content | Interaction |
 | --- | --- | --- |
-| **Conversation** | Full-width chronological thread. Group each question with its answer. Use a compact You marker, Kite beside Copilot, readable line lengths and quiet separators. | Preserve selection, Markdown, code blocks, copy controls, pending rows and scroll position. Keep the newest answer actions close to the response. |
+| **Conversation** | Full-width chronological thread. Group each question with its answer. Use a compact You marker, the bird beside Commit Bird, readable line lengths and quiet separators. | Preserve selection, Markdown, code blocks, copy controls, pending rows and scroll position. Keep the newest answer actions close to the response. |
 | **Live split** | Transcript on the left, conversation on the right. Start around 40/60 of the available content width. Keep a single composer below both. | Scroll each pane independently. Follow new speech only when already at the bottom. Show a way to return to live text. Use actual transcript paragraphs and time marks. Never invent speaker names. |
-| **Speaker focus** | Center the latest question in muted text above a larger, easy-to-read answer with a small Kite mark. Collapse prior turns under **Earlier conversation**. | Expand history without losing the current turn. Preserve full answer text, formatting and code. Long answers scroll from their beginning. Do not summarize, highlight guessed facts or re-prompt the assistant. |
+| **Speaker focus** | Center the latest question in muted text above a larger, easy-to-read answer with a small Commit Bird mark. Collapse prior turns under **Earlier conversation**. | Expand history without losing the current turn. Preserve full answer text, formatting and code. Long answers scroll from their beginning. Do not summarize, highlight guessed facts or re-prompt the assistant. |
 
 ### State transitions
 
 | Situation | Expected result |
 | --- | --- |
 | No session and no turns | Show Listen first unchanged, including the source picker, hotkey, setup guidance and composer. |
-| Listening before the first question | Keep the volume-reactive Kite in Conversation and Speaker focus. In Live split, show the transcript alongside a compact listening prompt. Show the picker once a session is open or a conversation exists. |
+| Listening before the first question | Keep the volume-reactive Commit Bird in Conversation and Speaker focus. In Live split, show the transcript alongside a compact listening prompt. Show the picker once a session is open or a conversation exists. |
 | Question before capture | Allow all layouts. Live split explains that listening has not started. Choosing a view never starts capture. |
 | Pending, streaming or completed response | Display the same turn in every layout. Codex may return one complete answer. OpenAI may stream. Switching must preserve Stop, avoid duplicate prompts and never show an old answer under a new question. |
 | Paused, clip recording or no speech | Keep existing text readable. Distinguish paused capture, waiting for speech and clip transcription after pause or stop. Keep existing retry and settings paths for errors. |

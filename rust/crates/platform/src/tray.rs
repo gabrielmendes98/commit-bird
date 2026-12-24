@@ -80,7 +80,7 @@ mod imp {
     }
 
     impl Tray {
-        /// `new Tray(icon)` + `setToolTip("Commitbird")` + `setContextMenu(items)`.
+        /// `new Tray(icon)` + `setToolTip("Commit Bird")` + `setContextMenu(items)`.
         /// `icon_png` is any PNG (16x16 or 32x32 work best).
         pub fn new(icon_png: &[u8], items: &[TrayItem]) -> Result<Tray, String> {
             let builder = TrayIconBuilder::new();
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn tooltips_fit_the_windows_limit() {
-        assert_eq!(truncate_tooltip("Commitbird — listening"), "Commitbird — listening");
+        assert_eq!(truncate_tooltip("Commit Bird — listening"), "Commit Bird — listening");
         let long = "x".repeat(200);
         assert_eq!(truncate_tooltip(&long).len(), 127);
         let emoji = "😀".repeat(64); // 2 UTF-16 units each

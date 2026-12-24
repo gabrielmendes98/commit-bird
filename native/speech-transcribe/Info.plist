@@ -11,9 +11,9 @@
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Commitbird Speech</string>
+  <string>Commit Bird Speech</string>
   <key>CFBundleDisplayName</key>
-  <string>Commitbird Speech</string>
+  <string>Commit Bird Speech</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundlePackageType</key>
@@ -31,6 +31,6 @@
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>Commitbird uses macOS speech recognition to transcribe English meeting audio.</string>
+  <string>Commit Bird uses macOS speech recognition to transcribe English meeting audio.</string>
 </dict>
 </plist>

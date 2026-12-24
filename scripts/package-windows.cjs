@@ -16,9 +16,9 @@ async function main() {
   }
   const checkout = path.resolve(paths[0] || path.join(__dirname, ".."));
   const cwd = path.join(checkout, "rust");
-  const icon = path.join(checkout, "brand/kite/icons/dark/kite.ico");
+  const icon = path.join(checkout, "brand/commit-bird/icons/commit-bird.ico");
   if (process.platform !== "win32" || !existsSync(icon)) {
-    throw new Error("Use Windows and a Commitbird checkout with the Kite icon.");
+    throw new Error("Use Windows and a Commit Bird checkout with the Commit Bird icon.");
   }
   if (signed) checkSigning();
   const metadata = JSON.parse(
@@ -27,11 +27,11 @@ async function main() {
       encoding: "utf8",
     }),
   );
-  const { version } = metadata.packages.find((pkg) => pkg.name === "commitbird");
+  const { version } = metadata.packages.find((pkg) => pkg.name === "commit-bird");
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Expected a numeric Windows version.");
   execFileSync(
     "cargo",
-    ["build", "--locked", "--release", "-p", "commitbird", "--bin", "commitbird"],
+    ["build", "--locked", "--release", "-p", "commit-bird", "--bin", "commit-bird"],
     {
       cwd,
       stdio: "inherit",
@@ -42,12 +42,12 @@ async function main() {
   const nsis = path.join(path.dirname(compiler.path), "windows");
   const release = path.join(metadata.target_directory, "release");
   const folder = signed ? path.join(release, "signed") : release;
-  const output = path.join(folder, "Commitbird-" + version + "-Setup.exe");
-  const app = path.join(release, "commitbird.exe");
+  const output = path.join(folder, "CommitBird-" + version + "-Setup.exe");
+  const app = path.join(release, "commit-bird.exe");
   const staged = path.join(folder, "app-" + process.pid + ".exe");
   const setup = path.join(folder, "setup-" + process.pid + ".exe");
   mkdirSync(folder, { recursive: true });
-  const cursor = mkdtempSync(path.join(folder, "cursor-helper-"));
+  const cursor = mkdtempSync(path.join(folder, "commit-bird-cursor-"));
   try {
     stageCursorHelper(cursor);
     // Never sign Cargo's cached artifact or expose a half-signed installer.
@@ -70,7 +70,7 @@ async function main() {
               "/DSIGN_SCRIPT=" + require.resolve("./sign-windows.cjs"),
             ]
           : []),
-        path.join(__dirname, "commitbird.nsi"),
+        path.join(__dirname, "commit-bird.nsi"),
       ],
       { stdio: "inherit", env: { ...process.env, NSISDIR: nsis } },
     );

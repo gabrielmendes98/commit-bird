@@ -10,11 +10,11 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-copilot-core = { path = "crates/core" }
-copilot-ai = { path = "crates/ai" }
-copilot-platform = { path = "crates/platform" }
-copilot-term = { path = "crates/term" }
-copilot-rooms = { path = "crates/rooms" }
+commit-bird-core = { path = "crates/core" }
+commit-bird-ai = { path = "crates/ai" }
+commit-bird-platform = { path = "crates/platform" }
+commit-bird-term = { path = "crates/term" }
+commit-bird-rooms = { path = "crates/rooms" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

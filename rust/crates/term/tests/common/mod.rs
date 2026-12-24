@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use copilot_term::{Event, Key, Modifiers, Session, Shell, Size, Snapshot, Start, shells};
+use commit_bird_term::{Event, Key, Modifiers, Session, Shell, Size, Snapshot, Start, shells};
 use serde_json::Value;
 
 /// How long a condition may take. Long, because other work runs on the PC: a test that
@@ -169,7 +169,7 @@ impl Probe {
     pub fn put(folder: &Path, name: &str, steps: Value) -> Self {
         std::fs::create_dir_all(folder).unwrap();
         let program = folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::copy(env!("CARGO_BIN_EXE_copilot-term-probe"), &program).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_commit-bird-term-probe"), &program).unwrap();
         std::fs::write(folder.join(format!("{name}.json")), steps.to_string()).unwrap();
         Self { program, log: folder.join(format!("{name}.log")) }
     }

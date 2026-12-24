@@ -1,8 +1,8 @@
 //! Replays the behaviour recorded from the original TypeScript app
-//! (`rust/parity/fixtures/*.json`, see `rust/parity/README.md`) against copilot-core.
+//! (`rust/parity/fixtures/*.json`, see `rust/parity/README.md`) against commit-bird-core.
 //!
 //! Every case lands in exactly one bucket, and each test prints its counts
-//! (`cargo test -p copilot-core --test parity_replay -- --nocapture`):
+//! (`cargo test -p commit-bird-core --test parity_replay -- --nocapture`):
 //! - exact: the port returns the recorded output, or fails with the recorded message;
 //! - mapped: exact after a fixture-wide normalization listed in [`ALLOWED`] (case `*`);
 //! - allowed: a documented difference; the entry pins the port's own result;
@@ -20,20 +20,20 @@ use std::path::Path;
 use std::sync::Arc;
 
 use chrono::{Local, Offset, TimeZone};
-use copilot_core::config::{
+use commit_bird_core::config::{
     TranscriptionMode, missing_agent_keys, missing_keys, missing_transcription_keys,
     pick_transcription_provider, read_agent_config, read_transcription_config,
 };
-use copilot_core::history::{MeetingHistory, meeting_title, now_ms};
-use copilot_core::layout::constrain_overlay;
-use copilot_core::modes::{MeetingModes, ModeReferences};
-use copilot_core::settings::{
+use commit_bird_core::history::{MeetingHistory, meeting_title, now_ms};
+use commit_bird_core::layout::constrain_overlay;
+use commit_bird_core::modes::{MeetingModes, ModeReferences};
+use commit_bird_core::settings::{
     LEGACY_SHORTCUT_DEFAULTS, MEETING_LANGUAGES, OrderedMap, SECRET_KEYS, SETTING_DEFAULTS,
     SHORTCUT_KEYS, SettingsStore, normalize_shortcut, output_language, public_settings,
     validate_settings_for,
 };
-use copilot_core::text::bounded_text;
-use copilot_core::types::{Env, MemorySecretStore, Platform, Rect, SecretStore};
+use commit_bird_core::text::bounded_text;
+use commit_bird_core::types::{Env, MemorySecretStore, Platform, Rect, SecretStore};
 use serde_json::{Map, Value, json};
 
 /// What the port does instead, for one allow-listed case.

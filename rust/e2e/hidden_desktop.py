@@ -11,7 +11,7 @@ import base64, ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subproce
 
 app, mock, work = (os.path.abspath(p) for p in sys.argv[1:4])
 # One hidden desktop for each run, so that two scripts can run at the same time.
-DESKTOP = f"copilot-hidden-test-{os.getpid()}"
+DESKTOP = f"commit-bird-hidden-test-{os.getpid()}"
 user32, kernel32 = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
 user32.CreateDesktopW.restype = wt.HANDLE
 user32.CreateDesktopW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.c_void_p, wt.DWORD, wt.DWORD, ctypes.c_void_p]
@@ -79,9 +79,9 @@ def main():
         sys.exit(f"cannot create the hidden desktop: {ctypes.get_last_error()}")
     port = free_port()
     mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port), MOCK_DELAY_MS="5"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, COPILOT_TEST_AUDIO="synthetic",
+    env = dict(os.environ, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, COMMIT_BIRD_TEST_AUDIO="synthetic",
                AGENT_PROVIDER="openai", AGENT_API_KEY="mock",
-               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
+               STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COMMIT_BIRD_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COMMIT_BIRD_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
     block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
     si = STARTUPINFOW()
     si.cb = ctypes.sizeof(si)
@@ -482,7 +482,7 @@ def main():
             # A view that GPUI keeps builds all the views in it again when it is built itself. So
             # with the whole workspace kept, which the app never does on this page, the numbers of
             # the single messages say nothing.
-            kept = os.environ.get("COPILOT_KEEP_WORKSPACE") == "1"
+            kept = os.environ.get("COMMIT_BIRD_KEEP_WORKSPACE") == "1"
 
             # GPUI builds a view again when it is drawn at another place. Beside that only three
             # messages change with a question: itself, the answer before, which loses its buttons,

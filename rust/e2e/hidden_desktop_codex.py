@@ -5,11 +5,11 @@ the CLI, and the way back to OpenAI with the key that was saved.
 
 Same rules as hidden_desktop.py: nothing appears on the screen, the real mouse and keyboard are never
 touched, everything goes through posted window messages or the automation file. The real Codex is never
-started: with COPILOT_DATA_DIR set only the program in COPILOT_CODEX can be used. The only network
+started: with COMMIT_BIRD_DATA_DIR set only the program in COMMIT_BIRD_CODEX can be used. The only network
 address is the mock server on its own free port, and while Codex is chosen it must get nothing.
 It listens to the system audio for a moment (no microphone) and sends it to the mock only, so a sound of
 the PC can be in the transcript. Limits: automatic answers are not tested here, they need speech and a pause.
-usage: python hidden_desktop_codex.py <app.exe> <mock.exe> <workdir>   (copilot-fake-cli.exe beside mock.exe)
+usage: python hidden_desktop_codex.py <app.exe> <mock.exe> <workdir>   (commit-bird-fake-cli.exe beside mock.exe)
 """
 import base64, ctypes, ctypes.wintypes as wt, glob, json, os, shutil, socket, subprocess, sys, threading, time, urllib.request
 
@@ -43,8 +43,8 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", wt.HANDLE), ("hThread", wt.HANDLE), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD)]
 
 
-DESKTOP = f"copilot-hidden-codex-{os.getpid()}"
-FAKE = os.path.join(os.path.dirname(mock), "copilot-fake-cli.exe")
+DESKTOP = f"commit-bird-hidden-codex-{os.getpid()}"
+FAKE = os.path.join(os.path.dirname(mock), "commit-bird-fake-cli.exe")
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 results = []
 
@@ -117,10 +117,10 @@ def main():
         sys.exit(f"cannot create the hidden desktop: {ctypes.get_last_error()}")
     port = free_port()
     mock_proc = subprocess.Popen([mock], env=dict(os.environ, HOST="127.0.0.1", PORT=str(port), MOCK_DELAY_MS="5"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock-agent-key", OPENAI_API_KEY="not-a-key",
-               CODEX_API_KEY="not-a-key", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COPILOT_CODEX=codex, COPILOT_CLAUDE=os.path.join(programs, "none.exe"),
+    env = dict(os.environ, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock-agent-key", OPENAI_API_KEY="not-a-key",
+               CODEX_API_KEY="not-a-key", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock", COMMIT_BIRD_CODEX=codex, COMMIT_BIRD_CLAUDE=os.path.join(programs, "none.exe"),
                FAKE_CLI_SCENARIO=os.path.join(work, "scenario.json"), FAKE_CLI_LOG=log, TEMP=temp, TMP=temp,
-               COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
+               COMMIT_BIRD_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COMMIT_BIRD_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1")
     si, pi = STARTUPINFOW(), PROCESS_INFORMATION()
     si.cb, si.lpDesktop = ctypes.sizeof(si), DESKTOP
 
@@ -196,7 +196,7 @@ def main():
         return json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/__requests", timeout=5).read())
 
     def left():
-        return glob.glob(os.path.join(glob.escape(temp), "copilot-meeting-*"))
+        return glob.glob(os.path.join(glob.escape(temp), "commit-bird-meeting-*"))
 
     def save(**changes):
         values = dict(state()["settings"], **changes)
@@ -242,9 +242,9 @@ def main():
         off = ["apps", "plugins", "hooks", "multi_agent", "image_generation", "shell_tool", "unified_exec", "code_mode_host", "view_image"]
         check("every tool is off, and it can only read", all(f"features.{name}=false" in run["args"] for name in off) and run["args"][:3] == ["exec", "--sandbox", "read-only"] and "web_search=disabled" in run["args"], run["args"])
         check("no model is named when Codex chooses", "--model" not in run["args"], run["args"])
-        secret = [name for name in run["env"] if name.upper().startswith(("OPENAI_", "AGENT_", "STT_", "COPILOT_", "GROQ_")) or name.upper() == "CODEX_API_KEY"]
+        secret = [name for name in run["env"] if name.upper().startswith(("OPENAI_", "AGENT_", "STT_", "COMMIT_BIRD_", "GROQ_")) or name.upper() == "CODEX_API_KEY"]
         check("no key and no setting of ours reaches it", not secret, secret)
-        check("it has a folder of its own and no window", "copilot-meeting-" in run["cwd"] and not run["console_window"], run["cwd"])
+        check("it has a folder of its own and no window", "commit-bird-meeting-" in run["cwd"] and not run["console_window"], run["cwd"])
         # ---- reply edits use only the answer and never replace the actual turn
         original, turns = s["latestReply"], s["conversation"]
         cmd("type-workspace Keep this unsent")

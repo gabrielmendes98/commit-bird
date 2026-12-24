@@ -1,6 +1,6 @@
-//! `copilot-mock`: serves the OpenAI/Groq mock on `$HOST:$PORT` (default `0.0.0.0:8787`).
+//! `commit-bird-mock`: serves the OpenAI/Groq mock on `$HOST:$PORT` (default `0.0.0.0:8787`).
 //!
-//! `copilot-mock --healthcheck` probes `GET /health` on `127.0.0.1:$PORT` and exits 0 when it
+//! `commit-bird-mock --healthcheck` probes `GET /health` on `127.0.0.1:$PORT` and exits 0 when it
 //! answers 200; the Docker image uses it because `debian:bookworm-slim` has no curl.
 
 use std::io::{Read, Write};
@@ -8,7 +8,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use copilot_mock::{DEFAULT_PORT, MockConfig};
+use commit_bird_mock::{DEFAULT_PORT, MockConfig};
 
 fn port() -> u16 {
     std::env::var("PORT")
@@ -60,7 +60,7 @@ async fn shutdown_signal() {
         _ = ctrl_c => {},
         _ = terminate => {},
     }
-    println!("copilot-mock shutting down");
+    println!("commit-bird-mock shutting down");
 }
 
 #[tokio::main]
@@ -74,22 +74,22 @@ async fn main() -> ExitCode {
     let listener = match tokio::net::TcpListener::bind(&address).await {
         Ok(listener) => listener,
         Err(error) => {
-            eprintln!("copilot-mock: cannot listen on {address}: {error}");
+            eprintln!("commit-bird-mock: cannot listen on {address}: {error}");
             return ExitCode::FAILURE;
         }
     };
     println!(
-        "copilot-mock listening on http://{} (chunk delay {} ms)",
+        "commit-bird-mock listening on http://{} (chunk delay {} ms)",
         listener
             .local_addr()
             .map(|a| a.to_string())
             .unwrap_or(address),
         config.delay.as_millis()
     );
-    match copilot_mock::serve(listener, config, shutdown_signal()).await {
+    match commit_bird_mock::serve(listener, config, shutdown_signal()).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("copilot-mock: {error}");
+            eprintln!("commit-bird-mock: {error}");
             ExitCode::FAILURE
         }
     }

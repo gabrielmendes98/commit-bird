@@ -1,6 +1,6 @@
 //! ScreenCaptureKit delivers independent, timestamped PCM blocks through the bundled helper.
 use super::*;
-use copilot_core::paths::native_helper;
+use commit_bird_core::paths::native_helper;
 use serde_json::Value;
 use std::io::{self, BufRead, BufReader, Read};
 use std::os::fd::AsRawFd;

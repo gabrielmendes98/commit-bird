@@ -26,8 +26,8 @@ async function catalog(directory, config, key) {
   for (const target of targets) {
     assert(["windows-x86_64", "macos-aarch64", "macos-x86_64"].includes(target));
     const name = target === "windows-x86_64"
-      ? "Commitbird-" + version + "-Setup.exe"
-      : "Commitbird-" + version + "-" + target + ".zip";
+      ? "CommitBird-" + version + "-Setup.exe"
+      : "CommitBird-" + version + "-" + target + ".zip";
     const hash = createHash("sha256");
     let bytes = 0;
     for await (const chunk of createReadStream(path.join(directory, name))) {
@@ -49,7 +49,7 @@ async function main() {
   const directory = path.dirname(file);
   const signed = await catalog(directory, JSON.parse(readFileSync(file, "utf8")), key);
   writeFileSync(path.join(directory, "desktop.json"), JSON.stringify(signed), { flag: "wx" });
-  console.log("COPILOT_UPDATE_PUBLIC_KEY=" + publicHex(key));
+  console.log("COMMIT_BIRD_UPDATE_PUBLIC_KEY=" + publicHex(key));
 }
 
 if (require.main === module) main().catch((error) => {

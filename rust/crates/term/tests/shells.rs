@@ -5,7 +5,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{Open, Probe, clean, installed, shell, wait};
-use copilot_term::{CellPoint, Event, Exit, Key, Modifiers, Session, Size, Start, StartError};
+use commit_bird_term::{CellPoint, Event, Exit, Key, Modifiers, Session, Size, Start, StartError};
 use serde_json::json;
 
 #[test]

@@ -7,7 +7,7 @@
 //! run on any thread on Windows. On macOS enumerate displays on the main
 //! thread, then capture the selected rectangle on a worker in desktop points.
 
-use copilot_core::Rect;
+use commit_bird_core::Rect;
 
 /// One display (`screen.getAllDisplays()` entry), in physical pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,7 +154,7 @@ pub use imp::capture_screenshot;
 mod imp {
     use super::{DisplayInfo, ScreenImage};
     use crate::win::{os_error, rect_from};
-    use copilot_core::Rect;
+    use commit_bird_core::Rect;
     use windows::Win32::Foundation::{LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -276,7 +276,7 @@ mod imp;
 #[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::{DisplayInfo, ScreenImage};
-    use copilot_core::Rect;
+    use commit_bird_core::Rect;
 
     pub fn displays() -> Result<Vec<DisplayInfo>, String> {
         Err(crate::not_supported("Screen capture"))

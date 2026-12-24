@@ -7,10 +7,10 @@ use gpui_kit::{App, ClipboardItem};
 static OWN: Mutex<Option<String>> = Mutex::new(None);
 
 fn automated() -> bool {
-    std::env::var_os("COPILOT_AUTOMATION").is_some()
+    commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some()
 }
 
-/// Puts text on the clipboard. An automated run (`COPILOT_AUTOMATION`) shares the clipboard with
+/// Puts text on the clipboard. An automated run (`COMMIT_BIRD_AUTOMATION`) shares the clipboard with
 /// the person at this PC, so it never writes there and keeps the text to itself.
 pub fn copy(text: String, cx: &mut App) {
     if automated() {

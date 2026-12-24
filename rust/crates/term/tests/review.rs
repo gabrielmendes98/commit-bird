@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use common::{Probe, wait};
-use copilot_term::{Cancel, Cli, HeadlessRun, RunError};
+use commit_bird_term::{Cancel, Cli, HeadlessRun, RunError};
 use serde_json::{Value, json};
 
 const REVIEW: &str = "Read REVIEW.md in this folder and the files in the folder named diffs. \

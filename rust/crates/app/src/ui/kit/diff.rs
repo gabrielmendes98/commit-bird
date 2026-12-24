@@ -1,6 +1,6 @@
 //! The changes of a file: one column, the line numbers of both sides, a sign and a colour.
 //!
-//! `copilot_core::workbench::pulls` reads a diff, from git and from GitHub alike. [`diff_rows`]
+//! `commit_bird_core::workbench::pulls` reads a diff, from git and from GitHub alike. [`diff_rows`]
 //! puts one file of it into rows, once, when the file is opened, and [`diff_view`] draws them.
 //! Only the rows that can be seen are laid out, so a file of any length scrolls the same. The
 //! numbers stay where they are when the code is moved sideways, and both bars have room of their own.
@@ -11,7 +11,7 @@
 //! ```
 use std::sync::Arc;
 
-use copilot_core::workbench::pulls::{FileContent, FileDiff, Hunk, LineKind};
+use commit_bird_core::workbench::pulls::{FileContent, FileDiff, Hunk, LineKind};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -268,7 +268,7 @@ fn diff_row(path: &str, line: &DiffRow, place: Place) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copilot_core::workbench::pulls::parse_diff;
+    use commit_bird_core::workbench::pulls::parse_diff;
     use core::prelude::v1::test;
 
     fn rows(patch: &str) -> Arc<DiffRows> {

@@ -1,4 +1,4 @@
-//! `copilot-fake-cli` as Claude Code and as Codex. The real CLIs are never started: each test
+//! `commit-bird-fake-cli` as Claude Code and as Codex. The real CLIs are never started: each test
 //! copies the fake into its own folder, with its own scenario and log, and git only ever sees
 //! repositories and settings of that folder.
 
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use copilot_mock::cli::scenarios;
+use commit_bird_mock::cli::scenarios;
 use serde_json::{Value, json};
 
 struct Fake {
@@ -20,7 +20,7 @@ impl Fake {
     fn new(name: &str, scenario: Value) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::copy(env!("CARGO_BIN_EXE_copilot-fake-cli"), &program).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_commit-bird-fake-cli"), &program).unwrap();
         std::fs::write(dir.path().join("fake-cli-scenario.json"), scenario.to_string()).unwrap();
         let cwd = dir.path().join("work");
         std::fs::create_dir(&cwd).unwrap();
@@ -250,7 +250,7 @@ fn the_scenario_chooses_the_run() {
     let wrong = Fake::new("claude", json!({"steps": [{"pritn": "x"}]}));
     assert_eq!(wrong.run(&[]).status.code(), Some(3));
     for name in ["work", "review_ready", "review_findings", "flood", "failed"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_copilot-fake-cli")).args(["--dump-scenario", name]).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_commit-bird-fake-cli")).args(["--dump-scenario", name]).output().unwrap();
         assert!(serde_json::from_slice::<Value>(&out.stdout).unwrap()["steps"].is_array(), "{name}");
     }
 }

@@ -1,6 +1,6 @@
 //! Auto-review: the other CLI reads the changes and says what it found. A verdict moves nothing and
 //! posts nothing. Posting goes through a dialog with the exact text, as a comment.
-use copilot_core::workbench::reviews::{Finding, Review, Severity, Verdict, cli_label};
+use commit_bird_core::workbench::reviews::{Finding, Review, Severity, Verdict, cli_label};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

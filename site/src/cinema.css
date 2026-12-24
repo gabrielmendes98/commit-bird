@@ -121,17 +121,17 @@
             transform-origin: 50% 50%;
             filter: drop-shadow(0 1px 8px #ffc96923);
         }
-        & .kite {
+        & .commit-bird {
             width: 100%;
             height: 100%;
             overflow: visible;
         }
-        & .kite-near,
-        & .kite-far {
+        & .commit-bird-near,
+        & .commit-bird-far {
             transform-box: fill-box;
             transform-origin: 100% 61%;
         }
-        & .kite-far {
+        & .commit-bird-far {
             transform-origin: 40% 96%;
         }
         & .answer {
@@ -781,14 +781,14 @@
             margin-left: auto;
             font: 500 clamp(11px, 1.55cqw, 15px) var(--mono);
         }
-        & .briefhead .kite {
+        & .briefhead .commit-bird {
             width: var(--size);
             height: auto;
         }
-        & .briefhead .kite-near {
+        & .briefhead .commit-bird-near {
             fill: #98560d;
         }
-        & .briefhead .kite-far {
+        & .briefhead .commit-bird-far {
             fill: #bb7318;
         }
         & .briefhead path:last-child {
@@ -930,7 +930,7 @@
                 gap: 4px;
             }
             & .perch,
-            & .briefhead .kite {
+            & .briefhead .commit-bird {
                 width: 35px;
             }
         }

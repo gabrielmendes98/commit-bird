@@ -22,7 +22,7 @@ export function render(): RenderedPage {
                 <meta property="og:url" content={companyWebsite} />
                 <meta property="og:title" content={t("site.meta.title")} />
                 <meta property="og:description" content={t("site.meta.description")} />
-                <meta property="og:image" content={`${companyWebsite}commitbird.png`} />
+                <meta property="og:image" content={`${companyWebsite}commit-bird.png`} />
                 <meta property="og:image:alt" content={t("site.brand.name")} />
                 <meta name="twitter:card" content="summary_large_image" />
             </>,

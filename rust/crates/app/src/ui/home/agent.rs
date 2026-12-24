@@ -1,7 +1,7 @@
 //! "Send an agent to a meeting": the dialog, and the line that says where the agent is.
-use copilot_ai::meeting_agent::{AgentStatus, MeetingLink, Venue};
-use copilot_core::workbench::agent_runs::AgentService;
-use copilot_core::workbench::keys::Secret;
+use commit_bird_ai::meeting_agent::{AgentStatus, MeetingLink, Venue};
+use commit_bird_core::workbench::agent_runs::AgentService;
+use commit_bird_core::workbench::keys::Secret;
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -36,7 +36,7 @@ impl AgentFields {
     pub fn new(window: &mut Window, cx: &mut App) -> Self {
         Self {
             link: fields::new_input("", "https://meet.google.com/abc-defg-hij", false, window, cx),
-            name: fields::new_input("", "Notes · Commitbird", false, window, cx),
+            name: fields::new_input("", "Notes · Commit Bird", false, window, cx),
             project: fields::new_select(vec![], "", window, cx),
             consent: false,
         }
@@ -50,7 +50,7 @@ pub(in crate::ui) fn open(view: &Entity<WorkspaceView>, window: &mut Window, cx:
         if v.audio.testing() { v.audio.stop(); }
         v.audio.panel = crate::ui::audio::Panel::Closed;
         let w = &v.store.read(cx).state.workbench;
-        let name = agents::default_name(&w.settings.agent.clone().unwrap_or_default(), agents::person(std::env::var_os("COPILOT_DATA_DIR").is_some() || crate::shots::active()).as_deref());
+        let name = agents::default_name(&w.settings.agent.clone().unwrap_or_default(), agents::person(commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some() || crate::shots::active()).as_deref());
         let mut projects = vec![Opt::new(NO_PROJECT, "No tickets")];
         projects.extend(w.projects_in(&w.active().id).into_iter().map(|p| Opt::new(p.id.clone(), one_line(&p.name))));
         let chosen = w.auto_project().map(|p| p.id.clone()).unwrap_or_default();

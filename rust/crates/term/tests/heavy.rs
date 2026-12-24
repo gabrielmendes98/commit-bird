@@ -8,7 +8,7 @@ use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
 use common::{Open, Probe, alone, clean, installed, shell, wait};
-use copilot_term::{Event, Key, Modifiers, SCROLLBACK};
+use commit_bird_term::{Event, Key, Modifiers, SCROLLBACK};
 use serde_json::json;
 
 /// How late a thread wakes that sleeps 10 ms at a time, as the overlay and the audio do.

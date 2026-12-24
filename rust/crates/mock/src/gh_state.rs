@@ -1,4 +1,4 @@
-//! Stateful mode of `copilot-fake-gh` (on with `FAKE_GH_STATE=<json file>`): issues here,
+//! Stateful mode of `commit-bird-fake-gh` (on with `FAKE_GH_STATE=<json file>`): issues here,
 //! people in `gh_people`, pull requests in `gh_pulls`; the
 //! format is documented in the module doc of [`crate::gh`]. Every call takes a lock file,
 //! reads the whole state, acts, writes it back through a temp file and unlocks.

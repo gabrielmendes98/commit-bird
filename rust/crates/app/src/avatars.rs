@@ -51,7 +51,7 @@ pub fn init(data: &Path, runtime: Option<Handle>, cx: &mut App) {
 }
 
 fn key(login: &str) -> Option<String> {
-    copilot_core::workbench::valid_login(login).then(|| login.to_ascii_lowercase())
+    commit_bird_core::workbench::valid_login(login).then(|| login.to_ascii_lowercase())
 }
 
 fn path(dir: &Path, login: &str) -> PathBuf {

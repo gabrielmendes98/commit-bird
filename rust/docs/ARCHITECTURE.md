@@ -13,10 +13,10 @@ The [Rust workspace](../Cargo.toml) builds the native Windows and macOS app. See
 
 The [workbench](WORKBENCH.md) connects workspaces, repositories and boards. The [Code panel](CODE_PANEL.md) can open sessions directly from a project or from a ticket. [The terminal crate](../crates/term/src) handles the pseudo-terminal, key input and CLI review runs. See [pull requests](PULL_REQUESTS.md) for the GitHub workflow.
 
-[Voice rooms](ROOMS.md) use [copilot-rooms](../crates/rooms/src) for the helper protocol, tokens and guest passes. [The call helper](../room-helper/Cargo.toml) builds in its own Cargo workspace.
+[Voice rooms](ROOMS.md) use [commit-bird-rooms](../crates/rooms/src) for the helper protocol, tokens and guest passes. [The call helper](../room-helper/Cargo.toml) builds in its own Cargo workspace.
 
-## copilot-mock
+## commit-bird-mock
 
-The [local server](../crates/mock/src/lib.rs) provides deterministic chat, Responses, transcription and meeting-agent endpoints. `GET /health` checks availability and `GET /__requests` returns the last 50 requests. Run it using the [Docker setup](../docker/README.md) or `cargo run --locked -p copilot-mock --bin copilot-mock` from `rust/`. For local desktop tests, point `COPILOT_OPENAI_BASE_URL` at `http://127.0.0.1:8787/v1` and `COPILOT_GROQ_BASE_URL` at `http://127.0.0.1:8787/openai/v1`.
+The [local server](../crates/mock/src/lib.rs) provides deterministic chat, Responses, transcription and meeting-agent endpoints. `GET /health` checks availability and `GET /__requests` returns the last 50 requests. Run it using the [Docker setup](../docker/README.md) or `cargo run --locked -p commit-bird-mock --bin commit-bird-mock` from `rust/`. For local desktop tests, point `COMMIT_BIRD_OPENAI_BASE_URL` at `http://127.0.0.1:8787/v1` and `COMMIT_BIRD_GROQ_BASE_URL` at `http://127.0.0.1:8787/openai/v1`.
 
 The [mock crate](../crates/mock/Cargo.toml) also supplies test doubles for GitHub, coding CLIs and the room helper.

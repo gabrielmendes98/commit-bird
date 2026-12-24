@@ -4,7 +4,7 @@
 
 ## Starting point
 
-Today a new profile opens a sample meeting. **Set up later**, a finished checklist or an existing profile can take the user straight into the app. Settings can check permissions, and the Mac capture helper can request access during startup of a recording. Move the permission checks ahead of the sample, provider setup and all normal app actions. [Current onboarding](../kite-onboarding.md) · [Permission checks](../../rust/crates/platform/src/permissions.rs)
+Today a new profile opens a sample meeting. **Set up later**, a finished checklist or an existing profile can take the user straight into the app. Settings can check permissions, and the Mac capture helper can request access during startup of a recording. Move the permission checks ahead of the sample, provider setup and all normal app actions. [Current onboarding](../commit-bird-onboarding.md) · [Permission checks](../../rust/crates/platform/src/permissions.rs)
 
 On every launch, verify all permissions required by the installed app on this device. If any are missing, guide the user through granting them before continuing. A device that already has every grant can proceed directly. Keep the existing meeting setup progress separate from OS authorization.
 

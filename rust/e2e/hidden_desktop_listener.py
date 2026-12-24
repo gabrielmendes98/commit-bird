@@ -52,7 +52,7 @@ def exercise(a):
         a.post(0xA1, hit, at, .1)
         a.post(0xA2, hit, at, .25)
 
-    a.env["COPILOT_TEST_AUDIO"] = "synthetic"
+    a.env["COMMIT_BIRD_TEST_AUDIO"] = "synthetic"
     s = a.start()
     if not s.get("syntheticInputs"):
         raise AssertionError("Use a debug build with isolated test inputs")
@@ -130,7 +130,7 @@ def exercise(a):
 
 def main():
     app, mock = map(os.path.abspath, sys.argv[1:3])
-    with tempfile.TemporaryDirectory(prefix="kite-listener-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="commit-bird-listener-") as tmp:
         a = HiddenApp("listener", app, mock, os.path.join(tmp, "desktop"), "Ctrl+Alt+Shift+F20")
         try:
             exercise(a)

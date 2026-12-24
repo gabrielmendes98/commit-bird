@@ -1,10 +1,10 @@
 [package]
-name = "commitbird"
+name = "commit-bird"
 version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "commitbird"
+name = "commit-bird"
 path = "src/main.rs"
 
 [features]
@@ -14,11 +14,11 @@ meeting-agent = []
 voice-rooms = []
 
 [dependencies]
-copilot-core.workspace = true
-copilot-ai.workspace = true
-copilot-platform.workspace = true
-copilot-term.workspace = true
-copilot-rooms.workspace = true
+commit-bird-core.workspace = true
+commit-bird-ai.workspace = true
+commit-bird-platform.workspace = true
+commit-bird-term.workspace = true
+commit-bird-rooms.workspace = true
 tokio-util.workspace = true
 ring = "0.17"
 semver = "1"

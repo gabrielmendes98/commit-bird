@@ -54,7 +54,7 @@ jobs:
       - run: rustup component add clippy rustfmt
       - run: cargo check --manifest-path rust/Cargo.toml --workspace --locked --all-targets
       - run: cargo clippy --manifest-path rust/Cargo.toml --workspace --locked --all-targets
-      - run: cargo build --manifest-path rust/Cargo.toml --locked -p copilot-mock --bins
+      - run: cargo build --manifest-path rust/Cargo.toml --locked -p commit-bird-mock --bins
       # Git expands the hosted Windows profile's RUNNER~1 alias in worktree paths.
       # Use a single path spelling for Git, PowerShell and Rust test fixtures.
       - if: runner.os == 'Windows'
@@ -108,15 +108,15 @@ jobs:
         run: npm run package:rust:mac:local
       - name: Verify preview bundle and included helper
         run: |
-          app='rust/target/release/mac/Commitbird.app'
+          app='rust/target/release/mac/CommitBird.app'
           codesign --verify --deep --strict "$app"
           plutil -lint "$app/Contents/Info.plist"
-          test ! -e "$app/Contents/MacOS/copilot-room"
+          test ! -e "$app/Contents/MacOS/commit-bird-room"
           sw_vers
           arch=$(uname -m)
-          speech="$app/Contents/Helpers/Commitbird Speech.app/Contents/MacOS/SpeechTranscribe"
+          speech="$app/Contents/Helpers/CommitBird Speech.app/Contents/MacOS/SpeechTranscribe"
           audio="$app/Contents/MacOS/audio-capture"
-          for executable in "$app/Contents/MacOS/commitbird" "$audio" "$speech"; do
+          for executable in "$app/Contents/MacOS/commit-bird" "$audio" "$speech"; do
             lipo "$executable" -verify_arch "$arch"
             shasum -a 256 "$executable"
           done
@@ -126,9 +126,9 @@ jobs:
         if: "!cancelled() && steps.package.outcome == 'success'"
         timeout-minutes: 2
         run: |
-          contents='rust/target/release/mac/Commitbird.app/Contents'
+          contents='rust/target/release/mac/CommitBird.app/Contents'
           "$contents/MacOS/audio-capture" --inventory | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin)["microphones"], list)'
-          status=$("$contents/Helpers/Commitbird Speech.app/Contents/MacOS/SpeechTranscribe" --model-status --locale en-US)
+          status=$("$contents/Helpers/CommitBird Speech.app/Contents/MacOS/SpeechTranscribe" --model-status --locale en-US)
           echo "Local speech status on $(uname -m) is $status"
           case "$status" in installed|download|unsupported) ;; *) exit 1 ;; esac
           if [[ $(sw_vers -productVersion) == 15.* ]]; then
@@ -137,4 +137,4 @@ jobs:
       - name: Launch packaged desktop on the native architecture
         if: "!cancelled() && steps.package.outcome == 'success' && github.event_name == 'workflow_dispatch'"
         timeout-minutes: 5
-        run: python3 rust/e2e/macos_desktop.py 'rust/target/release/mac/Commitbird.app' --run
+        run: python3 rust/e2e/macos_desktop.py 'rust/target/release/mac/CommitBird.app' --run

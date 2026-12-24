@@ -3,7 +3,7 @@
 use super::*;
 use crate::theme::TypeStyles as _;
 use crate::ui::overlay_markdown;
-use copilot_core::workbench::meetings::speaker_of;
+use commit_bird_core::workbench::meetings::speaker_of;
 
 pub(super) fn current(state: &AppState) -> bool {
     state.overlay.status == Status::Answer && state.completed_reply() && state.overlay.text == state.latest_reply

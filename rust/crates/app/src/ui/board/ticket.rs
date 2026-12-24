@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use copilot_core::workbench::pulls::PullState;
-use copilot_core::workbench::{Project, RepoPurpose, Ticket, TicketEdit, TicketRepository, TicketStatus};
+use commit_bird_core::workbench::pulls::PullState;
+use commit_bird_core::workbench::{Project, RepoPurpose, Ticket, TicketEdit, TicketRepository, TicketStatus};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -433,7 +433,7 @@ fn post(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Div {
     // A ticket that was made on GitHub by somebody else has no meeting here.
     let (picture, name, from) = match ticket.remote.as_ref().filter(|_| ticket.meeting_id.is_none()) {
         Some(_) => (icons::GITHUB, "GitHub", "Read from an issue".to_string()),
-        None => (icons::AGENT, "Commitbird", "Drafted from a meeting".to_string()),
+        None => (icons::AGENT, "Commit Bird", "Drafted from a meeting".to_string()),
     };
     let from = match chrono::DateTime::from_timestamp_millis(ticket.created_at).filter(|_| ticket.created_at > 0) {
         Some(at) => format!("{from}, {}", at.with_timezone(&chrono::Local).format("%b %-d, %Y")),
@@ -811,7 +811,7 @@ mod tests {
 
     #[test]
     fn the_open_ticket_lists_the_projects_repositories_and_keeps_removed_ones_visible() {
-        use copilot_core::workbench::Repository;
+        use commit_bird_core::workbench::Repository;
         use std::sync::Arc;
         let mut project = Project::new("Checkout");
         let mut api = Repository::new("api");
@@ -837,7 +837,7 @@ mod tests {
     #[test]
     fn a_ticket_always_has_one_next_step() {
         use crate::workbench::pulls::TicketPulls;
-        use copilot_core::workbench::pulls::Progress;
+        use commit_bird_core::workbench::pulls::Progress;
         let mut w = crate::shots::shot("S30").0.workbench;
         let ticket = |w: &WorkbenchState, n: u64| w.tickets.iter().find(|t| t.number == n).unwrap().clone();
         // Changed on both sides; nothing to approve yet; a draft; approved; in work; finished.

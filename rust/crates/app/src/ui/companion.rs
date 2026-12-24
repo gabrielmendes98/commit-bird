@@ -9,7 +9,7 @@ use crate::controller::{Action, Store};
 use crate::model::Page;
 use crate::theme::{self as t, TypeStyles as _};
 use crate::{tray, win, windows::AppWindows};
-use copilot_core::{AudioSource, CaptureDevice};
+use commit_bird_core::{AudioSource, CaptureDevice};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Duration;
@@ -107,7 +107,7 @@ pub fn show(cx: &mut App) {
     let Ok(Some(hwnd)) = handle.update(cx, |_, window, _| {
         let hwnd = win::hwnd_of(window)?;
         win::make_popup(hwnd);
-        let _ = copilot_platform::window::set_tool_window(hwnd, true);
+        let _ = commit_bird_platform::window::set_tool_window(hwnd, true);
         let (_, _, w, h) = win::client_rect(hwnd);
         let menu_x = cfg!(target_os = "macos").then_some(mx);
         let (x, y) = position(area, w, h, (12. * crate::win::desktop_scale(window)) as i32, menu_x);
@@ -117,7 +117,7 @@ pub fn show(cx: &mut App) {
         return crate::windows::open_workspace(cx);
     };
     if store.read(cx).state.screen_share_protection
-        && let Err(e) = copilot_platform::window::set_exclude_from_capture(hwnd, true)
+        && let Err(e) = commit_bird_platform::window::set_exclude_from_capture(hwnd, true)
     {
         let _ = handle.update(cx, |_, window, _| window.remove_window());
         store.update(cx, |s, cx| s.notify_user(format!("Could not protect the companion window. {e}"), true, cx));
@@ -182,7 +182,7 @@ impl Render for Companion {
         };
         let mast = row()
             .child(img(crate::assets::app_mark(false, 1.)).size(px(24.)))
-            .child(kit::section_title(copilot_platform::DISPLAY_NAME).flex_1())
+            .child(kit::section_title(commit_bird_platform::DISPLAY_NAME).flex_1())
             .child(
                 kit::icon_button("tray-full", icons::WINDOW_MAX, "Open meeting")
                     .on_click(|_, window, cx| open(Destination::Meeting, window, cx)),

@@ -1,4 +1,4 @@
-//! Where some elements were drawn, for the off-screen checks (`COPILOT_AUTOMATION`): a hidden
+//! Where some elements were drawn, for the off-screen checks (`COMMIT_BIRD_AUTOMATION`): a hidden
 //! desktop has no screen to look at, so the checks click the middle of what was measured.
 use std::collections::BTreeMap;
 use std::sync::Mutex;

@@ -1,4 +1,4 @@
-# Commitbird
+# Commit Bird
 
 [commitbird.com](https://commitbird.com) · [Brand and migration guide](docs/specs/18-brand.md)
 
@@ -23,7 +23,7 @@ Use the [technical launch plan](docs/specs/README.md) to pick an engineering tas
 
 ```powershell
 cd rust
-cargo run -p commitbird --release
+cargo run -p commit-bird --release
 ```
 
 ### macOS
@@ -34,7 +34,7 @@ From the repository root:
 npm ci
 npm run build:rust:mac:helpers
 cd rust
-MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p commitbird
+MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p commit-bird
 ```
 
 Configuration can be placed in a `.env` file (see [`.env.example`](.env.example)) and overridden in **Settings**. API keys saved in Settings are stored in **Windows Credential Manager** or **macOS Keychain** under the legacy service name `Meeting Copilot` so existing keys stay accessible.
@@ -48,7 +48,7 @@ npm ci
 npm run package:rust:mac
 ```
 
-The standalone bundle is written to `rust/target/release/mac/Commitbird.app` and includes the compiled Swift audio/speech helpers and the optional Cursor SDK runtime. If multiple signing identities are installed, set `MEETING_COPILOT_SIGNING_IDENTITY` to the certificate name or SHA-1 hash.
+The standalone bundle is written to `rust/target/release/mac/CommitBird.app` and includes the compiled Swift audio/speech helpers and the optional Cursor SDK runtime. If multiple signing identities are installed, set `COMMIT_BIRD_SIGNING_IDENTITY` to the certificate name or SHA-1 hash.
 
 For an explicitly temporary ad-hoc signed local preview without a certificate:
 
@@ -56,7 +56,7 @@ For an explicitly temporary ad-hoc signed local preview without a certificate:
 npm run package:rust:mac:local
 ```
 
-Pass `-- --with-rooms` to either command to include the optional LiveKit voice-room helper (`copilot-room`).
+Pass `-- --with-rooms` to either command to include the optional LiveKit voice-room helper (`commit-bird-room`).
 
 ### Windows installer
 
@@ -97,7 +97,7 @@ native/     macOS Swift helpers (ScreenCaptureKit audio capture and SpeechAnalyz
 scripts/    macOS/Windows build, signing, packaging, and Cursor SDK bridge scripts
 tests/      Node tests for the Cursor SDK bridge and macOS packaging scripts
 site/       Static landing page (Astro-free React SSR + prerender)
-brand/      Kite identity assets and provider marks
+brand/      Commit Bird identity assets and provider marks
 docs/       Architecture, release, stealth, and UI documentation
 ```
 

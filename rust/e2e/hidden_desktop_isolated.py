@@ -259,8 +259,8 @@ def main():
         try:
             for name in ("claude", "codex"):
                 exe = root / (name + ".exe")
-                shutil.copyfile(Path(mock).with_name("copilot-fake-cli.exe"), exe)
-                a.env["COPILOT_" + name.upper()] = str(exe)
+                shutil.copyfile(Path(mock).with_name("commit-bird-fake-cli.exe"), exe)
+                a.env["COMMIT_BIRD_" + name.upper()] = str(exe)
             scenario, log = root / "scenario.json", root / "starts.jsonl"
             scenario.write_text(
                 json.dumps({"steps": [{"ask": "Ready?", "yes": [{"print": "private\x07\n"}]}, {"echo_lines": True}]})

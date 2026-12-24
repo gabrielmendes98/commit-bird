@@ -5,19 +5,22 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const APP_DIR_NAME: &str = "Commitbird";
-const LEGACY_DIR_NAME: &str = "Meeting Copilot";
+pub const APP_DIR_NAME: &str = "Commit Bird";
+const LEGACY_DIR_NAMES: [&str; 2] = ["Commitbird", "Meeting Copilot"];
 
 /// Never relocate an existing profile or a worktree implicitly. An inaccessible
 /// directory must surface an error instead of creating an apparently empty profile.
 pub(crate) fn product_folder(base: &Path) -> PathBuf {
     let current = base.join(APP_DIR_NAME);
-    let legacy = base.join(LEGACY_DIR_NAME);
-    if matches!(current.try_exists(), Ok(false)) && !matches!(legacy.try_exists(), Ok(false)) {
-        legacy
-    } else {
-        current
+    if matches!(current.try_exists(), Ok(false)) {
+        for name in LEGACY_DIR_NAMES {
+            let legacy = base.join(name);
+            if !matches!(legacy.try_exists(), Ok(false)) {
+                return legacy;
+            }
+        }
     }
+    current
 }
 
 /// Finder launches GUI programs with a shorter PATH than a login shell. Keep the inherited
@@ -99,7 +102,7 @@ pub fn macos_command_path() -> std::ffi::OsString {
 /// Never interpret an empty override or the working directory as a trusted source.
 pub fn native_helper(name: &str) -> Result<PathBuf, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let override_dir = std::env::var_os("COPILOT_HELPERS_DIR").map(PathBuf::from);
+    let override_dir = crate::config::env_os("COMMIT_BIRD_HELPERS_DIR").map(PathBuf::from);
     helper_path(name, &executable, override_dir.as_deref())
 }
 
@@ -111,14 +114,14 @@ fn helper_path(
     let relative = match name {
         "audio-capture" => Path::new("audio-capture"),
         "speech-transcribe" => {
-            Path::new("Commitbird Speech.app/Contents/MacOS/SpeechTranscribe")
+            Path::new("CommitBird Speech.app/Contents/MacOS/SpeechTranscribe")
         }
         _ => return Err(format!("Unknown native helper {name}.")),
     };
     let mut candidates = Vec::new();
     if let Some(directory) = override_dir {
         if !directory.is_absolute() {
-            return Err("COPILOT_HELPERS_DIR must be an absolute path.".into());
+            return Err("COMMIT_BIRD_HELPERS_DIR must be an absolute path.".into());
         }
         candidates.push(directory.to_owned());
     }
@@ -131,7 +134,7 @@ fn helper_path(
         }
     }
     candidates.into_iter().map(|dir| dir.join(relative)).find(|path| path.is_file())
-        .ok_or_else(|| format!("Native helper {name} is missing. Build the macOS helpers and set COPILOT_HELPERS_DIR, or reinstall Commitbird."))
+        .ok_or_else(|| format!("Native helper {name} is missing. Build the macOS helpers and set COMMIT_BIRD_HELPERS_DIR, or reinstall Commit Bird."))
 }
 
 /// Per-user configuration under AppData, Application Support or XDG config.
@@ -222,14 +225,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn new_profiles_use_commitbird_and_upgrades_preserve_old_data_in_place() {
+    fn new_profiles_use_commit_bird_and_upgrades_preserve_old_data_in_place() {
         let root = tempfile::tempdir().unwrap();
-        let new = root.path().join("Commitbird");
+        let new = root.path().join("Commit Bird");
         let old = root.path().join("Meeting Copilot");
         assert_eq!(product_folder(root.path()), new);
         fs::create_dir(&old).unwrap();
         fs::write(old.join("notes"), "original meeting").unwrap();
         assert_eq!(product_folder(root.path()), old);
+        assert!(!new.exists());
+        let previous = root.path().join("Commitbird");
+        fs::create_dir(&previous).unwrap();
+        assert_eq!(product_folder(root.path()), previous);
         assert!(!new.exists());
         fs::create_dir(&new).unwrap();
         assert_eq!(product_folder(root.path()), new);
@@ -240,10 +247,10 @@ mod tests {
     fn native_helpers_are_restricted_to_known_names_and_locations() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let exe = root.join("Contents/MacOS/commitbird");
+        let exe = root.join("Contents/MacOS/commit-bird");
         let audio = root.join("Contents/MacOS/audio-capture");
         let speech = root
-            .join("Contents/Helpers/Commitbird Speech.app/Contents/MacOS/SpeechTranscribe");
+            .join("Contents/Helpers/CommitBird Speech.app/Contents/MacOS/SpeechTranscribe");
         for helper in [&audio, &speech] {
             fs::create_dir_all(helper.parent().unwrap()).unwrap();
             fs::write(helper, b"fixture").unwrap();

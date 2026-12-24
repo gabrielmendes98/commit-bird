@@ -3,9 +3,9 @@
 use core::prelude::v1::test;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-use copilot_core::workbench::reviews::{Finding, Review, Severity, Verdict, reviewer_for};
-use copilot_core::workbench::sessions::PAIR_ROUNDS;
-use copilot_core::workbench::{PullRef, PullState, new_id};
+use commit_bird_core::workbench::reviews::{Finding, Review, Severity, Verdict, reviewer_for};
+use commit_bird_core::workbench::sessions::PAIR_ROUNDS;
+use commit_bird_core::workbench::{PullRef, PullState, new_id};
 
 use super::pair::*;
 use super::terminals::*;

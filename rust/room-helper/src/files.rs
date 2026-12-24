@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use copilot_rooms::wav::Wav;
+use commit_bird_rooms::wav::Wav;
 use libwebrtc::native::audio_resampler::AudioResampler;
 
 use crate::desk::{Desk, RATE, STEP};
@@ -23,7 +23,7 @@ impl Files {
     /// No argument means the real devices. One file alone is refused: the other half would be a
     /// real device, and a test must not touch one.
     pub fn from(mut arguments: impl Iterator<Item = String>) -> Result<Option<Self>, String> {
-        const USAGE: &str = "copilot-room [--mic <wav> --speaker <wav>]";
+        const USAGE: &str = "commit-bird-room [--mic <wav> --speaker <wav>]";
         let (mut microphone, mut speaker) = (None, None);
         while let Some(name) = arguments.next() {
             let place = match name.as_str() {
@@ -110,10 +110,10 @@ mod tests {
 
     #[test]
     fn any_rate_becomes_the_one_of_the_call() {
-        let wav = Wav { rate: 16_000, samples: copilot_rooms::wav::voice(150.0, 3, 1.0, 16_000) };
+        let wav = Wav { rate: 16_000, samples: commit_bird_rooms::wav::voice(150.0, 3, 1.0, 16_000) };
         let samples = at_rate(&wav);
         assert_eq!(samples.len(), RATE as usize);
-        let loud = copilot_rooms::wav::loudness;
+        let loud = commit_bird_rooms::wav::loudness;
         assert!((loud(&samples) / loud(&wav.samples) - 1.0).abs() < 0.1);
     }
 }

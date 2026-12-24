@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-use copilot_term::{CellPoint, Colour, Rgb, Row, Style, TextRun as Cells, indexed_rgb};
+use commit_bird_term::{CellPoint, Colour, Rgb, Row, Style, TextRun as Cells, indexed_rgb};
 use gpui_kit::*;
 
 use super::boxes::{self, Part};
@@ -54,9 +54,9 @@ impl Inks {
     }
 
     /// The same colours, for programs that ask the terminal for them.
-    pub fn told(&self) -> copilot_term::Palette {
+    pub fn told(&self) -> commit_bird_term::Palette {
         let rgb = |c: Rgba| Rgb::new((c.r * 255.).round() as u8, (c.g * 255.).round() as u8, (c.b * 255.).round() as u8);
-        copilot_term::Palette { foreground: rgb(self.text), background: rgb(self.behind), cursor: rgb(self.text), ansi: self.palette.map(rgb) }
+        commit_bird_term::Palette { foreground: rgb(self.text), background: rgb(self.behind), cursor: rgb(self.text), ansi: self.palette.map(rgb) }
     }
 
     /// The colour, and whether the theme gives it. `None` is the default one.

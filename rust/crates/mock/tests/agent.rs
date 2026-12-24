@@ -1,20 +1,20 @@
-//! The client of the agent services (`copilot_ai::meeting_agent`) against the mock of both.
+//! The client of the agent services (`commit_bird_ai::meeting_agent`) against the mock of both.
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use copilot_ai::meeting_agent::{AgentError, AgentStatus, Cause, Invitation, MeetingAgent, MeetingLink, News, Outcome, Pace, follow, meeting_agent};
-use copilot_core::workbench::agent_runs::AgentService::{self, Skribby, Vexa};
-use copilot_mock::MockConfig;
+use commit_bird_ai::meeting_agent::{AgentError, AgentStatus, Cause, Invitation, MeetingAgent, MeetingLink, News, Outcome, Pace, follow, meeting_agent};
+use commit_bird_core::workbench::agent_runs::AgentService::{self, Skribby, Vexa};
+use commit_bird_mock::MockConfig;
 use serde_json::Value;
 
 const KEY: &str = "agent-test-key";
-const NOTICE: &str = "Notes for Nina: this meeting is being transcribed with Commitbird.";
+const NOTICE: &str = "Notes for Nina: this meeting is being transcribed with Commit Bird.";
 
 async fn start() -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let config = MockConfig { agent_step: Duration::from_millis(60), ..MockConfig::default() };
-    tokio::spawn(copilot_mock::serve(listener, config, std::future::pending()));
+    tokio::spawn(commit_bird_mock::serve(listener, config, std::future::pending()));
     format!("http://{address}")
 }
 
@@ -23,7 +23,7 @@ fn client(base: &str, service: AgentService, key: &str) -> Arc<dyn MeetingAgent>
 }
 
 fn invitation(link: &str) -> Invitation {
-    Invitation { link: MeetingLink::parse(link).unwrap(), name: "Notes for Nina · Commitbird".into(), notice: NOTICE.into() }
+    Invitation { link: MeetingLink::parse(link).unwrap(), name: "Notes for Nina · Commit Bird".into(), notice: NOTICE.into() }
 }
 
 fn pace() -> Pace {
@@ -80,7 +80,7 @@ async fn the_agent_has_a_name_and_says_what_it_does() {
     let (agent, link) = (client(&base, Skribby, KEY), "https://teams.microsoft.com/l/meetup-join/19%3ameeting_NzY%40thread.v2/0?context=%7b%22Tid%22%3a%22x%22%7d&utm=1");
     agent.send(&invitation(link)).await.unwrap();
     let asked = runs(&base).await[0]["asked"].clone();
-    assert_eq!((&asked["service"], &asked["bot_name"], &asked["initial_chat_message"]), (&"teams".into(), &"Notes for Nina · Commitbird".into(), &NOTICE.into()));
+    assert_eq!((&asked["service"], &asked["bot_name"], &asked["initial_chat_message"]), (&"teams".into(), &"Notes for Nina · Commit Bird".into(), &NOTICE.into()));
     assert!(asked["meeting_url"].as_str().unwrap().contains("context=") && !asked["meeting_url"].as_str().unwrap().contains("utm"));
     assert!(asked.get("webhook_url").is_none());
     let agent = client(&base, Vexa, KEY);

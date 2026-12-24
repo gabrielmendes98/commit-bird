@@ -212,7 +212,7 @@ fn answer(ps: &PageState, store: &Entity<Store>, open: Option<&str>) -> Option<D
     if asked.is_some_and(|(id, _)| id.as_deref() != open) {
         return None;
     }
-    let reply = kit::message("history-answer", "Commitbird").picture(kit::AppPicture);
+    let reply = kit::message("history-answer", "Commit Bird").picture(kit::AppPicture);
     let reply = if text == THINKING {
         reply.body(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(THINKING))
     } else {
@@ -305,7 +305,7 @@ fn saved_answers(view: &WorkspaceView, state: &AppState, cx: &Context<WorkspaceV
     let answers = match &state.saved_answers {
         Err(error) => return Frame::new(header, kit::empty_state(icons::WARNING, "Could not open saved answers", error.clone())),
         Ok(answers) if answers.items().is_empty() => return Frame::new(header, kit::empty_state(
-            icons::SAVED, "No saved answers yet", "Choose Save below a Commitbird answer in Meeting to keep it here.")),
+            icons::SAVED, "No saved answers yet", "Choose Save below a Commit Bird answer in Meeting to keep it here.")),
         Ok(answers) => answers.items(),
     };
     let rows = answers.iter().enumerate().map(|(index, answer)| {
@@ -334,8 +334,8 @@ fn saved_answers(view: &WorkspaceView, state: &AppState, cx: &Context<WorkspaceV
         div().id(SharedString::from(format!("saved-answer-{}", answer.id))).w_full()
             .border_b_1().border_color(t::divider()).pt(px(12.)).pb(px(20.))
             .child(div().flex().items_center().gap(px(8.)).mb(px(8.))
-                .child(img(crate::assets::kite_bird()).size(px(22.)))
-                .child(div().type_label().text_color(t::brand()).child("Commitbird"))
+                .child(img(crate::assets::brand_bird()).size(px(22.)))
+                .child(div().type_label().text_color(t::brand()).child("Commit Bird"))
                 .child(kit::small(format_date(answer.saved_at))).child(div().flex_1())
                 .child(expand).child(copy).child(remove))
             .child(content)
@@ -361,7 +361,7 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
     let back: kit::Click = if meeting_edited(ps, cx) { kit::confirm("Leave this meeting without saving your changes?", leave) } else { Box::new(move |_, _, cx| leave(cx)) };
     let delete = {
         let (s, id) = (store.clone(), id.to_string());
-        kit::confirm("Delete this transcript and its notes from Commitbird?", move |cx| Store::dispatch(&s, Action::DeleteMeeting(id.clone()), cx))
+        kit::confirm("Delete this transcript and its notes from Commit Bird?", move |cx| Store::dispatch(&s, Action::DeleteMeeting(id.clone()), cx))
     };
     let transcript = ps.meeting_transcript.clone();
     let (for_copy, for_chat) = (store.clone(), cx.entity());

@@ -1,6 +1,6 @@
 //! Read the same Markdown the notes editor and exports use. Only an explicit
 //! task edit changes a line. Everything outside that line stays byte-for-byte.
-use copilot_core::workbench::DraftTicket;
+use commit_bird_core::workbench::DraftTicket;
 use std::ops::Range;
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]

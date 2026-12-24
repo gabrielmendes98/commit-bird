@@ -18,11 +18,11 @@ use crate::shells::Shell;
 
 /// Holds the path of the CLI (for cmd: the path in quotes and its arguments). Each line
 /// removes it again before the CLI starts.
-pub(crate) const VARIABLE: &str = "MEETING_COPILOT_RUN";
+pub(crate) const VARIABLE: &str = "COMMIT_BIRD_RUN";
 /// Holds the folder of the session. Removed like the other.
-const FOLDER: &str = "MEETING_COPILOT_FOLDER";
+const FOLDER: &str = "COMMIT_BIRD_FOLDER";
 #[cfg(target_os = "macos")]
-const SHELL: &str = "MEETING_COPILOT_SHELL";
+const SHELL: &str = "COMMIT_BIRD_SHELL";
 
 /// Arguments and extra variables of a shell.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -79,7 +79,7 @@ pub(crate) fn launch(shell: &Shell, folder: &Path, clean: bool, run: Option<&Run
             } else if let Some(path) = path {
                 env.push((VARIABLE.into(), path.into()));
                 script.push_str(&format!(
-                    ";$copilotRun=$env:{VARIABLE};Remove-Item Env:{VARIABLE};& $copilotRun{}",
+                    ";$commitBirdRun=$env:{VARIABLE};Remove-Item Env:{VARIABLE};& $commitBirdRun{}",
                     quoted('\'')
                 ));
             }

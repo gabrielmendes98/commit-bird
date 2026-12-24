@@ -1,8 +1,8 @@
 [package]
-name = "copilot-rooms"
+name = "commit-bird-rooms"
 version.workspace = true
 edition.workspace = true
-description = "Voice rooms of Commitbird without WebRTC: protocol, tokens and the client of the helper program"
+description = "Voice rooms of Commit Bird without WebRTC: protocol, tokens and the client of the helper program"
 
 [dependencies]
 serde.workspace = true

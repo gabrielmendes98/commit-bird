@@ -1,32 +1,32 @@
 [package]
-name = "copilot-mock"
+name = "commit-bird-mock"
 version.workspace = true
 edition.workspace = true
-description = "Local mock of the OpenAI and Groq HTTP APIs used by Commitbird tests"
+description = "Local mock of the OpenAI and Groq HTTP APIs used by Commit Bird tests"
 
 [lib]
-name = "copilot_mock"
+name = "commit_bird_mock"
 path = "src/lib.rs"
 
 [[bin]]
-name = "copilot-mock"
+name = "commit-bird-mock"
 path = "src/main.rs"
 
 [[bin]]
-name = "copilot-fake-gh"
+name = "commit-bird-fake-gh"
 path = "src/fake_gh.rs"
 
 [[bin]]
-name = "copilot-fake-cli"
+name = "commit-bird-fake-cli"
 path = "src/fake_cli.rs"
 
 [[bin]]
-name = "copilot-fake-room"
+name = "commit-bird-fake-room"
 path = "src/fake_room.rs"
 
 [dependencies]
 # Small, and the fake has to speak exactly what the helper speaks.
-copilot-rooms.workspace = true
+commit-bird-rooms.workspace = true
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { workspace = true, features = ["signal"] }
 serde.workspace = true
@@ -40,9 +40,9 @@ sha1_smol = "1"
 
 # The other crates of the app belong here only: the fakes are started many times and have to be small.
 [dev-dependencies]
-copilot-ai.workspace = true
+commit-bird-ai.workspace = true
 # Declared directly (not inherited) so the tests do not pull in a TLS stack.
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "multipart"] }
-copilot-platform.workspace = true
-copilot-core.workspace = true
+commit-bird-platform.workspace = true
+commit-bird-core.workspace = true
 tempfile = "3"

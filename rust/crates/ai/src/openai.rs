@@ -11,7 +11,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap};
-use copilot_core::config::ServiceTier;
+use commit_bird_core::config::ServiceTier;
 use serde::Serialize;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;

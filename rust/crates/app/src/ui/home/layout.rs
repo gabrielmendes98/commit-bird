@@ -1,5 +1,5 @@
 //! Meeting presentation only. Capture, transcript and the question field belong to the window.
-use copilot_core::workbench::settings::MeetingLayout;
+use commit_bird_core::workbench::settings::MeetingLayout;
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
@@ -69,7 +69,7 @@ pub(super) fn panes(view: &WorkspaceView, state: &AppState, window: &Window, cx:
     let conversation = if chat.read(cx).is_empty() {
         let prompt = if state.listening { "Ask about the meeting below." } else { "Ask a question or resume listening." };
         super::middle(div().flex().flex_col().items_center().gap(px(14.))
-            .child(img(crate::assets::kite_bird()).size(px(52.))).child(kit::help(prompt))).into_any_element()
+            .child(img(crate::assets::brand_bird()).size(px(52.))).child(kit::help(prompt))).into_any_element()
     } else {
         chat.clone().into_any_element()
     };

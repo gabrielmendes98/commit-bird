@@ -1,5 +1,5 @@
 //! Voice rooms, as the app sees them. The calls themselves run in a program of their own,
-//! `copilot-room` (`rust/room-helper`): its library is large, is linked another way, and can end
+//! `commit-bird-room` (`rust/room-helper`): its library is large, is linked another way, and can end
 //! the process it runs in. This crate has no WebRTC in it. It has what both sides share:
 //!
 //! - [`protocol`]: what they say to each other

@@ -8,12 +8,12 @@
  */
 
 const en: Record<string, string> = {
-    "site.meta.title": "Commitbird | From meetings to working code",
+    "site.meta.title": "Commit Bird | From meetings to working code",
     "site.meta.description":
         "Get live answers and meeting notes on Windows and macOS. On Windows, take decisions into Claude Code or Codex and review changes before opening a GitHub pull request.",
 
-    "site.brand.name": "Commitbird",
-    "site.brand.home": "Commitbird, top of page",
+    "site.brand.name": "Commit Bird",
+    "site.brand.home": "Commit Bird, top of page",
     "site.nav.label": "Site",
     "site.nav.skip": "Skip to content",
     "site.nav.what": "What you get",
@@ -89,7 +89,7 @@ const en: Record<string, string> = {
     "site.overlay.pause": "Pause audio",
     "site.overlay.history": "History",
     "site.overlay.listening": "Listening… Press {keys} to end the session.",
-    "site.overlay.stopped": "Recording stopped. Commitbird is ready when you are.",
+    "site.overlay.stopped": "Recording stopped. Commit Bird is ready when you are.",
 
     "site.what.title": "What you get",
     "site.product.examples": "Example meetings in the Windows app",
@@ -410,7 +410,7 @@ const en: Record<string, string> = {
     "site.download.how.source":
         "Extract the ZIP. With Rust 1.99+ and MSVC installed, open PowerShell in the extracted project folder and run these commands.",
     "site.download.how.portable":
-        "In Downloads, right-click the Commitbird ZIP and choose Extract All. Open the extracted folder and run the app.",
+        "In Downloads, right-click the Commit Bird ZIP and choose Extract All. Open the extracted folder and run the app.",
     "site.download.how.installer":
         "Once the download finishes, open the installer in Downloads and follow the setup prompts.",
     "site.download.retry": "Download again",
@@ -418,7 +418,7 @@ const en: Record<string, string> = {
     "site.download.try": "Try a",
     "site.download.sample": "sample meeting.",
     "site.download.first":
-        "Open Commitbird and explore a sample call before setting up your microphone.",
+        "Open Commit Bird and explore a sample call before setting up your microphone.",
     "site.download.firstSource":
         "In Settings, add your transcription key and choose which audio to capture. You can preview a meeting here first.",
     "site.download.demo": "Preview sample",
@@ -452,7 +452,7 @@ const en: Record<string, string> = {
         "Choose system audio, your microphone or both. System audio can include sounds from other apps. Allow recording when your computer asks. Get everyone’s permission before you start, then pause or stop from the meeting controls.",
     "site.where.accounts.title": "Which accounts do I need?",
     "site.where.accounts.body":
-        "You don’t need a Commitbird account. For live transcription, use an OpenAI or Groq API key. On Windows you can use your Codex CLI sign-in for meeting answers. Coding uses your own Claude Code or Codex sign-in.",
+        "You don’t need a Commit Bird account. For live transcription, use an OpenAI or Groq API key. On Windows you can use your Codex CLI sign-in for meeting answers. Coding uses your own Claude Code or Codex sign-in.",
     "site.where.github.title": "What can reach GitHub and the coding tools?",
     "site.where.github.body":
         "On Windows, connecting GitHub uses the GitHub CLI to list organizations and repositories. Profile pictures are fetched from GitHub and cached locally. Coding tools can read project files and the ticket context you share. You choose when to publish a ticket, create a pull request or post a review.",

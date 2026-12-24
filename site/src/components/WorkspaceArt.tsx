@@ -1,5 +1,5 @@
 import { lines } from "./GoldEngraving";
-import { Kite } from "./Kite";
+import { CommitBird } from "./CommitBird";
 
 export function WorkspaceArt() {
     return (
@@ -43,7 +43,7 @@ export function WorkspaceArt() {
     );
 }
 
-/** Both fans use the same engraving. Each pivots at its own edge of the Kite seal. */
+/** Both fans use the same engraving. Each pivots at its own edge of the Commit Bird seal. */
 export function WorkspaceWings() {
     return (
         <div className="ws-wings" aria-hidden="true">
@@ -72,7 +72,7 @@ export function WorkspaceWings() {
                 </g>
             </svg>
             <span>
-                <Kite />
+                <CommitBird />
             </span>
         </div>
     );

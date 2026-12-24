@@ -58,7 +58,7 @@ pub enum Section {
 }
 
 const GROUPS: &[(&str, &[Section])] = &[
-    ("Commitbird", &[
+    ("Commit Bird", &[
         Section::Agent,
         Section::Transcription,
         #[cfg(feature = "meeting-agent")]
@@ -102,7 +102,7 @@ impl Section {
                 "overlay-shortcuts",
                 "Overlay shortcuts",
                 icons::MOVE,
-                "They work while another app is in front, and while Commitbird is busy.",
+                "They work while another app is in front, and while Commit Bird is busy.",
                 "keyboard keys hotkey show hide center move scroll opacity",
             ),
             Self::Stealth => (
@@ -116,7 +116,7 @@ impl Section {
                 },
                 "screen-share protection hide dock menu bar",
             ),
-            Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Choose a theme and how the app opens on this PC.", "overlay display screen monitor open at login start theme appearance color colour white original dark kite icon"),
+            Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Choose a theme and how the app opens on this PC.", "overlay display screen monitor open at login start theme appearance color colour white original dark commit bird icon"),
             Self::Updates => ("updates", "Updates", icons::INFO, "Check for a new version and read release notes. Downloads start only when you choose.", "about install upgrade version download release"),
             Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your GitHub sign-in on this PC and stores no password. It changes nothing there by itself.", "connect add workspace gh cli sign in"),
             Self::People => ("members", "Members", icons::MEMBERS, "See who is in this workspace and invite more people.", "people invite invitation team role collaborators"),

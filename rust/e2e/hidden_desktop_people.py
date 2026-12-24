@@ -10,13 +10,13 @@ command is shown and never run); cancelling an invitation; a repository of an ow
 the check right before its write; a write without an answer is said and not repeated; Meeting focus
 before, during and after a call; the complete list of writes; and that no token is in any file.
 
-The real `gh` is never started: the app is given the fake (copilot-fake-gh) through COPILOT_GH, and
-with COPILOT_DATA_DIR set nothing else can be used. Nothing appears on the screen, the real mouse and
+The real `gh` is never started: the app is given the fake (commit-bird-fake-gh) through COMMIT_BIRD_GH, and
+with COMMIT_BIRD_DATA_DIR set nothing else can be used. Nothing appears on the screen, the real mouse and
 keyboard are never touched (posted window messages and the automation file only), and the only
 network address is the mock server on its own free port. The Copy button of the scope command is not
 pressed, because the clipboard belongs to the person at this PC.
 usage: python hidden_desktop_people.py <app.exe> <mock.exe> <workdir>
-(copilot-fake-gh.exe must be next to mock.exe)
+(commit-bird-fake-gh.exe must be next to mock.exe)
 """
 import ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subprocess, sys, threading, time, urllib.request
 
@@ -53,7 +53,7 @@ class PROCESS_INFORMATION(ctypes.Structure):
 
 
 # One hidden desktop for each run, so that two scripts can run at the same time.
-DESKTOP = f"copilot-hidden-people-{os.getpid()}"
+DESKTOP = f"commit-bird-hidden-people-{os.getpid()}"
 ALICE_TOKEN, BOB_TOKEN = "ghp_alice_fake_token_0001", "ghp_bob_fake_token_0002"
 ACCEPT = "Accept: application/vnd.github+json"
 SCOPE_COMMAND = "gh auth refresh -h github.com -s admin:org"
@@ -89,7 +89,7 @@ def main():
     auto, data, gh_dir = (os.path.join(work, n) for n in ("auto", "data", "gh"))
     for folder in (auto, data, gh_dir):
         os.makedirs(folder)
-    fake = os.path.join(os.path.dirname(mock), "copilot-fake-gh.exe")
+    fake = os.path.join(os.path.dirname(mock), "commit-bird-fake-gh.exe")
     shutil.copy(fake, os.path.join(gh_dir, "gh.exe"))
     scenario = subprocess.run([fake, "--dump-scenario", "workbench"], capture_output=True, text=True, check=True).stdout
     open(os.path.join(gh_dir, "fake-gh-scenario.json"), "w", encoding="utf8").write(scenario)
@@ -208,9 +208,9 @@ def main():
     pi = PROCESS_INFORMATION()
 
     def start():
-        env = dict(os.environ, COPILOT_AUTOMATION=auto, COPILOT_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
-                   COPILOT_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COPILOT_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1",
-                   COPILOT_GH=os.path.join(gh_dir, "gh.exe"), FAKE_GH_STATE=state_file, FAKE_GH_LOG=log_file)
+        env = dict(os.environ, COMMIT_BIRD_AUTOMATION=auto, COMMIT_BIRD_DATA_DIR=data, AGENT_PROVIDER="openai", AGENT_API_KEY="mock", STT_PROVIDER="openai", STT_PROVIDER_API_KEY="mock",
+                   COMMIT_BIRD_OPENAI_BASE_URL=f"http://127.0.0.1:{port}/v1", COMMIT_BIRD_GROQ_BASE_URL=f"http://127.0.0.1:{port}/openai/v1",
+                   COMMIT_BIRD_GH=os.path.join(gh_dir, "gh.exe"), FAKE_GH_STATE=state_file, FAKE_GH_LOG=log_file)
         block = ctypes.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0\0")
         for name in ("state.json", "commands.txt"):
             try:

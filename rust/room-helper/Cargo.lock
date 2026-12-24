@@ -286,10 +286,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "copilot-room"
+name = "commit-bird-room"
 version = "0.1.0"
 dependencies = [
- "copilot-rooms",
+ "commit-bird-rooms",
  "cpal",
  "futures-util",
  "libwebrtc",
@@ -299,7 +299,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "copilot-rooms"
+name = "commit-bird-rooms"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",

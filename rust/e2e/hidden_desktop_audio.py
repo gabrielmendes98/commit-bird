@@ -52,7 +52,7 @@ def exercise(a):
 
 def main():
     app, mock = map(os.path.abspath, sys.argv[1:3])
-    with tempfile.TemporaryDirectory(prefix="kite-audio-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="commit-bird-audio-") as tmp:
         a = HiddenApp("audio-readiness", app, mock, os.path.join(tmp, "desktop"), "Ctrl+Alt+F17")
         try:
             exercise(a)

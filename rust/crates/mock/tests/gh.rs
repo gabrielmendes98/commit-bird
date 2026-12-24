@@ -1,4 +1,4 @@
-//! `copilot_platform::gh` against `copilot-fake-gh`. The real `gh` is never started: every
+//! `commit_bird_platform::gh` against `commit-bird-fake-gh`. The real `gh` is never started: every
 //! test copies the fake into its own folder with its own scenario and log, and builds
 //! `Gh::new` on that copy.
 
@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use copilot_core::workbench::workspaces::{OrganizationRole, RepositoryRole, visible_to_others};
-use copilot_mock::gh::scenarios::{self, ALICE_TOKEN, BOB_TOKEN};
-use copilot_platform::gh::{Cancel, Gh, GhError, redact};
+use commit_bird_core::workbench::workspaces::{OrganizationRole, RepositoryRole, visible_to_others};
+use commit_bird_mock::gh::scenarios::{self, ALICE_TOKEN, BOB_TOKEN};
+use commit_bird_platform::gh::{Cancel, Gh, GhError, redact};
 use serde_json::{Value, json};
 
 struct Fake {
@@ -20,7 +20,7 @@ impl Fake {
     fn new(scenario: Value) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join(if cfg!(windows) { "gh.exe" } else { "gh" });
-        std::fs::copy(env!("CARGO_BIN_EXE_copilot-fake-gh"), &program).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_commit-bird-fake-gh"), &program).unwrap();
         std::fs::write(dir.path().join("fake-gh-scenario.json"), scenario.to_string()).unwrap();
         Self { gh: Gh::new(program), dir }
     }
@@ -41,7 +41,7 @@ impl Fake {
         std::fs::read_to_string(self.dir.path().join("fake-gh-log.jsonl")).unwrap_or_default()
     }
 
-    fn get(&self, account: &str, path: &str) -> Result<copilot_platform::gh::Response, GhError> {
+    fn get(&self, account: &str, path: &str) -> Result<commit_bird_platform::gh::Response, GhError> {
         self.gh.get(account, path, &[], &Cancel::new())
     }
 }
@@ -66,7 +66,7 @@ fn version_and_the_environment_of_every_call() {
     assert_eq!(call["gh_debug_set"], false);
     // No window: the flag is CREATE_NO_WINDOW and the child sees no console window. (The
     // second part only means something when the tests run from a console.)
-    assert_eq!(copilot_platform::gh::CREATE_NO_WINDOW, 0x0800_0000);
+    assert_eq!(commit_bird_platform::gh::CREATE_NO_WINDOW, 0x0800_0000);
     assert_eq!(call["console_window"], false);
 }
 
@@ -373,11 +373,11 @@ fn the_workbench_scenarios_are_named_and_differ_where_they_should() {
     assert_eq!(scenarios::restricted()["routes"][0]["status"], 403);
     assert_eq!(scenarios::workbench()["routes"][0]["path"], "orgs/acme/repos");
     // The program prints a scenario by name, for scripts that write it to a file.
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_copilot-fake-gh"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_commit-bird-fake-gh"))
         .args(["--dump-scenario", "restricted"])
         .output()
         .unwrap();
     let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(printed, scenarios::restricted());
-    assert!(!std::process::Command::new(env!("CARGO_BIN_EXE_copilot-fake-gh")).args(["--dump-scenario", "nope"]).status().unwrap().success());
+    assert!(!std::process::Command::new(env!("CARGO_BIN_EXE_commit-bird-fake-gh")).args(["--dump-scenario", "nope"]).status().unwrap().success());
 }

@@ -1,4 +1,4 @@
-# Commitbird (Rust + GPUI)
+# Commit Bird (Rust + GPUI)
 
 A native Rust/GPUI desktop application for Windows and macOS. Press a hotkey to transcribe the meeting's audio, ask AI about the conversation or your screen, and read the answer in a floating overlay. Windows and macOS share the Rust application and use their own native platform services. macOS uses the Swift audio and SpeechAnalyzer helpers in `../native/`; the optional Cursor provider uses the official Node SDK in a separate process.
 
@@ -14,7 +14,7 @@ Requirements on Windows: Windows 10/11 and Rust 1.99+ with the MSVC toolchain.
 
 ```powershell
 cd rust
-cargo run -p commitbird --release
+cargo run -p commit-bird --release
 ```
 
 On macOS, install Rust 1.99+ and Xcode with the macOS 26 SDK. The app targets macOS 13+ (microphone capture requires macOS 15+; local SpeechAnalyzer transcription requires macOS 26+). From the repository root:
@@ -23,7 +23,7 @@ On macOS, install Rust 1.99+ and Xcode with the macOS 26 SDK. The app targets ma
 npm ci
 npm run build:rust:mac:helpers
 cd rust
-MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p commitbird
+MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p commit-bird
 ```
 
 For a signed application bundle, use the official standalone Node.js 22 distribution for your Mac's architecture. Packaging copies the Node executable and its license into the app for the Cursor helper. A Node executable that depends on a separate Homebrew `libnode.dylib` cannot run on its own in the bundle. From the repository root, run the following commands.
@@ -33,11 +33,11 @@ npm ci
 npm run package:rust:mac
 ```
 
-The bundle is `rust/target/release/mac/Commitbird.app`. The package includes the Swift helpers and a separate Cursor SDK runtime; other providers never launch Node. Choose your existing Apple Development or Developer ID signing identity using `MEETING_COPILOT_SIGNING_IDENTITY` if several are installed. For an explicitly temporary ad-hoc signed local preview, use `npm run package:rust:mac:local`. Distribution beyond the test Mac requires appropriate signing and notarization. Use a disposable `COPILOT_DATA_DIR` for isolated testing.
+The bundle is `rust/target/release/mac/CommitBird.app`. The package includes the Swift helpers and a separate Cursor SDK runtime; other providers never launch Node. Choose your existing Apple Development or Developer ID signing identity using `COMMIT_BIRD_SIGNING_IDENTITY` if several are installed. For an explicitly temporary ad-hoc signed local preview, use `npm run package:rust:mac:local`. Distribution beyond the test Mac requires appropriate signing and notarization. Use a disposable `COMMIT_BIRD_DATA_DIR` for isolated testing.
 
 To include the optional voice-room helper in the signed Mac bundle, pass `--with-rooms` to either packaging command (`npm run package:rust:mac:local -- --with-rooms`). It builds the separate LiveKit workspace before signing the final bundle.
 
-On first launch, [try a sample meeting and set up your audio](../docs/kite-onboarding.md). You can skip setup and resume from the workspace checklist.
+On first launch, [try a sample meeting and set up your audio](../docs/commit-bird-onboarding.md). You can skip setup and resume from the workspace checklist.
 
 Configuration comes from a `.env` file in the working directory or next to the executable (same keys as the original, see `../.env.example`), overridden by what you save in Settings. API keys saved in Settings are stored in Windows Credential Manager or macOS Keychain under the legacy service name "Meeting Copilot" so existing keys stay accessible.
 
@@ -49,7 +49,7 @@ Configuration comes from a `.env` file in the working directory or next to the e
 | `STT_PROVIDER` | `openai`, `groq`, or `macos` for local SpeechAnalyzer on a supported Mac |
 | `STT_PROVIDER_API_KEY` | key for the cloud transcription service; unnecessary with macOS on-device speech |
 | `AUTO_ANSWER` | `on` answers interview questions about 1.2 s after the speaker stops (System audio, in an interview template or a custom mode) |
-| `COPILOT_OPENAI_BASE_URL`, `COPILOT_GROQ_BASE_URL` | point the app at another endpoint, such as the mock below |
+| `COMMIT_BIRD_OPENAI_BASE_URL`, `COMMIT_BIRD_GROQ_BASE_URL` | point the app at another endpoint, such as the mock below |
 
 The Cursor SDK helper runs only for requests to Cursor. It uses a temporary workspace and session store, requests SDK sandboxing, and streams replies back through a private pipe. The SDK itself is an agent runtime; its sandbox and tool behaviour are controlled by Cursor. A development checkout uses the locked SDK in the root `node_modules` and Node on `PATH`. For packaged builds, the runtime and SDK are included in `cursor-helper`.
 
@@ -71,19 +71,19 @@ Use **New ticket** for optional tracking, or **View board** to see the project's
 
 ### The program for voice rooms
 
-Optional builds require `--features voice-rooms` on the desktop app and a second program, `copilot-room.exe` on Windows or `copilot-room` on macOS. Without it the app works as before and has no rooms. It is built on its own, because the call library is large: the first build downloads 114 MB, takes about 5 minutes and needs 2 GB. The macOS voice-room build and physical room audio need separate validation.
+Optional builds require `--features voice-rooms` on the desktop app and a second program, `commit-bird-room.exe` on Windows or `commit-bird-room` on macOS. Without it the app works as before and has no rooms. It is built on its own, because the call library is large: the first build downloads 114 MB, takes about 5 minutes and needs 2 GB. The macOS voice-room build and physical room audio need separate validation.
 
 ```powershell
 Set-Location rust
-cargo build --release -p commitbird --features voice-rooms
+cargo build --release -p commit-bird --features voice-rooms
 Set-Location room-helper
 cargo build --release
-Copy-Item target\release\copilot-room.exe ..\target\release\
+Copy-Item target\release\commit-bird-room.exe ..\target\release\
 ```
 
 - Start the build from inside `rust\room-helper`. Cargo reads a setting there that the library needs.
 - The path of the build folder can have at most 68 characters, or the build stops with `cannot open include file`. With a longer one, set a short folder first: `$env:CARGO_TARGET_DIR = "C:\room"`, and copy the program from there.
-- Put the program beside `commitbird.exe`.
+- Put the program beside `commit-bird.exe`.
 
 ### Pair programming
 
@@ -91,7 +91,7 @@ Switch it on under **Settings → Code and reviews → Pair programming**. It is
 
 ### Appearance
 
-Open **Settings → Desktop → Theme**, choose **White**, **Original** or **Dark**, then select **Save settings**. Dark is the default. The workspace, overlay, terminal and Kite icons update together. See the [Kite brand guide](../brand/kite/index.html) for the logo and downloadable artwork.
+Open **Settings → Desktop → Theme**, choose **White**, **Original** or **Dark**, then select **Save settings**. Dark is the default. The workspace, overlay, terminal and Commit Bird icons update together. See the [Commit Bird brand guide](../brand/commit-bird/index.html) for the logo and downloadable artwork.
 
 ### Meeting layouts
 
@@ -99,7 +99,7 @@ Once a meeting starts or a question appears, use the layout menu in the Meeting 
 
 ### Meeting recap
 
-Ending a local session with a transcript opens [**Briefing**](../docs/kite-recap.md) from Meeting or Transcript when it is safe to leave the page. You can also open any meeting in **Saved meetings**. The transcript is available while notes are being written. A failed summary can be retried. Editing your own notes is always an option.
+Ending a local session with a transcript opens [**Briefing**](../docs/commit-bird-recap.md) from Meeting or Transcript when it is safe to leave the page. You can also open any meeting in **Saved meetings**. The transcript is available while notes are being written. A failed summary can be retried. Editing your own notes is always an option.
 
 Recordings start with a title based on the local start time. The same AI request that writes the final recap can replace that timestamp with a topic of up to eight words in your **AI output language**. If the provider fails or omits a usable title, the timestamp stays. Retrying the recap can fill it in later. Imported transcripts keep their filenames.
 
@@ -113,7 +113,7 @@ Task edits use the meeting’s existing Markdown file. The selection for drafts 
 
 ### Floating overlay
 
-Open **… → Overlay layout** in the floating window or **Settings → Meeting and overlay → Floating overlay**. **Glance** is the default. Choose **Cue strip** for large, paged text or **Sidecar** for a transcript above the answer. This preference saves immediately, independently of the main Meeting layout. See the [Kite overlay screenshots](../docs/kite-overlay.md).
+Open **… → Overlay layout** in the floating window or **Settings → Meeting and overlay → Floating overlay**. **Glance** is the default. Choose **Cue strip** for large, paged text or **Sidecar** for a transcript above the answer. This preference saves immediately, independently of the main Meeting layout. See the [Commit Bird overlay screenshots](../docs/commit-bird-overlay.md).
 
 ### Shorten and save answers
 
@@ -129,29 +129,29 @@ On **Meeting**, choose **System audio**, **Microphone**, or **System audio + mic
 
 Pausing keeps the interview settings. Ending the session restores your previous mode and audio choices without changing saved preferences. Stealth stays on until you restore the app, so ending a recording during a screen share does not reveal the workspace. You can also restore the app while the interview is still running.
 
-**Start listening** captures the selected devices on this PC. It sends no participant into the call. Use **Quick check** for a 12-second local test or **Device check** to pick devices. During a meeting, open **Audio** to see each signal, reconnect a device or continue on the other input. See [Audio readiness and recovery](../docs/kite-audio.md) for the screens and warning behavior.
+**Start listening** captures the selected devices on this PC. It sends no participant into the call. Use **Quick check** for a 12-second local test or **Device check** to pick devices. During a meeting, open **Audio** to see each signal, reconnect a device or continue on the other input. See [Audio readiness and recovery](../docs/commit-bird-audio.md) for the screens and warning behavior.
 
-To leave the meeting running in the background, choose **Move to system tray** or select **Move to the system tray when listening starts** in Device check. Click the Kite tray icon to start, pause, resume or end a meeting. Right-click for the app menu. **X** quits an idle app. During a meeting you can cancel, move it to the tray or end it and quit.
+To leave the meeting running in the background, choose **Move to system tray** or select **Move to the system tray when listening starts** in Device check. Click the Commit Bird tray icon to start, pause, resume or end a meeting. Right-click for the app menu. **X** quits an idle app. During a meeting you can cancel, move it to the tray or end it and quit.
 
-With both inputs enabled, the left half of Kite and the compact waveform follows the microphone. The right half follows system audio. The waves settle in silence and stay still when reduced motion is enabled. Open **Suggested questions** in the Meeting header to fill the composer with a sample question.
+With both inputs enabled, the left half of Commit Bird and the compact waveform follows the microphone. The right half follows system audio. The waves settle in silence and stay still when reduced motion is enabled. Open **Suggested questions** in the Meeting header to fill the composer with a sample question.
 
 ## Run against the local mock (no API keys)
 
 ```powershell
 docker compose -f rust/docker/compose.yml up -d --build
-$env:COPILOT_OPENAI_BASE_URL = "http://127.0.0.1:8787/v1"
-$env:COPILOT_GROQ_BASE_URL = "http://127.0.0.1:8787/openai/v1"
+$env:COMMIT_BIRD_OPENAI_BASE_URL = "http://127.0.0.1:8787/v1"
+$env:COMMIT_BIRD_GROQ_BASE_URL = "http://127.0.0.1:8787/openai/v1"
 $env:AGENT_API_KEY = "mock"; $env:STT_PROVIDER = "openai"; $env:STT_PROVIDER_API_KEY = "mock"
-cargo run -p commitbird
+cargo run -p commit-bird
 ```
 
-Without Docker: `cargo run -p copilot-mock` (listens on 127.0.0.1:8787). See `docker/README.md` for the mock's control headers.
+Without Docker: `cargo run -p commit-bird-mock` (listens on 127.0.0.1:8787). See `docker/README.md` for the mock's control headers.
 
 ## Meetings with names
 
 | | What you need | Where |
 | --- | --- | --- |
-| **Voice room** in optional builds, one for each project | A LiveKit project or server of your team, and `copilot-room.exe` | Settings → Rooms, then the room in the sidebar |
+| **Voice room** in optional builds, one for each project | A LiveKit project or server of your team, and `commit-bird-room.exe` | Settings → Rooms, then the room in the sidebar |
 | **Import** | A `.vtt`, `.srt`, `.txt` or `.docx` file | Saved meetings |
 
 A guest without your key joins a room with a pass that works for one hour. Use headphones in a room.
@@ -210,19 +210,19 @@ How it works: [docs/WORKBENCH.md](docs/WORKBENCH.md), [docs/CODE_PANEL.md](docs/
 | Focus view, which hides navigation | Shift+F11 |
 | Find a page, project, workspace or layout command | Ctrl+K |
 
-Ctrl+Enter, Ctrl+R, Ctrl+comma, Ctrl+Arrows and Ctrl+Shift+Up/Down are registered system-wide only while the overlay is visible or a Commitbird window is in front, so they don't break other apps. They are also free while the cursor is in a terminal of the Code page. If another app already holds a shortcut, the app says so and Settings will not save until you choose a different one. On macOS, `CommandOrControl` defaults use `Cmd` instead of `Ctrl` (for example `Cmd+Shift+\`, `Cmd+\`, `Cmd+Enter`, `Cmd+R`, `Cmd+,`, `Cmd+Arrows`, `Cmd+K`), and `Alt` corresponds to `Option`.
+Ctrl+Enter, Ctrl+R, Ctrl+comma, Ctrl+Arrows and Ctrl+Shift+Up/Down are registered system-wide only while the overlay is visible or a Commit Bird window is in front, so they don't break other apps. They are also free while the cursor is in a terminal of the Code page. If another app already holds a shortcut, the app says so and Settings will not save until you choose a different one. On macOS, `CommandOrControl` defaults use `Cmd` instead of `Ctrl` (for example `Cmd+Shift+\`, `Cmd+\`, `Cmd+Enter`, `Cmd+R`, `Cmd+,`, `Cmd+Arrows`, `Cmd+K`), and `Alt` corresponds to `Option`.
 
 ## Workspace layout
 
 ```
-crates/core      copilot-core       settings, config, history, modes, context library (PDF/DOCX/PPTX/text)
-crates/ai        copilot-ai         prompts, OpenAI streaming, Cursor SDK bridge, cloud and macOS SpeechAnalyzer transcription, audio mixer/chunker, live session, notes
-crates/platform  copilot-platform   Windows (WASAPI, Win32, Credential Manager, GDI, tray) and macOS (ScreenCaptureKit, AppKit, Keychain, screencapture, menu bar) platform services: audio, screen, hotkeys, secrets, window control, tray, autostart, single instance
-crates/term      copilot-term       the terminal of the Code page: pseudo console, screen, keys, and the review run of a CLI
-crates/rooms     copilot-rooms      voice rooms without the call itself: messages to the helper, tokens, guest passes
-crates/mock      copilot-mock       OpenAI/Groq mock server (also in Docker) with both agent services, a fake GitHub (`copilot-fake-gh`), a fake coding CLI (`copilot-fake-cli`) and a fake helper for rooms (`copilot-fake-room`)
-crates/app       commitbird    the GPUI app: workspace window, overlay, region selector, controller
-room-helper/     copilot-room       the call of a voice room: a program and a cargo workspace of its own
+crates/core      commit-bird-core       settings, config, history, modes, context library (PDF/DOCX/PPTX/text)
+crates/ai        commit-bird-ai         prompts, OpenAI streaming, Cursor SDK bridge, cloud and macOS SpeechAnalyzer transcription, audio mixer/chunker, live session, notes
+crates/platform  commit-bird-platform   Windows (WASAPI, Win32, Credential Manager, GDI, tray) and macOS (ScreenCaptureKit, AppKit, Keychain, screencapture, menu bar) platform services: audio, screen, hotkeys, secrets, window control, tray, autostart, single instance
+crates/term      commit-bird-term       the terminal of the Code page: pseudo console, screen, keys, and the review run of a CLI
+crates/rooms     commit-bird-rooms      voice rooms without the call itself: messages to the helper, tokens, guest passes
+crates/mock      commit-bird-mock       OpenAI/Groq mock server (also in Docker) with both agent services, a fake GitHub (`commit-bird-fake-gh`), a fake coding CLI (`commit-bird-fake-cli`) and a fake helper for rooms (`commit-bird-fake-room`)
+crates/app       commit-bird    the GPUI app: workspace window, overlay, region selector, controller
+room-helper/     commit-bird-room       the call of a voice room: a program and a cargo workspace of its own
 parity/          recorded TypeScript behaviour used by the core and AI replay tests
 docs/            desktop architecture, meetings, rooms, workbench, code sessions, pull requests and UI
 e2e/             Windows hidden-desktop checks (`hidden_desktop*.py`) and the opt-in macOS desktop smoke test (`macos_desktop.py`)
@@ -241,7 +241,7 @@ cargo test --workspace
 The checks in `e2e/` run the built app on a hidden Windows desktop with posted messages, so nothing appears on screen and your mouse, keyboard and clipboard stay yours. They start their own mock, fake GitHub and fake CLI, use their own data folder, and need Python and a build:
 
 ```powershell
-python e2e/hidden_desktop.py target/debug/commitbird.exe target/debug/copilot-mock.exe $env:TEMP/copilot-e2e
+python e2e/hidden_desktop.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe $env:TEMP/commit-bird-e2e
 ```
 
 | Script | What it drives |
@@ -258,19 +258,19 @@ python e2e/hidden_desktop.py target/debug/commitbird.exe target/debug/copilot-mo
 | `hidden_desktop_direct.py` | direct project terminals with both CLI stand-ins, manual tickets and project filters |
 | `hidden_desktop_github.py`, `hidden_desktop_shared.py`, `hidden_desktop_people.py` | workspaces, the Board shared by two people, members and invitations |
 | `hidden_desktop_code.py`, `hidden_desktop_terminal.py`, `hidden_desktop_stage.py` | a whole code session, the terminal with real shells, how it is drawn |
-| `hidden_desktop_pulls.py` | pull requests, reviews and pair programming. Its second argument is `copilot-fake-gh.exe` |
+| `hidden_desktop_pulls.py` | pull requests, reviews and pair programming. Its second argument is `commit-bird-fake-gh.exe` |
 | `hidden_desktop_updates.py` | Offline release fixtures, shortcut conflicts, transcription setup, saving and reopening a meeting, failed downloads, retry and withdrawal. Requires Node and the debug build. |
 | `hidden_desktop_agent.py` | checks that the standard build cannot send a meeting agent. With the optional `meeting-agent` build feature, tests both providers against the local mock. |
-| `hidden_desktop_rooms.py` | voice rooms on `copilot-fake-room`, which it takes from the folder of the mock |
+| `hidden_desktop_rooms.py` | voice rooms on `commit-bird-fake-room`, which it takes from the folder of the mock |
 | `rooms_gate.py` | the real helper against a LiveKit server on this PC, with sound files. See docs/ROOMS.md |
 | `hidden_desktop_speed.py` | the meeting assistant next to two terminals that print without end. Run it alone |
 
-Other end-to-end checks (need the mock running) live outside the repo's product code in `../cook/tools/`: `flows.py` drives every flow through a test-only automation hook (`COPILOT_AUTOMATION`, `COPILOT_DATA_DIR`), and `e2e.py` uses real hotkeys and loopback audio.
+Other end-to-end checks (need the mock running) live outside the repo's product code in `../cook/tools/`: `flows.py` drives every flow through a test-only automation hook (`COMMIT_BIRD_AUTOMATION`, `COMMIT_BIRD_DATA_DIR`), and `e2e.py` uses real hotkeys and loopback audio.
 
 On macOS, `e2e/macos_desktop.py` runs an opt-in smoke test against a debug binary or packaged `.app` using an isolated profile. See [TESTING.md](TESTING.md) for the full macOS and Windows verification steps.
 
 ## Data
 
-The app data directory is `%APPDATA%\Commitbird` on Windows and `~/Library/Application Support/Commitbird` on macOS. Existing profiles and session folders keep their previous paths in place. Meeting, mode and context files remain compatible with data created by the former Electron app. Legacy Electron-encrypted API keys must be entered once in Rust; if an existing `settings.json` contains encrypted keys or cannot be safely parsed, Rust reads the available preferences and writes its own `settings.rust.json`, leaving the original file untouched. Use `COPILOT_DATA_DIR` for isolated testing.
+The app data directory is `%APPDATA%\Commit Bird` on Windows and `~/Library/Application Support/Commit Bird` on macOS. Existing profiles and session folders keep their previous paths in place. If the new directory is absent, the app checks `Commitbird` and then `Meeting Copilot`. Meeting, mode and context files remain compatible with data created by the former Electron app. Legacy Electron-encrypted API keys must be entered once in Rust; if an existing `settings.json` contains encrypted keys or cannot be safely parsed, Rust reads the available preferences and writes its own `settings.rust.json`, leaving the original file untouched. Use `COMMIT_BIRD_DATA_DIR` for isolated testing.
 
-The workbench has its own files there and changes none of these: `workspaces.json`, `projects.json`, `workbench-settings.json`, `meeting-workspaces.json`, `meeting-extras.json` (who spoke), `agent-runs.json`, `ignored-issues.json`, and the folders `tickets`, `sessions` and `reviews`. No token is in any of them. The folders with the worktrees are in `Commitbird\sessions` in your home folder, or where Settings says.
+The workbench has its own files there and changes none of these: `workspaces.json`, `projects.json`, `workbench-settings.json`, `meeting-workspaces.json`, `meeting-extras.json` (who spoke), `agent-runs.json`, `ignored-issues.json`, and the folders `tickets`, `sessions` and `reviews`. No token is in any of them. The folders with the worktrees are in `Commit Bird\sessions` in your home folder, or where Settings says.

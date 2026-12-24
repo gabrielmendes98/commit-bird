@@ -15,7 +15,7 @@ fn at(hex: u32, strength: f32) -> Rgba {
 
 // The UI, including popovers and the overlay, renders on GPUI's main thread.
 // Keep the role helpers free of window references, including in render callbacks.
-pub use copilot_core::workbench::settings::Appearance;
+pub use commit_bird_core::workbench::settings::Appearance;
 thread_local! {
     static APPEARANCE: std::cell::Cell<Appearance> = std::cell::Cell::new(Appearance::default());
 }

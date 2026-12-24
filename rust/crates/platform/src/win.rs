@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::core::PCWSTR;
 
-use copilot_core::Rect;
+use commit_bird_core::Rect;
 
 pub(crate) fn hwnd(raw: isize) -> HWND {
     HWND(raw as *mut c_void)
