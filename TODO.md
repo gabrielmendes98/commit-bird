@@ -10,6 +10,14 @@ The release is ready when someone can download a trusted installer on either sup
 
 ## Decide what the first paid release promises
 
+- [ ] **Choose a memorable product name and domain, then rename the app after approval.**
+  - [ ] Explore alternatives to Meeting Copilot and Kite. The domain `kite.ai` is already taken. Shortlist names that are easy to remember, pronounce and spell, and check for confusingly similar products and trademarks in the launch markets.
+  - [ ] Verify that each finalist has a matching `.com` or `.ai` available to register. Record the registrar, date checked, registration and renewal prices, and any premium fees.
+  - [ ] Present the shortlist with the exact domains, costs and a recommendation. **Ask the team to approve one name and domain and wait for an explicit yes before renaming anything.** If the team declines or the domain becomes unavailable, repeat the search and approval step.
+  - [ ] Recheck the approved domain and coordinate registration with the owner. Use it for the site, support email and sign-in callbacks.
+  - [ ] Rename all project files and directories that use the old brand, including Meeting Copilot, `meeting-copilot`, `copilot` and Kite variants. Update references, package and executable names, assets, UI text, site copy, docs, tests, CI, installer scripts and download links. Check the repository for stale names and broken paths.
+  - [ ] Plan compatibility for existing profiles, credentials, bundle IDs and installer identities. Test a fresh install and an upgrade from the old name on both platforms. Verify that saved meetings, settings, provider keys and permissions still work. [Local profile paths](rust/crates/core/src/paths.rs) · [Credential storage](rust/crates/platform/src/secrets.rs)
+
 - [ ] **Set the launch scope and support matrix.**
   - [ ] Name the release owner. List each advertised feature, supported OS version, CPU architecture and provider combination. Decide which Windows 10/11 x64, Apple Silicon and Intel configurations the team can build, test and support.
   - [ ] Start from the documented macOS limits of 13+ for the app, 15+ for microphone capture and 26+ for on-device transcription. Specify the fallback and user-facing explanation at each boundary. Choose and test a working transcription setup for a fresh Windows profile. [Platform requirements](README.md)
