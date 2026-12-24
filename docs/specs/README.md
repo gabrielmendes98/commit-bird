@@ -48,7 +48,7 @@ Record the decision, owner and date or link a decision record in the last column
 | D1 | Supported OS versions, CPU architectures, transcription choices, languages and optional room features. Unattended agents stay off in standard builds. | APP, MEET, WORK, DIST, WEB | Open |
 | D2 | Hosting, database, identity provider, regions and environment owners | API provisioning and AUTH integration | Open |
 | D3 | When sign-in is required, how local profiles are associated and how switching users works | AUTH, SEC, WEB | Open |
-| D4 | Billing owner, plan identifiers, included usage, limits, offline grace, cancellation and post-plan access | API, PAY, AUTH, WEB | Open |
+| D4 | Billing owner, plan identifiers, prices, billing intervals, Plus and Pro allowances, trial rules, offline grace, cancellation and post-plan access | API, PAY, AUTH, WEB | [Three paid plans defined](04-billing.md#plans). Remaining details open. |
 | D5 | Release owner, publisher identities, manual or automatic updates, supported upgrade range and rollback target | APP, DIST, OPS | Open |
 | D6 | Retention, deletion, recovery copies, diagnostic consent and approved support access | SEC, AUTH, API, OPS | Open |
 | D7 | Performance budgets, service alert thresholds, incident owner, beta exit criteria and accepted exceptions | MEET, OPS and release sign-off | Open |

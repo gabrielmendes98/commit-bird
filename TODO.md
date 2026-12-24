@@ -27,8 +27,8 @@ For implementation and verification, use the [technical launch plan](docs/specs/
   - [ ] Reconcile open GitHub issues #1–8 with the implemented Board, Code, PR, People and review workflows. Close verified items with evidence and carry specific gaps into the launch backlog. [Open issues](https://github.com/gabrielmendes98/meeting-copilot/issues)
 
 - [ ] **Define plans and what customers pay for.**
-  - [ ] Create one plan table for the site, checkout, backend and app. Decide tiers, prices, currencies, billing intervals, limits and whether to offer a free tier or trial. Identify the buyer and whether access belongs to an individual or a team.
-  - [ ] State who pays for transcription, AI answers and coding tools. Price the desktop features separately from any included provider usage in the plan table. If usage is included, budget for a long meeting and implement server-side provider access, metering, quotas and spend limits.
+  - [ ] Use the [billing spec](docs/specs/04-billing.md) for the site, checkout, backend and app. Offer a substantially cheaper plan for customers using their own CLI, subscriptions or API keys. Include app-funded AI and transcription on Plus and Pro, with a higher allowance on Pro.
+  - [ ] Set prices, currencies, billing intervals and usage limits. Decide who owns the subscription and whether to offer a trial or free tier. Verify that Plus and Pro cover costs at full usage and enforce their limits on the server.
   - [ ] Define upgrade, downgrade, proration, renewal, cancellation, refund and failed-payment behavior. Specify offline access, device changes, and what happens to existing local history and exports when a plan ends.
 
 ## Build accounts and billing

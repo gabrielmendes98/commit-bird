@@ -4,7 +4,7 @@
 
 ## Starting point
 
-Profiles, meeting history and provider choices are local today. The proposed service handles account identity, billing and access. No meeting content is required for these operations.
+Profiles, meeting history and provider choices are local today. Account identity, billing and access checks need no meeting content. For Plus and Pro, the backend also handles the AI and transcription requests described in the [billing spec](04-billing.md#plans).
 
 Start with the account and access contract. Hosting, database, identity provider and region remain open in D2. AUTH and PAY can use test doubles while that decision is pending.
 
@@ -25,7 +25,7 @@ Use two accounts with distinct billing owners and synthetic local meetings. Exer
 | Operation | Minimum result to agree with clients |
 | --- | --- |
 | Session | Stable account ID, expiry and a sign-out path |
-| Access | Plan, limits, access state, validity window and next refresh |
+| Access | Plan, provider access mode, remaining included usage, reset date, access state, validity window and next refresh |
 | Checkout | Allowed plan, repeatable request identifier and hosted redirect |
 | Billing management | Short-lived redirect restricted to the billing owner |
 
