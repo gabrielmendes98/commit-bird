@@ -121,6 +121,10 @@ Use **Shorten** under the latest completed answer in any meeting layout. The sel
 
 On **Meeting**, choose **System audio**, **Microphone**, or **System audio + mic** below **Start listening**. This choice applies to one meeting and stays in effect when you pause and resume from the sidebar. End the meeting to return to the saved default in **Settings → Transcription**.
 
+**Start Interview** starts a new session using **Interview**, **System audio** only and **Auto-answer**. Let everyone know before recording. The microphone stays off. Once audio is ready, Stealth hides the workspace and leaves the listening overlay visible. Screen-share protection varies by platform. The button shows your configured Stealth shortcut (normally **Alt+Shift+S**) for restoring the app. If that shortcut is unavailable, the interview won't start.
+
+Pausing keeps the interview settings. Ending the session restores your previous mode and audio choices without changing saved preferences. Stealth stays on until you restore the app, so ending a recording during a screen share does not reveal the workspace. You can also restore the app while the interview is still running.
+
 **Start listening** captures the selected devices on this PC. It sends no participant into the call. Use **Quick check** for a 12-second local test or **Device check** to pick devices. During a meeting, open **Audio** to see each signal, reconnect a device or continue on the other input. See [Audio readiness and recovery](../docs/kite-audio.md) for the screens and warning behavior.
 
 To leave the meeting running in the background, choose **Move to system tray** or select **Move to the system tray when listening starts** in Device check. Click the Kite tray icon to start, pause, resume or end a meeting. Right-click for the app menu. **X** quits an idle app. During a meeting you can cancel, move it to the tray or end it and quit.
@@ -239,6 +243,7 @@ python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copil
 | `hidden_desktop.py` | overlay layouts, drafts, bookmarks, cue navigation, Esc, dragging, Ctrl+Enter and context errors |
 | `hidden_desktop_home.py` | the meeting pages: session panel, transcript, long saved meetings, files |
 | `hidden_desktop_notes.py` | delayed AI summaries, saved edits, title changes and in-progress drafts |
+| `hidden_desktop_interview.py` | one-click interview capture, Stealth, temporary settings, pause, resume and startup failures |
 | `hidden_desktop_recap.py` | Briefing, action edits, local ticket selection, email drafts and reopening after restart |
 | `hidden_desktop_workbench.py` | Meeting focus, projects, tickets, the Board |
 | `hidden_desktop_isolated.py` | parallel ticket-free CLI processes, isolated and shared folders, status, diffs, conflicts, merge, restart and cleanup |

@@ -23,6 +23,7 @@ use crate::{shortcuts, win};
 pub enum Action {
     // Session (`toggleCapture`, `stopListening`, `endPausedSession`).
     Capture,
+    StartInterview,
     SetMeetingAudio(AudioSource),
     SetMeetingLayout(copilot_core::workbench::settings::MeetingLayout),
     SetOverlayLayout(copilot_core::workbench::settings::OverlayLayout),
@@ -165,10 +166,19 @@ pub enum StoreEvent {
     Quit,
 }
 
+/// A one-session override. Never write interview preferences to the user's
+/// settings, even if the app quits during an interview.
+struct Interview {
+    mode: String,
+    previous_audio: Option<AudioSource>,
+    previous_devices: copilot_platform::audio::Selection,
+}
+
 pub struct Store {
     pub state: AppState,
     pub services: Option<Services>,
     pub audio_devices: copilot_platform::audio::Selection,
+    interview: Option<Interview>,
     #[cfg(target_os = "macos")]
     audio_start: Option<CancellationToken>,
     /// Automatic jobs still allowed to fill empty notes. An edit or an
@@ -209,6 +219,7 @@ impl Store {
             state,
             services: None,
             audio_devices: Default::default(),
+            interview: None,
             #[cfg(target_os = "macos")]
             audio_start: None,
             pending_auto_notes: Default::default(),
@@ -277,7 +288,9 @@ impl Store {
         self.state.live = copilot_core::config::read_transcription_config(&s.env).map(|c| c.mode != copilot_core::config::TranscriptionMode::Clip).unwrap_or(true);
         self.state.stealth_available = s.stealth_registered;
         let list = s.modes.list();
-        self.state.selected_mode = list.selected.clone();
+        self.state.selected_mode = self.interview.as_ref()
+            .filter(|i| list.modes.iter().any(|m| m.mode.id == i.mode))
+            .map(|i| i.mode.clone()).unwrap_or(list.selected);
         self.state.modes = list
             .modes
             .iter()
@@ -481,6 +494,7 @@ impl Store {
             Action::Workbench(action) => self.workbench_action(action, cx),
             _ if !has_services => self.notify_user("This action is not available in preview mode.", true, cx),
             Action::Capture => self.toggle_capture(cx),
+            Action::StartInterview => self.start_interview(cx),
             Action::Pause => self.stop_listening(true, cx),
             Action::EndSession => {
                 if self.listening() {
@@ -701,6 +715,13 @@ impl Store {
     }
 
     fn choose_mode(&mut self, id: String, cx: &mut Context<Self>) {
+        if let Some(interview) = &mut self.interview {
+            if self.state.modes.iter().any(|mode| mode.id == id) {
+                interview.mode = id.clone();
+                self.state.selected_mode = id;
+            }
+            return;
+        }
         if let Some(s) = self.services.as_mut() {
             if let Err(e) = s.modes.choose(&id) {
                 return self.notify_user(e, true, cx);
@@ -709,6 +730,12 @@ impl Store {
         } else {
             self.state.selected_mode = id;
         }
+    }
+
+    fn meeting_mode(&self) -> copilot_core::modes::MeetingMode {
+        let id = &self.state.selected_mode;
+        let modes = &self.services.as_ref().expect("services").modes;
+        modes.find(id).unwrap_or_else(|| modes.active())
     }
 
     fn after_mode_change(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
@@ -780,6 +807,7 @@ impl Store {
                        retry: Option<copilot_core::CaptureDevice>, cx: &mut Context<Self>) -> Result<(), String> {
         if self.state.busy { return Err("Wait for the current action to finish.".into()); }
         if self.state.listening {
+            let monitor = self.auto_answer_for(source);
             let svc = self.services.as_mut().ok_or("Audio capture is unavailable.")?;
             let capture = svc.capture.as_mut().ok_or("Audio capture is unavailable.")?;
             capture.switch(source, &devices, retry)?;
@@ -787,7 +815,7 @@ impl Store {
                 self.quiet.cancel();
                 self.pending_quiet = None;
                 if let Some(live) = &svc.live {
-                    live.set_source(source, source == AudioSource::System && self.state.setting("AUTO_ANSWER") == "on");
+                    live.set_source(source, monitor);
                 }
             }
         }
@@ -807,10 +835,51 @@ impl Store {
         if self.listening() {
             return self.stop_listening(false, cx);
         }
+        self.start_capture(false, cx);
+    }
+
+    /// A start-only action. A second click must never stop an open session or
+    /// cancel a pending macOS permission prompt.
+    fn start_interview(&mut self, cx: &mut Context<Self>) {
+        if self.state.busy || self.state.session_open() || self.listening() || self.stealth_transition || self.state.stealth {
+            return;
+        }
+        if !self.state.stealth_available {
+            return self.notify_user("Set an available Stealth shortcut in Settings before starting an interview.", true, cx);
+        }
+        if let Err(error) = self.assert_agent_ready().and_then(|_| self.svc().provider().map(|_| ())) {
+            return self.notify_user(error, true, cx);
+        }
+        self.start_capture(true, cx);
+    }
+
+    fn use_interview_settings(&mut self) {
+        let mode = "interview".to_owned();
+        self.state.selected_mode.clone_from(&mode);
+        self.interview = Some(Interview {
+            mode,
+            previous_audio: self.state.meeting_audio.replace(AudioSource::System),
+            previous_devices: self.audio_devices.clone(),
+        });
+    }
+
+    fn restore_meeting_settings(&mut self) {
+        // Leave Stealth under the user's control while screen sharing may continue.
+        if let Some(interview) = self.interview.take() {
+            self.state.meeting_audio = interview.previous_audio;
+            self.audio_devices = interview.previous_devices;
+            self.state.selected_mode = self.svc().modes.active().id;
+        } else {
+            self.state.meeting_audio = None;
+            self.audio_devices = Default::default();
+        }
+    }
+
+    fn start_capture(&mut self, interview: bool, cx: &mut Context<Self>) {
         if self.state.workbench.room.active().is_some() {
             return self.notify_user(crate::rooms::IN_A_ROOM, true, cx);
         }
-        let source = self.state.audio_source();
+        let source = if interview { AudioSource::System } else { self.state.audio_source() };
         let s = self.svc();
         let check = (|| -> Result<_, String> {
             if !copilot_core::config::missing_transcription_keys(&s.env)?.is_empty() {
@@ -829,8 +898,10 @@ impl Store {
             Err(e) => return self.listening_failed(e, cx),
         };
         self.state.listen_problem.clear();
-        let hint = self.listening_hint();
-        self.send_state(Status::Recording, format!("Listening… {hint}"), None, cx);
+        if !interview {
+            let hint = self.listening_hint();
+            self.send_state(Status::Recording, format!("Listening… {hint}"), None, cx);
+        }
         self.state.busy = true;
         cx.notify();
 
@@ -857,14 +928,14 @@ impl Store {
                 if cancel.is_cancelled() { return; }
                 let _ = this.update(cx, |store, cx| {
                     store.audio_start = None;
-                    store.capture_started(capture, rx, source, transcriber, cx);
+                    store.capture_started(capture, rx, source, transcriber, interview, cx);
                 });
             }).detach();
         }
         #[cfg(not(target_os = "macos"))]
         {
             let capture = copilot_platform::audio::start_selected(source, &self.audio_devices, tx);
-            self.capture_started(capture, rx, source, transcriber, cx);
+            self.capture_started(capture, rx, source, transcriber, interview, cx);
         }
     }
 
@@ -879,18 +950,36 @@ impl Store {
 
     fn capture_started(&mut self, capture: Result<copilot_platform::audio::CaptureHandle, String>,
         rx: std::sync::mpsc::Receiver<copilot_core::AudioFrame>, source: AudioSource,
-        transcriber: Arc<dyn copilot_ai::live::Transcribe>, cx: &mut Context<Self>) {
+        transcriber: Arc<dyn copilot_ai::live::Transcribe>, interview: bool, cx: &mut Context<Self>) {
         if self.state.workbench.room.active().is_some() {
             self.state.busy = false;
             return self.listening_failed(crate::rooms::IN_A_ROOM.into(), cx);
         }
-        let capture = match capture {
+        let mut capture = match capture {
             Ok(c) => c,
             Err(e) => {
                 self.state.busy = false;
                 return self.listening_failed(e, cx);
             }
         };
+        if interview {
+            // Keep permission prompts visible. Only commit the temporary settings
+            // after both native audio and the normal Stealth protections succeed.
+            if !self.state.stealth {
+                self.toggle_stealth(cx);
+            }
+            if !self.state.stealth {
+                capture.stop();
+                self.state.busy = false;
+                cx.notify();
+                return;
+            }
+            self.use_interview_settings();
+            self.overlay_suppressed = false;
+            let key = crate::ui::overlay_kit::shortcut_chip(&self.state.setting("STEALTH_HOTKEY"));
+            let hint = self.listening_hint();
+            self.send_state(Status::Recording, format!("Interview · System audio · Auto-answer on\n{key} restores the app. {hint}"), None, cx);
+        }
         let paused = self.svc().paused_transcript.clone();
         self.quiet.cancel();
         self.answered_through = if self.state.session_started_at.is_none() { 0 } else { paused.len() };
@@ -1087,8 +1176,7 @@ impl Store {
         self.svc().session_started_ms = None;
         self.state.session_started_at = None;
         self.state.workbench.listening_workspace = None;
-        self.state.meeting_audio = None;
-        self.audio_devices = Default::default();
+        self.restore_meeting_settings();
         self.state.listen_problem.clear();
         self.svc().paused_transcript.clear();
         true
@@ -1155,8 +1243,12 @@ impl Store {
     // ---------- auto-answer ----------
 
     /// `AUTO_ANSWER` works on system audio only.
-    fn auto_answer_enabled(&self) -> bool {
-        self.state.audio_source() == AudioSource::System && self.state.setting("AUTO_ANSWER") == "on"
+    fn auto_answer_for(&self, source: AudioSource) -> bool {
+        source == AudioSource::System && (self.interview.is_some() || self.state.setting("AUTO_ANSWER") == "on")
+    }
+
+    pub(crate) fn auto_answer_enabled(&self) -> bool {
+        self.auto_answer_for(self.state.audio_source())
     }
 
     /// `autoAnswerMode`: interview templates and custom modes.
@@ -1254,7 +1346,7 @@ impl Store {
         self.state.chat_active = true;
         self.state.busy = true;
         let previous_reply = self.state.latest_reply.clone();
-        let mode = self.svc().modes.active();
+        let mode = self.meeting_mode();
         let reference = match self.svc().context.agent_context(mode.reference_ids.as_deref()) {
             Ok(r) => r,
             Err(e) => return self.finish_chat_error(e, &question, cx),
@@ -1463,7 +1555,7 @@ impl Store {
     /// The part of `runScreenshot` after the capture.
     fn answer_screenshot(&mut self, png: Vec<u8>, full: bool, provider: Arc<dyn copilot_ai::service::AgentProvider>, cx: &mut Context<Self>) {
         self.send_state(Status::Thinking, "Reading the screenshot…", None, cx);
-        let mode = self.svc().modes.active();
+        let mode = self.meeting_mode();
         let reference = match self.svc().context.agent_context(mode.reference_ids.as_deref()) {
             Ok(reference) => reference,
             Err(e) => {
@@ -2136,6 +2228,29 @@ mod tests {
             session_started_ms: Some(1),
             stealth_registered: false,
         }
+    }
+
+    #[test]
+    fn interview_overrides_the_agent_prompt_for_just_one_session() {
+        use copilot_core::AudioSource;
+        let dir = std::env::temp_dir().join(format!("copilot-interview-{}", copilot_core::workbench::new_id()));
+        let mut store = Store::new(crate::shots::base_state());
+        store.services = Some(services(dir));
+        store.refresh_from_services();
+        store.state.meeting_audio = Some(AudioSource::Microphone);
+        let before = store.meeting_mode();
+        store.use_interview_settings();
+        store.refresh_from_services();
+        assert_eq!(store.meeting_mode().id, "interview");
+        assert!(store.meeting_mode().instructions.contains(copilot_core::modes::SPOKEN_ANSWER));
+        assert!(store.auto_answer_enabled() && store.auto_answer_mode());
+        assert!(!store.auto_answer_for(AudioSource::Both));
+        assert_eq!(store.svc().modes.active(), before);
+        assert!(!store.svc().modes.file().exists());
+        store.restore_meeting_settings();
+        assert_eq!(store.meeting_mode(), before);
+        assert_eq!(store.state.audio_source(), AudioSource::Microphone);
+        assert!(!store.auto_answer_enabled());
     }
 
     #[test]

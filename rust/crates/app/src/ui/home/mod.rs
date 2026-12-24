@@ -190,6 +190,7 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
         "savedAnswerCount": state.saved_answers.as_ref().ok().map(|answers| answers.items().len()),
         "meetingLayout": state.workbench.settings.meeting_layout,
         "meetingAudio": state.audio_source().as_str(),
+        "composerMode": fields::select_value(&view.mode_select, cx),
         "askName": meetings::ask_name(view, state, cx),
         "heardAt": state.heard_at,
         "said": ps.said.json(),

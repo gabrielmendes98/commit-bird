@@ -350,7 +350,7 @@ impl MeetingModes {
 
     /// Built-in modes first (then the custom ones), so a custom id cannot shadow
     /// a template.
-    fn find(&self, id: &str) -> Option<MeetingMode> {
+    pub fn find(&self, id: &str) -> Option<MeetingMode> {
         BUILT_IN_MODES
             .iter()
             .find(|mode| mode.id == id)

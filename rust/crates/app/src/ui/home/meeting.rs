@@ -151,6 +151,10 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     if messages && listen_in_header(state) {
         header = header.tool(kit::icon_button("capture", icons::LISTEN, "Listen").shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture)));
     }
+    if messages && !state.session_open() && state.transcription_ready() {
+        header = header.tool(kit::icon_button("start-interview", icons::MODE_INTERVIEW, "Start Interview")
+            .line(interview_hint(state)).disabled(state.busy).probe("startInterview").on_click(view.act(Action::StartInterview)));
+    }
     if state.listening && (messages || super::layout::split(state)) {
         let wave = view.audio.preview.as_ref().unwrap_or(&view.page_state.waveform);
         header = header.tool(div().w(px(48.)).h(px(24.)).child(wave.clone()));
@@ -487,6 +491,16 @@ pub(in crate::ui) fn kite_wave(meter: Option<Entity<Waveform>>) -> Div {
         .child(img(crate::assets::kite_bird()).w(px(78.)).h(px(77.)))
 }
 
+fn interview_hint(state: &AppState) -> String {
+    if !state.stealth_available {
+        "Set a Stealth shortcut in Settings first.".into()
+    } else if !state.agent_ready {
+        "Set up your AI provider in Settings first.".into()
+    } else {
+        format!("Records system audio only and enables auto-answer and Stealth. Press {} to restore the app. Screen-share protection can vary.", kit::shortcut_chip(&state.setting("STEALTH_HOTKEY")))
+    }
+}
+
 fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<WorkspaceView>) -> Div {
     let open = state.session_open();
     let ready = !open && state.listen_problem.is_empty() && state.transcription_ready();
@@ -512,15 +526,27 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
         .child(div().mt(px(20.)).type_welcome().text_color(t::strong()).child(title))
         .child(div().mt(px(10.)).max_w(px(410.)).text_center().type_body().text_color(t::help()).child(detail))
         .when(!open, |d| {
-            let actions = div().mt(px(22.)).flex().items_center().gap(px(6.)).when(ready, |d| {
+            let actions = div().mt(px(22.)).w_full().flex().flex_wrap().justify_center().items_center().gap(px(8.)).when(ready, |d| {
                 let button = kit::button("capture", "Start listening").large().icon(icons::AUDIO)
                     .shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture));
                 d.child(if primary { button.primary() } else { button.raised() })
-            });
+            }).when(state.transcription_ready(), |d| d.child(
+                kit::button("start-interview", "Start Interview").large().raised().icon(icons::MODE_INTERVIEW)
+                    .tip(kit::Tip::new("Start Interview").line(interview_hint(state))).disabled(state.busy)
+                    .probe("startInterview").on_click(view.act(Action::StartInterview))
+            ));
             d.child(actions)
+                .when(state.transcription_ready(), |d| {
+                    let restore = if state.stealth_available {
+                        format!("{} to restore", kit::shortcut_chip(&state.setting("STEALTH_HOTKEY")))
+                    } else {
+                        "Set a Stealth shortcut in Settings".to_owned()
+                    };
+                    d.child(kit::small(format!("Interview · System audio only · Auto-answer · Stealth · {restore}")).text_center().mt(px(8.)))
+                })
                 .child(div().mt(px(7.)).flex().items_center().justify_center().flex_wrap().gap(px(5.))
                     .when(state.transcription_ready(), |d| d.child(audio_control(view, state))).child(audio::launchers(cx)))
-                .when(ready, |d| d.child(kit::small("Let everyone know before you start.").mt(px(9.))))
+                .when(state.transcription_ready(), |d| d.child(kit::small("Let everyone know before you start.").mt(px(9.))))
         })
         .when(open, |d| d.child(div().mt(px(8.)).child(audio_control(view, state))))
         .when(state.transcription_ready() || open, |d| d.child(super::after::destination(view, state).mt(px(6.))).children(super::after::line(view, state)))

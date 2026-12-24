@@ -156,7 +156,7 @@ fn summary(s: &AppState) -> Div {
             .child(kit::help(title)).child(div().flex_1()).child(div().font_weight(t::WEIGHT_NAME).child(details(s, step)))
             .child(kit::icon(icons::CHECK, 17.).text_color(t::green_text())));
     }
-    items.child(note("Listening starts only when you choose Start listening."))
+    items.child(note("Start listening or choose Start Interview when everyone is ready."))
 }
 
 fn form(v: &WorkspaceView, step: Step, state: &AppState, cx: &Context<WorkspaceView>) -> Div {

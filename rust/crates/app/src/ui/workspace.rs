@@ -61,6 +61,11 @@ impl WorkspaceView {
         let people = PeopleView::new(&state, window, cx);
         let mut subs = vec![
             cx.observe_in(&store, window, |this, _, window, cx| {
+                let state = &this.store.read(cx).state;
+                if fields::select_value(&this.mode_select, cx) != state.selected_mode {
+                    let selected = state.selected_mode.clone();
+                    fields::set_select(&this.mode_select, Some(mode_options(state)), &selected, window, cx);
+                }
                 if !this.onboarding.showing(&this.store.read(cx).state) {
                     this.onboarding.leave(window, cx);
                 }
