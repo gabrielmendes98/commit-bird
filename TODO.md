@@ -1,4 +1,4 @@
-# Meeting Copilot production launch
+# Commitbird production launch
 
 The release is ready when someone can download a trusted installer on either supported platform, sign in, buy a plan, complete a real meeting, reopen its notes, and manage or cancel their subscription. The release team must also be able to diagnose a failed payment or install, restore service, and ship a fix.
 
@@ -12,13 +12,11 @@ For implementation and verification, use the [technical launch plan](docs/specs/
 
 ## Decide what the first paid release promises
 
-- [ ] **Choose a memorable product name and domain, then rename the app after approval.**
-  - [ ] Explore alternatives to Meeting Copilot and Kite. The domain `kite.ai` is already taken. Shortlist names that are easy to remember, pronounce and spell, and check for confusingly similar products and trademarks in the launch markets.
-  - [ ] Verify that each finalist has a matching `.com` or `.ai` available to register. Record the registrar, date checked, registration and renewal prices, and any premium fees.
-  - [ ] Present the shortlist with the exact domains, costs and a recommendation. **Ask the team to approve one name and domain and wait for an explicit yes before renaming anything.** If the team declines or the domain becomes unavailable, repeat the search and approval step.
-  - [ ] Recheck the approved domain and coordinate registration with the owner. Use it for the site, support email and sign-in callbacks.
-  - [ ] Rename all project files and directories that use the old brand, including Meeting Copilot, `meeting-copilot`, `copilot` and Kite variants. Update references, package and executable names, assets, UI text, site copy, docs, tests, CI, installer scripts and download links. Check the repository for stale names and broken paths.
-  - [ ] Plan compatibility for existing profiles, credentials, bundle IDs and installer identities. Test a fresh install and an upgrade from the old name on both platforms. Verify that saved meetings, settings, provider keys and permissions still work. [Local profile paths](rust/crates/core/src/paths.rs) · [Credential storage](rust/crates/platform/src/secrets.rs)
+- [x] **Use Commitbird as the public company and product name and [commitbird.com](https://commitbird.com) as the official company website.** Keep the Kite bird icon and gold palette. [Brand decision](docs/specs/18-brand.md#identity)
+- [ ] **Roll out Commitbird across the desktop app, website and distribution.** [Brand migration spec](docs/specs/18-brand.md)
+  - [ ] Confirm domain control, renewal ownership and support email delivery. Complete the launch-market name and trademark review.
+  - [ ] Update the wordmark, app, site, installers, release links, documentation and tests. Verify that existing clients can still find and authenticate updates.
+  - [ ] Test a fresh install, upgrade and rollback on Windows and macOS. Preserve meetings, credentials, settings, permissions and project links.
 
 - [ ] **Set the launch scope and support matrix.**
   - [ ] Name the release owner. List each advertised feature, supported OS version, CPU architecture and provider combination. Decide which Windows 10/11 x64, Apple Silicon and Intel configurations the team can build, test and support.
@@ -114,7 +112,7 @@ For implementation and verification, use the [technical launch plan](docs/specs/
 - [ ] **Turn the landing page into the purchase and download path.**
   - [ ] Replace account-free and obsolete provider claims with approved pricing, prerequisites, OS requirements and screenshots from the shipping app. Add sign-in, plan selection, support and account-management destinations. Keep the prerendered public page usable with JavaScript disabled. [Site conventions](site/README.md) · [Landing page scope](site/docs/landing.md)
   - [ ] Pin the verified Windows artifact using the existing release connector. Add equivalent macOS release metadata and architecture selection. Replace production source/build calls to action with installers, sizes, versions, install steps and release notes. Verify downloads from a signed-out browser, including if the source repository is private. [Windows release metadata](site/src/content/windows-release.json) · [Release connector](scripts/connect-windows-release.ps1)
-  - [ ] Configure the production domain, DNS, HTTPS, redirects, canonical URL and sharing preview. Check mobile and desktop layouts, keyboard focus, reduced motion, broken links, fallback and retry links. Exercise pricing → checkout → app activation and download → install → sign-in on both platforms.
+  - [ ] Configure DNS, HTTPS, redirects, canonical URLs and sharing previews for `https://commitbird.com`. Check mobile and desktop layouts, keyboard focus, reduced motion, broken links, fallback and retry links. Exercise pricing → checkout → app activation and download → install → sign-in on both platforms.
 
 - [ ] **Publish the privacy, commercial and support commitments.**
   - [ ] Map what leaves the device for each enabled feature. Cover audio, screenshots, context documents, transcripts, AI providers, GitHub, optional room servers, product identity and Stripe. Review recording consent, indicators, retention and deletion for the launch markets. Make in-app prompts and public copy match observed behavior.
