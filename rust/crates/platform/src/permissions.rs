@@ -103,7 +103,7 @@ pub fn status(kind: PermissionKind) -> PermissionStatus {
     }
 }
 
-/// The microphone privacy status for desktop apps such as Meeting Copilot.
+/// The microphone privacy status for desktop apps such as Commitbird.
 pub fn microphone_status() -> PermissionStatus {
     imp::microphone_status()
 }

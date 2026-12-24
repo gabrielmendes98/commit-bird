@@ -8,8 +8,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $setup = Get-Item -LiteralPath $Installer
 $version = $setup.VersionInfo.FileVersion
-if ($version -notmatch '^\d+\.\d+\.\d+$' -or $setup.Name -cne "MeetingCopilot-$version-Setup.exe") {
-    throw 'Expected the versioned Meeting Copilot installer.'
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or $setup.Name -cne "Commitbird-$version-Setup.exe") {
+    throw 'Expected the versioned Commitbird installer.'
 }
 function Assert-Publisher([string]$Path) {
     $signature = Get-AuthenticodeSignature -LiteralPath $Path
@@ -34,22 +34,22 @@ function Invoke-TestProcess([string]$Path, [string]$Arguments) {
 
 Assert-Publisher $setup.FullName
 $digest = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-$folder = Join-Path $env:LOCALAPPDATA 'Programs\Meeting Copilot'
-$app = Join-Path $folder 'meeting-copilot.exe'
+$folder = Join-Path $env:LOCALAPPDATA 'Programs\Commitbird'
+$app = Join-Path $folder 'commitbird.exe'
 $uninstall = Join-Path $folder 'Uninstall.exe'
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Meeting Copilot.lnk'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Commitbird.lnk'
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MeetingCopilot'
 foreach ($item in $folder, $shortcut, $key) {
     if (Test-Path -LiteralPath $item) { throw "Use a clean Windows profile. Already present at $item" }
 }
-if (Get-Process -Name meeting-copilot -ErrorAction SilentlyContinue) { throw 'Meeting Copilot is already running.' }
+if (Get-Process -Name commitbird,meeting-copilot -ErrorAction SilentlyContinue) { throw 'Commitbird is already running.' }
 
 Invoke-TestProcess $setup.FullName '/S'
 Assert-Publisher $uninstall
 try {
     Assert-Publisher $app
     $entry = Get-ItemProperty -LiteralPath $key
-    if ($entry.DisplayVersion -ne $version -or $entry.UninstallString -ne ('"' + $uninstall + '"')) {
+    if ($entry.DisplayName -cne 'Commitbird' -or $entry.DisplayVersion -ne $version -or $entry.UninstallString -ne ('"' + $uninstall + '"')) {
         throw 'Incorrect Windows uninstall entry.'
     }
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)

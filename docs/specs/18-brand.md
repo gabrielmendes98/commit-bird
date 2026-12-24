@@ -34,10 +34,19 @@ The name and website are decided. Domain control, deployment, email delivery and
    git grep -inE 'meeting[ _-]?copilot|copilot|commitbit|kite' -- .
    ```
 
-2. **Separate labels from stored identifiers.** The [profile path](../../rust/crates/core/src/paths.rs) and [credential service](../../rust/crates/platform/src/secrets.rs) use the old name. Keep them stable unless a tested migration is needed. Check the [Windows installer](../../scripts/meeting-copilot.nsi) and [Mac bundle identifiers](../../scripts/package-rust-mac.cjs) before changing upgrade or permission behavior.
+2. **Separate labels from stored identifiers.** The [profile path](../../rust/crates/core/src/paths.rs) and [credential service](../../rust/crates/platform/src/secrets.rs) use the old name. Keep them stable unless a tested migration is needed. Check the [Windows installer](../../scripts/commitbird.nsi) and [Mac bundle identifiers](../../scripts/package-rust-mac.cjs) before changing upgrade or permission behavior.
 3. **Test the release chain.** The [desktop updater](../../rust/crates/app/src/updates/catalog.rs), [catalog signer](../../scripts/sign-desktop-release.cjs), [Windows release connector](../../scripts/connect-windows-release.ps1) and [site](../../site/src/lib/env.ts) derive filenames independently. Verify the published filename, architecture, byte count and digest agree at each step. Follow the [update and recovery procedure](../desktop-updates.md).
 4. **Verify a clean install and an upgrade separately.** Use disposable profiles on Windows x64, Intel Mac and Apple silicon. Compare saved meeting contents before and after upgrade and rollback. Verify credential access without recording secrets. Attach the [distribution results](05-distribution.md) and the [website checks](09-website.md#how-to-verify).
 
 ## Evidence
 
-The product owner selected Commitbird and `commitbird.com` on 24 December 2026. [Decision D9](README.md#decisions) records that choice. Record each implementation result by BRAND ID, owner, revision, environment and evidence link.
+The product owner selected Commitbird and `commitbird.com` on 24 December 2026. [Decision D9](README.md#decisions) records that choice. The checks below apply to the Commitbird implementation following `5cc8166`, version `0.1.0`, on Windows x64. The remaining release checks stay open.
+
+| Scope | Implementation and evidence |
+| --- | --- |
+| BRAND-01, BRAND-08 | The desktop, site, release scripts and current guides use Commitbird. Keep the existing GitHub URLs, board labels and issue markers, environment variables, bundle IDs, single-instance locks, startup registration, credential service and installer upgrade key. These connect existing installs, clients and repositories. Historical test records retain their original artifact names. Kite still names the artwork. |
+| BRAND-02, BRAND-03 | Checked the [wordmark and icon sizes](../../brand/kite/identity.png), the three [themes](../../brand/kite/screens/) and the [Windows workspace](../kite-workspace.md) with fictional data. The app, core, AI and platform test runs passed 742 tests. The pull request test group was filtered on this host and one app test was ignored. |
+| BRAND-04 | The site build, type check, download tests and formatting checks for the changed files passed. Local Chromium checks covered 390, 1280 and 1440 px widths, reduced motion, replay, the gallery, decision trail and a script-free visit. The [demo](../../site/src/components/Cinema.tsx) keeps its gold background without the payment cards. |
+| BRAND-05, BRAND-07 | Nine Node tests and 25 [Windows update checks](../../rust/e2e/hidden_desktop_updates.py) passed. The [recovery test](../../rust/e2e/windows_recovery.py) passed 9 checks with disposable data, including opening edited notes with the renamed executable and rolling back. The profile and session path tests cover existing folders separately. The installer script compiled with a test payload. |
+
+Before release, verify native macOS packages, signed upgrades on both platforms, live credentials and permissions, company domain control and the published site. Use the [rollback procedure](../desktop-updates.md) if the earlier build needs to be restored.

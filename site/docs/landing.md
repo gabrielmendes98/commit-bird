@@ -15,7 +15,7 @@
 One column of sections, each inside a 1200 px wide column. Gold accents on deep plum frame the Dark theme of the Windows app.
 
 ```
-┌ ▣ Meeting Copilot    What you get · One meeting · Outcomes · …    GitHub ┐
+┌ ▣ Commitbird    What you get · One meeting · Outcomes · …    GitHub ┐
 │ HERO                                                                     │
 │  Headline in two lines                                                   │
 │  Live answers and code                 [main button]  Follow a decision ↓│

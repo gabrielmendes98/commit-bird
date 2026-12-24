@@ -19,7 +19,7 @@ fn items(cx: &App) -> Vec<TrayItem> {
     let state = &windows.store.read(cx).state;
     let stealth_key = crate::ui::kit::shortcut_chip(&state.setting("STEALTH_HOTKEY"));
     vec![
-        TrayItem::item("open", "Open Meeting Copilot", true),
+        TrayItem::item("open", "Open Commitbird", true),
         TrayItem::item("companion", "Tray companion", true),
         TrayItem::item("stealth", &format!("Enter stealth mode: {stealth_key}"), state.stealth_available),
         TrayItem::item("settings", "Settings", true),
@@ -82,10 +82,10 @@ pub fn refresh(cx: &mut App) {
         }
     }
     if let Err(error) = tray.set_tooltip(match session {
-        Some(true) => "Meeting Copilot — listening",
-        Some(false) => "Meeting Copilot — paused",
-        None if busy => "Meeting Copilot — working",
-        None => "Meeting Copilot",
+        Some(true) => "Commitbird — listening",
+        Some(false) => "Commitbird — paused",
+        None if busy => "Commitbird — working",
+        None => copilot_platform::DISPLAY_NAME,
     }) {
         eprintln!("{error}");
     }

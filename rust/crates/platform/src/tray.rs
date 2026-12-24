@@ -80,14 +80,14 @@ mod imp {
     }
 
     impl Tray {
-        /// `new Tray(icon)` + `setToolTip("Meeting Copilot")` + `setContextMenu(items)`.
+        /// `new Tray(icon)` + `setToolTip("Commitbird")` + `setContextMenu(items)`.
         /// `icon_png` is any PNG (16x16 or 32x32 work best).
         pub fn new(icon_png: &[u8], items: &[TrayItem]) -> Result<Tray, String> {
             let builder = TrayIconBuilder::new();
             let (menu, items) = build_menu(items, builder.id())?;
             let icon = builder
                 .with_icon(decode_icon(icon_png)?)
-                .with_tooltip(crate::APP_NAME)
+                .with_tooltip(crate::DISPLAY_NAME)
                 .with_menu(Box::new(menu))
                 .with_menu_on_left_click(true)
                 .build()
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn tooltips_fit_the_windows_limit() {
-        assert_eq!(truncate_tooltip("Meeting Copilot — listening"), "Meeting Copilot — listening");
+        assert_eq!(truncate_tooltip("Commitbird — listening"), "Commitbird — listening");
         let long = "x".repeat(200);
         assert_eq!(truncate_tooltip(&long).len(), 127);
         let emoji = "😀".repeat(64); // 2 UTF-16 units each

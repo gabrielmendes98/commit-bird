@@ -4,11 +4,11 @@ import { GoldEngraving } from "./GoldEngraving";
 import { Icon, type IconName } from "./Icon";
 import { ProductChoice, ProductStill, type Capture, type Crop } from "./ProductStill";
 
-const draft = [570, 182, 426, 463] as const;
+const draft = [626, 217, 538, 475] as const;
 const gallery: readonly { shot: Capture; icon: IconName; full?: Crop; detail: Crop }[] = [
     { shot: "glance", icon: "waveform", full: [14, 10, 518, 297], detail: [27, 74, 478, 130] },
     { shot: "live", icon: "workspace", detail: [334, 88, 595, 152] },
-    { shot: "briefing", icon: "document", detail: [269, 292, 385, 111] },
+    { shot: "briefing", icon: "document", detail: [331, 319, 333, 120] },
     { shot: "followup", icon: "email", detail: draft },
 ];
 
@@ -68,8 +68,8 @@ export function ProductGallery() {
 }
 
 const features: readonly { shot: Capture; icon: IconName; crop: Crop }[] = [
-    { shot: "briefing", icon: "document", crop: [264, 284, 394, 300] },
-    { shot: "board", icon: "tasks", crop: [257, 235, 359, 222] },
+    { shot: "briefing", icon: "document", crop: [330, 321, 325, 312] },
+    { shot: "board", icon: "tasks", crop: [333, 272, 321, 242] },
     { shot: "followup", icon: "email", crop: draft },
 ];
 
@@ -114,7 +114,7 @@ export function FeatureCloseup() {
                             <div className="feature-owners">
                                 <ProductStill
                                     shot="board"
-                                    crop={[721, 281, 271, 172]}
+                                    crop={[851, 317, 313, 187]}
                                     alt={t("site.features.owners")}
                                 />
                             </div>

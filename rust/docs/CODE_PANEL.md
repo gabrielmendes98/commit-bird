@@ -32,11 +32,11 @@ After merge or confirmed close, the app checks that all session commits reached 
 
 On Windows, CLI detection tries PATH and normal installer locations first. It also checks for bundled CLI executables in the Codex and Claude desktop installations. A missing tool leaves the shell and any installed tool available. After installing a CLI, choose **Check again**.
 
-For a reproducible Windows test, run `python e2e/hidden_desktop_direct.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe` from the Rust directory. Build `copilot-fake-cli.exe` alongside the mock first. The test uses disposable folders, real shells and local CLI stand-ins.
+For a reproducible Windows test, run `python e2e/hidden_desktop_direct.py target/debug/commitbird.exe target/debug/copilot-mock.exe` from the Rust directory. Build `copilot-fake-cli.exe` alongside the mock first. The test uses disposable folders, real shells and local CLI stand-ins.
 
-Run `python e2e/hidden_desktop_layout.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe` to test the keyboard shortcuts, meeting handoff, panes and session restoration using the same fixtures.
+Run `python e2e/hidden_desktop_layout.py target/debug/commitbird.exe target/debug/copilot-mock.exe` to test the keyboard shortcuts, meeting handoff, panes and session restoration using the same fixtures.
 
-Run `python e2e/hidden_desktop_subsessions.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe` to exercise sidebar resizing, session management, restart and cleanup.
+Run `python e2e/hidden_desktop_subsessions.py target/debug/commitbird.exe target/debug/copilot-mock.exe` to exercise sidebar resizing, session management, restart and cleanup.
 
 ## Ticket sessions and Git
 
@@ -52,7 +52,7 @@ Everything in `copilot-platform::git` blocks. Call it from the workbench runtime
 
 ### From a ticket to a session
 
-1. `sessions_root(&settings, data)` gives the folder for all sessions. It is `sessions_folder` of the workbench settings when set (a full path), else `Meeting Copilot/sessions` in the home folder, or in the data folder when `COPILOT_DATA_DIR` is set.
+1. `sessions_root(&settings, data)` gives the folder for all sessions. It is `sessions_folder` of the workbench settings when set (a full path), else `Commitbird/sessions` in the home folder, or in the data folder when `COPILOT_DATA_DIR` is set.
 2. `plan_session(&ticket, project, &root)` says what will be made, or every `Problem` in plain words: not approved, no Change repository, a repository that is not on this PC, a folder that exists already, a path that is too long. Nothing is made.
 3. `check_plan(&git, plan, access, &cancel)` looks at the repositories with git, fetches the default branch and fills in where the work starts. `plan.notes` has one line for each thing the person should know. Show the plan and the notes before the next step.
 4. `create_session(&git, &plan, &mut store, &cancel)` makes the folder, the worktrees one after the other, `TICKET.md` and the record.
@@ -297,7 +297,7 @@ With the keyboard in a terminal every key goes to the program, except those four
 
 A row is laid out once (`grid.rs`) and found again when it moved. Frames and blocks are drawn by `boxes.rs` to the edges of their cells. A colour of the palette (`theme::terminal_palette`) is made lighter or darker when it could not be read on its background; a colour that a program mixed itself stays.
 
-`e2e/hidden_desktop_terminal.py` types, pastes, selects, copies, scrolls and resizes with real shells. With `measure` as its last argument it prints the time of a frame, the CPU and the time from a key to its character. A still is made with `COPILOT_TRIAL=<file> meeting-copilot --shot TERM --out <png> --size 1280x800`; the file is described in `ui/code/bench.rs`.
+`e2e/hidden_desktop_terminal.py` types, pastes, selects, copies, scrolls and resizes with real shells. With `measure` as its last argument it prints the time of a frame, the CPU and the time from a key to its character. A still is made with `COPILOT_TRIAL=<file> commitbird --shot TERM --out <png> --size 1280x800`; the file is described in `ui/code/bench.rs`.
 
 ### The page
 
@@ -370,7 +370,7 @@ With `COPILOT_DATA_DIR` set, git has the data folder as its home (`gitconfig` in
 Tests: `workbench::code::tests` (real git in a temporary folder, terminals without a process), `controller::tests` and `shortcuts::tests` (the everyday shortcuts). `e2e/hidden_desktop_code.py` runs the whole flow on a hidden desktop with a fake GitHub and a fake CLI:
 
 ```
-python e2e/hidden_desktop_code.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe <an empty folder>
+python e2e/hidden_desktop_code.py target/debug/commitbird.exe target/debug/copilot-mock.exe <an empty folder>
 ```
 
 One script at a time on a PC: every automated app registers Ctrl+Alt+Shift+F24 for the whole PC, and the second one shows an error in its overlay instead. The work folder must be short (125 characters at most), or the paths of the sessions pass the 260 characters of Windows.

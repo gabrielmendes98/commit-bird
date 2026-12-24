@@ -9,14 +9,14 @@ target="$(uname -m)-apple-macosx13.0"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/copilot-helpers.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 
-mkdir -p "$audio_dir" "$speech_dir" "$stage/Meeting Copilot Speech.app/Contents/MacOS" "$stage/Meeting Copilot Speech.app/Contents/Resources"
+mkdir -p "$audio_dir" "$speech_dir" "$stage/Commitbird Speech.app/Contents/MacOS" "$stage/Commitbird Speech.app/Contents/Resources"
 swiftc -parse-as-library -O -target "$target" -module-cache-path "$stage/cache" \
   -o "$stage/audio-capture" "$root/native/audio-capture/main.swift" \
   -framework Foundation -framework ScreenCaptureKit -framework AVFoundation \
   -framework CoreMedia -framework CoreAudio -framework CoreGraphics -framework CoreVideo -framework AudioToolbox \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$root/native/audio-capture/Info.plist"
 
-speech="$stage/Meeting Copilot Speech.app"
+speech="$stage/Commitbird Speech.app"
 cp "$root/native/speech-transcribe/Info.plist" "$speech/Contents/Info.plist"
 iconset="$stage/AppIcon.iconset"
 mkdir -p "$iconset"
@@ -37,5 +37,5 @@ codesign --verify --strict "$speech"
 # Publish only after both helpers compile and verify. These paths also work when
 # launching a development binary directly, without the enclosing application bundle.
 mv -f "$stage/audio-capture" "$audio_dir/audio-capture"
-rm -rf "$speech_dir/Meeting Copilot Speech.app"
-mv "$speech" "$speech_dir/Meeting Copilot Speech.app"
+rm -rf "$speech_dir/Commitbird Speech.app"
+mv "$speech" "$speech_dir/Commitbird Speech.app"

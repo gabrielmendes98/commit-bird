@@ -49,8 +49,8 @@ Choose **Check mic** or **Check output** to reconnect, change devices, or contin
 
 ## Verification
 
-These screenshots use the native app’s offline fixtures with example signals and devices. From the `rust` directory, run `target/debug/meeting-copilot.exe --shot AUDIO-QUICK --out quick.png`. The other IDs are `AUDIO-PREP`, `AUDIO-MONITOR` and `AUDIO-REPAIR`. Add `--size 940x620` to check the compact window.
+These screenshots use the native app’s offline fixtures with example signals and devices. From the `rust` directory, run `target/debug/commitbird.exe --shot AUDIO-QUICK --out quick.png`. The other IDs are `AUDIO-PREP`, `AUDIO-MONITOR` and `AUDIO-REPAIR`. Add `--size 940x620` to check the compact window.
 
-Run `python e2e/hidden_desktop_audio.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe` on Windows to exercise the controls without opening audio streams. Rust tests cover separate capture callbacks, device replacement, the mixer timeline, warning states and waveform rendering.
+Run `python e2e/hidden_desktop_audio.py target/debug/commitbird.exe target/debug/copilot-mock.exe` on Windows to exercise the controls without opening audio streams. Rust tests cover separate capture callbacks, device replacement, the mixer timeline, warning states and waveform rendering.
 
 For a hardware check, use headphones to limit acoustic bleed. With both inputs enabled, speak with playback paused, then mute the microphone and play a sound. Only the corresponding half should move. Try both together and then silence. During a test meeting, disconnect the microphone, confirm the output continues, then reconnect the microphone without losing the transcript.

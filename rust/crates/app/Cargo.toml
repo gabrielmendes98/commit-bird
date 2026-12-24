@@ -1,10 +1,10 @@
 [package]
-name = "meeting-copilot"
+name = "commitbird"
 version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "meeting-copilot"
+name = "commitbird"
 path = "src/main.rs"
 
 [features]

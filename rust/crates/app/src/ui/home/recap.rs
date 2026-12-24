@@ -236,8 +236,16 @@ impl Recap {
     }
 }
 
-pub fn recap_still(view: &mut WorkspaceView, mail: bool, window: &mut Window, cx: &mut Context<WorkspaceView>) {
-    open(view, if mail { Layout::Mail } else { Layout::Board }, window, cx);
+pub fn recap_still(view: &mut WorkspaceView, shot: &str, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    match shot {
+        "RECAP-TRANSCRIPT" => {
+            view.page_state.recap.transcript = true;
+            cx.notify();
+        }
+        "RECAP-MAIL" => open(view, Layout::Mail, window, cx),
+        "RECAP-BOARD" => open(view, Layout::Board, window, cx),
+        _ => {}
+    }
 }
 
 fn open(view: &mut WorkspaceView, layout: Layout, window: &mut Window, cx: &mut Context<WorkspaceView>) {

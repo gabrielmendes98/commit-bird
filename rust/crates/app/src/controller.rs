@@ -372,7 +372,7 @@ impl Store {
 
     fn listening_hint(&self) -> String {
         let key = self.services.as_ref().map(|s| s.shortcut("HOTKEY")).unwrap_or_default();
-        if key.is_empty() { "End the session from Meeting Copilot.".into() } else { format!("Press {} to end the session.", crate::ui::overlay_kit::shortcut_chip(&key)) }
+        if key.is_empty() { "End the session from Commitbird.".into() } else { format!("Press {} to end the session.", crate::ui::overlay_kit::shortcut_chip(&key)) }
     }
 
     // ---------- actions ----------
@@ -1129,7 +1129,7 @@ impl Store {
             let reply = self.state.latest_reply.clone();
             self.send_state(Status::Answer, reply, None, cx);
         } else {
-            self.send_state(Status::Idle, "Recording stopped. Your copilot is ready when you are.", None, cx);
+            self.send_state(Status::Idle, "Recording stopped. Commitbird is ready when you are.", None, cx);
         }
     }
 
@@ -1499,7 +1499,7 @@ impl Store {
             return;
         }
         if !copilot_core::config::missing_agent_keys(&self.svc().env).map(|m| m.is_empty()).unwrap_or(false) {
-            return self.send_state(Status::Error, "Add your API keys in Meeting Copilot → Settings to get started.", None, cx);
+            return self.send_state(Status::Error, "Add your API keys in Commitbird → Settings to get started.", None, cx);
         }
         let provider = match self.svc().provider() {
             Ok(p) => p,
@@ -1752,7 +1752,7 @@ impl Store {
                 if let Some(error) = login_error {
                     self.notify_user(format!("Settings saved. Could not update the login item. {error}"), true, cx);
                 } else {
-                    self.notify_user("Settings saved. Your copilot is ready to use them.", false, cx);
+                    self.notify_user("Settings saved. Commitbird is ready to use them.", false, cx);
                 }
             }
             Err(e) => self.notify_user(e, true, cx),

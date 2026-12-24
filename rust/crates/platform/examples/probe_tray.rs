@@ -26,7 +26,7 @@ fn main() {
     image::codecs::png::PngEncoder::new(&mut png).write_image(&rgba, 32, 32, image::ExtendedColorType::Rgba8).unwrap();
 
     let items = [
-        TrayItem::item("open", "Open Meeting Copilot", true),
+        TrayItem::item("open", "Open Commitbird", true),
         TrayItem::item("stealth", "Enter stealth mode: Alt+Shift+S", true),
         TrayItem::Separator,
         TrayItem::item("stop", "Stop listening", false),
@@ -40,7 +40,7 @@ fn main() {
             return;
         }
     };
-    let tooltip = tray.set_tooltip("Meeting Copilot — listening");
+    let tooltip = tray.set_tooltip("Commitbird — listening");
     tray.set_title("●");
     let enabled = tray.set_enabled("stop", true) && tray.is_enabled("stop") == Some(true);
     let relabel = tray.set_label("stealth", "Exit stealth mode");

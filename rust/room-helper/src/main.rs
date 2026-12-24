@@ -1,4 +1,4 @@
-//! `copilot-room`: one call of Meeting Copilot's voice rooms.
+//! `copilot-room`: one call of Commitbird's voice rooms.
 //!
 //! The app starts it and talks to it on stdin and stdout (`copilot_rooms::protocol`). It joins one
 //! room, carries the voices, and ends. It writes no log and no file, and the token and the
@@ -36,7 +36,7 @@ fn main() -> ExitCode {
         }
     });
     let Some(Command::Join { address, token, passphrase }) = commands.blocking_recv() else {
-        eprintln!("This program is started by Meeting Copilot.");
+        eprintln!("This program is started by Commitbird.");
         return ExitCode::from(2);
     };
     let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_all().build() else {

@@ -26,7 +26,7 @@ use crate::workbench::{Message, WorkbenchState, quoted};
 pub(crate) const CAN_SEND_AGENT: bool = cfg!(feature = "meeting-agent");
 
 /// The end of the name of every agent.
-const APP: &str = "Meeting Copilot";
+const APP: &str = "Commitbird";
 pub const CONSENT: &str = "Transcribing a meeting can need the consent of the people in it. Tell them before you start.";
 pub(crate) const NO_CONSENT: &str = "Confirm that the people in this meeting know that it is being transcribed.";
 
@@ -555,10 +555,10 @@ mod tests {
     #[test]
     fn the_agent_says_whose_notes_it_takes() {
         let settings = AgentSettings::default();
-        assert_eq!(default_name(&settings, Some("Nina")), "Notes for Nina · Meeting Copilot");
-        assert_eq!(default_name(&settings, None), "Notes · Meeting Copilot");
-        assert_eq!(notice("Notes for Nina · Meeting Copilot"), "Notes for Nina: this meeting is being transcribed with Meeting Copilot.");
-        assert_eq!(notice("Minutes"), "Minutes: this meeting is being transcribed with Meeting Copilot.");
+        assert_eq!(default_name(&settings, Some("Nina")), "Notes for Nina · Commitbird");
+        assert_eq!(default_name(&settings, None), "Notes · Commitbird");
+        assert_eq!(notice("Notes for Nina · Commitbird"), "Notes for Nina: this meeting is being transcribed with Commitbird.");
+        assert_eq!(notice("Minutes"), "Minutes: this meeting is being transcribed with Commitbird.");
         let own = AgentSettings { name: Some("Minutes".into()), ..settings };
         assert_eq!(default_name(&own, Some("Nina")), "Minutes");
         assert_eq!(person(true), None);

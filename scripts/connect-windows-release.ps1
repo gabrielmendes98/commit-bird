@@ -14,7 +14,7 @@ if ($version -notmatch '^\d+\.\d+\.\d+$' -or $tested.sha256 -cnotmatch '^[0-9a-f
 }
 $repository = 'gabrielmendes98/meeting-copilot'
 $tag = "v$version"
-$name = "MeetingCopilot-$version-Setup.exe"
+$name = "Commitbird-$version-Setup.exe"
 $url = "https://github.com/$repository/releases/download/$tag/$name"
 $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases/tags/$tag" -MaximumRedirection 0
 if ($release.draft -ne $false -or $release.prerelease -ne $false -or $release.tag_name -cne $tag) {
@@ -25,7 +25,7 @@ if ($assets.Count -ne 1 -or $assets[0].browser_download_url -cne $url -or
     $assets[0].size -ne $tested.bytes -or $assets[0].digest -cne "sha256:$($tested.sha256)") {
     throw "No matching tested installer on GitHub for $tag."
 }
-$temp = Join-Path ([IO.Path]::GetTempPath()) ("meeting-copilot-" + [guid]::NewGuid() + '.exe')
+$temp = Join-Path ([IO.Path]::GetTempPath()) ("commitbird-" + [guid]::NewGuid() + '.exe')
 try {
     Invoke-WebRequest -Uri $url -OutFile $temp -UseBasicParsing
     $signature = Get-AuthenticodeSignature -LiteralPath $temp

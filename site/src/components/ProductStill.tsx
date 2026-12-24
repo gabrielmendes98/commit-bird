@@ -4,10 +4,10 @@ import { Icon, type IconName } from "./Icon";
 const nativeSize = {
     glance: [546, 317],
     live: [940, 620],
-    briefing: [1024, 662],
-    board: [1024, 662],
-    followup: [1024, 662],
-    transcript: [1024, 662],
+    briefing: [1180, 800],
+    board: [1180, 800],
+    followup: [1180, 800],
+    transcript: [1180, 800],
 } as const;
 
 export type Capture = keyof typeof nativeSize;

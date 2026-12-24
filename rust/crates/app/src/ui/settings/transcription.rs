@@ -32,7 +32,7 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
         .when(!cloud, |d| d.child(kit::help(state.speech.hint()).mb(px(10.))))
         .when(cloud, |d| d.child(kit::help("When listening, the selected cloud provider receives meeting audio. Device checks stay local.").mb(px(10.))))
         .when(!crate::readiness::mic_supported(), |d| d.child(kit::help(crate::readiness::MIC_LIMIT).mb(px(10.))))
-        .child(super::rows().child(kit::settings_row("Audio source", "What the copilot hears.").control(kit::select(&f.audio_source)).width(super::CONTROL))
+        .child(super::rows().child(kit::settings_row("Audio source", "What Commitbird hears.").control(kit::select(&f.audio_source)).width(super::CONTROL))
             .child(
                 kit::settings_row("Auto-answer interview prompts", "Answers a question as soon as it is heard. Works with system audio only.")
                     .control(kit::switch("auto-answer", f.auto_answer).probe("autoAnswer").on_change(view.edit(|f, on| f.auto_answer = on))),
@@ -40,7 +40,7 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
             .child(kit::settings_row("Meeting audio language", "The language people speak in the meeting.").control(kit::select(&f.meeting_language)).width(super::CONTROL))
             .child(kit::settings_row("AI output language", "The language of answers and notes.").control(kit::select(&f.output_language)).width(super::CONTROL))
             .when(cfg!(target_os = "macos"), |d| d.child(
-                kit::settings_row("Speech Recognition", "Allow Meeting Copilot Speech for on-device transcription. First use may download language assets.")
+                kit::settings_row("Speech Recognition", "Allow Commitbird Speech for on-device transcription. First use may download language assets.")
                     .control(kit::button("speech-settings", "Speech access").link().on_click(view.act(Action::OpenPrivacy(PermissionKind::Speech)))),
             ))
             .child(kit::settings_row(if cfg!(target_os = "macos") { "macOS permissions" } else { "Windows permissions" }, says).control(permissions).last()))

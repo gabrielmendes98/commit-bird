@@ -72,7 +72,7 @@ impl Feed {
         let key = catalog::unhex(key.as_deref().ok_or(NOT_CONFIGURED)?.trim())?;
         let client = reqwest::Client::builder()
             .https_only(true)
-            .user_agent(concat!("MeetingCopilot/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Commitbird/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(600))
             .build()

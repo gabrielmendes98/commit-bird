@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# copilot-mock: local mock of the OpenAI and Groq APIs for Meeting Copilot.
+# copilot-mock: local mock of the OpenAI and Groq APIs for Commitbird.
 # Build context is the rust/ directory (compose.yml sets it); Dockerfile.dockerignore limits the
 # context to Cargo.lock, crates/mock and docker/workspace.toml.
 #

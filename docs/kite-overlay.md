@@ -32,11 +32,11 @@ Drag the top handle to move the window. Use **−** to collapse it and keep audi
 
 ## Reproducing the screenshots
 
-These are native Windows renders with sample meeting data in the Dark theme. From the `rust` directory, run `cargo build -p meeting-copilot`, then use PowerShell to capture the layouts.
+These are native Windows renders with sample meeting data in the Dark theme. From the `rust` directory, run `cargo build -p commitbird`, then use PowerShell to capture the layouts.
 
 ```powershell
 $env:COPILOT_SHOT_THEME = 'dark'
 foreach ($id in 'GLANCE', 'CUE-STRIP', 'CUE-READY', 'SIDECAR', 'OVERLAY-MORE') {
-    .\target\debug\meeting-copilot.exe --shot $id --out "$id.png" | Out-Host
+    .\target\debug\commitbird.exe --shot $id --out "$id.png" | Out-Host
 }
 ```

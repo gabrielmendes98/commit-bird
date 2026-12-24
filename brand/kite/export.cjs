@@ -12,7 +12,7 @@ const lettering = read("wordmark.svg");
 const [plum, amber, cream] = [...full.matchAll(/fill="(#[A-F0-9]{6})"/g)].map(m => m[1]);
 const svg = (label, w, h, shapes) =>
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
-  <title>Meeting Copilot — ${label}</title>
+  <title>Commitbird — ${label}</title>
 ${shapes}
 </svg>
 `;
@@ -34,9 +34,9 @@ for (const [suffix, color] of [["", plum], ["-light", cream]]) {
     const light = suffix !== "";
     const word = art(lettering).replaceAll(plum, color);
     const bird = light ? wings : mono(wings, color);
-    save("lockup" + suffix + ".svg", svg("Kite signature", 1220, 192,
+    save("lockup" + suffix + ".svg", svg("Kite signature", 986, 192,
         `  <g transform="translate(-24 -26) scale(.222)">\n${bird}\n  </g>
-  <g transform="translate(228 38)">\n${word}\n  </g>`));
+  <g transform="translate(228 41)">\n${word}\n  </g>`));
 }
 save("wordmark-light.svg", lettering.replaceAll(plum, cream) + "\n");
 
@@ -99,6 +99,12 @@ async function main() {
         for (const name of ["lockup-light.svg", "kite.svg", "kite-small.svg"]) {
             fs.copyFileSync(here(name), path.join(site, name));
         }
+        // The social preview uses the same outlined signature as the site header.
+        const signature = await sharp(here("lockup-light.svg"), { density: 144 })
+            .resize(820).png().toBuffer();
+        await sharp({ create: { width: 1200, height: 630, channels: 3, background: "#151216" } })
+            .composite([{ input: signature, gravity: "center" }])
+            .png().toFile(path.join(site, "commitbird.png"));
     }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

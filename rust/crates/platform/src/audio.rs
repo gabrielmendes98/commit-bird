@@ -37,7 +37,7 @@ pub const MICROPHONE_DENIED_MESSAGE: &str =
     "Microphone access is unavailable. Allow desktop apps in Windows Settings → Privacy → Microphone.";
 #[cfg(target_os = "macos")]
 pub const MICROPHONE_DENIED_MESSAGE: &str =
-    "Microphone access is unavailable. Allow Meeting Copilot in Privacy & Security → Microphone.";
+    "Microphone access is unavailable. Allow Commitbird in Privacy & Security → Microphone.";
 
 /// A capture timestamp further than this from the callback time is treated as bogus
 /// (`abs(presentation - now) < 2` in `main.swift` `mix`).

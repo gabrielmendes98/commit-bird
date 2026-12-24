@@ -1,4 +1,4 @@
-//! Reference-still harness: `meeting-copilot --shot S01 --out file.png` renders a fixed
+//! Reference-still harness: `commitbird --shot S01 --out file.png` renders a fixed
 //! state (the same data as `cook/refsrc/*/mock.js`), captures the window and exits.
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -76,7 +76,7 @@ pub fn open_ticket_for(id: &str) -> Option<&'static str> {
 
 /// The meeting that is open in a still: id, title, notes and transcript.
 pub fn open_meeting_for(id: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
-    if matches!(id, "RECAP" | "RECAP-BOARD" | "RECAP-MAIL") {
+    if matches!(id, "RECAP" | "RECAP-BOARD" | "RECAP-MAIL" | "RECAP-TRANSCRIPT") {
         return Some(("a1", "Checkout review", RECAP_NOTES, RECAP_TRANSCRIPT));
     }
     matches!(id, "S25" | "P05").then_some(("a1", "Weekly product sync", NOTES, TRANSCRIPT))
@@ -626,7 +626,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             }
             ShotWindow::Workspace
         }
-        "RECAP" | "RECAP-BOARD" | "RECAP-MAIL" => {
+        "RECAP" | "RECAP-BOARD" | "RECAP-MAIL" | "RECAP-TRANSCRIPT" => {
             use copilot_core::workbench::meetings::{MeetingExtras, Speaker};
             let speakers = ["Maya", "Leo", "You"].map(|name| Speaker { name: name.to_owned(), login: None }).to_vec();
             std::sync::Arc::make_mut(&mut s.workbench.meeting_extras).insert("a1".into(), MeetingExtras { speakers, ..Default::default() });
@@ -745,14 +745,14 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             ShotWindow::Overlay { transcript_open: false }
         }
         "S13" => {
-            s.overlay = OverlayState { status: Status::Error, text: "Add your API keys in Meeting Copilot → Settings to get started.".into(), label: None };
+            s.overlay = OverlayState { status: Status::Error, text: "Add your API keys in Commitbird → Settings to get started.".into(), label: None };
             ShotWindow::Overlay { transcript_open: false }
         }
         "CUE-READY" => {
             s.workbench.settings.overlay_layout = copilot_core::workbench::settings::OverlayLayout::CueStrip;
             s.overlay = OverlayState {
                 status: Status::Idle,
-                text: "Recording stopped. Your copilot is ready when you are.".into(),
+                text: "Recording stopped. Commitbird is ready when you are.".into(),
                 label: None,
             };
             ShotWindow::Overlay { transcript_open: false }
@@ -946,7 +946,7 @@ fn code_setup() -> crate::workbench::WorkbenchState {
     use copilot_core::workbench::sessions::{PlannedBase, PlannedTree, SessionPlan, TicketFolder};
     let mut w = workbench();
     let ticket = w.all_tickets.iter().find(|t| t.approved() && t.project_id.is_some()).cloned().expect("an approved ticket");
-    let folder = std::path::PathBuf::from(format!("C:\\Users\\alice\\Meeting Copilot\\sessions\\ticket-{}-checkout-retry", ticket.number));
+    let folder = std::path::PathBuf::from(format!("C:\\Users\\alice\\Commitbird\\sessions\\ticket-{}-checkout-retry", ticket.number));
     let branch = format!("ticket-{}-checkout-retry", ticket.number);
     let tree = |name: &str, commit: &str| PlannedTree {
         repository_id: name.into(),

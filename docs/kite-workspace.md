@@ -75,12 +75,12 @@ The empty Transcript uses the same Kite and waveform as Meeting. The waveform mo
 Run these commands from `rust/` on Windows. Replace the shot ID with one from the table to inspect another page.
 
 ```powershell
-cargo build --locked -p meeting-copilot
+cargo build --locked -p commitbird
 $env:COPILOT_SHOT_THEME = "dark"
-.\target\debug\meeting-copilot.exe --shot TRANSCRIPT-LIVE --out "$env:TEMP\kite-listening.png"
-.\target\debug\meeting-copilot.exe --shot S22 --size 940x620 --out "$env:TEMP\kite-board.png"
+.\target\debug\commitbird.exe --shot TRANSCRIPT-LIVE --out "$env:TEMP\kite-listening.png"
+.\target\debug\commitbird.exe --shot S22 --size 940x620 --out "$env:TEMP\kite-board.png"
 $env:COPILOT_SHOT_THEME = "white"
-.\target\debug\meeting-copilot.exe --shot S08 --size 940x620 --out "$env:TEMP\kite-history.png"
+.\target\debug\commitbird.exe --shot S08 --size 940x620 --out "$env:TEMP\kite-history.png"
 ```
 
 Use `TRANSCRIPT-IDLE`, `TRANSCRIPT-SETUP`, `TRANSCRIPT-CLIP` and `TRANSCRIPT-PAUSED` for the other transcript states. Use `HISTORY-EMPTY`, `P06E`, `S22`, `PROJECTS-EMPTY`, `CODE-EMPTY` and `PULLS-EMPTY` to check the first visit to each page.

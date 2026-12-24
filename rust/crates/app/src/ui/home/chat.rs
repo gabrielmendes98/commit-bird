@@ -103,7 +103,7 @@ fn conversation(state: &AppState, asked: Option<&str>) -> Vec<Line> {
         Status::Error if !text.is_empty() => Some(Line::new(Kind::Failed, text.to_string())),
         Status::Answer if state.busy && !text.is_empty() && last != Some(text) => Some(Line::new(Kind::Answering, text.to_string())),
         Status::Thinking if state.busy && !text.is_empty() => Some(Line::new(Kind::Working, text.to_string())),
-        _ if state.chat_active => Some(Line::new(Kind::Working, "Your copilot is working…")),
+        _ if state.chat_active => Some(Line::new(Kind::Working, "Commitbird is working…")),
         _ => None,
     };
     let reply = state.latest_reply.as_str();
@@ -439,7 +439,7 @@ impl Chat {
         if matches!(line.kind, Kind::Answered | Kind::Answering) {
             let body = markdown::speaker_answer(&line.text, &|code| row.act(Action::CopyText(code)));
             column = column.child(div().flex().items_center().justify_center().gap(px(9.)).type_heading().text_color(t::brand())
-                .child(img(crate::assets::kite_bird()).size(px(30.))).child("Copilot"))
+                .child(img(crate::assets::kite_bird()).size(px(30.))).child("Commitbird"))
                 .child(body);
             if line.current {
                 column = column.child(row.reply_actions(last.entity_id().as_u64()).justify_center());
@@ -594,7 +594,7 @@ fn head(name: SharedString, beside: impl IntoIterator<Item = SharedString>) -> D
         .flex()
         .gap(px(8.))
         .whitespace_nowrap()
-        .child(div().type_body().font_weight(t::WEIGHT_NAME).text_color(if name == "Copilot" { t::brand() } else { t::strong() }).child(name))
+        .child(div().type_body().font_weight(t::WEIGHT_NAME).text_color(if name == "Commitbird" { t::brand() } else { t::strong() }).child(name))
         .children(beside.into_iter().map(|text| kit::small(text).mt(px(5.))))
 }
 
@@ -608,7 +608,7 @@ impl Render for MessageView {
             Kind::Heard if line.who.is_some() => ("", kit::avatar(line.who.clone().unwrap_or_default(), 40.).into_any_element()),
             Kind::Heard | Kind::HeardMore => ("Meeting audio", kit::avatar("Meeting audio", 40.).icon(icons::AUDIO).into_any_element()),
             Kind::Asked => ("You", kit::avatar("You", 40.).icon(icons::PERSON).into_any_element()),
-            _ => ("Copilot", kit::AppPicture.into_any_element()),
+            _ => ("Commitbird", kit::AppPicture.into_any_element()),
         };
         let mode = self.mode.clone().filter(|_| self.mode_is_new);
         let name = line.who.clone().unwrap_or(name.into());

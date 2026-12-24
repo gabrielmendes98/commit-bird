@@ -48,7 +48,7 @@ fn main() {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
-            w!("Meeting Copilot window probe"),
+            w!("Commitbird window probe"),
             WS_POPUP | WS_BORDER,
             200,
             200,

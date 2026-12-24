@@ -55,9 +55,9 @@ pub(super) fn page(v: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div {
     let (name, text, target) = if o.recap {
         ("Draft follow-up", "We’re aiming for Friday. Priya will confirm the fix on Thursday, then Maya will update Support.", "sampleDraft")
     } else if o.answer {
-        ("Copilot", "Priya will test the fix on Thursday. Maya will update Support once Priya confirms the result.", "sampleOwners")
+        ("Commitbird", "Priya will test the fix on Thursday. Maya will update Support once Priya confirms the result.", "sampleOwners")
     } else {
-        ("Copilot", "Friday is the release target. The payment fix needs to pass Thursday’s test first.", "sampleDecision")
+        ("Commitbird", "Friday is the release target. The payment fix needs to pass Thursday’s test first.", "sampleDecision")
     };
     let answer = col().gap(px(15.)).p(px(19.)).bg(t::chrome())
         .when(!o.recap, |d| d.child(row().flex_wrap()

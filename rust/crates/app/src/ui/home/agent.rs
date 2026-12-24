@@ -36,7 +36,7 @@ impl AgentFields {
     pub fn new(window: &mut Window, cx: &mut App) -> Self {
         Self {
             link: fields::new_input("", "https://meet.google.com/abc-defg-hij", false, window, cx),
-            name: fields::new_input("", "Notes · Meeting Copilot", false, window, cx),
+            name: fields::new_input("", "Notes · Commitbird", false, window, cx),
             project: fields::new_select(vec![], "", window, cx),
             consent: false,
         }

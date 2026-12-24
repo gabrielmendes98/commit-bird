@@ -36,13 +36,13 @@ pub fn page_header(page: Page) -> Header {
         Page::Meeting => (icons::MEETING, "Your screen and conversation add the context."),
         Page::Transcript => (icons::TRANSCRIPT, "Speech from this meeting"),
         Page::History => (icons::SAVED, "Search or ask a question"),
-        Page::Context => (icons::CONTEXT, "Notes and files for your copilot"),
+        Page::Context => (icons::CONTEXT, "Notes and files for Commitbird"),
         Page::Board => (icons::BOARD, "Approve drafts and track work"),
         Page::Pulls => (icons::PULL_REQUEST, "Reviews and checks for your tickets"),
         Page::Code => (icons::CODE, "Local folders and ticket workspaces"),
         Page::Projects => (icons::PROJECTS, "Open a folder or connect a GitHub repository"),
         Page::Modes => (icons::MODES, "Instructions and files for each type of meeting"),
-        Page::Settings => (icons::SETTINGS, "Copilot and workspace preferences"),
+        Page::Settings => (icons::SETTINGS, "Commitbird and workspace preferences"),
     };
     Header::new(icon, page.title(), line)
 }

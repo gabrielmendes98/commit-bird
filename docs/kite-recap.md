@@ -43,7 +43,7 @@ New local transcripts show elapsed times based on when the transcription arrived
 Run the native stills from the Rust directory after building the app. They use a sample meeting and leave your settings untouched.
 
 ```powershell
-./target/debug/meeting-copilot.exe --shot RECAP --size 1280x800 --out target/briefing.png
-./target/debug/meeting-copilot.exe --shot RECAP-BOARD --size 1280x800 --out target/action-board.png
-./target/debug/meeting-copilot.exe --shot RECAP-MAIL --size 1280x800 --out target/follow-up.png
+./target/debug/commitbird.exe --shot RECAP --size 1280x800 --out target/briefing.png
+./target/debug/commitbird.exe --shot RECAP-BOARD --size 1280x800 --out target/action-board.png
+./target/debug/commitbird.exe --shot RECAP-MAIL --size 1280x800 --out target/follow-up.png
 ```

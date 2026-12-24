@@ -83,7 +83,7 @@ fn editor(view: &WorkspaceView, state: &AppState, entity: &Entity<WorkspaceView>
     let custom_id = ps.editing_mode.clone()?;
     let mode = ps.previewing_mode.as_ref().and_then(|id| state.modes.iter().find(|m| &m.id == id));
     let title = mode.map(|m| m.title.clone()).unwrap_or_else(|| "New mode".into());
-    let description = mode.and_then(|m| m.description.clone()).unwrap_or_else(|| "Choose the instructions and files Copilot should use in this mode.".into());
+    let description = mode.and_then(|m| m.description.clone()).unwrap_or_else(|| "Choose the instructions and files Commitbird should use in this mode.".into());
     // A mode that comes with the app stays as it is.
     let hint = (mode.is_some() && custom_id.is_none()).then(|| kit::help("Editing a built-in mode creates a personal copy."));
     let in_use = mode.is_some_and(|m| m.id == state.selected_mode);

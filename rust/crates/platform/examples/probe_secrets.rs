@@ -1,5 +1,5 @@
 //! Sets, reads back and deletes a test key under a test service name in Windows Credential
-//! Manager (target `PROBE_KEY.Meeting Copilot Probe`), leaving nothing behind.
+//! Manager (target `PROBE_KEY.Commitbird Probe`), leaving nothing behind.
 #[path = "common/mod.rs"]
 mod common;
 
@@ -13,7 +13,7 @@ fn main() {
     use copilot_core::SecretStore;
     use copilot_platform::secrets::KeyringSecretStore;
 
-    let store = KeyringSecretStore::with_service("Meeting Copilot Probe");
+    let store = KeyringSecretStore::with_service("Commitbird Probe");
     let key = "PROBE_KEY";
     let value = "sk-probe-1234 ✓ ünïcødé";
     let missing_before = store.get(key);
@@ -32,5 +32,5 @@ fn main() {
         && delete.is_ok()
         && matches!(after, Ok(None))
         && delete_again.is_ok();
-    common::verdict("probe_secrets", ok, "set, read back, overwrite, delete and idempotent delete under service \"Meeting Copilot Probe\"");
+    common::verdict("probe_secrets", ok, "set, read back, overwrite, delete and idempotent delete under service \"Commitbird Probe\"");
 }

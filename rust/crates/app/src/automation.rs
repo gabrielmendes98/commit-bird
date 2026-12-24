@@ -232,7 +232,7 @@ fn workbench_action(cmd: &str, arg: String, state: &AppState) -> Option<Workbenc
         // auto-tickets <project name>, or nothing for none
         "auto-tickets" => WorkbenchAction::SetAutoTickets(if arg.is_empty() { None } else { Some(named(&arg)?) }),
         // agent-send <link>: what the dialog sends, with the tick. agent-back, agent-fetch: its buttons
-        "agent-send" => WorkbenchAction::Agent(AgentAction::Send { link: Secret(arg), name: "Notes for Sam · Meeting Copilot".into(), project: w.auto_project().map(|p| p.id.clone()), consent: true }),
+        "agent-send" => WorkbenchAction::Agent(AgentAction::Send { link: Secret(arg), name: "Notes for Sam · Commitbird".into(), project: w.auto_project().map(|p| p.id.clone()), consent: true }),
         "agent-back" => WorkbenchAction::Agent(AgentAction::CallBack),
         "agent-fetch" => WorkbenchAction::Agent(AgentAction::Fetch(w.agent.left.first()?.id.clone())),
         // room-pass <pass>: what pasting one into the dialog does. room-pass-join: its button.

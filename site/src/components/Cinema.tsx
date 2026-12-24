@@ -147,7 +147,6 @@ export function Spotlight() {
                             {t("site.call.slide.guest")} <span /> {t("site.call.slide.address")}
                         </div>
                     </div>
-                    <img className="metal" src="/checkout.svg" width="420" height="336" alt="" />
                 </div>
                 <div className="shade" />
             </div>

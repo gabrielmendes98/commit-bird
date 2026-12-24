@@ -182,7 +182,7 @@ impl Render for Companion {
         };
         let mast = row()
             .child(img(crate::assets::app_mark(false, 1.)).size(px(24.)))
-            .child(kit::section_title("Meeting Copilot").flex_1())
+            .child(kit::section_title(copilot_platform::DISPLAY_NAME).flex_1())
             .child(
                 kit::icon_button("tray-full", icons::WINDOW_MAX, "Open meeting")
                     .on_click(|_, window, cx| open(Destination::Meeting, window, cx)),

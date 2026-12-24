@@ -2,7 +2,7 @@
 name = "copilot-mock"
 version.workspace = true
 edition.workspace = true
-description = "Local mock of the OpenAI and Groq HTTP APIs used by Meeting Copilot tests"
+description = "Local mock of the OpenAI and Groq HTTP APIs used by Commitbird tests"
 
 [lib]
 name = "copilot_mock"

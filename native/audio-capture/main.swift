@@ -22,9 +22,9 @@ enum CaptureError: LocalizedError {
         case .noAudio:
             return "No audio reached the capture. Check the selected source and its macOS permission."
         case .microphoneUnavailable:
-            return "Microphone capture in Meeting Copilot requires macOS 15 or later."
+            return "Microphone capture in Commitbird requires macOS 15 or later."
         case .microphoneDenied:
-            return "Microphone access is unavailable. Allow Meeting Copilot in Privacy & Security → Microphone."
+            return "Microphone access is unavailable. Allow Commitbird in Privacy & Security → Microphone."
 
         }
     }
@@ -112,7 +112,7 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate {
                 throw CaptureError.microphoneDenied
             }
             if let microphoneID, !availableMicrophones().contains(where: { $0.uniqueID == microphoneID }) {
-                throw NSError(domain: "Meeting Copilot", code: 1, userInfo: [NSLocalizedDescriptionKey: "The selected microphone is unavailable. Choose another audio device."])
+                throw NSError(domain: "Commitbird", code: 1, userInfo: [NSLocalizedDescriptionKey: "The selected microphone is unavailable. Choose another audio device."])
             }
         }
         if !CGPreflightScreenCaptureAccess() {

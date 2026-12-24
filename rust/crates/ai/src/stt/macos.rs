@@ -16,7 +16,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 const SPEECH_TIMEOUT: Duration = Duration::from_secs(180);
-const READY_TIMEOUT: &str = "Timed out waiting for SpeechAnalyzer. The first run may download an on-device speech model. Allow Meeting Copilot Speech if prompted.";
+const READY_TIMEOUT: &str = "Timed out waiting for SpeechAnalyzer. The first run may download an on-device speech model. Allow Commitbird Speech if prompted.";
 const CHUNK_TIMEOUT: &str = "Timed out waiting for SpeechAnalyzer.";
 
 pub struct MacosTranscriber {
@@ -177,7 +177,7 @@ fn decode_reply(line: &str) -> Result<String, String> {
     match json.get("ok").and_then(Value::as_bool) {
         Some(true) => Ok(json.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_string()),
         Some(false) => Err(json.get("error").and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty())
-            .unwrap_or("SpeechAnalyzer failed. Allow Meeting Copilot Speech in System Settings → Privacy & Security → Speech Recognition.").into()),
+            .unwrap_or("SpeechAnalyzer failed. Allow Commitbird Speech in System Settings → Privacy & Security → Speech Recognition.").into()),
         None => Err("Bad SpeechAnalyzer output.".into()),
     }
 }

@@ -1,6 +1,6 @@
-# Meeting Copilot: the landing page
+# Commitbird · [commitbird.com](https://commitbird.com)
 
-The public page that says what Meeting Copilot does and sends a visitor to get it. It presents the Rust desktop app in [`../rust`](../rust/README.md) for Windows and macOS. The pictures on the page are of the Windows app, and the page says so.
+The public page that says what Commitbird does and sends a visitor to get it. It presents the Rust desktop app in [`../rust`](../rust/README.md) for Windows and macOS. The pictures on the page are of the Windows app, and the page says so.
 
 The page itself is specified in [docs/landing.md](docs/landing.md). This file holds the rules every page of the site follows.
 
@@ -40,7 +40,7 @@ Every user-facing string, the page title and description included, goes through 
 
 ### Cinematic examples
 
-[Spotlight, Gold Thread and Briefing](src/components/Cinema.tsx) illustrate one fictional meeting. The page renders their final frames at build time. [Playback](src/cinema.ts) runs locally and uses no microphone, screen capture or external service. See [the timing and visual checks](docs/kite-flight.md). The illustrated checkout slide uses [local vector artwork](public/checkout.svg).
+[Spotlight, Gold Thread and Briefing](src/components/Cinema.tsx) illustrate one fictional meeting. The page renders their final frames at build time. [Playback](src/cinema.ts) runs locally and uses no microphone, screen capture or external service. See [the timing and visual checks](docs/kite-flight.md).
 
 ### The interactive product tour and meeting timeline
 
@@ -69,12 +69,12 @@ The [controller](src/code-demo.ts) changes the displayed example in memory. It n
 
 **Get the app** opens [the Windows download panel](src/components/Download.tsx) at `#download`. **Other platforms** opens `#platforms` with a separate macOS build guide. Each screen has a fragment link, so the picker, instructions and browser Back work with JavaScript disabled. With JavaScript enabled, a normal download click also opens `#install` while the browser handles the file. The browser does not tell the page whether a visitor saved or ran the app.
 
-| Build setting           | Windows button and guide                                                     |
-| ----------------------- | ---------------------------------------------------------------------------- |
-| Verified GitHub release | Download the tested setup file and see the version, size and release notes.  |
-| No release or override  | Download the public `main` source ZIP, then extract and build with Rust. |
-| URL ending in `.zip`    | Download a portable build and extract it before running the app.             |
-| Installer URL           | Download the installer and follow the setup prompts.                         |
+| Build setting           | Windows button and guide                                                    |
+| ----------------------- | --------------------------------------------------------------------------- |
+| Verified GitHub release | Download the tested setup file and see the version, size and release notes. |
+| No release or override  | Download the public `main` source ZIP, then extract and build with Rust.    |
+| URL ending in `.zip`    | Download a portable build and extract it before running the app.            |
+| Installer URL           | Download the installer and follow the setup prompts.                        |
 
 For a preview, set `VITE_DOWNLOAD_URL` before building to an HTTPS URL or a root-relative file path. This overrides the pinned release and clears its metadata. Host the file separately or place it at the matching path under `public/`. For a different origin, the server must return a downloadable attachment. Check both download buttons, **Download again** and the first launch step against the real file before publishing.
 
@@ -87,7 +87,7 @@ The unsigned output in `rust/target/release/` is for local evaluation. It instal
 For a local build, run these commands from `site/` on the merged branch. Replace the filename when the version changes. The local preview label and file size come from the build settings.
 
 ```powershell
-$installer = Get-Item '../rust/target/release/MeetingCopilot-0.1.0-Setup.exe'
+$installer = Get-Item '../rust/target/release/Commitbird-0.1.0-Setup.exe'
 $env:VITE_DOWNLOAD_URL = '/' + $installer.Name
 $env:VITE_DOWNLOAD_VERSION = $installer.VersionInfo.FileVersion
 $env:VITE_DOWNLOAD_BYTES = [string]$installer.Length
@@ -113,7 +113,7 @@ Use a fresh shell for a normal build. Follow the [Windows release guide](../docs
 
 ### Identity
 
-The header, footer, overlay demo and favicon use the [Kite exports](public/). The SVG masters and guide live in `brand/kite` on the `rust-app` branch. To refresh the site, run `node brand/kite/export.cjs` in that checkout and copy `kite.svg`, `kite-small.svg` and `lockup-light.svg` into `site/public/` on `landing-page`. The landing page pairs deep plum and ivory with champagne gold. The application retains its own theme and status colours.
+The header, footer, overlay demo and favicon use the [Kite exports](public/). The SVG masters and guide live in [brand/kite](../brand/kite/README.md). Run `node brand/kite/export.cjs` from the repository root on `main` to refresh the site artwork. The landing page pairs deep plum and ivory with champagne gold. The application retains its own theme and status colours.
 
 - [Colour tokens](src/index.css) define the page ground (`graphite`, `#110F13`), text (`ink`, `#FAF5ED`), headline accent (`sand`, `#F7CA7E`), primary action (`signal`, `#EFBF70`) and focus ring (`signal-bright`, `#FFDDA0`).
 - [Kite](src/components/Kite.tsx) uses the untiled paths from `brand/kite/bird.svg` so the wings can move independently. Keep these paths in sync when updating the master. [SoundWave](src/components/SoundWave.tsx) draws the gold waveform once at build time. CSS staggers the strands for a continuous ripple beside the headline and lifts the wave on scroll behind the closing bird.
@@ -155,7 +155,7 @@ A claim on the site must be true of the app as it is today.
 
 ## Screenshots of the app
 
-The [product stills](public/shots/) use the Dark theme and fictional data from the `rust-app` branch. The site build never opens the desktop app.
+The [product stills](public/shots/) use the Dark theme and fictional data from the desktop app. The site build never opens the desktop app.
 
 The [gallery and close-ups](src/components/ProductTour.tsx) and [decision trail](src/components/DecisionTrail.tsx) share six captures. [ProductStill](src/components/ProductStill.tsx) frames each image using its original pixel coordinates. When replacing a capture, check the crop, text alternatives, mobile excerpts and email highlights together.
 
@@ -163,19 +163,24 @@ The [gallery and close-ups](src/components/ProductTour.tsx) and [decision trail]
 | ------------------ | ------------------------------------- | ---------- |
 | product-glance     | Glance overlay                        | 546 × 317  |
 | product-live       | Conversation                          | 940 × 620  |
-| product-briefing   | Checkout review recap                 | 1024 × 662 |
-| product-board      | Checkout review action board          | 1024 × 662 |
-| product-followup   | Checkout review email                 | 1024 × 662 |
-| product-transcript | Checkout review transcript highlights | 1024 × 662 |
+| product-briefing   | Checkout review recap                 | 1180 × 800 |
+| product-board      | Checkout review action board          | 1180 × 800 |
+| product-followup   | Checkout review email                 | 1180 × 800 |
+| product-transcript | Checkout review transcript highlights | 1180 × 800 |
 
-To refresh the three workspace tour images, run these commands in the `rust-app` branch’s `rust/` directory on Windows. Copy the resulting PNGs into `site/public/shots/` on the landing page branch.
+To refresh the workspace tour and product stills, run these commands in the `rust/` directory on Windows. Copy the resulting PNGs into `site/public/shots/`. The Glance overlay is a separate capture.
 
 ```powershell
-cargo build --locked -p meeting-copilot
+cargo build --locked -p commitbird
 $env:COPILOT_SHOT_THEME = "dark"
-.\target\debug\meeting-copilot.exe --shot S08 --size 1280x800 --out window-history.png
-.\target\debug\meeting-copilot.exe --shot S07 --size 1280x800 --out window-transcript.png
-.\target\debug\meeting-copilot.exe --shot P07 --size 1280x800 --out window-modes.png
+.\target\debug\commitbird.exe --shot S08 --size 1280x800 --out window-history.png
+.\target\debug\commitbird.exe --shot S07 --size 1280x800 --out window-transcript.png
+.\target\debug\commitbird.exe --shot P07 --size 1280x800 --out window-modes.png
+.\target\debug\commitbird.exe --shot CONVERSATION --size 940x620 --out product-live.png
+.\target\debug\commitbird.exe --shot RECAP --size 1180x800 --out product-briefing.png
+.\target\debug\commitbird.exe --shot RECAP-BOARD --size 1180x800 --out product-board.png
+.\target\debug\commitbird.exe --shot RECAP-MAIL --size 1180x800 --out product-followup.png
+.\target\debug\commitbird.exe --shot RECAP-TRANSCRIPT --size 1180x800 --out product-transcript.png
 ```
 
 Check that no hover tooltip obscures the content. The desktop tour shows the top of Saved meetings and Modes and the bottom of Transcript. On smaller screens, CSS frames each pane at its native size with horizontal scrolling when needed. At 42:10 the example meeting reuses the Saved meetings pane and marks the first card. Recheck the crops and highlight when replacing a still.
@@ -196,4 +201,4 @@ Check that no hover tooltip obscures the content. The desktop tour shows the top
 - [ ] One run of the app against a real AI provider.
 - [ ] One real call, so the page can say which call apps it was tried with.
 - [ ] A privacy text, and its link in the footer.
-- [ ] A social preview image.
+- [x] A [social preview image](public/commitbird.png).

@@ -311,7 +311,7 @@ mod imp {
 
         #[test]
         fn login_agent_label_is_safe_and_distinct() {
-            let name = label("../Meeting Copilot & 😃");
+            let name = label("../Commitbird & 😃");
             assert!(name.to_str().unwrap().chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '.'));
             assert_ne!(label("a"), label("A"));
         }
@@ -344,8 +344,8 @@ mod tests {
     #[test]
     fn run_command_quotes_the_path() {
         assert_eq!(
-            run_command(Path::new(r"C:\Program Files\Meeting Copilot\meeting-copilot.exe")),
-            r#""C:\Program Files\Meeting Copilot\meeting-copilot.exe""#
+            run_command(Path::new(r"C:\Program Files\Commitbird Desktop\commitbird.exe")),
+            r#""C:\Program Files\Commitbird Desktop\commitbird.exe""#
         );
     }
 

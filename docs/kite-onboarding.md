@@ -37,8 +37,8 @@ From `rust`, run the following in PowerShell on Windows. The desktop test uses a
 
 ```powershell
 cargo test --workspace --locked
-cargo build --locked -p meeting-copilot -p copilot-mock
-python e2e/hidden_desktop_onboarding.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe
+cargo build --locked -p commitbird -p copilot-mock
+python e2e/hidden_desktop_onboarding.py target/debug/commitbird.exe target/debug/copilot-mock.exe
 ```
 
 To reproduce the native screenshots, use the debug build in the same directory.
@@ -47,6 +47,6 @@ To reproduce the native screenshots, use the debug build in the same directory.
 $env:COPILOT_SHOT_THEME = 'dark'
 foreach ($name in 'sample', 'assistant', 'audio', 'checklist') {
     $id = 'ONBOARD-' + $name.ToUpperInvariant()
-    .\target\debug\meeting-copilot.exe --shot $id --out "../docs/kite-onboarding/$name.png" | Out-Host
+    .\target\debug\commitbird.exe --shot $id --out "../docs/kite-onboarding/$name.png" | Out-Host
 }
 ```

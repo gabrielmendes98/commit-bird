@@ -41,7 +41,7 @@ def main():
     bins = args.binaries.resolve()
     if os.name != "nt" or args.jobs < 1 or out.exists():
         parser.error("use Windows, a positive worker count and a new output folder")
-    for exe in ("meeting-copilot.exe", "copilot-mock.exe", "copilot-fake-gh.exe"):
+    for exe in ("commitbird.exe", "copilot-mock.exe", "copilot-fake-gh.exe"):
         if not (bins / exe).is_file():
             parser.error("missing " + exe + ", run cargo build --workspace first")
     # Hosted Windows desktops can be narrower than the wide layout under test.
@@ -61,7 +61,7 @@ def main():
             if name not in selected:
                 continue
             other = "copilot-fake-gh.exe" if name == "pulls" else "copilot-mock.exe"
-            command = [sys.executable, "-u", out / scripts[name], out / "meeting-copilot.exe", out / other, out / ("work-" + name)]
+            command = [sys.executable, "-u", out / scripts[name], out / "commitbird.exe", out / other, out / ("work-" + name)]
             log = out / (name + ".log")
             with log.open("wb") as stream:
                 result = subprocess.run(command, env=env, stdout=stream, stderr=subprocess.STDOUT)

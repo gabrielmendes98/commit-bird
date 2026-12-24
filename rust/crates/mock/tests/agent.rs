@@ -8,7 +8,7 @@ use copilot_mock::MockConfig;
 use serde_json::Value;
 
 const KEY: &str = "agent-test-key";
-const NOTICE: &str = "Notes for Nina: this meeting is being transcribed with Meeting Copilot.";
+const NOTICE: &str = "Notes for Nina: this meeting is being transcribed with Commitbird.";
 
 async fn start() -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -23,7 +23,7 @@ fn client(base: &str, service: AgentService, key: &str) -> Arc<dyn MeetingAgent>
 }
 
 fn invitation(link: &str) -> Invitation {
-    Invitation { link: MeetingLink::parse(link).unwrap(), name: "Notes for Nina · Meeting Copilot".into(), notice: NOTICE.into() }
+    Invitation { link: MeetingLink::parse(link).unwrap(), name: "Notes for Nina · Commitbird".into(), notice: NOTICE.into() }
 }
 
 fn pace() -> Pace {
@@ -80,7 +80,7 @@ async fn the_agent_has_a_name_and_says_what_it_does() {
     let (agent, link) = (client(&base, Skribby, KEY), "https://teams.microsoft.com/l/meetup-join/19%3ameeting_NzY%40thread.v2/0?context=%7b%22Tid%22%3a%22x%22%7d&utm=1");
     agent.send(&invitation(link)).await.unwrap();
     let asked = runs(&base).await[0]["asked"].clone();
-    assert_eq!((&asked["service"], &asked["bot_name"], &asked["initial_chat_message"]), (&"teams".into(), &"Notes for Nina · Meeting Copilot".into(), &NOTICE.into()));
+    assert_eq!((&asked["service"], &asked["bot_name"], &asked["initial_chat_message"]), (&"teams".into(), &"Notes for Nina · Commitbird".into(), &NOTICE.into()));
     assert!(asked["meeting_url"].as_str().unwrap().contains("context=") && !asked["meeting_url"].as_str().unwrap().contains("utm"));
     assert!(asked.get("webhook_url").is_none());
     let agent = client(&base, Vexa, KEY);

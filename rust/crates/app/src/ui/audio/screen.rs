@@ -335,7 +335,7 @@ pub(in crate::ui) fn quick(v: &WorkspaceView, s: &AppState, window: &Window, cx:
     } else if two {
         "Microphone on the left · System audio on the right"
     } else {
-        "Check what Copilot can hear before you start."
+        "Check what Commitbird can hear before you start."
     };
     let room = shell::body_height(window, s) - if window.viewport_size().width < t::PEOPLE_FROM { px(112.) } else { px(72.) };
     let compact = room < px(440.);

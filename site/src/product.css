@@ -502,19 +502,20 @@
     .decision-trail li:last-child .product-still::after {
         position: absolute;
         content: "";
-        inset: 66% auto auto 2%;
-        width: 90%;
-        height: 13%;
+        inset: 39% auto auto 2%;
+        width: 73%;
+        height: 23%;
         border-left: 2px solid #ffd685;
         background: linear-gradient(90deg, #ffd57930, #ffd57913);
     }
     #decision-rollback li:last-child .product-still::after {
-        top: 80%;
-        width: 53%;
+        top: 63%;
+        width: 68%;
     }
     #decision-alerts li:last-child .product-still::after {
-        top: 59%;
-        width: 71%;
+        top: 49%;
+        width: 87%;
+        height: 21%;
     }
 
     @media (max-width: 899px) {

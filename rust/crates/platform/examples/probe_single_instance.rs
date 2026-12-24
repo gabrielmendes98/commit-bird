@@ -26,7 +26,7 @@ fn main() {
         std::process::exit(if acquire(&args[2]).is_ok() { 0 } else { 4 });
     }
 
-    let name = format!("Meeting Copilot Probe {}", std::process::id());
+    let name = format!("Commitbird Probe {}", std::process::id());
     let exe = std::env::current_exe().expect("current exe");
     let first = acquire(&name).expect("first instance gets the lock");
     let enforced = first.error().is_none();

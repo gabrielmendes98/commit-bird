@@ -1,12 +1,12 @@
-# Meeting Copilot · Kite
+# Commitbird · Kite
 
 [Open the guide](index.html) to compare all three themes, download artwork or view a full-size sample of the Rust workspace. The guide runs offline. All lettering is outlined in the SVGs.
 
-![Kite identity and icon sizes](identity.png)
+![Commitbird with the Kite bird](lockup.svg)
 
 ## Choosing artwork
 
-- For the site header, use [the full-color logo](lockup-light.svg) on dark surfaces and [the plum logo](lockup.svg) on light surfaces. Keep the logo at least 160 px wide. Leave the height of a lowercase “e” clear on each side.
+- For the site header, use [the full-color logo](lockup-light.svg) on dark surfaces and [the plum logo](lockup.svg) on light surfaces. Keep the logo at least 144 px wide. Leave the height of a lowercase “e” clear on each side.
 - For the name alone, use [plum](wordmark.svg) or [cream](wordmark-light.svg) lettering. The wordmark is a custom drawing. Use Segoe UI for interface text and Consolas for code on Windows.
 - For the symbol alone, use [the bird](bird.svg) on plum or charcoal. The one-color versions in [plum](bird-mono.svg) and [cream](bird-mono-light.svg) use the wider wing gaps of the small drawing.
 - At 16–24 logical pixels, use the small drawing even on high-density displays. The wider gaps and thicker tail preserve the silhouette. For larger sizes use the standard tile. Keep the bird facing right.
@@ -33,4 +33,4 @@ node brand/kite/export.cjs
 
 For a standalone rebuild, install sharp locally with `npm install --prefix brand/kite --no-save --package-lock=false sharp@0.35.6`. The site and Rust builds use the checked-in exports and do not need sharp.
 
-The files in `screens/` are captures of the Rust app with its sample meeting. Use `--shot P02 --out <filename.png>` with `COPILOT_SHOT_THEME` set to `white`, `original` or `dark` to refresh them. The preview in `identity.png` is a capture of the guide’s `#identity` section at 1160 px.
+The files in `screens/` are captures of the Rust app with its sample meeting. Use `--shot P02 --out <filename.png>` with `COPILOT_SHOT_THEME` set to `white`, `original` or `dark` to refresh them. The preview in [identity.png](identity.png) shows the guide’s `#identity` section at 1160 px.

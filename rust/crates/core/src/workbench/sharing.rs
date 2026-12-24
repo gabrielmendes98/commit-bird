@@ -53,7 +53,7 @@ fn status_of_label(label: &str) -> Option<TicketStatus> {
 
 /// The labels with their colours, for creating the ones a board repository lacks.
 pub fn labels_to_create() -> Vec<(&'static str, &'static str, &'static str)> {
-    let mut all = vec![(LABEL_COPILOT, "5319e7", "Ticket shared from Meeting Copilot")];
+    let mut all = vec![(LABEL_COPILOT, "5319e7", "Ticket shared from Commitbird")];
     all.extend(TicketStatus::ALL.map(|s| (status_label(s), "ededed", "Column of the ticket on the board")));
     all
 }
@@ -277,7 +277,7 @@ pub fn to_issue(ticket: &Ticket, options: &IssueOptions) -> Result<IssueContent,
         }
         visible.push('\n');
     }
-    visible.push_str("---\n_Shared from Meeting Copilot. Change this ticket in the app._\n");
+    visible.push_str("---\n_Shared from Commitbird. Change this ticket in the app._\n");
     let room = BODY_MAX.saturating_sub(comment.len() + 2);
     let visible = cut_bytes(&visible, room);
     Ok(IssueContent {

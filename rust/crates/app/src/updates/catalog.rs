@@ -110,8 +110,8 @@ pub fn verify(
         return Err(INVALID);
     }
     let filename = match target {
-        "windows-x86_64" => format!("MeetingCopilot-{version}-Setup.exe"),
-        "macos-aarch64" | "macos-x86_64" => format!("MeetingCopilot-{version}-{target}.zip"),
+        "windows-x86_64" => format!("Commitbird-{version}-Setup.exe"),
+        "macos-aarch64" | "macos-x86_64" => format!("Commitbird-{version}-{target}.zip"),
         _ => return Err("This platform does not support desktop updates."),
     };
     Ok(Status::Available(Update {

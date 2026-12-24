@@ -104,7 +104,7 @@ fn transcription(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) 
 
 fn audio_options(o: &Onboarding, audio: &crate::ui::audio::Readiness, cx: &Context<WorkspaceView>) -> Div {
     let testing = audio.testing();
-    let mut options = col().gap(px(8.)).child(heading("Check your audio", "Choose what Copilot should listen to."));
+    let mut options = col().gap(px(8.)).child(heading("Check your audio", "Choose what Commitbird should listen to."));
     for (id, source, text, icon) in [
         ("testSystem", AudioSource::System, "Hear the other people on your call.", icons::LISTEN),
         ("testMic", AudioSource::Microphone, "Capture your voice or an in-person meeting.", icons::MIC),

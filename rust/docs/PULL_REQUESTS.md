@@ -126,7 +126,7 @@ With `COPILOT_AUTOMATION` the commands of `pulls_command` do the same as the pag
 - `cargo test -p copilot-core -p copilot-platform -p copilot-mock`. `mock/tests/pull_flow.rs` is the whole way with two repositories; it uses `git` with temp folders and an empty configuration.
 - The fake `gh` (`FAKE_GH_STATE`) keeps `pulls`, `heads`, `files` and `checks` for each repository, can read the heads from a local bare repository (`git`), can be without drafts (`no_drafts`), and lets a hook merge, close or push (`mutate: {repo, pull, set}`). The format is in the module doc of `mock/src/gh.rs`. Every other shape or body is refused with exit 2 and logged.
 - `copilot-fake-cli`, copied as `claude.exe` or `codex.exe`, runs the steps of `fake-cli-scenario.json` next to it: print, wait, flood, ask and wait for `y`, commit in the worktrees, start a child, answer or review in the output format of that CLI. It logs arguments, folder and names of environment variables, never a value. The format is in the module doc of `mock/src/cli.rs`.
-- The app: `cargo build -p copilot-mock`, then `cargo test -p meeting-copilot pulls`. The tests run the workers against both fakes, local bare repositories and worktrees in a temp folder.
+- The app: `cargo build -p copilot-mock`, then `cargo test -p commitbird pulls`. The tests run the workers against both fakes, local bare repositories and worktrees in a temp folder.
 - `e2e/hidden_desktop_pulls.py <app.exe> <copilot-fake-gh.exe> <workdir>` runs the app on a hidden desktop and counts every write in the log of the fake.
 
 ## Not proven here

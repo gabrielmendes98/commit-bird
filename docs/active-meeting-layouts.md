@@ -1,4 +1,4 @@
-# Active meeting layouts for Meeting Copilot
+# Active meeting layouts for Commitbird
 
 **Decision** — Conversation is the default. Live split and Speaker focus are optional views of the same meeting. Keep the Kite identity, gray Dark theme, and existing Listen first entry screen. Support Original and White through the same theme tokens.
 

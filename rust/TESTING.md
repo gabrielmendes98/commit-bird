@@ -8,10 +8,10 @@ Use a Mac with Xcode, the macOS 26 SDK and a logged-in graphical desktop. The fo
 export MACOSX_DEPLOYMENT_TARGET=13.0
 cargo build --locked -p copilot-mock --bins
 cargo test --locked --workspace --no-fail-fast
-cargo build --locked -p meeting-copilot
+cargo build --locked -p commitbird
 clang -fobjc-arc -framework AppKit -Wall -Wextra -Werror crates/platform/examples/probe_appkit.m -o /tmp/copilot-appkit
 /tmp/copilot-appkit
-python3 e2e/macos_desktop.py target/debug/meeting-copilot --run
+python3 e2e/macos_desktop.py target/debug/commitbird --run
 ```
 
 The last step opens visible windows and temporarily registers Command+Control+Option+Shift+F19. Pass `--stealth-hotkey` with a free accelerator if needed. You can pass a packaged `.app` instead of the debug executable. This checks opening, the overlay, menu bar presence, local speech preferences, stealth recovery and quitting. A passing smoke test cannot verify the receiver's view of screen sharing.
@@ -35,11 +35,11 @@ cd D:\meeting-copilot\rust; $env:HOST="127.0.0.1"; cargo run -p copilot-mock
 **Window 2, the app.** Run both lines in the same window.
 
 ```powershell
-$env:COPILOT_OPENAI_BASE_URL="http://127.0.0.1:8787/v1"; $env:COPILOT_GROQ_BASE_URL="http://127.0.0.1:8787/openai/v1"; $env:AGENT_API_KEY="mock"; $env:STT_PROVIDER="openai"; $env:STT_PROVIDER_API_KEY="mock"; $env:COPILOT_DATA_DIR="$env:TEMP\meeting-copilot-test"
+$env:COPILOT_OPENAI_BASE_URL="http://127.0.0.1:8787/v1"; $env:COPILOT_GROQ_BASE_URL="http://127.0.0.1:8787/openai/v1"; $env:AGENT_API_KEY="mock"; $env:STT_PROVIDER="openai"; $env:STT_PROVIDER_API_KEY="mock"; $env:COPILOT_DATA_DIR="$env:TEMP\commitbird-test"
 ```
 
 ```powershell
-cd D:\meeting-copilot\rust; cargo run -p meeting-copilot
+cd D:\meeting-copilot\rust; cargo run -p commitbird
 ```
 
 `COPILOT_DATA_DIR` keeps test data in a temporary folder and API keys in memory, so your real settings are not touched.
@@ -119,7 +119,7 @@ Without Codex or its plan, `python e2e/hidden_desktop_codex.py <app.exe> <copilo
 
 ### 10. Windows integration
 - [ ] Close the workspace with X. The app keeps running.
-- [ ] Right-click the tray icon, **Open Meeting Copilot**. The workspace returns.
+- [ ] Right-click the tray icon, **Open Commitbird**. The workspace returns.
 - [ ] Run the app command again in a third window (set the environment line there too). It exits at once and the first app's workspace comes to the front.
 - [ ] Tray icon, **Quit**. The app closes.
 
@@ -172,7 +172,7 @@ Choose shortcuts with care: each one works in every app. With `Shift+Tab` as **F
 App stuck or hidden:
 
 ```powershell
-Stop-Process -Name meeting-copilot
+Stop-Process -Name commitbird
 ```
 
 Shortcut does nothing: another app may own it. Change it in Settings.
@@ -188,7 +188,7 @@ Invoke-RestMethod http://127.0.0.1:8787/health
 Press Ctrl+C in window 1, then remove the test data:
 
 ```powershell
-Remove-Item -Recurse "$env:TEMP\meeting-copilot-test"
+Remove-Item -Recurse "$env:TEMP\commitbird-test"
 ```
 
 ## Report a problem

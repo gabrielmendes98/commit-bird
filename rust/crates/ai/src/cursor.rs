@@ -75,7 +75,7 @@ impl Bridge {
                 });
             }
         }
-        Err("The Cursor helper is unavailable. Install it or reinstall Meeting Copilot.".into())
+        Err("The Cursor helper is unavailable. Install it or reinstall Commitbird.".into())
     }
 }
 

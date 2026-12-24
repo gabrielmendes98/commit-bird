@@ -1,6 +1,6 @@
 """Opt-in smoke test of the Rust GPUI app on a logged-in macOS desktop.
 
-Usage: python3 rust/e2e/macos_desktop.py /path/to/meeting-copilot --run
+Usage: python3 rust/e2e/macos_desktop.py /path/to/commitbird --run
 The app's workspace, overlay, and menu bar item will appear briefly. The script
 uses file automation only, an isolated profile, and a temporary global shortcut.
 It never captures sound/screens, starts transcription, or contacts providers.
@@ -217,7 +217,7 @@ class Desktop:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("app", type=Path, help="Rust binary or Meeting Copilot.app bundle")
+    parser.add_argument("app", type=Path, help="Rust binary or Commitbird.app bundle")
     parser.add_argument("--run", action="store_true", help="opt in to opening windows on the current desktop")
     parser.add_argument("--timeout", type=float, default=20, help="maximum seconds per assertion or graceful quit")
     parser.add_argument("--stealth-hotkey", default="Command+Ctrl+Alt+Shift+F19",
@@ -233,7 +233,7 @@ def main():
         parser.error("invalid --stealth-hotkey")
     app = args.app.expanduser().resolve()
     if app.suffix == ".app":
-        app = app / "Contents" / "MacOS" / "meeting-copilot"
+        app = app / "Contents" / "MacOS" / "commitbird"
     if not app.is_file() or not os.access(app, os.X_OK):
         parser.error(f"cannot execute {app}")
 

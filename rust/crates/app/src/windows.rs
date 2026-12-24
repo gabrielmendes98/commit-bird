@@ -39,7 +39,7 @@ fn overlay_options(x: f32, y: f32, width: f32, height: f32) -> WindowOptions {
 pub fn workspace_options(x: f32, y: f32) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(crate::theme::WINDOW.0), px(crate::theme::WINDOW.1))))),
-        titlebar: Some(TitlebarOptions { title: Some("Meeting Copilot".into()), appears_transparent: true, traffic_light_position: None }),
+        titlebar: Some(TitlebarOptions { title: Some(copilot_platform::DISPLAY_NAME.into()), appears_transparent: true, traffic_light_position: None }),
         window_min_size: Some(size(px(crate::theme::WINDOW_MIN.0), px(crate::theme::WINDOW_MIN.1))),
         focus: true,
         show: true,
@@ -122,7 +122,7 @@ pub fn request_close(window: &mut Window, cx: &mut App) {
         if room { details.push("You’ll leave the voice room."); }
         if agent { details.push("Quitting won’t recall a meeting agent. You can recover its transcript when you reopen the app."); }
         if dirty { details.push("Unsaved changes will be discarded."); }
-        let mut dialog = kit::dialog("Quit Meeting Copilot?").sentence(details.join(" "));
+        let mut dialog = kit::dialog("Quit Commitbird?").sentence(details.join(" "));
         if session && crate::tray::available(cx) {
             dialog = dialog.body(kit::button("close-to-tray", "Keep meeting in tray").raised().probe("closeToTray")
                 .on_click(|_, window, cx| {

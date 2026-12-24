@@ -6,9 +6,9 @@ export function BrandMark() {
         <img
             src="/lockup-light.svg"
             alt={t("site.brand.name")}
-            width={178}
-            height={28}
-            className="block h-auto w-[178px] max-w-full"
+            width={154}
+            height={30}
+            className="block h-auto w-[154px] max-w-full"
         />
     );
 }

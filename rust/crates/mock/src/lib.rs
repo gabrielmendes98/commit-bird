@@ -1,4 +1,4 @@
-//! Local mock of the OpenAI and Groq HTTP APIs that Meeting Copilot calls.
+//! Local mock of the OpenAI and Groq HTTP APIs that Commitbird calls.
 //!
 //! Routes (see `docs/ARCHITECTURE.md`, section copilot-mock):
 //! - `POST /v1/chat/completions`: streamed (SSE) or plain Chat Completions with canned replies

@@ -1,4 +1,4 @@
-//! Meeting Copilot platform services for Windows and macOS: audio devices, screen capture,
+//! Commitbird platform services for Windows and macOS: audio devices, screen capture,
 //! global hotkeys, secrets, window control, autostart, single instance, tray.
 //!
 //! Threading: create, use and drop `hotkeys::Hotkeys` and `tray::Tray` on the GPUI main thread
@@ -32,8 +32,11 @@ pub mod window;
 #[cfg(windows)]
 mod win;
 
-/// The application name used for the credential store service, the login item and the
-/// single-instance lock (`app.setName("Meeting Copilot")` in `src/main.ts`).
+/// User-facing name for desktop windows and the tray.
+pub const DISPLAY_NAME: &str = "Commitbird";
+
+/// Stable legacy identifier for the credential service and login item.
+/// Changing this would disconnect existing users from their saved keys and startup preference.
 pub const APP_NAME: &str = "Meeting Copilot";
 
 #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]

@@ -14,21 +14,21 @@ const steps = [
 const decisions = [
     {
         topic: "rollout",
-        transcript: [267, 211, 716, 65],
-        briefing: [267, 297, 731, 65],
-        followup: [570, 226, 426, 149],
+        transcript: [385, 224, 507, 29],
+        briefing: [331, 321, 839, 75],
+        followup: [642, 433, 389, 77],
     },
     {
         topic: "rollback",
-        transcript: [270, 275, 726, 75],
-        briefing: [267, 362, 731, 41],
-        followup: [570, 226, 426, 149],
+        transcript: [385, 253, 660, 30],
+        briefing: [331, 396, 839, 46],
+        followup: [642, 433, 389, 77],
     },
     {
         topic: "alerts",
-        transcript: [272, 410, 706, 70],
-        briefing: [268, 486, 728, 40],
-        followup: [570, 316, 426, 153],
+        transcript: [385, 253, 660, 30],
+        briefing: [331, 532, 839, 48],
+        followup: [642, 511, 389, 86],
     },
 ] as const satisfies readonly ({ topic: string } & Record<(typeof steps)[number]["shot"], Crop>)[];
 

@@ -1,4 +1,6 @@
-# Meeting Copilot
+# Commitbird
+
+[commitbird.com](https://commitbird.com) · [Brand and migration guide](docs/specs/18-brand.md)
 
 A native Rust/GPUI desktop application for **Windows** and **macOS**: press a hotkey to capture system audio and/or your microphone, transcribe the meeting live, and ask a configurable AI provider about the conversation or your screen. Replies stream into a floating overlay and save with generated meeting notes to local History.
 
@@ -21,7 +23,7 @@ Use the [technical launch plan](docs/specs/README.md) to pick an engineering tas
 
 ```powershell
 cd rust
-cargo run -p meeting-copilot --release
+cargo run -p commitbird --release
 ```
 
 ### macOS
@@ -32,10 +34,10 @@ From the repository root:
 npm ci
 npm run build:rust:mac:helpers
 cd rust
-MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p meeting-copilot
+MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p commitbird
 ```
 
-Configuration can be placed in a `.env` file (see [`.env.example`](.env.example)) and overridden in **Settings**. API keys saved in Settings are stored in **Windows Credential Manager** or **macOS Keychain** under `Meeting Copilot`.
+Configuration can be placed in a `.env` file (see [`.env.example`](.env.example)) and overridden in **Settings**. API keys saved in Settings are stored in **Windows Credential Manager** or **macOS Keychain** under the legacy service name `Meeting Copilot` so existing keys stay accessible.
 
 ## Packaging
 
@@ -46,7 +48,7 @@ npm ci
 npm run package:rust:mac
 ```
 
-The standalone bundle is written to `rust/target/release/mac/Meeting Copilot.app` and includes the compiled Swift audio/speech helpers and the optional Cursor SDK runtime. If multiple signing identities are installed, set `MEETING_COPILOT_SIGNING_IDENTITY` to the certificate name or SHA-1 hash.
+The standalone bundle is written to `rust/target/release/mac/Commitbird.app` and includes the compiled Swift audio/speech helpers and the optional Cursor SDK runtime. If multiple signing identities are installed, set `MEETING_COPILOT_SIGNING_IDENTITY` to the certificate name or SHA-1 hash.
 
 For an explicitly temporary ad-hoc signed local preview without a certificate:
 

@@ -1,6 +1,6 @@
 # copilot-mock
 
-A local stand-in for the OpenAI and Groq HTTP APIs, so Meeting Copilot can be run and tested without real API keys. The source is in `rust/crates/mock`. Replies are deterministic.
+A local stand-in for the OpenAI and Groq HTTP APIs, so Commitbird can be run and tested without real API keys. The source is in `rust/crates/mock`. Replies are deterministic.
 
 ## Start and stop
 

@@ -58,7 +58,7 @@ pub enum Section {
 }
 
 const GROUPS: &[(&str, &[Section])] = &[
-    ("Copilot", &[
+    ("Commitbird", &[
         Section::Agent,
         Section::Transcription,
         #[cfg(feature = "meeting-agent")]
@@ -102,7 +102,7 @@ impl Section {
                 "overlay-shortcuts",
                 "Overlay shortcuts",
                 icons::MOVE,
-                "They work while another app is in front, and while the copilot is busy.",
+                "They work while another app is in front, and while Commitbird is busy.",
                 "keyboard keys hotkey show hide center move scroll opacity",
             ),
             Self::Stealth => (

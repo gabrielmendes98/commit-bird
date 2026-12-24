@@ -52,7 +52,7 @@ impl CodeForm {
         let s = &state.workbench.settings;
         let folder = s.sessions_folder.as_ref().map(|f| f.display().to_string()).unwrap_or_default();
         Self {
-            folder: fields::new_input(&folder, "Meeting Copilot\\sessions in your user folder", false, window, cx),
+            folder: fields::new_input(&folder, "Default sessions folder in your home directory", false, window, cx),
             shell: fields::new_select(shells(&state.workbench.code, s.shell.as_deref()), s.shell.as_deref().unwrap_or_default(), window, cx),
             code_cli: fields::new_select(clis("The first one found", s.code_cli.as_deref()), s.code_cli.as_deref().unwrap_or_default(), window, cx),
             review_cli: fields::new_select(clis("The one that did not write the code", s.review_cli.as_deref()), s.review_cli.as_deref().unwrap_or_default(), window, cx),

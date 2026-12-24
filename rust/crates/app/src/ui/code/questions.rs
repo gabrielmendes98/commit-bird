@@ -57,7 +57,7 @@ pub fn questions(view: &mut WorkspaceView, state: &AppState, window: &mut Window
             let (quit, keep) = (store.clone(), store.clone());
             let button = kit::button("code-quit", "Quit").danger().probe("codeQuitNow").on_click(move |_, _, cx| Store::dispatch(&quit, code(CodeAction::AnswerQuit(true)), cx));
             let rest = div().flex().flex_col().gap(px(8.)).children(lines.iter().skip(1).map(|line| kit::help(line.clone())));
-            kit::dialog("Quit Meeting Copilot?")
+            kit::dialog("Quit Commitbird?")
                 .sentence(lines.first().cloned().unwrap_or_default())
                 .body(rest)
                 .cancel("Keep open")

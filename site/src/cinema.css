@@ -425,15 +425,6 @@
             border-radius: 100%;
             background: #d5af81;
         }
-        & .metal {
-            position: absolute;
-            width: min(56%, 530px);
-            height: auto;
-            top: -3%;
-            right: 3%;
-            filter: drop-shadow(2px 20px 20px #160a0899);
-            transform: rotate(-2deg);
-        }
         & .shade {
             opacity: 0.81;
             background: linear-gradient(180deg, #100c1147, #100c11ab 45%, #100c11e8);
@@ -851,12 +842,6 @@
             & .film {
                 height: clamp(404px, 100svh - 447px, 530px);
             }
-            & .metal {
-                right: 6%;
-                top: -7%;
-                height: 126%;
-                width: auto;
-            }
             & .people span {
                 width: 33px;
             }
@@ -972,12 +957,6 @@
             }
             & .decknote {
                 display: none;
-            }
-            & .metal {
-                width: 60%;
-                right: -6%;
-                top: 10%;
-                transform: rotate(-3deg);
             }
             & .caption {
                 display: grid;
@@ -1170,11 +1149,6 @@
             & .answer {
                 padding-left: 13px;
                 padding-right: 13px;
-            }
-            & .metal {
-                top: 16%;
-                width: 64%;
-                right: -8%;
             }
         }
         .cinema.thread .reply {

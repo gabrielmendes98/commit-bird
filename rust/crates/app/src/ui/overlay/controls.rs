@@ -165,7 +165,7 @@ impl OverlayView {
 
     pub(super) fn composer(&self, state: &AppState, cx: &Context<Self>) -> Div {
         let send = primary("sendOverlay", icons::SUBMIT, None)
-            .tooltip(|w, cx| Tooltip::new("Ask Copilot").build(w, cx))
+            .tooltip(|w, cx| Tooltip::new("Ask Commitbird").build(w, cx))
             .when(state.busy, |d| d.opacity(0.45))
             .when(!state.busy, |d| d.on_click(cx.listener(|this, _, window, cx| {
                 this.submit(this.composer.clone(), window, cx)

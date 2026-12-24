@@ -1,4 +1,4 @@
-# Local OpenAI/Groq mock for Meeting Copilot. From the repository root:
+# Local OpenAI/Groq mock for Commitbird. From the repository root:
 #   docker compose -f rust/docker/compose.yml up -d --build
 #   docker compose -f rust/docker/compose.yml down
 name: copilot-mock

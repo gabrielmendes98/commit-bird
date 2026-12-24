@@ -2,7 +2,7 @@
 name = "copilot-rooms"
 version.workspace = true
 edition.workspace = true
-description = "Voice rooms of Meeting Copilot without WebRTC: protocol, tokens and the client of the helper program"
+description = "Voice rooms of Commitbird without WebRTC: protocol, tokens and the client of the helper program"
 
 [dependencies]
 serde.workspace = true

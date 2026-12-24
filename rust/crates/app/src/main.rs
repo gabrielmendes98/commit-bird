@@ -1,4 +1,4 @@
-//! Meeting Copilot desktop application. Rust and GPUI with native platform services.
+//! Commitbird desktop application. Rust and GPUI with native platform services.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agents;
@@ -91,6 +91,7 @@ fn main() {
 
 /// One instance per data folder: an isolated test run never takes over, or hands its
 /// launch to, the user's own running app.
+// Keep the original lock so an upgrade cannot open a second writer for the same profile.
 fn instance_name(data_dir: Option<&std::ffi::OsStr>) -> String {
     use std::hash::{Hash, Hasher};
     match data_dir {
@@ -116,7 +117,7 @@ fn initial_state() -> model::AppState {
 }
 
 fn run_app(instance: Option<copilot_platform::single_instance::Instance>, cx: &mut App) {
-    // Test isolation: COPILOT_DATA_DIR replaces %APPDATA%\Meeting Copilot and keeps keys in memory.
+    // Test isolation: COPILOT_DATA_DIR replaces the normal profile folder and keeps keys in memory.
     let (secrets, data_dir): (Arc<dyn copilot_core::SecretStore>, std::path::PathBuf) = match std::env::var_os("COPILOT_DATA_DIR") {
         Some(dir) => (Arc::new(copilot_core::MemorySecretStore::default()), dir.into()),
         None => (Arc::new(copilot_platform::secrets::KeyringSecretStore::new()), copilot_core::paths::app_data_dir()),
@@ -300,12 +301,12 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
             if let Some((id, title, notes, transcript)) = shots::open_meeting_for(&args.id) {
                 let event = StoreEvent::MeetingOpened { id: id.into(), title: title.into(), notes: notes.into(), transcript: transcript.into() };
                 events.update(cx, |_, cx| cx.emit(event));
-                if matches!(args.id.as_str(), "RECAP-BOARD" | "RECAP-MAIL") {
-                    let mail = args.id == "RECAP-MAIL";
+                if args.id.starts_with("RECAP-") {
+                    let shot = args.id.clone();
                     let view = view.clone();
                     cx.defer(move |cx| {
                         if let Some(w) = cx.windows().into_iter().next() {
-                            let _ = w.update(cx, |_, window, cx| view.update(cx, |v, cx| ui::home::recap_still(v, mail, window, cx)));
+                            let _ = w.update(cx, |_, window, cx| view.update(cx, |v, cx| ui::home::recap_still(v, &shot, window, cx)));
                         }
                     });
                 }

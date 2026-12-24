@@ -119,7 +119,7 @@ fn user(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
     };
     let account = w.active().account.clone().filter(|_| place == Place::Workspace).or_else(connected);
     let (status, words) = if state.busy {
-        (Status::Working, "Copilot is working")
+        (Status::Working, "Commitbird is working")
     } else if state.listening {
         (Status::Live, "In a meeting")
     } else if w.room.active().is_some() {

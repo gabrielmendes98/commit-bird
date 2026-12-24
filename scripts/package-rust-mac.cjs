@@ -27,9 +27,9 @@ function appPlist(version) {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>dev.gabrielocc.meeting-copilot</string>
-  <key>CFBundleName</key><string>Meeting Copilot</string>
-  <key>CFBundleDisplayName</key><string>Meeting Copilot</string>
-  <key>CFBundleExecutable</key><string>meeting-copilot</string>
+  <key>CFBundleName</key><string>Commitbird</string>
+  <key>CFBundleDisplayName</key><string>Commitbird</string>
+  <key>CFBundleExecutable</key><string>commitbird</string>
   <key>CFBundleIconFile</key><string>AppIcon.icns</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -39,10 +39,10 @@ function appPlist(version) {
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Meeting Copilot transcribes your microphone when you select it as an audio source.</string>
-  <key>NSAudioCaptureUsageDescription</key><string>Meeting Copilot captures system audio to transcribe meetings.</string>
-  <key>NSScreenCaptureUsageDescription</key><string>Meeting Copilot captures system audio and screenshots you request.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Meeting Copilot uses macOS speech recognition when you select on-device transcription.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Commitbird transcribes your microphone when you select it as an audio source.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Commitbird captures system audio to transcribe meetings.</string>
+  <key>NSScreenCaptureUsageDescription</key><string>Commitbird captures system audio and screenshots you request.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Commitbird uses macOS speech recognition when you select on-device transcription.</string>
 </dict></plist>`;
 }
 
@@ -97,9 +97,9 @@ function main() {
   const env = { ...process.env, MACOSX_DEPLOYMENT_TARGET: '13.0', MEETING_COPILOT_HELPER_SIGNING_IDENTITY: plan.identity };
   const options = { cwd: rust, env, stdio: 'inherit' };
   const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1'], { cwd: rust, env, encoding: 'utf8' }));
-  const { version } = metadata.packages.find(pkg => pkg.name === 'meeting-copilot');
+  const { version } = metadata.packages.find(pkg => pkg.name === 'commitbird');
   const plist = appPlist(version);
-  execFileSync('cargo', ['build', '--locked', '--release', '-p', 'meeting-copilot', '--bin', 'meeting-copilot',
+  execFileSync('cargo', ['build', '--locked', '--release', '-p', 'commitbird', '--bin', 'commitbird',
     ...(args.includes('--with-rooms') ? ['--features', 'voice-rooms'] : [])], options);
   let roomProgram;
   if (args.includes('--with-rooms')) {
@@ -110,18 +110,18 @@ function main() {
   }
 
   const release = path.join(metadata.target_directory, 'release');
-  if (!fs.existsSync(path.join(release, 'meeting-copilot'))) throw new Error('Release binary not found. Build for the host architecture.');
+  if (!fs.existsSync(path.join(release, 'commitbird'))) throw new Error('Release binary not found. Build for the host architecture.');
   const outputDir = path.join(release, 'mac');
   fs.mkdirSync(outputDir, { recursive: true });
   const scratch = fs.mkdtempSync(path.join(outputDir, '.staging-'));
-  const staged = path.join(scratch, 'Meeting Copilot.app');
+  const staged = path.join(scratch, 'Commitbird.app');
   const contents = path.join(staged, 'Contents');
   const macos = path.join(contents, 'MacOS');
   const resources = path.join(contents, 'Resources');
   const helpers = path.join(contents, 'Helpers');
   try {
     for (const directory of [macos, resources, helpers]) fs.mkdirSync(directory, { recursive: true });
-    fs.copyFileSync(path.join(release, 'meeting-copilot'), path.join(macos, 'meeting-copilot'));
+    fs.copyFileSync(path.join(release, 'commitbird'), path.join(macos, 'commitbird'));
     if (roomProgram) {
       const room = path.join(macos, 'copilot-room');
       fs.copyFileSync(roomProgram, room);
@@ -136,7 +136,7 @@ function main() {
     execFileSync('/usr/bin/plutil', ['-lint', path.join(contents, 'Info.plist')], { stdio: 'inherit' });
     execFileSync('/usr/bin/codesign', ['--force', '--sign', plan.identity, staged], { stdio: 'inherit' });
     execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged], { stdio: 'inherit' });
-    const output = path.join(outputDir, 'Meeting Copilot.app');
+    const output = path.join(outputDir, 'Commitbird.app');
     publish(staged, output, `${scratch}.previous.app`);
     console.log(temporary ? 'Ad-hoc signed local preview' : 'Signed macOS app', output);
   } finally {

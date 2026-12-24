@@ -341,7 +341,7 @@ mod tests {
 
     #[test]
     fn initials_come_from_the_first_two_words() {
-        for (name, letters) in [("alice", "A"), ("acme-tools", "AT"), ("Meeting Copilot", "MC"), ("a b c", "AB"), ("42crunch", "4"), ("", "")] {
+        for (name, letters) in [("alice", "A"), ("acme-tools", "AT"), ("Commitbird", "C"), ("a b c", "AB"), ("42crunch", "4"), ("", "")] {
             assert_eq!(initials(name), letters, "{name}");
         }
     }

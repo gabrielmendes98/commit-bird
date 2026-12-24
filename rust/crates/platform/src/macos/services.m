@@ -66,7 +66,7 @@ bool copilot_macos_login_service_set(bool enabled, char **error) {
             NSError *failure = nil;
             BOOL success = enabled ? [service registerAndReturnError:&failure] : [service unregisterAndReturnError:&failure];
             if (enabled && service.status == SMAppServiceStatusRequiresApproval) {
-                return report_error(error, @"Allow Meeting Copilot in System Settings → General → Login Items & Extensions to launch at login.");
+                return report_error(error, @"Allow Commitbird in System Settings → General → Login Items & Extensions to launch at login.");
             }
             if (!success) {
                 return report_error(error, failure.localizedDescription ?: @"Could not update the macOS login item.");

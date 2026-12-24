@@ -8,12 +8,12 @@
  */
 
 const en: Record<string, string> = {
-    "site.meta.title": "Meeting Copilot | From meetings to working code",
+    "site.meta.title": "Commitbird | From meetings to working code",
     "site.meta.description":
         "Get live answers and meeting notes on Windows and macOS. On Windows, take decisions into Claude Code or Codex and review changes before opening a GitHub pull request.",
 
-    "site.brand.name": "Meeting Copilot",
-    "site.brand.home": "Meeting Copilot, top of page",
+    "site.brand.name": "Commitbird",
+    "site.brand.home": "Commitbird, top of page",
     "site.nav.label": "Site",
     "site.nav.skip": "Skip to content",
     "site.nav.what": "What you get",
@@ -89,7 +89,7 @@ const en: Record<string, string> = {
     "site.overlay.pause": "Pause audio",
     "site.overlay.history": "History",
     "site.overlay.listening": "Listening… Press {keys} to end the session.",
-    "site.overlay.stopped": "Recording stopped. Your copilot is ready when you are.",
+    "site.overlay.stopped": "Recording stopped. Commitbird is ready when you are.",
 
     "site.what.title": "What you get",
     "site.product.examples": "Example meetings in the Windows app",
@@ -128,9 +128,9 @@ const en: Record<string, string> = {
     "site.gallery.followup.accent": "a draft.",
     "site.gallery.followup.alt":
         "The follow-up view shows the selected action items alongside a draft email.",
-    "site.gallery.followup.context": "Checkout rollout and next steps",
+    "site.gallery.followup.context": "Checkout review · Next steps",
     "site.gallery.followup.detail":
-        "We’ll roll out the new checkout to 10% of customers on Thursday. If errors go above 1%, we’ll roll back.",
+        "Keep the first rollout to 10% of customers. Roll back if checkout errors exceed 1%.",
     "site.features.lead": "After",
     "site.features.accent": "the call.",
     "site.features.briefing.body": "See what the team decided and what still needs doing.",
@@ -150,26 +150,22 @@ const en: Record<string, string> = {
     "site.trail.email": "Email draft",
     "site.trail.rollout": "Rollout",
     "site.trail.rollout.transcript.source": "Maya · 04:18",
-    "site.trail.rollout.transcript":
-        "Let’s start on Thursday with just ten percent of customers. We can decide on Friday if we’re ready to expand.",
+    "site.trail.rollout.transcript": "Let’s start with ten percent of customers on Thursday.",
     "site.trail.rollout.briefing.source": "Decisions · 04:18",
     "site.trail.rollout.briefing": "Keep the first rollout to 10% of customers.",
-    "site.trail.rollout.followup":
-        "We’ll roll out the new checkout to 10% of customers on Thursday.",
+    "site.trail.rollout.followup": "Keep the first rollout to 10% of customers.",
     "site.trail.rollback": "Rollback",
     "site.trail.rollback.transcript.source": "Leo · 09:42",
-    "site.trail.rollback.transcript":
-        "If more than one percent of checkouts fail, we’ll switch everyone back to the previous version.",
+    "site.trail.rollback.transcript": "Roll back if checkout errors exceed one percent.",
     "site.trail.rollback.briefing.source": "Decisions · 09:42",
     "site.trail.rollback.briefing": "Roll back if checkout errors exceed 1%.",
-    "site.trail.rollback.followup": "If errors go above 1%, we’ll roll back.",
+    "site.trail.rollback.followup": "Roll back if checkout errors exceed 1%.",
     "site.trail.alerts": "Alerts",
-    "site.trail.alerts.transcript.source": "Leo · 17:35",
-    "site.trail.alerts.transcript":
-        "I’ll have the checkout alerts running before we go live on Thursday.",
+    "site.trail.alerts.transcript.source": "Leo · 09:42",
+    "site.trail.alerts.transcript": "I’ll set up alerts on Thursday.",
     "site.trail.alerts.briefing.source": "Leo · Thu, Dec 17",
     "site.trail.alerts.briefing": "Set up checkout error alerts.",
-    "site.trail.alerts.followup": "Leo will set up checkout alerts by Thursday.",
+    "site.trail.alerts.followup": "Leo will set up checkout error alerts by Thu, Dec 17.",
     "site.trail.ticket": "Follow ticket #{number} to the board",
     "site.workspaces.openCode": "Open in Code",
     "site.what.overlay.title": "An overlay that stays out of your way",
@@ -414,7 +410,7 @@ const en: Record<string, string> = {
     "site.download.how.source":
         "Extract the ZIP. With Rust 1.99+ and MSVC installed, open PowerShell in the extracted project folder and run these commands.",
     "site.download.how.portable":
-        "In Downloads, right-click the Meeting Copilot ZIP and choose Extract All. Open the extracted folder and run the app.",
+        "In Downloads, right-click the Commitbird ZIP and choose Extract All. Open the extracted folder and run the app.",
     "site.download.how.installer":
         "Once the download finishes, open the installer in Downloads and follow the setup prompts.",
     "site.download.retry": "Download again",
@@ -422,7 +418,7 @@ const en: Record<string, string> = {
     "site.download.try": "Try a",
     "site.download.sample": "sample meeting.",
     "site.download.first":
-        "Open Meeting Copilot and explore a sample call before setting up your microphone.",
+        "Open Commitbird and explore a sample call before setting up your microphone.",
     "site.download.firstSource":
         "In Settings, add your transcription key and choose which audio to capture. You can preview a meeting here first.",
     "site.download.demo": "Preview sample",
@@ -456,7 +452,7 @@ const en: Record<string, string> = {
         "Choose system audio, your microphone or both. System audio can include sounds from other apps. Allow recording when your computer asks. Get everyone’s permission before you start, then pause or stop from the meeting controls.",
     "site.where.accounts.title": "Which accounts do I need?",
     "site.where.accounts.body":
-        "You don’t need a Meeting Copilot account. For live transcription, use an OpenAI or Groq API key. On Windows you can use your Codex CLI sign-in for meeting answers. Coding uses your own Claude Code or Codex sign-in.",
+        "You don’t need a Commitbird account. For live transcription, use an OpenAI or Groq API key. On Windows you can use your Codex CLI sign-in for meeting answers. Coding uses your own Claude Code or Codex sign-in.",
     "site.where.github.title": "What can reach GitHub and the coding tools?",
     "site.where.github.body":
         "On Windows, connecting GitHub uses the GitHub CLI to list organizations and repositories. Profile pictures are fetched from GitHub and cached locally. Coding tools can read project files and the ticket context you share. You choose when to publish a ticket, create a pull request or post a review.",

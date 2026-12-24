@@ -26,8 +26,8 @@ async function catalog(directory, config, key) {
   for (const target of targets) {
     assert(["windows-x86_64", "macos-aarch64", "macos-x86_64"].includes(target));
     const name = target === "windows-x86_64"
-      ? "MeetingCopilot-" + version + "-Setup.exe"
-      : "MeetingCopilot-" + version + "-" + target + ".zip";
+      ? "Commitbird-" + version + "-Setup.exe"
+      : "Commitbird-" + version + "-" + target + ".zip";
     const hash = createHash("sha256");
     let bytes = 0;
     for await (const chunk of createReadStream(path.join(directory, name))) {

@@ -5,9 +5,20 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// Folder name under the per-user configuration directory, as Electron derived it
-/// from the product name.
-pub const APP_DIR_NAME: &str = "Meeting Copilot";
+pub const APP_DIR_NAME: &str = "Commitbird";
+const LEGACY_DIR_NAME: &str = "Meeting Copilot";
+
+/// Never relocate an existing profile or a worktree implicitly. An inaccessible
+/// directory must surface an error instead of creating an apparently empty profile.
+pub(crate) fn product_folder(base: &Path) -> PathBuf {
+    let current = base.join(APP_DIR_NAME);
+    let legacy = base.join(LEGACY_DIR_NAME);
+    if matches!(current.try_exists(), Ok(false)) && !matches!(legacy.try_exists(), Ok(false)) {
+        legacy
+    } else {
+        current
+    }
+}
 
 /// Finder launches GUI programs with a shorter PATH than a login shell. Keep the inherited
 /// absolute entries and add the usual native, Homebrew and per-user CLI installation locations.
@@ -100,7 +111,7 @@ fn helper_path(
     let relative = match name {
         "audio-capture" => Path::new("audio-capture"),
         "speech-transcribe" => {
-            Path::new("Meeting Copilot Speech.app/Contents/MacOS/SpeechTranscribe")
+            Path::new("Commitbird Speech.app/Contents/MacOS/SpeechTranscribe")
         }
         _ => return Err(format!("Unknown native helper {name}.")),
     };
@@ -120,18 +131,16 @@ fn helper_path(
         }
     }
     candidates.into_iter().map(|dir| dir.join(relative)).find(|path| path.is_file())
-        .ok_or_else(|| format!("Native helper {name} is missing. Build the macOS helpers and set COPILOT_HELPERS_DIR, or reinstall Meeting Copilot."))
+        .ok_or_else(|| format!("Native helper {name} is missing. Build the macOS helpers and set COPILOT_HELPERS_DIR, or reinstall Commitbird."))
 }
 
-/// The per-user data folder, created on demand: `%APPDATA%\Meeting Copilot` on
-/// Windows (Roaming AppData, the folder Electron used for `userData`),
-/// `~/Library/Application Support/Meeting Copilot` on macOS and
-/// `~/.config/Meeting Copilot` on Linux.
+/// Per-user configuration under AppData, Application Support or XDG config.
+/// Older installations keep their existing path, including during rollback.
 pub fn app_data_dir() -> PathBuf {
     let base = dirs::config_dir()
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."));
-    let dir = base.join(APP_DIR_NAME);
+    let dir = product_folder(&base);
     // A failure here resurfaces with a useful message when a store writes its file.
     let _ = create_private_dir(&dir);
     dir
@@ -213,13 +222,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn new_profiles_use_commitbird_and_upgrades_preserve_old_data_in_place() {
+        let root = tempfile::tempdir().unwrap();
+        let new = root.path().join("Commitbird");
+        let old = root.path().join("Meeting Copilot");
+        assert_eq!(product_folder(root.path()), new);
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("notes"), "original meeting").unwrap();
+        assert_eq!(product_folder(root.path()), old);
+        assert!(!new.exists());
+        fs::create_dir(&new).unwrap();
+        assert_eq!(product_folder(root.path()), new);
+        assert_eq!(fs::read_to_string(old.join("notes")).unwrap(), "original meeting");
+    }
+
+    #[test]
     fn native_helpers_are_restricted_to_known_names_and_locations() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let exe = root.join("Contents/MacOS/meeting-copilot");
+        let exe = root.join("Contents/MacOS/commitbird");
         let audio = root.join("Contents/MacOS/audio-capture");
         let speech = root
-            .join("Contents/Helpers/Meeting Copilot Speech.app/Contents/MacOS/SpeechTranscribe");
+            .join("Contents/Helpers/Commitbird Speech.app/Contents/MacOS/SpeechTranscribe");
         for helper in [&audio, &speech] {
             fs::create_dir_all(helper.parent().unwrap()).unwrap();
             fs::write(helper, b"fixture").unwrap();

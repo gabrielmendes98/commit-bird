@@ -2,7 +2,7 @@
 name = "copilot-term"
 version.workspace = true
 edition.workspace = true
-description = "Terminal sessions without UI, and the runner of one CLI review, for Meeting Copilot"
+description = "Terminal sessions without UI, and the runner of one CLI review, for Commitbird"
 
 # The stand-in for Claude Code and Codex in the tests of this crate. Never shipped.
 [[bin]]

@@ -5,7 +5,7 @@ use std::path::Path;
 
 const FORMAT: &str = "1";
 const UNREADABLE: &str = "The profile version could not be verified. Check folder access or restore a complete compatible backup. Your data was left untouched.";
-const NEWER: &str = "This profile needs a different version of Meeting Copilot. Install the matching app or restore a compatible backup. Your data was left untouched.";
+const NEWER: &str = "This profile needs a different version of Commitbird. Install the matching app or restore a compatible backup. Your data was left untouched.";
 
 pub fn check(data: &Path) -> Result<(), &'static str> {
     let marker = data.join("profile-format");

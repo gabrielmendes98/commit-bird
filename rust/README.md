@@ -1,4 +1,4 @@
-# Meeting Copilot (Rust + GPUI)
+# Commitbird (Rust + GPUI)
 
 A native Rust/GPUI desktop application for Windows and macOS. Press a hotkey to transcribe the meeting's audio, ask AI about the conversation or your screen, and read the answer in a floating overlay. Windows and macOS share the Rust application and use their own native platform services. macOS uses the Swift audio and SpeechAnalyzer helpers in `../native/`; the optional Cursor provider uses the official Node SDK in a separate process.
 
@@ -14,7 +14,7 @@ Requirements on Windows: Windows 10/11 and Rust 1.99+ with the MSVC toolchain.
 
 ```powershell
 cd rust
-cargo run -p meeting-copilot --release
+cargo run -p commitbird --release
 ```
 
 On macOS, install Rust 1.99+ and Xcode with the macOS 26 SDK. The app targets macOS 13+ (microphone capture requires macOS 15+; local SpeechAnalyzer transcription requires macOS 26+). From the repository root:
@@ -23,7 +23,7 @@ On macOS, install Rust 1.99+ and Xcode with the macOS 26 SDK. The app targets ma
 npm ci
 npm run build:rust:mac:helpers
 cd rust
-MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p meeting-copilot
+MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p commitbird
 ```
 
 For a signed application bundle, use the official standalone Node.js 22 distribution for your Mac's architecture. Packaging copies the Node executable and its license into the app for the Cursor helper. A Node executable that depends on a separate Homebrew `libnode.dylib` cannot run on its own in the bundle. From the repository root, run the following commands.
@@ -33,13 +33,13 @@ npm ci
 npm run package:rust:mac
 ```
 
-The bundle is `rust/target/release/mac/Meeting Copilot.app`. The package includes the Swift helpers and a separate Cursor SDK runtime; other providers never launch Node. Choose your existing Apple Development or Developer ID signing identity using `MEETING_COPILOT_SIGNING_IDENTITY` if several are installed. For an explicitly temporary ad-hoc signed local preview, use `npm run package:rust:mac:local`. Distribution beyond the test Mac requires appropriate signing and notarization. Use a disposable `COPILOT_DATA_DIR` for isolated testing.
+The bundle is `rust/target/release/mac/Commitbird.app`. The package includes the Swift helpers and a separate Cursor SDK runtime; other providers never launch Node. Choose your existing Apple Development or Developer ID signing identity using `MEETING_COPILOT_SIGNING_IDENTITY` if several are installed. For an explicitly temporary ad-hoc signed local preview, use `npm run package:rust:mac:local`. Distribution beyond the test Mac requires appropriate signing and notarization. Use a disposable `COPILOT_DATA_DIR` for isolated testing.
 
 To include the optional voice-room helper in the signed Mac bundle, pass `--with-rooms` to either packaging command (`npm run package:rust:mac:local -- --with-rooms`). It builds the separate LiveKit workspace before signing the final bundle.
 
 On first launch, [try a sample meeting and set up your audio](../docs/kite-onboarding.md). You can skip setup and resume from the workspace checklist.
 
-Configuration comes from a `.env` file in the working directory or next to the executable (same keys as the original, see `../.env.example`), overridden by what you save in Settings. API keys saved in Settings are stored in Windows Credential Manager or macOS Keychain under "Meeting Copilot".
+Configuration comes from a `.env` file in the working directory or next to the executable (same keys as the original, see `../.env.example`), overridden by what you save in Settings. API keys saved in Settings are stored in Windows Credential Manager or macOS Keychain under the legacy service name "Meeting Copilot" so existing keys stay accessible.
 
 | Key | Meaning |
 | --- | --- |
@@ -75,7 +75,7 @@ Optional builds require `--features voice-rooms` on the desktop app and a second
 
 ```powershell
 Set-Location rust
-cargo build --release -p meeting-copilot --features voice-rooms
+cargo build --release -p commitbird --features voice-rooms
 Set-Location room-helper
 cargo build --release
 Copy-Item target\release\copilot-room.exe ..\target\release\
@@ -83,7 +83,7 @@ Copy-Item target\release\copilot-room.exe ..\target\release\
 
 - Start the build from inside `rust\room-helper`. Cargo reads a setting there that the library needs.
 - The path of the build folder can have at most 68 characters, or the build stops with `cannot open include file`. With a longer one, set a short folder first: `$env:CARGO_TARGET_DIR = "C:\room"`, and copy the program from there.
-- Put the program beside `meeting-copilot.exe`.
+- Put the program beside `commitbird.exe`.
 
 ### Pair programming
 
@@ -142,7 +142,7 @@ docker compose -f rust/docker/compose.yml up -d --build
 $env:COPILOT_OPENAI_BASE_URL = "http://127.0.0.1:8787/v1"
 $env:COPILOT_GROQ_BASE_URL = "http://127.0.0.1:8787/openai/v1"
 $env:AGENT_API_KEY = "mock"; $env:STT_PROVIDER = "openai"; $env:STT_PROVIDER_API_KEY = "mock"
-cargo run -p meeting-copilot
+cargo run -p commitbird
 ```
 
 Without Docker: `cargo run -p copilot-mock` (listens on 127.0.0.1:8787). See `docker/README.md` for the mock's control headers.
@@ -210,7 +210,7 @@ How it works: [docs/WORKBENCH.md](docs/WORKBENCH.md), [docs/CODE_PANEL.md](docs/
 | Focus view, which hides navigation | Shift+F11 |
 | Find a page, project, workspace or layout command | Ctrl+K |
 
-Ctrl+Enter, Ctrl+R, Ctrl+comma, Ctrl+Arrows and Ctrl+Shift+Up/Down are registered system-wide only while the overlay is visible or a Meeting Copilot window is in front, so they don't break other apps. They are also free while the cursor is in a terminal of the Code page. If another app already holds a shortcut, the app says so and Settings will not save until you choose a different one. On macOS, `CommandOrControl` defaults use `Cmd` instead of `Ctrl` (for example `Cmd+Shift+\`, `Cmd+\`, `Cmd+Enter`, `Cmd+R`, `Cmd+,`, `Cmd+Arrows`, `Cmd+K`), and `Alt` corresponds to `Option`.
+Ctrl+Enter, Ctrl+R, Ctrl+comma, Ctrl+Arrows and Ctrl+Shift+Up/Down are registered system-wide only while the overlay is visible or a Commitbird window is in front, so they don't break other apps. They are also free while the cursor is in a terminal of the Code page. If another app already holds a shortcut, the app says so and Settings will not save until you choose a different one. On macOS, `CommandOrControl` defaults use `Cmd` instead of `Ctrl` (for example `Cmd+Shift+\`, `Cmd+\`, `Cmd+Enter`, `Cmd+R`, `Cmd+,`, `Cmd+Arrows`, `Cmd+K`), and `Alt` corresponds to `Option`.
 
 ## Workspace layout
 
@@ -221,7 +221,7 @@ crates/platform  copilot-platform   Windows (WASAPI, Win32, Credential Manager, 
 crates/term      copilot-term       the terminal of the Code page: pseudo console, screen, keys, and the review run of a CLI
 crates/rooms     copilot-rooms      voice rooms without the call itself: messages to the helper, tokens, guest passes
 crates/mock      copilot-mock       OpenAI/Groq mock server (also in Docker) with both agent services, a fake GitHub (`copilot-fake-gh`), a fake coding CLI (`copilot-fake-cli`) and a fake helper for rooms (`copilot-fake-room`)
-crates/app       meeting-copilot    the GPUI app: workspace window, overlay, region selector, controller
+crates/app       commitbird    the GPUI app: workspace window, overlay, region selector, controller
 room-helper/     copilot-room       the call of a voice room: a program and a cargo workspace of its own
 parity/          recorded TypeScript behaviour used by the core and AI replay tests
 docs/            desktop architecture, meetings, rooms, workbench, code sessions, pull requests and UI
@@ -241,7 +241,7 @@ cargo test --workspace
 The checks in `e2e/` run the built app on a hidden Windows desktop with posted messages, so nothing appears on screen and your mouse, keyboard and clipboard stay yours. They start their own mock, fake GitHub and fake CLI, use their own data folder, and need Python and a build:
 
 ```powershell
-python e2e/hidden_desktop.py target/debug/meeting-copilot.exe target/debug/copilot-mock.exe $env:TEMP/copilot-e2e
+python e2e/hidden_desktop.py target/debug/commitbird.exe target/debug/copilot-mock.exe $env:TEMP/copilot-e2e
 ```
 
 | Script | What it drives |
@@ -271,6 +271,6 @@ On macOS, `e2e/macos_desktop.py` runs an opt-in smoke test against a debug binar
 
 ## Data
 
-The app data directory is `%APPDATA%\Meeting Copilot` on Windows and `~/Library/Application Support/Meeting Copilot` on macOS. Meeting, mode and context files remain compatible with data created by the former Electron app. Legacy Electron-encrypted API keys must be entered once in Rust; if an existing `settings.json` contains encrypted keys or cannot be safely parsed, Rust reads the available preferences and writes its own `settings.rust.json`, leaving the original file untouched. Use `COPILOT_DATA_DIR` for isolated testing.
+The app data directory is `%APPDATA%\Commitbird` on Windows and `~/Library/Application Support/Commitbird` on macOS. Existing profiles and session folders keep their previous paths in place. Meeting, mode and context files remain compatible with data created by the former Electron app. Legacy Electron-encrypted API keys must be entered once in Rust; if an existing `settings.json` contains encrypted keys or cannot be safely parsed, Rust reads the available preferences and writes its own `settings.rust.json`, leaving the original file untouched. Use `COPILOT_DATA_DIR` for isolated testing.
 
-The workbench has its own files there and changes none of these: `workspaces.json`, `projects.json`, `workbench-settings.json`, `meeting-workspaces.json`, `meeting-extras.json` (who spoke), `agent-runs.json`, `ignored-issues.json`, and the folders `tickets`, `sessions` and `reviews`. No token is in any of them. The folders with the worktrees are in `Meeting Copilot\sessions` in your home folder, or where Settings says.
+The workbench has its own files there and changes none of these: `workspaces.json`, `projects.json`, `workbench-settings.json`, `meeting-workspaces.json`, `meeting-extras.json` (who spoke), `agent-runs.json`, `ignored-issues.json`, and the folders `tickets`, `sessions` and `reviews`. No token is in any of them. The folders with the worktrees are in `Commitbird\sessions` in your home folder, or where Settings says.

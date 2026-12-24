@@ -215,7 +215,7 @@ mod tests {
     #[tokio::test]
     async fn an_answer_comes_once_and_a_question_can_be_given_up() {
         let work = folder("run");
-        // `cargo test -p meeting-copilot` alone does not build the fake.
+        // `cargo test -p commitbird` alone does not build the fake.
         let Some(program) = fake(&work, &serde_json::json!({"steps": [{"answer": "  **Sim**, às 15h.\n"}]})) else {
             return println!("skipped: copilot-fake-cli is not built");
         };

@@ -38,7 +38,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unsigned-preview
-          path: rust/target/release/MeetingCopilot-*-Setup.exe
+          path: rust/target/release/Commitbird-*-Setup.exe
           if-no-files-found: error
           retention-days: 1
 
@@ -68,10 +68,10 @@ jobs:
         run: |
           $version = (Get-Content rust/Cargo.toml | Select-String '^version = "([0-9.]+)"$').Matches.Groups[1].Value
           if (!$version) { throw 'Missing Rust version' }
-          gh release download "v$version" --pattern "MeetingCopilot-$version-Setup.exe" --dir candidate
+          gh release download "v$version" --pattern "Commitbird-$version-Setup.exe" --dir candidate
       - name: Check installation, launch and removal on a fresh Windows runner
         run: |
-          $installers = @(Get-ChildItem candidate -Filter 'MeetingCopilot-*-Setup.exe')
+          $installers = @(Get-ChildItem candidate -Filter 'Commitbird-*-Setup.exe')
           if ($installers.Count -ne 1) { throw 'Expected exactly one installer' }
           if ($env:MEETING_COPILOT_CERT_SHA1) {
             ./scripts/test-windows-installer.ps1 -Installer $installers[0].FullName

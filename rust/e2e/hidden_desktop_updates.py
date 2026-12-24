@@ -23,8 +23,8 @@ const write = (name, data) => writeFileSync(join(dir, name), data);
 write('public.hex', publicHex(privateKey));
 const targets = ['windows-x86_64'];
 async function issue(sequence, state, version, platforms = targets) {
-  write('MeetingCopilot-' + version + '-Setup.exe', 'test bytes');
-  write('MeetingCopilot-' + version + '-macos-aarch64.zip', 'other bytes');
+  write('Commitbird-' + version + '-Setup.exe', 'test bytes');
+  write('Commitbird-' + version + '-macos-aarch64.zip', 'other bytes');
   const envelope = await catalog(dir, {
     version, sequence, notes: 'Fixture notes', expires: Math.floor(Date.now() / 1000) + 3600,
     targets: platforms, withdrawn: state === 'withdrawn',
@@ -141,7 +141,7 @@ def exercise(a, feed):
     offer("mac", "failed")
     offer("bad", "failed")
     offer("new", "available")
-    asset = feed / "MeetingCopilot-99.0.0-Setup.exe"
+    asset = feed / "Commitbird-99.0.0-Setup.exe"
     updates = Path(a.data, "updates")
     asset.write_bytes(b"cut")
     click("downloadUpdate")
