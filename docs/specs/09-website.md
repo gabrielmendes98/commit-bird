@@ -1,0 +1,39 @@
+# WEB · Website integration and downloads
+
+[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/meeting-copilot/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L87-L90)
+
+## Starting point
+
+The existing site is prerendered. Its build checks app facts and its download flow supports a source fallback. Keep that behavior in preview until verified release files exist. Work here concerns functionality only.
+
+Build against test fixtures first. Authentication and checkout depend on AUTH and PAY. Release links need DIST evidence and staging needs an approved host. No domain selection or design changes are in scope.
+
+## Acceptance criteria
+
+- [ ] **WEB-01 · Account and checkout links** — Connect sign-in, selection of an approved plan, hosted checkout, account management and support. Ensure the active identity and prerequisites are clear. An interrupted purchase can resume without a duplicate subscription.
+- [ ] **WEB-02 · Verified downloads** — Use the existing Windows release connector and equivalent macOS metadata. Each primary production download points to a tested installer with version, file size, checksum, release notes and instructions. Reject untested or missing files.
+- [ ] **WEB-03 · Platform selection** — Offer the correct default download plus manual choices for every supported OS and architecture. Test unsupported, unidentified and incorrectly detected devices. Never silently select an incompatible package.
+- [ ] **WEB-04 · Production routing** — Check HTTPS, DNS, canonical URLs, redirects, sharing previews and approved sign-in callbacks in staging and production. Reject unexpected return destinations. No staging URL or test checkout is reachable through production actions.
+- [ ] **WEB-05 · Activation** — In a clean browser buy a test plan, install, sign in and verify access. Repeat with installation first. Cancel the browser return or open a second device and confirm that verified state is restored.
+- [ ] **WEB-06 · Accessibility and recovery** — Test signed-out downloads even with a private source repository. Check phone and desktop widths, keyboard navigation, focus, reduced motion, zoom, broken links and retry states. Without JavaScript the public content and direct download instructions remain usable.
+
+## How to verify
+
+Run from `site/` in a clean checkout with the supported Node version.
+
+```sh
+npm ci
+npm run build
+npm run test:downloads
+npm run format:check
+```
+
+The build includes fact checks, prerendering and TypeScript. Record signed-out response status, artifact hash and the observed activation result for each supported installer. Production endpoints and purchases require a separate release action.
+
+## Implementation references
+
+[Site guide](../../site/README.md) · [Links](../../site/src/lib/links.ts) · [Download behavior](../../site/src/download.ts) · [Windows metadata](../../site/src/content/windows-release.json) · [Release connector](../../scripts/connect-windows-release.ps1)
+
+## Evidence
+
+Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

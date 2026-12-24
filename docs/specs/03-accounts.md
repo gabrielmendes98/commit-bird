@@ -1,0 +1,31 @@
+# AUTH · Product accounts and local profiles
+
+[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/meeting-copilot/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L39-L43)
+
+## Starting point
+
+The desktop already supports local data, GitHub identities, AI keys and CLI sessions. A product account adds a separate identity. Signing in must never silently claim local meetings or change a GitHub account.
+
+Coordinate the API-05 contract and D3 profile rules before connecting a real provider. Use disposable accounts and profiles for testing.
+
+## Acceptance criteria
+
+- [ ] **AUTH-01 · Account lifecycle** — Verify signup, address verification, sign-in, sign-out and password or account recovery. A reused or expired link fails safely and can be replaced. Sign-out clears access on this device.
+- [ ] **AUTH-02 · Native sign-in** — Open the system browser using authorization code with PKCE. Bind the callback to its initiating request and app instance. Reject wrong state and replay. Test cancel, timeout, app restart and a second concurrent sign-in.
+- [ ] **AUTH-03 · Secret storage** — Refresh credentials persist only in Windows Credential Manager or macOS Keychain. Test unavailable storage, a locked vault and restart. No token appears in settings, command lines, URLs retained in logs or diagnostics.
+- [ ] **AUTH-04 · Refresh and revoke** — Handle expired sessions, network loss and revocation. Concurrent actions share a refresh. Revocation prevents further hosted access and the app explains how to sign back in.
+- [ ] **AUTH-05 · Existing profiles** — Offer a clear choice to keep an existing profile separate or associate it. Cancel leaves files and credentials intact. Switching accounts or returning to the first account restores only the intended history, settings and workspaces.
+- [ ] **AUTH-06 · Account deletion** — Preview consequences for subscription, hosted data and local files. Cancel has no effect. Confirming follows the agreed retention policy, revokes sessions on all devices and reports any incomplete steps. Repeat requests are safe.
+- [ ] **AUTH-07 · Onboarding and Settings** — Keep the sample usable under the approved access rules. Explain exactly when sign-in, a plan, provider keys or microphone permission are needed. Show the product identity separately from GitHub, Codex and other providers.
+
+## How to verify
+
+Run the same sequence on both operating systems with an empty profile, an existing local profile and a shared machine. Start as A, cancel adoption, sign in as B, restart, then return as A. Check local data and billing ownership after every transition. Repeat with expired credentials. Use disposable OS accounts for native vault tests because a test data-directory override bypasses the real vault.
+
+## Implementation references
+
+[Onboarding](../../docs/kite-onboarding.md) · [Settings](../../rust/crates/app/src/ui/settings/) · [Profile paths](../../rust/crates/core/src/paths.rs) · [Native secrets](../../rust/crates/platform/src/secrets.rs)
+
+## Evidence
+
+Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

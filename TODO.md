@@ -2,6 +2,8 @@
 
 The release is ready when someone can download a trusted installer on either supported platform, sign in, buy a plan, complete a real meeting, reopen its notes, and manage or cancel their subscription. The release team must also be able to diagnose a failed payment or install, restore service, and ship a fix.
 
+For implementation and verification, use the [technical launch plan](docs/specs/README.md). Track individual engineering checks in the linked specs and keep launch decisions here.
+
 ## Starting point · 2026-12-24
 
 - [x] Integrate `landing-page` into `main`. GitHub reports zero commits ahead and 236 behind at `main` commit `4fde18c`. The production site work belongs in the existing `site/` directory. [Branch comparison](https://github.com/gabrielmendes98/meeting-copilot/compare/main...landing-page)

@@ -1,0 +1,31 @@
+# DIST · Trusted Windows and macOS distribution
+
+[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/meeting-copilot/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L56-L69)
+
+## Starting point
+
+Windows already has an NSIS packager, signing scripts and a clean-runner test. macOS has a bundle packager and native helpers. Preview builds are useful rehearsal material. Release evidence must refer to the exact signed files offered for download.
+
+Begin preview packaging alongside APP-01. Final signing depends on D1, D5 and publisher-managed credentials. Keep platform enrollment, purchases and production publishing separate from this draft.
+
+## Acceptance criteria
+
+- [ ] **DIST-01 · Windows signing** — Sign and timestamp the desktop executable, embedded uninstaller and final installer with the approved publisher identity. Verify the publisher, version and signature for all three. A missing or invalid identity stops a release build.
+- [ ] **DIST-02 · Windows installation** — Run the signed candidate through the clean Windows workflow and retain the `.tested.json` report. Download through a normal browser as a standard user, install, launch, record warnings, remove and relaunch after reinstall. Match the downloaded file hash to the report.
+- [ ] **DIST-03 · Mac signing** — Use the approved Developer ID, stable bundle identity, hardened runtime, entitlements and timestamps. Validate the main app and each bundled executable. A temporary signature cannot pass the release job.
+- [ ] **DIST-04 · Mac notarization** — Submit every supported package architecture, staple the ticket and verify Gatekeeper acceptance. Test the browser download on a clean Mac, including offline launch, permission prompts, Keychain and login items.
+- [ ] **DIST-05 · Runtime inventory** — Record version, architecture, license and inclusion of Swift, Node, Cursor and optional room helpers. Launch each included helper without development tools installed. Excluded features must not advertise unusable actions.
+- [ ] **DIST-06 · Upgrade and removal** — On each supported OS install a prior build, upgrade, interrupt and retry, repair or reinstall, then uninstall. Exercise the rollback documented in APP-07. Record residual data and any user choices.
+- [ ] **DIST-07 · User data continuity** — Compare a seeded profile before and after upgrade. Reopen meetings, boards, saved answers and settings. Verify provider access and permission behavior without exporting secrets. Test compatibility before offering a downgrade.
+
+## How to verify
+
+For each build capture commit, version, OS, architecture, public filename, checksum, signing result, clean-machine report and upgrade source. Use the [Windows release procedure](../windows-release.md) and [macOS build guide](../../rust/README.md) with disposable profiles. Keep preview and signed evidence separate. WEB-02 consumes only artifacts that passed these checks.
+
+## Implementation references
+
+[Windows workflow](../../.github/workflows/windows-installer.yml) · [Windows signer](../../scripts/sign-windows.cjs) · [Installer test](../../scripts/test-windows-installer.ps1) · [Mac packaging](../../scripts/package-rust-mac.cjs) · [Swift helpers](../../native/)
+
+## Evidence
+
+Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

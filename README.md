@@ -6,6 +6,8 @@ It also carries meeting decisions into development work: draft tickets on a loca
 
 See the [desktop guide](rust/README.md) for features, mock-server instructions, voice rooms and workbench workflows. The [test guide](rust/TESTING.md) and [release checklist](docs/rust-app-readiness.md) cover automated and hardware checks.
 
+Use the [technical launch plan](docs/specs/README.md) to pick an engineering task, check its dependencies and record test results. The [production checklist](TODO.md) tracks the wider launch.
+
 ## Requirements
 
 - **Windows:** Windows 10/11, Rust 1.99+ (MSVC toolchain), and Node.js 20+ (only needed for the optional Cursor SDK helper and Windows installer packaging)
