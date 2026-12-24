@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>dev.gabrielocc.meeting-copilot.audio-capture</string>
+  <string>dev.gabrielocc.commit-bird.audio-capture</string>
   <key>CFBundleName</key>
   <string>audio-capture</string>
   <key>CFBundleVersion</key>

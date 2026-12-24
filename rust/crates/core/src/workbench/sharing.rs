@@ -2,10 +2,10 @@
 //! sides are merged. Pure functions; nothing here starts a process or touches the network.
 //!
 //! What an issue holds (see `docs/WORKBENCH.md`, step 3):
-//! - title, a readable body and a hidden marker `<!-- meeting-copilot:v1 {json} -->` with the
+//! - title, a readable body and a hidden marker `<!-- commit-bird:v1 {json} -->` with the
 //!   fields of the ticket (title, description, acceptance, questions, the `owner/name` of its
 //!   repositories, the project name, the id of the ticket it was made from);
-//! - the labels `meeting-copilot` and exactly one of `copilot: todo|in progress|review|done`;
+//! - the labels `commit-bird` and exactly one of `commit-bird: todo|in progress|review|done`;
 //! - the owner of the ticket is the single assignee; Done also closes the issue.
 //!
 //! Never in an issue: the transcript, the notes, the meeting title, local paths, and the
@@ -25,10 +25,10 @@ use super::is_id;
 use crate::text::{bounded_text, js_len};
 
 /// The label every issue of ours has.
-pub const BOARD_LABEL: &str = "meeting-copilot";
+pub const BOARD_LABEL: &str = "commit-bird";
 /// A zero-width joiner, inserted where GitHub would otherwise act on the text.
 pub const ZWJ: char = '\u{200d}';
-const MARKER_START: &str = "<!-- meeting-copilot:v1 ";
+const MARKER_START: &str = "<!-- commit-bird:v1 ";
 const MARKER_END: &str = " -->";
 /// Largest marker (bytes).
 pub const MARKER_MAX: usize = 56_000;
@@ -40,10 +40,10 @@ pub const ISSUE_TITLE_MAX: usize = 256;
 /// The label of a column.
 pub fn status_label(status: TicketStatus) -> &'static str {
     match status {
-        TicketStatus::Todo => "copilot: todo",
-        TicketStatus::InProgress => "copilot: in progress",
-        TicketStatus::Review => "copilot: review",
-        TicketStatus::Done => "copilot: done",
+        TicketStatus::Todo => "commit-bird: todo",
+        TicketStatus::InProgress => "commit-bird: in progress",
+        TicketStatus::Review => "commit-bird: review",
+        TicketStatus::Done => "commit-bird: done",
     }
 }
 
@@ -317,7 +317,7 @@ fn login_ok(login: &str) -> bool {
 /// The marker of an issue body: exactly one, well formed, small, strictly parsed, with every
 /// field inside the limits of a ticket. `None` for anything else.
 fn parse_marker(body: &str) -> Option<Marker> {
-    if body.matches("<!-- meeting-copilot:").count() != 1 {
+    if body.matches("<!-- commit-bird:").count() != 1 {
         return None;
     }
     let start = body.find(MARKER_START)?;
@@ -340,7 +340,7 @@ fn parse_marker(body: &str) -> Option<Marker> {
     ok.then_some(marker)
 }
 
-/// An issue of the board as one of ours, or `None`: it needs the label `meeting-copilot`, no
+/// An issue of the board as one of ours, or `None`: it needs the label `commit-bird`, no
 /// pull request, a number, and a valid marker. The title is the issue's own (someone may have
 /// renamed it); the rest comes from the marker. Text is plain text, bounded.
 pub fn from_issue(issue: &Value) -> Option<ParsedIssue> {
@@ -606,7 +606,7 @@ mod tests {
         // The excerpt is never in the marker, so it is not read back either.
         let marker_part = &with.body[with.body.find(MARKER_START).unwrap()..];
         assert!(!marker_part.contains("EXCERPT-MARKER"));
-        assert_eq!(issue.labels, ["meeting-copilot", "copilot: todo"]);
+        assert_eq!(issue.labels, ["commit-bird", "commit-bird: todo"]);
     }
 
     #[test]
@@ -621,10 +621,10 @@ mod tests {
     #[test]
     fn the_body_cannot_forge_or_close_the_marker() {
         let mut t = ticket();
-        t.description = format!("{MARKER_START}{{\"v\":1}}{MARKER_END} --> <!-- meeting-copilot:v1 -->");
+        t.description = format!("{MARKER_START}{{\"v\":1}}{MARKER_END} --> <!-- commit-bird:v1 -->");
         t.title = "Title with --> and <!-- @bob".into();
         let issue = to_issue(&t, &options()).unwrap();
-        assert_eq!(issue.body.matches("<!-- meeting-copilot:").count(), 1);
+        assert_eq!(issue.body.matches("<!-- commit-bird:").count(), 1);
         let parsed = from_issue(&as_issue(&issue, 1, "open", None)).unwrap();
         assert_eq!(parsed.synced.description, t.description.trim());
         // The marker holds no raw @, #, < or > that GitHub could act on.
@@ -714,18 +714,18 @@ mod tests {
     #[test]
     fn statuses_labels_and_state() {
         let labels = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(status_from("open", &labels(&["meeting-copilot", "copilot: in progress"])), TicketStatus::InProgress);
-        assert_eq!(status_from("open", &labels(&["copilot: review"])), TicketStatus::Review);
-        assert_eq!(status_from("closed", &labels(&["copilot: todo"])), TicketStatus::Done);
-        assert_eq!(status_from("open", &labels(&["copilot: done"])), TicketStatus::Todo);
-        assert_eq!(status_from("open", &labels(&["copilot: review", "copilot: todo"])), TicketStatus::Todo);
+        assert_eq!(status_from("open", &labels(&["commit-bird", "commit-bird: in progress"])), TicketStatus::InProgress);
+        assert_eq!(status_from("open", &labels(&["commit-bird: review"])), TicketStatus::Review);
+        assert_eq!(status_from("closed", &labels(&["commit-bird: todo"])), TicketStatus::Done);
+        assert_eq!(status_from("open", &labels(&["commit-bird: done"])), TicketStatus::Todo);
+        assert_eq!(status_from("open", &labels(&["commit-bird: review", "commit-bird: todo"])), TicketStatus::Todo);
         assert_eq!(status_from("open", &labels(&["bug"])), TicketStatus::Todo);
         // Exactly one status label is written, the labels of others are kept.
-        let after = labels_after(&labels(&["bug", "copilot: todo", "copilot: review", "meeting-copilot"]), TicketStatus::Done);
-        assert_eq!(after, ["bug", "meeting-copilot", "copilot: done"]);
+        let after = labels_after(&labels(&["bug", "commit-bird: todo", "commit-bird: review", "commit-bird"]), TicketStatus::Done);
+        assert_eq!(after, ["bug", "commit-bird", "commit-bird: done"]);
         assert!(!is_open_for(TicketStatus::Done) && is_open_for(TicketStatus::Review) && is_open_for(TicketStatus::Todo));
         for s in TicketStatus::ALL {
-            assert_eq!(labels_after(&[], s).iter().filter(|l| l.starts_with("copilot: ")).count(), 1);
+            assert_eq!(labels_after(&[], s).iter().filter(|l| l.starts_with("commit-bird: ")).count(), 1);
         }
     }
 

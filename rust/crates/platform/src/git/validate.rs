@@ -56,7 +56,7 @@ pub(super) struct ProjectBranch(String);
 impl ProjectBranch {
     pub(super) fn new(id: &str) -> Result<Self, GitError> {
         if !commit_bird_core::workbench::is_id(id) { return Err(GitError::BadName); }
-        Ok(Self(format!("copilot/session-{id}")))
+        Ok(Self(format!("commit-bird/session-{id}")))
     }
     pub(super) fn as_str(&self) -> &str { &self.0 }
 }

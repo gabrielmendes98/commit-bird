@@ -85,7 +85,7 @@ pub fn refresh(cx: &mut App) {
         Some(true) => "Commit Bird — listening",
         Some(false) => "Commit Bird — paused",
         None if busy => "Commit Bird — working",
-        None => commit_bird_platform::DISPLAY_NAME,
+        None => commit_bird_platform::APP_NAME,
     }) {
         eprintln!("{error}");
     }

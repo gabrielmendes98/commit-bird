@@ -50,7 +50,7 @@ pub(in crate::ui) fn open(view: &Entity<WorkspaceView>, window: &mut Window, cx:
         if v.audio.testing() { v.audio.stop(); }
         v.audio.panel = crate::ui::audio::Panel::Closed;
         let w = &v.store.read(cx).state.workbench;
-        let name = agents::default_name(&w.settings.agent.clone().unwrap_or_default(), agents::person(commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some() || crate::shots::active()).as_deref());
+        let name = agents::default_name(&w.settings.agent.clone().unwrap_or_default(), agents::person(std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some() || crate::shots::active()).as_deref());
         let mut projects = vec![Opt::new(NO_PROJECT, "No tickets")];
         projects.extend(w.projects_in(&w.active().id).into_iter().map(|p| Opt::new(p.id.clone(), one_line(&p.name))));
         let chosen = w.auto_project().map(|p| p.id.clone()).unwrap_or_default();

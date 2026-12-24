@@ -49,7 +49,7 @@ impl Bridge {
             // Its JavaScript is not code to codesign, so it cannot be in Contents/Helpers.
             candidates.push(folder.join("../Resources/cursor-helper"));
         }
-        if let Some(explicit) = commit_bird_core::config::env_os("COMMIT_BIRD_CURSOR_HELPER_DIR") {
+        if let Some(explicit) = std::env::var_os("COMMIT_BIRD_CURSOR_HELPER_DIR") {
             let explicit = PathBuf::from(explicit);
             if !explicit.is_absolute() {
                 return Err("COMMIT_BIRD_CURSOR_HELPER_DIR must be an absolute directory.".into());

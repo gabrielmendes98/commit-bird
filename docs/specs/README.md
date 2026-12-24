@@ -33,7 +33,7 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | [REC · Remove Recent meetings](15-recent-meetings.md) | 3 | REC-03. Check other uses of the recent-meetings list. |
 | [THEME · Light, Dark and Auto](16-appearance.md) | 7 | THEME-02. Verify existing preferences before migration. |
 | [PERM · Required permissions at launch](17-permission-onboarding.md) | 7 | PERM-01. Check required grants on each supported OS. |
-| [BRAND · Commit Bird identity and migration](18-brand.md) | 8 | BRAND-01. Map public names and compatibility identifiers before renaming files. |
+| [BRAND · Commit Bird identity and migration](18-brand.md) | 8 | BRAND-01. Audit the new names and verify the repository rename. |
 
 ## Delivery order
 
@@ -42,7 +42,7 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | 1. Establish the baseline | APP platform checks, MEET and WORK regression tests, SEC data inventory, DOC audit and OPS triggers. Draft the API contract. Inventory existing profile data, routes, theme choices, permission checks and BRAND identifiers. | Candidate matrix with explicit gaps, one meeting and one project workflow traced end to end, and API request and response examples. |
 | 2. Build the service and packages | API and AUTH integration. Implement FLAT migration with SIDE and REC. Develop NAV, THEME and PERM in parallel. Rehearse DIST packaging and APP updates. Use fixtures for PAY and WEB. | Two test accounts remain isolated. An upgraded profile retains its linked work. A new user completes required permissions, navigates in both directions and can change appearance. |
 | 3. Connect the paid journey | PAY lifecycle, WEB activation, SEC deletion and OPS staging. Finalize DIST signing and test each artifact. | A staging user can buy, activate on a second device, manage billing and cancel. Each installer passes clean installation and upgrade tests. |
-| 4. Qualify the release | Repeat MEET, WORK, SEC and the six desktop changes on the actual candidates. Verify the BRAND migration and company website. Run the OPS recovery drill, beta and DOC walkthrough. | A release report ties the exact artifacts to their results, rollback target, known limitations and owner decision. |
+| 4. Qualify the release | Repeat MEET, WORK, SEC and the six desktop changes on the actual candidates. Verify the BRAND reset and company website. Run the OPS recovery drill, beta and DOC walkthrough. | A release report ties the exact artifacts to their results, rollback target, known limitations and owner decision. |
 
 Start independent work at any stage. A missing decision blocks only its affected integration or release claim. Use synthetic data and test services while waiting.
 
@@ -82,4 +82,4 @@ For example, if the Windows meter test passes and the Mac is unavailable, keep M
 
 Start with the [existing readiness report](../rust-app-readiness.md) and [desktop test guide](../../rust/TESTING.md). For each candidate, collect test results by OS and architecture, installer hashes, upgrade and rollback results, staging billing tests, recovery drill, beta feedback and known limitations. Keep private data and credentials out of reports.
 
-The baseline for these drafts is [the launch checklist on main](https://github.com/gabrielmendes98/meeting-copilot/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md). The source links in individual specs refer to its original line numbers.
+The baseline for these drafts is [the launch checklist on main](https://github.com/gabrielmendes98/commit-bird/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md). The source links in individual specs refer to its original line numbers.

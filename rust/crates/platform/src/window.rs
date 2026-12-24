@@ -22,7 +22,7 @@ mod imp {
     use crate::win::{hwnd as to_hwnd, last_error, os_error, pcwstr, rect_from, rect_to, wide};
 
     /// Window property recording that [`set_click_through`] added `WS_EX_LAYERED` itself.
-    const ADDED_LAYERED_PROP: &str = "MeetingCopilot.AddedLayered";
+    const ADDED_LAYERED_PROP: &str = "CommitBird.AddedLayered";
 
     fn window(raw: isize) -> Result<HWND, String> {
         let hwnd = to_hwnd(raw);

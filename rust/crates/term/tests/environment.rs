@@ -27,7 +27,7 @@ fn check(start: &Value, what: &str) {
     for own in OWN {
         assert!(!names.contains(&own.to_uppercase()), "{what}: {own} is there");
     }
-    for begin in ["COMMIT_BIRD_", "COPILOT_", "AGENT_", "STT_", "MEETING_COPILOT_"] {
+    for begin in ["COMMIT_BIRD_", "AGENT_", "STT_"] {
         assert!(!names.iter().any(|name| name.starts_with(begin)), "{what}: {begin}");
     }
     for shared in SHARED {

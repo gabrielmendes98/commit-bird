@@ -37,7 +37,7 @@ cd rust
 MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p commit-bird
 ```
 
-Configuration can be placed in a `.env` file (see [`.env.example`](.env.example)) and overridden in **Settings**. API keys saved in Settings are stored in **Windows Credential Manager** or **macOS Keychain** under the legacy service name `Meeting Copilot` so existing keys stay accessible.
+Configuration can be placed in a `.env` file (see [`.env.example`](.env.example)) and overridden in **Settings**. API keys saved in Settings are stored in **Windows Credential Manager** or **macOS Keychain** under the `Commit Bird` service name.
 
 ## Packaging
 

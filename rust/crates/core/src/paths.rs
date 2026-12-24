@@ -6,22 +6,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const APP_DIR_NAME: &str = "Commit Bird";
-const LEGACY_DIR_NAMES: [&str; 2] = ["Commitbird", "Meeting Copilot"];
-
-/// Never relocate an existing profile or a worktree implicitly. An inaccessible
-/// directory must surface an error instead of creating an apparently empty profile.
-pub(crate) fn product_folder(base: &Path) -> PathBuf {
-    let current = base.join(APP_DIR_NAME);
-    if matches!(current.try_exists(), Ok(false)) {
-        for name in LEGACY_DIR_NAMES {
-            let legacy = base.join(name);
-            if !matches!(legacy.try_exists(), Ok(false)) {
-                return legacy;
-            }
-        }
-    }
-    current
-}
 
 /// Finder launches GUI programs with a shorter PATH than a login shell. Keep the inherited
 /// absolute entries and add the usual native, Homebrew and per-user CLI installation locations.
@@ -102,7 +86,7 @@ pub fn macos_command_path() -> std::ffi::OsString {
 /// Never interpret an empty override or the working directory as a trusted source.
 pub fn native_helper(name: &str) -> Result<PathBuf, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let override_dir = crate::config::env_os("COMMIT_BIRD_HELPERS_DIR").map(PathBuf::from);
+    let override_dir = std::env::var_os("COMMIT_BIRD_HELPERS_DIR").map(PathBuf::from);
     helper_path(name, &executable, override_dir.as_deref())
 }
 
@@ -138,12 +122,11 @@ fn helper_path(
 }
 
 /// Per-user configuration under AppData, Application Support or XDG config.
-/// Older installations keep their existing path, including during rollback.
 pub fn app_data_dir() -> PathBuf {
     let base = dirs::config_dir()
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."));
-    let dir = product_folder(&base);
+    let dir = base.join(APP_DIR_NAME);
     // A failure here resurfaces with a useful message when a store writes its file.
     let _ = create_private_dir(&dir);
     dir
@@ -223,25 +206,6 @@ pub(crate) fn prepare_write(file: &Path, contents: &[u8]) -> Result<PreparedWrit
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn new_profiles_use_commit_bird_and_upgrades_preserve_old_data_in_place() {
-        let root = tempfile::tempdir().unwrap();
-        let new = root.path().join("Commit Bird");
-        let old = root.path().join("Meeting Copilot");
-        assert_eq!(product_folder(root.path()), new);
-        fs::create_dir(&old).unwrap();
-        fs::write(old.join("notes"), "original meeting").unwrap();
-        assert_eq!(product_folder(root.path()), old);
-        assert!(!new.exists());
-        let previous = root.path().join("Commitbird");
-        fs::create_dir(&previous).unwrap();
-        assert_eq!(product_folder(root.path()), previous);
-        assert!(!new.exists());
-        fs::create_dir(&new).unwrap();
-        assert_eq!(product_folder(root.path()), new);
-        assert_eq!(fs::read_to_string(old.join("notes")).unwrap(), "original meeting");
-    }
 
     #[test]
     fn native_helpers_are_restricted_to_known_names_and_locations() {

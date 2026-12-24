@@ -550,7 +550,7 @@ def main():
         s = wait(lambda s: s["code"]["moves"].get("2") == "Waiting", 30)
         check("the move of a shared ticket waits for the call that runs", s["code"]["moves"].get("2") == "Waiting" and session_of(s, 2) and s["github"]["work"] == "board" and "Wait for" not in notice(s), (s["code"]["moves"], s["github"]["work"], notice(s)))
         s = expect("... and follows by itself, with its owner", lambda s: status(s, 2) == "IN PROGRESS" and s["code"]["moves"] == {} and next(t for t in s["shared"]["tickets"] if t["number"] == 2)["owner"] == "alice", 60)
-        check("GitHub got it once", issue(2)["assignees"] == ["alice"] and "copilot: in progress" in issue(2)["labels"] and len(patches(count)) == 1, (issue(2), len(patches(count))))
+        check("GitHub got it once", issue(2)["assignees"] == ["alice"] and "commit-bird: in progress" in issue(2)["labels"] and len(patches(count)) == 1, (issue(2), len(patches(count))))
 
         content = read_gh()
         content["faults"] = []
@@ -561,7 +561,7 @@ def main():
         cmd("code-start")
         s = expect("a move that fails leaves the session open and says so", lambda s: s["code"]["moves"].get("3", "").startswith("Failed") and session_of(s, 3) and status(s, 3) == "TODO" and notice(s).startswith("The code session of ticket 3 is open, but the ticket did not move."), 60)
         check("... with its terminal", any(t["session"] == session_of(s, 3)["id"] for t in tabs(s)) and os.path.exists(session_of(s, 3)["folder"]), tabs(s))
-        check("... and GitHub has the old state", issue(3)["assignees"] == [] and "copilot: todo" in issue(3)["labels"], issue(3))
+        check("... and GitHub has the old state", issue(3)["assignees"] == [] and "commit-bird: todo" in issue(3)["labels"], issue(3))
         cmd("code-retry-move 3")
         expect("trying again moves it", lambda s: status(s, 3) == "IN PROGRESS" and s["code"]["moves"] == {}, 30)
 
@@ -971,7 +971,7 @@ def main():
         expect("the page says that the ticket did not move", lambda s: s["code"]["moves"].get("6", "").startswith("Failed") and status(s, 6) == "TODO" and "codeRetryMove" in s["probes"], 60)
         press("codeRetryMove")
         expect("Try again moves it to IN PROGRESS", lambda s: status(s, 6) == "IN PROGRESS" and s["code"]["moves"] == {} and "codeRetryMove" not in s["probes"], 30)
-        check("... on GitHub too", issue(6)["assignees"] == ["alice"] and "copilot: in progress" in issue(6)["labels"], issue(6))
+        check("... on GitHub too", issue(6)["assignees"] == ["alice"] and "commit-bird: in progress" in issue(6)["labels"], issue(6))
         press("codeSessionMenu")
         press("menuCloseSession")
         wait(lambda s: s["code"]["close"] and s["code"]["close"]["canClose"])

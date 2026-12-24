@@ -26,7 +26,7 @@ function appPlist(version) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>dev.gabrielocc.meeting-copilot</string>
+  <key>CFBundleIdentifier</key><string>dev.gabrielocc.commit-bird</string>
   <key>CFBundleName</key><string>Commit Bird</string>
   <key>CFBundleDisplayName</key><string>Commit Bird</string>
   <key>CFBundleExecutable</key><string>commit-bird</string>
@@ -99,8 +99,8 @@ function main() {
   if (args.some(arg => !['--temporary-signing', '--with-rooms'].includes(arg))) throw new Error('Usage: node scripts/package-rust-mac.cjs [--temporary-signing] [--with-rooms]');
   const temporary = args.includes('--temporary-signing');
   const identities = temporary ? '' : execFileSync('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' });
-  const plan = signingPlan(identities, process.env.COMMIT_BIRD_SIGNING_IDENTITY?.trim() || process.env.MEETING_COPILOT_SIGNING_IDENTITY?.trim() || process.env.CSC_NAME?.trim(), temporary);
-  const env = { ...process.env, MACOSX_DEPLOYMENT_TARGET: '13.0', COMMIT_BIRD_HELPER_SIGNING_IDENTITY: plan.identity, MEETING_COPILOT_HELPER_SIGNING_IDENTITY: plan.identity };
+  const plan = signingPlan(identities, process.env.COMMIT_BIRD_SIGNING_IDENTITY?.trim() || process.env.CSC_NAME?.trim(), temporary);
+  const env = { ...process.env, MACOSX_DEPLOYMENT_TARGET: '13.0', COMMIT_BIRD_HELPER_SIGNING_IDENTITY: plan.identity };
   const options = { cwd: rust, env, stdio: 'inherit' };
   const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1'], { cwd: rust, env, encoding: 'utf8' }));
   const { version } = metadata.packages.find(pkg => pkg.name === 'commit-bird');

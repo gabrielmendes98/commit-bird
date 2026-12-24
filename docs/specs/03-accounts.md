@@ -1,6 +1,6 @@
 # AUTH · Product accounts and local profiles
 
-[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/meeting-copilot/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L39-L43)
+[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/commit-bird/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L39-L43)
 
 ## Starting point
 

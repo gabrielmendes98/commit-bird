@@ -242,9 +242,9 @@ impl CaptureHandle {
 }
 
 pub fn synthetic_inputs() -> bool {
-    cfg!(debug_assertions) && commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some()
-        && commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some()
-        && commit_bird_core::config::env_os("COMMIT_BIRD_TEST_AUDIO").as_deref() == Some(std::ffi::OsStr::new("synthetic"))
+    cfg!(debug_assertions) && std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some()
+        && std::env::var_os("COMMIT_BIRD_AUTOMATION").is_some()
+        && std::env::var("COMMIT_BIRD_TEST_AUDIO").as_deref() == Ok("synthetic")
 }
 
 pub fn start_selected(source: AudioSource, selection: &Selection, tx: Sender<AudioFrame>) -> Result<CaptureHandle, String> {

@@ -1,6 +1,6 @@
 # WORK · Saved work, GitHub and coding sessions
 
-[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/meeting-copilot/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L80-L83)
+[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/commit-bird/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L80-L83)
 
 ## Starting point
 
@@ -26,12 +26,12 @@ Use the [Windows runner](../../rust/e2e/run_regression.py) with `notes`, `recap`
 
 | Open GitHub issue | Acceptance evidence to review |
 | --- | --- |
-| [#1 Meeting to PR](https://github.com/gabrielmendes98/meeting-copilot/issues/1) | WORK-01, WORK-02, WORK-05, WORK-07 |
-| [#2 Projects and local board](https://github.com/gabrielmendes98/meeting-copilot/issues/2) | WORK-01 through WORK-03 |
-| [#3 GitHub workspaces](https://github.com/gabrielmendes98/meeting-copilot/issues/3) | WORK-03, WORK-08 and [workspace removal](13-workspace-removal.md) |
-| [#4 Shared board](https://github.com/gabrielmendes98/meeting-copilot/issues/4) and [#5 People](https://github.com/gabrielmendes98/meeting-copilot/issues/5) | WORK-04, WORK-08 |
-| [#6 Code](https://github.com/gabrielmendes98/meeting-copilot/issues/6) | WORK-05, WORK-08 |
-| [#7 Pull requests](https://github.com/gabrielmendes98/meeting-copilot/issues/7) and [#8 Review](https://github.com/gabrielmendes98/meeting-copilot/issues/8) | WORK-06 through WORK-08 |
+| [#1 Meeting to PR](https://github.com/gabrielmendes98/commit-bird/issues/1) | WORK-01, WORK-02, WORK-05, WORK-07 |
+| [#2 Projects and local board](https://github.com/gabrielmendes98/commit-bird/issues/2) | WORK-01 through WORK-03 |
+| [#3 GitHub workspaces](https://github.com/gabrielmendes98/commit-bird/issues/3) | WORK-03, WORK-08 and [workspace removal](13-workspace-removal.md) |
+| [#4 Shared board](https://github.com/gabrielmendes98/commit-bird/issues/4) and [#5 People](https://github.com/gabrielmendes98/commit-bird/issues/5) | WORK-04, WORK-08 |
+| [#6 Code](https://github.com/gabrielmendes98/commit-bird/issues/6) | WORK-05, WORK-08 |
+| [#7 Pull requests](https://github.com/gabrielmendes98/commit-bird/issues/7) and [#8 Review](https://github.com/gabrielmendes98/commit-bird/issues/8) | WORK-06 through WORK-08 |
 
 ## Implementation references
 

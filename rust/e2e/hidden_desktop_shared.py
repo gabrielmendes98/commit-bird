@@ -360,8 +360,8 @@ def main():
         check("the writes are 5 labels and 2 issues, through stdin, nothing else", shapes == sorted([("POST", f"repos/{BOARD}/labels")] * 5 + [("POST", f"repos/{BOARD}/issues")] * 2) and all("--input" in c["args"] and not c.get("refused") for c in w), shapes)
         check("nothing private reached the fake: no transcript, notes, meeting title, path or excerpt", scan(marks) == [], scan(marks))
         body = issue_of(BOARD, 1)["body"]
-        check("the issue holds the marker and neutralised text", "<!-- meeting-copilot:v1" in body and "@someone" not in body and "fixes #3" not in body and "Fixes" not in body, body[:300])
-        check("labels are meeting-copilot and exactly one status", sorted(issue_of(BOARD, 1)["labels"]) == ["copilot: todo", "meeting-copilot"], issue_of(BOARD, 1)["labels"])
+        check("the issue holds the marker and neutralised text", "<!-- commit-bird:v1" in body and "@someone" not in body and "fixes #3" not in body and "Fixes" not in body, body[:300])
+        check("labels are commit-bird and exactly one status", sorted(issue_of(BOARD, 1)["labels"]) == ["commit-bird", "commit-bird: todo"], issue_of(BOARD, 1)["labels"])
         n = len(gh_log())
         time.sleep(3)
         check("no write or read happens by itself afterwards", len(gh_log()) == n, gh_log()[n:])
@@ -391,7 +391,7 @@ def main():
         s = do(f"move-ticket {one} IN PROGRESS", lambda s: tickets(s)[one]["status"] == "IN PROGRESS", 15)
         ok_if("bob starts it: column, owner bob, and the branch warning (ticket-1-speed-up exists in acme/api, ticket-12 is another ticket)", lambda s: tickets(s)[one]["owner"] == "bob" and "The branch ticket-1-speed-up already exists in acme/api." in notice(s) and "ticket-12" not in notice(s), s)
         issue = issue_of(BOARD, 1)
-        check("on GitHub: assignee bob, one status label, still open", issue["assignees"] == ["bob"] and "copilot: in progress" in issue["labels"] and "copilot: todo" not in issue["labels"] and issue["state"] == "open", issue)
+        check("on GitHub: assignee bob, one status label, still open", issue["assignees"] == ["bob"] and "commit-bird: in progress" in issue["labels"] and "commit-bird: todo" not in issue["labels"] and issue["state"] == "open", issue)
         w = writes(n)
         check("one PATCH of that issue, body through stdin", [(c["args"][2], c["args"][-1]) for c in w] == [("PATCH", f"repos/{BOARD}/issues/1")], w)
 

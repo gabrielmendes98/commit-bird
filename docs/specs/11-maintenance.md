@@ -1,10 +1,10 @@
 # DOC · Repository maintenance and documentation
 
-[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/meeting-copilot/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L97-L100)
+[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/commit-bird/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L97-L100)
 
 ## Starting point
 
-An earlier [cleanup](https://github.com/gabrielmendes98/meeting-copilot/commit/4fde18c129f386258cecd3f4d2e9b6c59e3c700e) removed old Electron tooling, design experiments and unused desktop state. Recheck remaining candidates against actual consumers and a clean build.
+An earlier [cleanup](https://github.com/gabrielmendes98/commit-bird/commit/4fde18c129f386258cecd3f4d2e9b6c59e3c700e) removed old Electron tooling, design experiments and unused desktop state. Recheck remaining candidates against actual consumers and a clean build.
 
 Start the repository audit now. Update customer instructions as features ship. Keep earlier measurements dated and link new evidence from the corresponding spec.
 

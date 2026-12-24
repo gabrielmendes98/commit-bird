@@ -1725,7 +1725,7 @@ impl Store {
         s.startup_error.clear();
         let auto = s.env.get("AUTO_LAUNCH").cloned().unwrap_or_default();
         // Isolated automation profiles must not change the user's login items.
-        let login_error = if commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_none()
+        let login_error = if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none()
             && auto != previous.get("AUTO_LAUNCH").map_or("off", String::as_str)
         {
             std::env::current_exe().map_err(|e| e.to_string())
@@ -1854,7 +1854,7 @@ impl Store {
         if s.contextual_registered == visible {
             return;
         }
-        if commit_bird_core::config::env_os("COMMIT_BIRD_DEBUG").and_then(|v| v.into_string().ok()).is_some() {
+        if std::env::var_os("COMMIT_BIRD_DEBUG").is_some() {
             eprintln!("contextual hotkeys -> {visible} ({:?})", s.contextual);
         }
         let env = s.env.clone();

@@ -758,14 +758,14 @@ mod tests {
         let folder = path().as_path().to_string_lossy().into_owned();
         let expected = [
             "--version".to_string(),
-            format!("{change} worktree add --no-track -b copilot/session-11111111-2222-4333-8444-555555555555 {folder} {A}"),
+            format!("{change} worktree add --no-track -b commit-bird/session-11111111-2222-4333-8444-555555555555 {folder} {A}"),
             format!("{change} worktree add --detach {folder} {A}"),
             format!("{change} merge --no-ff --no-edit --no-autostash --no-overwrite-ignore --no-stat --no-commit {B}"),
-            format!("{change} merge --no-ff --no-edit --no-autostash --no-overwrite-ignore --no-stat -m Merge copilot/session-11111111-2222-4333-8444-555555555555 {B}"),
+            format!("{change} merge --no-ff --no-edit --no-autostash --no-overwrite-ignore --no-stat -m Merge commit-bird/session-11111111-2222-4333-8444-555555555555 {B}"),
             format!("{change} merge --abort"),
             format!("{read} diff --name-only --diff-filter=U -z --"),
             format!("{change} merge --ff-only --no-edit --no-autostash --no-overwrite-ignore --no-stat {B}"),
-            format!("{change} update-ref -d refs/heads/copilot/session-11111111-2222-4333-8444-555555555555 {B}"),
+            format!("{change} update-ref -d refs/heads/commit-bird/session-11111111-2222-4333-8444-555555555555 {B}"),
             format!("{read} worktree list --porcelain"),
             format!("{change} worktree add --no-track -b ticket-12-speed-up {folder} {A}"),
             format!("{change} worktree remove {}", if cfg!(windows) { folder.replace('\\', "/") } else { folder.clone() }),

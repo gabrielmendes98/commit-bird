@@ -1,6 +1,6 @@
 # APP · Desktop compatibility and updates
 
-[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/meeting-copilot/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L21-L25)
+[Technical launch plan](README.md) · [Source checklist](https://github.com/gabrielmendes98/commit-bird/blob/e258e97d459749e544767d5dea5bb64b401bef4c/TODO.md#L21-L25)
 
 ## Starting point
 
@@ -17,7 +17,7 @@ Start with APP-01 and APP-06. Record platform choices in D1 and update policy in
   - [ ] Verify that Plus and Pro work with included transcription on both platforms. See [backend dependencies and tests](desktop-evidence.md#included-transcription--app-03).
 - [x] **APP-04 · Room helper** — For each included platform, install the packaged helper and prove two users can join and reconnect. If rooms are excluded, omit the join action and site promise. Link WORK-09 evidence.
 - [x] **APP-05 · Unattended agents** — In a standard install, local listening works and there is no way to send an agent from onboarding, settings, meeting controls or tray. Existing meeting history remains readable. Any opt-in distribution needs separate verification.
-- [x] **APP-06 · Reconcile issues** — Map each of [issues 1 through 8](https://github.com/gabrielmendes98/meeting-copilot/issues) to WORK criteria and a reproducible result. For every outstanding gap record its owner and next test. Provide evidence before proposing closure.
+- [x] **APP-06 · Reconcile issues** — Map each of [issues 1 through 8](https://github.com/gabrielmendes98/commit-bird/issues) to WORK criteria and a reproducible result. For every outstanding gap record its owner and next test. Provide evidence before proposing closure.
 - [ ] **APP-07 · Safe updates** — Verify update authenticity and architecture before replacing files. Reject tampered or incompatible packages. Interrupt an upgrade, retry and recover the previous working app or restore a compatible profile. Never silently open newer data with an incompatible binary.
 - [x] **APP-08 · Update discovery** — From the app, find the installed version, release notes, update availability and correct download. Test current, newer, offline and withdrawn releases. Document the urgent fix path.
 

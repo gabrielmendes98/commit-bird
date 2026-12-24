@@ -27,7 +27,7 @@ def guest_pass(room, name, seconds=3600, address=SERVER, title="Acme rooms"):
     now = int(time.time())
     text = part({"alg": "HS256", "typ": "JWT"}) + "." + part({"iss": "k", "sub": "guest.0badc0de", "name": name, "nbf": now - 10, "exp": now + seconds, "video": {"roomJoin": True, "room": room}})
     token = text + "." + base64.urlsafe_b64encode(hmac.new(b"x", text.encode(), hashlib.sha256).digest()).rstrip(b"=").decode()
-    return "copilot-pass-" + part({"a": address, "t": token, "n": title}), token
+    return "commit-bird-pass-" + part({"a": address, "t": token, "n": title}), token
 
 
 def main():
@@ -120,8 +120,8 @@ def main():
         check("a click joins the room", inside(s) and names(s) == ["Nina", "ben"] and call(s)["title"] == "Checkout" and call(s)["encrypted"], call(s))
         join = log("join")[-1]
         check("the token is for ten minutes, with four rights and the name", join["seconds"] == 600 and sorted(join["rights"]) == ["canPublish", "canPublishData", "canSubscribe", "roomJoin"] and join["identity"] == "name.Nina", join)
-        check("the room has a name that says nothing about the project", join["room"].startswith("copilot-") and len(join["room"]) == 40 and "heckout" not in join["room"], join["room"])
-        check("the helper gets no argument and no key in its environment", not join["args"] and join["passphrase"] and not any("KEY" in v or "COMMIT_BIRD" in v or "COPILOT" in v or "TOKEN" in v for v in join["variables"]), (join["args"], join["variables"]))
+        check("the room has a name that says nothing about the project", join["room"].startswith("commit-bird-") and len(join["room"]) == len("commit-bird-") + 32 and "heckout" not in join["room"], join["room"])
+        check("the helper gets no argument and no key in its environment", not join["args"] and join["passphrase"] and not any("KEY" in v or "COMMIT_BIRD" in v or "TOKEN" in v for v in join["variables"]), (join["args"], join["variables"]))
         check("joining says to use headphones", "headphones" in a.notice(a.wait(lambda s: "headphones" in a.notice(s))), a.notice())
         s = a.wait(lambda s: "roomPanel" in s["probes"] and "roomPerson1" in s["probes"])
         check("the panel and the people are there", all(n in s["probes"] for n in ("roomPanel", "roomMute", "roomDeafen", "roomLeave", "roomTakeNotes", "roomPerson0", "roomPerson1")), sorted(s["probes"]))
@@ -369,7 +369,7 @@ def main():
 
         # ---- secrets. The commands of this script are the only place with a pass.
         files = a.everything("auto/commands.txt")
-        for name, secret in (("secret of the server", SECRET), ("passphrase", PASSPHRASE), ("token", token.split(".")[1][:40]), ("pass", "copilot-pass-ey")):
+        for name, secret in (("secret of the server", SECRET), ("passphrase", PASSPHRASE), ("token", token.split(".")[1][:40]), ("pass", "commit-bird-pass-ey")):
             found = [path for path, text in files.items() if secret in text]
             check(f"no {name} is in any file of the app", not found and len(files) > 8, (found, len(files)))
     finally:

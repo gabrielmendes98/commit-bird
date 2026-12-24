@@ -83,7 +83,7 @@ pub struct Start {
     pub cwd: PathBuf,
     pub size: Size,
     /// Variables for the shell, on top of those a new terminal window gets. The app's own
-    /// (names that begin with `COMMIT_BIRD_`, `COPILOT_`, `AGENT_`, `STT_` or `MEETING_COPILOT_`) are never
+    /// (names that begin with `COMMIT_BIRD_`, `AGENT_` or `STT_`) are never
     /// passed on, also not from here.
     pub env: Vec<(OsString, OsString)>,
     /// A CLI that is started in the shell. The shell stays open when it ends.

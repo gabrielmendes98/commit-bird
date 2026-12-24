@@ -36,7 +36,7 @@ The [Windows installer workflow](../.github/workflows/windows-installer.yml) run
 
 ## Connect the public release
 
-Publish the exact tested installer in the project's [GitHub Releases](https://github.com/gabrielmendes98/meeting-copilot/releases) under a stable tag such as `v0.1.0`. Protect published assets from replacement. Keep the version, tag and filename consistent. Confirm permission to use [OpenAI's marks](https://openai.com/brand/) in promotional materials before publishing the page.
+Publish the exact tested installer in the project's [GitHub Releases](https://github.com/gabrielmendes98/commit-bird/releases) under a stable tag such as `v0.1.0`. Protect published assets from replacement. Keep the version, tag and filename consistent. Confirm permission to use [OpenAI's marks](https://openai.com/brand/) in promotional materials before publishing the page.
 
 Run the following commands from the landing page checkout on Windows with the matching publisher thumbprint set and no `VITE_DOWNLOAD_*` overrides.
 

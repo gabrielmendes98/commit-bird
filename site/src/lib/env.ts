@@ -5,7 +5,7 @@
 import release from "../content/windows-release.json";
 
 export const companyWebsite = "https://commitbird.com/";
-export const repository = "https://github.com/gabrielmendes98/meeting-copilot";
+export const repository = "https://github.com/gabrielmendes98/commit-bird";
 const configuredDownloadUrl = import.meta.env.VITE_DOWNLOAD_URL?.trim();
 if (configuredDownloadUrl && !/^(https:\/\/|\/(?![\/\\]))/i.test(configuredDownloadUrl)) {
     throw new Error("VITE_DOWNLOAD_URL must be an HTTPS URL or a root-relative file path.");

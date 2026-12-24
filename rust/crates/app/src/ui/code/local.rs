@@ -42,7 +42,7 @@ fn diff(git: &Git, folder: &Path, changes: Changes, cancel: &Cancel) -> Result<D
 
 fn read(folder: ProjectFolder, tree: Option<Result<ParallelTree, String>>, cancel: &Cancel) -> Result<Snapshot, String> {
     let git = Git::new(Git::find().ok_or("Install Git to view changes in a repository.")?);
-    let git = if let Some(home) = commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR") {
+    let git = if let Some(home) = std::env::var_os("COMMIT_BIRD_DATA_DIR") {
         git.isolated(Path::new(&home))
     } else {
         git

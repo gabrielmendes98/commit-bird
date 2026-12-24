@@ -31,7 +31,7 @@ impl RoomFields {
     pub fn new(window: &mut Window, cx: &mut App) -> Self {
         Self {
             guest: fields::new_input("", "Sam from Acme", false, window, cx),
-            pass: fields::new_input("", "copilot-pass-…", true, window, cx),
+            pass: fields::new_input("", "commit-bird-pass-…", true, window, cx),
             project: fields::new_select(vec![], "", window, cx),
             consent: false,
         }

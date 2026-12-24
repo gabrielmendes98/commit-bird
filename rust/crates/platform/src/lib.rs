@@ -32,12 +32,8 @@ pub mod window;
 #[cfg(windows)]
 mod win;
 
-/// User-facing name for desktop windows and the tray.
-pub const DISPLAY_NAME: &str = "Commit Bird";
-
-/// Stable legacy identifier for the credential service and login item.
-/// Changing this would disconnect existing users from their saved keys and startup preference.
-pub const APP_NAME: &str = "Meeting Copilot";
+/// Product name for windows, the tray, the credential service and the login item.
+pub const APP_NAME: &str = "Commit Bird";
 
 #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 pub(crate) fn not_supported(what: &str) -> String {

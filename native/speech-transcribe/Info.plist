@@ -7,7 +7,7 @@
   <key>CFBundleExecutable</key>
   <string>SpeechTranscribe</string>
   <key>CFBundleIdentifier</key>
-  <string>dev.gabrielocc.meeting-copilot.speech</string>
+  <string>dev.gabrielocc.commit-bird.speech</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>

@@ -87,7 +87,7 @@ pub fn overlay_painted() {
 
 /// A meeting starts to listen. An automated run keeps a way to speak into it.
 pub fn listening(audio: &Sender<AudioFrame>) {
-    if commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some()
+    if std::env::var_os("COMMIT_BIRD_AUTOMATION").is_some()
         && let Ok(mut timing) = TIMING.lock()
     {
         timing.audio = Some((audio.clone(), Instant::now()));

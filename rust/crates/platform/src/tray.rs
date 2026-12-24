@@ -87,7 +87,7 @@ mod imp {
             let (menu, items) = build_menu(items, builder.id())?;
             let icon = builder
                 .with_icon(decode_icon(icon_png)?)
-                .with_tooltip(crate::DISPLAY_NAME)
+                .with_tooltip(crate::APP_NAME)
                 .with_menu(Box::new(menu))
                 .with_menu_on_left_click(true)
                 .build()

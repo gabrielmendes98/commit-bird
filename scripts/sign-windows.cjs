@@ -5,8 +5,8 @@ const { existsSync, readdirSync } = require("node:fs");
 const path = require("node:path");
 
 function signingIdentity(env = process.env) {
-  const thumbprint = (env.COMMIT_BIRD_CERT_SHA1 || env.MEETING_COPILOT_CERT_SHA1)?.trim().toUpperCase();
-  const store = env.COMMIT_BIRD_CERT_STORE || env.MEETING_COPILOT_CERT_STORE || "CurrentUser";
+  const thumbprint = env.COMMIT_BIRD_CERT_SHA1?.trim().toUpperCase();
+  const store = env.COMMIT_BIRD_CERT_STORE || "CurrentUser";
   if (!/^[A-F0-9]{40}$/.test(thumbprint || "")) {
     throw new Error(
       "Set COMMIT_BIRD_CERT_SHA1 to your Windows code-signing certificate thumbprint.",

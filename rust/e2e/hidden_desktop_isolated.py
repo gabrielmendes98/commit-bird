@@ -188,7 +188,7 @@ def exercise(a, repo, log):
         and tabs[0]["session"] == two["id"]
         and (repo / "file.txt").read_text() == "session 1\n"
         and (repo / "parent.txt").exists()
-        and not git(repo, "branch", "--list", "copilot/session-" + one["id"]),
+        and not git(repo, "branch", "--list", "commit-bird/session-" + one["id"]),
     )
     click("subSession-" + two["id"])
     click("reviewMerge")
@@ -231,7 +231,7 @@ def exercise(a, repo, log):
         "Resolved session merges and retires its branch without tickets",
         not q.exists()
         and (repo / "file.txt").read_text() == "session 2\n"
-        and not git(repo, "branch", "--list", "copilot/session-*")
+        and not git(repo, "branch", "--list", "commit-bird/session-*")
         and not a.state()["allTicketCount"],
     )
     empty = new("Temporary")

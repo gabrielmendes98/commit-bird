@@ -39,7 +39,7 @@ fn overlay_options(x: f32, y: f32, width: f32, height: f32) -> WindowOptions {
 pub fn workspace_options(x: f32, y: f32) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(crate::theme::WINDOW.0), px(crate::theme::WINDOW.1))))),
-        titlebar: Some(TitlebarOptions { title: Some(commit_bird_platform::DISPLAY_NAME.into()), appears_transparent: true, traffic_light_position: None }),
+        titlebar: Some(TitlebarOptions { title: Some(commit_bird_platform::APP_NAME.into()), appears_transparent: true, traffic_light_position: None }),
         window_min_size: Some(size(px(crate::theme::WINDOW_MIN.0), px(crate::theme::WINDOW_MIN.1))),
         focus: true,
         show: true,

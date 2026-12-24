@@ -16,7 +16,7 @@ use std::{
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const RELEASES: &str = "https://github.com/gabrielmendes98/meeting-copilot/releases";
+pub const RELEASES: &str = "https://github.com/gabrielmendes98/commit-bird/releases";
 const OFFLINE: &str = "Could not reach the release service. Check your connection and try again.";
 const NOT_CONFIGURED: &str =
     "This build has no trusted update key. You can still read release notes.";
@@ -60,12 +60,10 @@ struct Feed {
 impl Feed {
     fn new(data: &Path) -> Result<Self> {
         #[cfg(debug_assertions)]
-        let fixture = commit_bird_core::config::env_os("COMMIT_BIRD_TEST_RELEASE_DIR")
+        let fixture = std::env::var_os("COMMIT_BIRD_TEST_RELEASE_DIR")
             .map(PathBuf::from)
-            .filter(|p| p.is_absolute() && commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some());
-        let key = option_env!("COMMIT_BIRD_UPDATE_PUBLIC_KEY")
-            .or(option_env!("COPILOT_UPDATE_PUBLIC_KEY"))
-            .map(str::to_owned);
+            .filter(|p| p.is_absolute() && std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some());
+        let key = option_env!("COMMIT_BIRD_UPDATE_PUBLIC_KEY").map(str::to_owned);
         #[cfg(debug_assertions)]
         let key = match &fixture {
             Some(dir) => std::fs::read_to_string(dir.join("public.hex")).ok(),

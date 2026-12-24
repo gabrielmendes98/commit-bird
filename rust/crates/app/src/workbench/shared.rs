@@ -77,8 +77,8 @@ pub fn issue_url(repository: &str, number: u64) -> String {
 }
 
 pub fn poll_interval() -> u64 {
-    if commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some()
-        && let Some(ms) = commit_bird_core::config::env_os("COMMIT_BIRD_SHARED_POLL_MS").and_then(|v| v.into_string().ok()).and_then(|v| v.parse::<u64>().ok())
+    if std::env::var_os("COMMIT_BIRD_AUTOMATION").is_some()
+        && let Some(ms) = std::env::var("COMMIT_BIRD_SHARED_POLL_MS").ok().and_then(|v| v.parse::<u64>().ok())
     {
         return ms.max(200);
     }

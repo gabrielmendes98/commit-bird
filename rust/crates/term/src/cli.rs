@@ -206,7 +206,7 @@ pub(crate) fn review_args(kind: Cli, answer: &Path, sandbox: Option<&str>) -> Ve
 /// folders the installers use. When `COMMIT_BIRD_DATA_DIR` is set (every test and automated run)
 /// only `COMMIT_BIRD_CLAUDE` and `COMMIT_BIRD_CODEX` count, so that such a run cannot reach a real one.
 pub fn find_cli(cli: Cli) -> Option<PathBuf> {
-    find(cli, &commit_bird_core::config::env_os)
+    find(cli, &|name| std::env::var_os(name))
 }
 
 fn find(cli: Cli, env: Lookup) -> Option<PathBuf> {
@@ -255,7 +255,7 @@ pub(crate) fn meeting_args(answer: &Path, images: &[PathBuf], model: Option<&str
 /// takes it from the configuration of the person, which a review leaves out. Without it every
 /// command, also one that only reads, waits for an approval that nobody can give there.
 pub(crate) fn windows_sandbox() -> Option<&'static str> {
-    cfg!(windows).then(|| sandbox_of(&commit_bird_core::config::env_os))
+    cfg!(windows).then(|| sandbox_of(&|name| std::env::var_os(name)))
 }
 
 /// The one the person has set up, else the one that needs no administrator

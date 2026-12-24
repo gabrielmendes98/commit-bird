@@ -1128,7 +1128,7 @@ impl Store {
         let Some(s) = self.services.as_ref() else { return };
         let mut workbench = WorkbenchServices::new(s.data_dir.clone());
         workbench.gh_program = github::locate_here();
-        workbench.code.isolated = commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some();
+        workbench.code.isolated = std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some();
         workbench.code.find = code::terminals::find_programs;
         workbench.publish(&mut self.state.workbench);
         self.workbench = Some(workbench);

@@ -6,7 +6,7 @@ For implementation and verification, use the [technical launch plan](docs/specs/
 
 ## Starting point · 2026-12-24
 
-- [x] Integrate `landing-page` into `main`. GitHub reports zero commits ahead and 236 behind at `main` commit `4fde18c`. The production site work belongs in the existing `site/` directory. [Branch comparison](https://github.com/gabrielmendes98/meeting-copilot/compare/main...landing-page)
+- [x] Integrate `landing-page` into `main`. GitHub reports zero commits ahead and 236 behind at `main` commit `4fde18c`. The production site work belongs in the existing `site/` directory. [Branch comparison](https://github.com/gabrielmendes98/commit-bird/compare/main...landing-page)
 - Both platforms have a native Rust/GPUI implementation. Windows has an NSIS packager, signing scripts and a clean-install test. macOS has a bundle packager and Swift helpers. GitHub Actions already tests the desktop and builds a macOS preview. [Desktop guide](README.md) · [Desktop workflow](.github/workflows/rust-validation.yml) · [Installer workflow](.github/workflows/windows-installer.yml)
 - The shipped design uses local profiles, user-supplied provider credentials and optional CLI sign-ins. The repository still needs a product account, billing service and paid-access model. The site currently falls back to a Windows source ZIP and offers macOS build instructions. [Desktop architecture](rust/docs/ARCHITECTURE.md) · [Site download links](site/src/lib/links.ts)
 
@@ -15,14 +15,15 @@ For implementation and verification, use the [technical launch plan](docs/specs/
 - [x] **Use Commit Bird as the public company and product name and [commitbird.com](https://commitbird.com) as the official company website.** Keep the bird icon and gold palette. [Brand decision](docs/specs/18-brand.md#identity)
 - [ ] **Roll out Commit Bird across the desktop app, website and distribution.** [Brand migration spec](docs/specs/18-brand.md)
   - [ ] Confirm domain control, renewal ownership and support email delivery. Complete the launch-market name and trademark review.
-  - [ ] Update the wordmark, app, site, installers, release links, documentation and tests. Verify that existing clients can still find and authenticate updates.
-  - [ ] Test a fresh install, upgrade and rollback on Windows and macOS. Preserve meetings, credentials, settings, permissions and project links.
+  - [x] Use the new product name across code, packages, artwork, configuration and tests. Use a fresh development profile and a new credential service.
+  - [ ] Verify the GitHub repository rename and release links. Refresh product screenshots and test signed updates between Commit Bird builds.
+  - [ ] Test fresh installations on Windows and macOS. Verify credentials, settings, permissions and project links after restart.
 
 - [ ] **Set the launch scope and support matrix.**
   - [ ] Name the release owner. List each advertised feature, supported OS version, CPU architecture and provider combination. Decide which Windows 10/11 x64, Apple Silicon and Intel configurations the team can build, test and support.
   - [ ] Start from the documented macOS limits of 13+ for the app, 15+ for microphone capture and 26+ for on-device transcription. Specify the fallback and user-facing explanation at each boundary. Choose and test a working transcription setup for a fresh Windows profile. [Platform requirements](README.md)
   - [ ] Decide whether voice rooms ship on each OS. The Windows installer currently omits the helper and macOS packaging makes it optional. Keep unattended meeting agents outside the standard release unless explicitly selected and validated. Reflect those decisions in the binary, onboarding and site. [Voice rooms](rust/docs/ROOMS.md) · [Meeting sources](rust/docs/MEETINGS.md)
-  - [ ] Reconcile open GitHub issues #1–8 with the implemented Board, Code, PR, People and review workflows. Close verified items with evidence and carry specific gaps into the launch backlog. [Open issues](https://github.com/gabrielmendes98/meeting-copilot/issues)
+  - [ ] Reconcile open GitHub issues #1–8 with the implemented Board, Code, PR, People and review workflows. Close verified items with evidence and carry specific gaps into the launch backlog. [Open issues](https://github.com/gabrielmendes98/commit-bird/issues)
 
 - [ ] **Define plans and what customers pay for.**
   - [ ] Use the [billing spec](docs/specs/04-billing.md) for the site, checkout, backend and app. Offer a substantially cheaper plan for customers using their own CLI, subscriptions or API keys. Include app-funded AI and transcription on Plus and Pro, with a higher allowance on Pro.

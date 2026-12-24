@@ -39,7 +39,7 @@ To include the optional voice-room helper in the signed Mac bundle, pass `--with
 
 On first launch, [try a sample meeting and set up your audio](../docs/commit-bird-onboarding.md). You can skip setup and resume from the workspace checklist.
 
-Configuration comes from a `.env` file in the working directory or next to the executable (same keys as the original, see `../.env.example`), overridden by what you save in Settings. API keys saved in Settings are stored in Windows Credential Manager or macOS Keychain under the legacy service name "Meeting Copilot" so existing keys stay accessible.
+Configuration comes from a `.env` file in the working directory or next to the executable (same keys as the original, see `../.env.example`), overridden by what you save in Settings. API keys saved in Settings are stored in Windows Credential Manager or macOS Keychain under the `Commit Bird` service name.
 
 | Key | Meaning |
 | --- | --- |
@@ -271,6 +271,6 @@ On macOS, `e2e/macos_desktop.py` runs an opt-in smoke test against a debug binar
 
 ## Data
 
-The app data directory is `%APPDATA%\Commit Bird` on Windows and `~/Library/Application Support/Commit Bird` on macOS. Existing profiles and session folders keep their previous paths in place. If the new directory is absent, the app checks `Commitbird` and then `Meeting Copilot`. Meeting, mode and context files remain compatible with data created by the former Electron app. Legacy Electron-encrypted API keys must be entered once in Rust; if an existing `settings.json` contains encrypted keys or cannot be safely parsed, Rust reads the available preferences and writes its own `settings.rust.json`, leaving the original file untouched. Use `COMMIT_BIRD_DATA_DIR` for isolated testing.
+The app data directory is `%APPDATA%\Commit Bird` on Windows and `~/Library/Application Support/Commit Bird` on macOS. Meeting, mode and context files remain compatible with data created by the former Electron app. Legacy Electron-encrypted API keys must be entered once in Rust; if an existing `settings.json` contains encrypted keys or cannot be safely parsed, Rust reads the available preferences and writes its own `settings.rust.json`, leaving the original file untouched. Use `COMMIT_BIRD_DATA_DIR` for isolated testing.
 
 The workbench has its own files there and changes none of these: `workspaces.json`, `projects.json`, `workbench-settings.json`, `meeting-workspaces.json`, `meeting-extras.json` (who spoke), `agent-runs.json`, `ignored-issues.json`, and the folders `tickets`, `sessions` and `reviews`. No token is in any of them. The folders with the worktrees are in `Commit Bird\sessions` in your home folder, or where Settings says.

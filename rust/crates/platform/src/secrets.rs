@@ -1,7 +1,7 @@
 //! API key storage: the replacement for Electron `safeStorage` (`src/settings.ts`).
 //!
 //! On Windows each key is a generic credential in the Windows Credential Manager with target
-//! name `{key}.{service}` (keyring's default), e.g. `AGENT_API_KEY.Meeting Copilot`.
+//! name `{key}.{service}` (keyring's default), e.g. `AGENT_API_KEY.Commit Bird`.
 //! macOS uses a generic password in Keychain identified by service and account (key).
 
 use commit_bird_core::SecretStore;
@@ -19,7 +19,7 @@ impl Default for KeyringSecretStore {
 }
 
 impl KeyringSecretStore {
-    /// The app's store (service `Meeting Copilot`).
+    /// The app's store (service `Commit Bird`).
     pub fn new() -> Self {
         Self::with_service(crate::APP_NAME)
     }

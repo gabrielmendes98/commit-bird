@@ -18,7 +18,7 @@ use crate::workbench::code::{CliKind, CodeAction, Fix};
 use crate::workbench::{Filter, WorkbenchAction, WorkbenchState};
 
 pub fn start(store: Entity<Store>, cx: &mut App) {
-    let Some(dir) = commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").map(PathBuf::from) else { return };
+    let Some(dir) = std::env::var_os("COMMIT_BIRD_AUTOMATION").map(PathBuf::from) else { return };
     let _ = std::fs::create_dir_all(&dir);
     let commands = dir.join("commands.txt");
     let _ = std::fs::write(&commands, "");

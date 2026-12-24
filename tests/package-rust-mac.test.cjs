@@ -32,7 +32,7 @@ test('appPlist validates numeric versions and includes required macOS usage stri
   const plist = appPlist('0.1.0');
   assert.match(plist, /<key>CFBundleDisplayName<\/key><string>Commit Bird<\/string>/);
   assert.match(plist, /<key>CFBundleExecutable<\/key><string>commit-bird<\/string>/);
-  assert.match(plist, /<key>CFBundleIdentifier<\/key><string>dev\.gabrielocc\.meeting-copilot<\/string>/);
+  assert.match(plist, /<key>CFBundleIdentifier<\/key><string>dev\.gabrielocc\.commit-bird<\/string>/);
   assert.match(plist, /<key>LSMinimumSystemVersion<\/key><string>13\.0<\/string>/);
   assert.match(plist, /<key>NSMicrophoneUsageDescription<\/key>/);
   assert.match(plist, /<key>NSAudioCaptureUsageDescription<\/key>/);

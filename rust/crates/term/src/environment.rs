@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 
 /// How the names of the app's own variables begin. The keys of the person for other programs
 /// (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GH_TOKEN` and the like) are theirs and stay.
-const OWN: [&str; 5] = ["COMMIT_BIRD_", "COPILOT_", "AGENT_", "STT_", "MEETING_COPILOT_"];
+const OWN: [&str; 3] = ["COMMIT_BIRD_", "AGENT_", "STT_"];
 
 /// Variables of the terminal or CLI this app was started from. They describe that one.
 const OF_ANOTHER_TERMINAL: [&str; 9] = [
@@ -67,8 +67,6 @@ mod tests {
     fn own_variables_stay_here_and_those_of_the_person_go_on() {
         for own in [
             "COMMIT_BIRD_DATA_DIR",
-            "COPILOT_DATA_DIR",
-            "MEETING_COPILOT_RUN",
             "AGENT_API_KEY",
             "STT_PROVIDER_API_KEY",
             "COMMIT_BIRD_RUN",
@@ -87,7 +85,7 @@ mod tests {
             "GITHUB_TOKEN",
             "FAKE_GH_STATE",
             "SSH_AGENT_PID",
-            "MY_COPILOT_X",
+            "MY_COMMIT_BIRD_X",
             "AGENT",
             "ação",
             "",

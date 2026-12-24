@@ -11,7 +11,7 @@ use sha2::{Digest as _, Sha256};
 pub const MEMBER_SECONDS: u64 = 10 * 60;
 pub const GUEST_SECONDS: u64 = 60 * 60;
 /// How every pass starts, so that a search for secrets can find one.
-pub const PASS_START: &str = "copilot-pass-";
+pub const PASS_START: &str = "commit-bird-pass-";
 /// The identity of a guest starts with this. No GitHub login can: it has a dot.
 pub const GUEST_START: &str = "guest.";
 const PASS_MAX: usize = 8_000;
@@ -21,7 +21,7 @@ const PASS_MAX: usize = 8_000;
 pub fn room_name(workspace: &str, project: &str) -> String {
     // The length keeps "a", "b/c" apart from "a/b", "c".
     let of = Sha256::digest(format!("{}:{workspace}/{project}", workspace.len()).to_lowercase());
-    format!("copilot-{}", of.iter().take(16).map(|b| format!("{b:02x}")).collect::<String>())
+    format!("commit-bird-{}", of.iter().take(16).map(|b| format!("{b:02x}")).collect::<String>())
 }
 
 /// The key of the team's room server.
@@ -97,7 +97,7 @@ impl Pass {
 
     /// Reads a pass. The server decides if it is valid; a pass that is too old is said here already.
     pub fn read(text: &str, now: u64) -> Result<Self, String> {
-        const NO_PASS: &str = "This is not a guest pass. It starts with copilot-pass-.";
+        const NO_PASS: &str = "This is not a guest pass. It starts with commit-bird-pass-.";
         let code = text.trim().strip_prefix(PASS_START).filter(|code| code.len() <= PASS_MAX).ok_or(NO_PASS)?;
         let pass: Self = URL_SAFE_NO_PAD.decode(code).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).ok_or("This guest pass is not complete. Copy all of it.")?;
         let claims = pass.claims().ok_or("This guest pass is not complete. Copy all of it.")?;
@@ -170,7 +170,9 @@ mod tests {
     fn the_same_project_is_the_same_room_on_every_pc() {
         let room = room_name("Octo", "octo/Shop");
         assert_eq!(room, room_name("octo", "Octo/shop"));
-        assert!(room.len() == 40 && !room.contains("octo") && !room.contains("shop"));
+        let id = room.strip_prefix("commit-bird-").unwrap();
+        assert_eq!(id.len(), 32);
+        assert!(!room.contains("octo") && !room.contains("shop"));
         assert!(room != room_name("octo", "octo/shop-2") && room_name("a", "b/c") != room_name("a/b", "c"));
     }
 
@@ -200,7 +202,7 @@ mod tests {
         assert_eq!(Pass::read(&format!(" {text}\n"), 4_599).as_ref(), Ok(&pass));
         assert_eq!(pass.room().as_deref(), Some("room-1"));
         assert_eq!(Pass::read(&text, 4_600).unwrap_err(), "This guest pass has expired. Ask for a new one.");
-        for (wrong, part) in [("https://example.com", "not a guest pass"), (&text[..text.len() - 9], "not complete"), ("copilot-pass-", "not complete"), ("copilot-pass-e30", "not complete")] {
+        for (wrong, part) in [("https://example.com", "not a guest pass"), (&text[..text.len() - 9], "not complete"), ("commit-bird-pass-", "not complete"), ("commit-bird-pass-e30", "not complete")] {
             assert!(Pass::read(wrong, 2_000).unwrap_err().contains(part), "{wrong}");
         }
         let elsewhere = Pass { address: "ws://rooms.example".into(), ..pass };

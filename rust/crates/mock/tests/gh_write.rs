@@ -35,7 +35,7 @@ impl Fake {
 }
 
 fn fields(title: &str) -> IssueFields {
-    IssueFields { title: Some(title.into()), body: Some("body".into()), labels: Some(vec!["meeting-copilot".into()]), ..Default::default() }
+    IssueFields { title: Some(title.into()), body: Some("body".into()), labels: Some(vec!["commit-bird".into()]), ..Default::default() }
 }
 
 // The fake reads FAKE_GH_STATE from its environment, which the child inherits from the test
@@ -60,7 +60,7 @@ fn a_write_creates_updates_and_labels_through_stdin() {
     let fake = Fake::new();
     with_state(&fake, || {
         let cancel = Cancel::new();
-        let label = LabelFields { name: "copilot: todo".into(), color: "ededed".into(), description: "d".into() };
+        let label = LabelFields { name: "commit-bird: todo".into(), color: "ededed".into(), description: "d".into() };
         fake.gh.write("alice", &WriteRequest::CreateLabel { repo: "acme/board".into(), label }, &cancel).unwrap();
         let made = fake.gh.write("alice", &WriteRequest::CreateIssue { repo: "acme/board".into(), fields: fields("First") }, &cancel).unwrap();
         assert_eq!((made.status, made.json["number"].as_u64()), (201, Some(1)));

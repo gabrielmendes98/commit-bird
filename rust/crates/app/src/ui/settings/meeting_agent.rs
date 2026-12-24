@@ -27,7 +27,7 @@ impl AgentForm {
         let w = &state.workbench;
         let s = w.settings.agent.clone().unwrap_or_default();
         let services = AgentService::ALL.into_iter().map(|service| Opt::new(service.id(), service.label())).collect();
-        let usual = agents::default_name(&AgentSettings::default(), agents::person(commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some() || crate::shots::active()).as_deref());
+        let usual = agents::default_name(&AgentSettings::default(), agents::person(std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some() || crate::shots::active()).as_deref());
         Self {
             service: fields::new_select(services, s.service.id(), window, cx),
             key: fields::new_input("", "Paste the key of your account there", true, window, cx),

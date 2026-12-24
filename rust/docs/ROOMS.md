@@ -64,7 +64,7 @@ that person: their app says who said what. The other apps keep to this:
   connection says about notes. The server vouches for that identity, so a guest cannot choose another one.
 
 **Guests.** "Copy a guest pass" puts a pass for one person on the clipboard. It opens that one room for one
-hour and has the passphrase in it, so it is a secret. Every pass begins with `copilot-pass-`.
+hour and has the passphrase in it, so it is a secret. Every pass begins with `commit-bird-pass-`.
 
 A pass can lead to any server, and whoever made it chose the title of the room. So "Join with a pass" shows
 the server first. Nothing is connected before **Join** is pressed, and Enter in the field does not press it.

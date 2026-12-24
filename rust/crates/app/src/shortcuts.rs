@@ -92,7 +92,7 @@ pub fn keystroke_accelerator(keystroke: &Keystroke) -> Option<String> {
 /// With the cursor in a terminal of the workspace (`in_workspace`) the everyday Ctrl
 /// combinations are its keys; the other shortcuts of the app stay as they are.
 pub fn handle_local(store: &gpui_kit::Entity<crate::controller::Store>, keystroke: &Keystroke, in_workspace: bool, cx: &mut gpui_kit::App) -> bool {
-    if commit_bird_core::config::env_os("COMMIT_BIRD_DEBUG").is_some() {
+    if std::env::var_os("COMMIT_BIRD_DEBUG").is_some() {
         eprintln!("local key {:?} mods ctrl={} alt={} shift={}", keystroke.key, keystroke.modifiers.control, keystroke.modifiers.alt, keystroke.modifiers.shift);
     }
     // The keys of a shortcut that is recorded in Settings.

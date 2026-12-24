@@ -484,12 +484,12 @@ pub const ROOM_PROGRAM: &str = if cfg!(windows) { "commit-bird-room.exe" } else 
 fn program() -> Option<PathBuf> {
     // A developer/test profile may supply a fake helper. A standard install must
     // not start offering calls because an old optional binary is still on disk.
-    if !cfg!(feature = "voice-rooms") && !(cfg!(debug_assertions) && commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some()) {
+    if !cfg!(feature = "voice-rooms") && !(cfg!(debug_assertions) && std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some()) {
         return None;
     }
-    let given = commit_bird_core::config::env_os("COMMIT_BIRD_ROOM_HELPER").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file());
+    let given = std::env::var_os("COMMIT_BIRD_ROOM_HELPER").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file());
     let beside = || std::env::current_exe().ok()?.parent().map(|folder| folder.join(ROOM_PROGRAM)).filter(|p| p.is_file());
-    crate::github::locate(commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some(), given, beside)
+    crate::github::locate(std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some(), given, beside)
 }
 
 impl RoomWork {
@@ -1048,7 +1048,7 @@ mod tests {
         };
         let offer = Offer::read(&pass("wss://elsewhere.example:8443/x", Some("Checkout\n on rooms.example\u{202e}")), 2_000).unwrap();
         assert_eq!((offer.host.as_str(), offer.title.as_str()), ("elsewhere.example:8443", "Checkout on rooms.example"));
-        assert!(!format!("{offer:?}").contains("copilot-pass-"));
+        assert!(!format!("{offer:?}").contains("commit-bird-pass-"));
         assert_eq!(Offer::read(&pass("wss://rooms.example", None), 2_000).unwrap().title, "A room with a pass");
         assert!(Offer::read(&pass("wss://rooms.example", None), 1_000 + GUEST_SECONDS).unwrap_err().contains("expired"));
         assert!(Offer::read(&pass("wss://rooms.example%2eevil.example", None), 2_000).is_err());
@@ -1128,7 +1128,7 @@ mod tests {
         let key = RoomKey { id: "APInobody".into(), secret: "secret-of-nobody".into() };
         let make = || guest_pass(&state, &project, "Nina", "wss://rooms.example".into(), &key, Some("words".into()), 1_000).unwrap();
         let text = make().text();
-        assert!(text.starts_with("copilot-pass-") && !text.contains("secret-of-nobody"));
+        assert!(text.starts_with("commit-bird-pass-") && !text.contains("secret-of-nobody"));
         let read = Pass::read(&text, 1_000 + GUEST_SECONDS - 1).unwrap();
         assert_eq!((read.room(), read.title.as_deref(), read.passphrase.as_deref()), (shared_name(&state, &project), Some("Checkout"), Some("words")));
         assert!(Pass::read(&text, 1_000 + GUEST_SECONDS + 1).is_err(), "it is over after an hour");

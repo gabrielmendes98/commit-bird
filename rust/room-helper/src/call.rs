@@ -28,7 +28,7 @@ use crate::files::Files;
 use crate::out::Out;
 
 /// What the app's own messages are sent under. Another program's are not given on.
-const TOPIC: &str = "copilot";
+const TOPIC: &str = "commit-bird";
 const TO_JOIN: Duration = Duration::from_secs(20);
 /// Less than the app waits before it ends this program.
 const TO_LEAVE: Duration = Duration::from_secs(2);

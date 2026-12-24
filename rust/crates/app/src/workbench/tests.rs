@@ -976,7 +976,7 @@ mod sharing {
         let id = s.store.list()[0].id.clone();
         // The column moved there.
         let mut moved = one.clone();
-        moved["labels"] = json!([{"name": "meeting-copilot"}, {"name": "copilot: review"}]);
+        moved["labels"] = json!([{"name": "commit-bird"}, {"name": "commit-bird: review"}]);
         let summary = read(&mut s, std::slice::from_ref(&moved), true);
         assert_eq!(summary.updated, 1);
         let t = s.store.get(&id).unwrap();
@@ -984,7 +984,7 @@ mod sharing {
         // A local edit and a different remote change: a conflict, nothing silent.
         s.store.edit(&id, commit_bird_core::workbench::TicketEdit { title: Some("Mine".into()), ..Default::default() }).unwrap();
         let mut theirs = moved.clone();
-        theirs["labels"] = json!([{"name": "meeting-copilot"}, {"name": "copilot: in progress"}]);
+        theirs["labels"] = json!([{"name": "commit-bird"}, {"name": "commit-bird: in progress"}]);
         let summary = read(&mut s, std::slice::from_ref(&theirs), true);
         assert_eq!(summary.conflicts, 1);
         let t = s.store.get(&id).unwrap();
@@ -1028,7 +1028,7 @@ mod sharing {
     #[test]
     fn the_periodic_read_has_its_own_interval_only_under_automation() {
         // Without COMMIT_BIRD_AUTOMATION the interval is the one of the rules: 60 seconds.
-        if commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_none() {
+        if std::env::var_os("COMMIT_BIRD_AUTOMATION").is_none() {
             assert_eq!(poll_interval(), 60_000);
         }
     }

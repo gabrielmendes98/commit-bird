@@ -6,7 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "vite";
 
-const repo = "https://github.com/gabrielmendes98/meeting-copilot";
+const repo = "https://github.com/gabrielmendes98/commit-bird";
 const pin = { version: "9.8.7", bytes: 14_444_000, sha256: "a".repeat(64) };
 
 async function render(release, preview = false) {
@@ -39,8 +39,7 @@ async function render(release, preview = false) {
             head.includes('property="og:image" content="https://commitbird.com/commit-bird.png"'),
         );
         assert.ok(html.includes('alt="Commit Bird"'));
-        assert.doesNotMatch(html, /Meeting Copilot|\bKite\b|checkout\.svg/i);
-        assert.doesNotMatch(html, /\bCommitbird\b/);
+        assert.doesNotMatch(html, /checkout\.svg/i);
         return html;
     } finally {
         await rm(outDir, { recursive: true, force: true });

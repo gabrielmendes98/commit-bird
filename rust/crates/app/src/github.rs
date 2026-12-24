@@ -28,7 +28,7 @@ pub fn locate(data_folder_set: bool, commit_bird_gh: Option<PathBuf>, find: impl
 
 /// [`locate`] for this process.
 pub fn locate_here() -> Option<PathBuf> {
-    locate(commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some(), commit_bird_core::config::env_os("COMMIT_BIRD_GH").map(PathBuf::from).filter(|p| p.is_absolute()), Gh::find)
+    locate(std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some(), std::env::var_os("COMMIT_BIRD_GH").map(PathBuf::from).filter(|p| p.is_absolute()), Gh::find)
 }
 
 /// `text` as one line of plain text of at most `max` characters.

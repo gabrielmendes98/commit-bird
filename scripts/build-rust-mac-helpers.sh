@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 audio_dir="${1:-$root/rust/target/debug}"
 speech_dir="${2:-$audio_dir}"
-identity="${COMMIT_BIRD_HELPER_SIGNING_IDENTITY:-${MEETING_COPILOT_HELPER_SIGNING_IDENTITY:--}}"
+identity="${COMMIT_BIRD_HELPER_SIGNING_IDENTITY:--}"
 target="$(uname -m)-apple-macosx13.0"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/commit-bird-helpers.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT

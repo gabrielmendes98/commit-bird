@@ -1,7 +1,7 @@
 # Pin a published GitHub asset only after the signed installer passed the Windows smoke test.
 param(
     [Parameter(Mandatory)][string]$Report,
-    [string]$Thumbprint = $(if ($env:COMMIT_BIRD_CERT_SHA1) { $env:COMMIT_BIRD_CERT_SHA1 } else { $env:MEETING_COPILOT_CERT_SHA1 })
+    [string]$Thumbprint = $env:COMMIT_BIRD_CERT_SHA1
 )
 $ErrorActionPreference = 'Stop'
 $tested = Get-Content -LiteralPath $Report -Raw | ConvertFrom-Json
@@ -12,7 +12,7 @@ $version = [string]$tested.version
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or $tested.sha256 -cnotmatch '^[0-9a-f]{64}$' -or $tested.bytes -le 0) {
     throw 'Invalid Windows test report.'
 }
-$repository = 'gabrielmendes98/meeting-copilot'
+$repository = 'gabrielmendes98/commit-bird'
 $tag = "v$version"
 $name = "CommitBird-$version-Setup.exe"
 $url = "https://github.com/$repository/releases/download/$tag/$name"

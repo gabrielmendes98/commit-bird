@@ -17,7 +17,7 @@ The release maintainer owns the feed and rollback drill. Use the approved signin
 
 1. Keep the Ed25519 private key in the release signing environment, outside the repository. Pin the corresponding 32-byte raw public key as 64 hex digits in `COMMIT_BIRD_UPDATE_PUBLIC_KEY` **when compiling the app that will check for updates**. For rotation, distribute a transition build verified with the old key before switching the feed. If the signing key is compromised, stop the channel and distribute a replacement through an independently verified platform release.
 2. Build stable `major.minor.patch` packages. Verify the actual installed architecture and publisher on the matching OS. Reconcile each digest with the installation report before signing the catalog. The Windows setup bootstrapper can differ from the installed executable in architecture. On Mac check the app, audio helper and speech helper with `lipo` and verify the stapled ticket. A signed target binds the exact tested bytes to the named platform.
-3. Put the exact tested files beside `release.json`. Windows x64 uses `CommitBird-VERSION-Setup.exe`. Mac uses `CommitBird-VERSION-macos-aarch64.zip` or `CommitBird-VERSION-macos-x86_64.zip`. For clients built before the rename, also publish byte-identical aliases with the previous `MeetingCopilot-` and `Commitbird-` prefixes. Check each download against the same signed hash. Preserve the notarized app bundle in the archive. Include only targets that passed independent testing.
+3. Put the exact tested files beside `release.json`. Windows x64 uses `CommitBird-VERSION-Setup.exe`. Mac uses `CommitBird-VERSION-macos-aarch64.zip` or `CommitBird-VERSION-macos-x86_64.zip`. Preserve the notarized app bundle in the archive. Include only targets that passed independent testing.
 4. Supply a strictly increasing positive sequence across all releases and corrections, an expiry in UTC Unix seconds within 31 days, the version, plain-text notes, a withdrawal flag and the list of tested targets. The following example uses an illustrative expiry. Set a fresh expiry for each publication.
 
 ```json
@@ -43,7 +43,7 @@ Pause promotion and notify the release owner. Publish a new signed catalog with 
 
 Use a disposable OS profile and a populated meeting history. Keep a record of version, publisher, package hash and profile format before and after the drill.
 
-1. Quit completely. Preserve a private copy of the data folder, including hidden files. Windows uses `%APPDATA%\Commit Bird`. Mac uses `~/Library/Application Support/Commit Bird`. For upgrades, back up the active folder. If `Commit Bird` is absent, the app looks for `Commitbird` and then `Meeting Copilot`. Keep project checkouts and worktrees separately. Profile copies can contain transcripts and notes. Keep them local and protected. Credentials stay in the OS key store.
+1. Quit completely. Preserve a private copy of the data folder, including hidden files. Windows uses `%APPDATA%\Commit Bird`. Mac uses `~/Library/Application Support/Commit Bird`. Keep project checkouts and worktrees separately. Profile copies can contain transcripts and notes. Keep them local and protected. Credentials stay in the OS key store.
 2. Save a named meeting with edited notes. Interrupt a download, reopen the installed version and compare the meeting and notes. Retry with the complete package. Check current, offline, wrong CPU, tampering, withdrawal and replay.
 3. After a failed install, quit both versions. Preserve the affected profile separately. Use the last verified installer matching the old profile. If the format changed, restore the complete matching snapshot into a fresh data folder. Keep the newest verified update sequence when restoring an older snapshot. Never edit the marker to force an older build to start. Reconcile any edits since the snapshot from the preserved copy.
 4. Launch, reopen the sample, verify notes and test the listening controls. A legacy profile without a marker has format 1. Builds with the guard stop on unreadable, unknown or newer markers before opening any stores. Older releases predating this guard cannot enforce it. Always pair a legacy rollback with its own backup.
@@ -54,7 +54,7 @@ Use a disposable OS profile and a populated meeting history. Keep a record of ve
 From `rust/`, run the [two-build test](../rust/e2e/windows_recovery.py) with a previous executable, a candidate executable and a local mock. Use two builds that support the desktop test interface. The test creates, edits and reopens a meeting on a hidden desktop. It uses a temporary profile and a local mock provider. It preserves the candidate folder separately during rollback, compares the complete meeting bytes and removes only temporary test data on exit. It does not run either installer.
 
 ```powershell
-python -B e2e/windows_recovery.py previous/commitbird.exe candidate/commit-bird.exe target/debug/commit-bird-mock.exe
+python -B e2e/windows_recovery.py previous/commit-bird.exe candidate/commit-bird.exe target/debug/commit-bird-mock.exe
 ```
 
 ## Reference material

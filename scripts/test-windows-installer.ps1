@@ -2,7 +2,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Signed')]
 param(
     [Parameter(Mandatory)][string]$Installer,
-    [Parameter(ParameterSetName = 'Signed')][string]$Thumbprint = $(if ($env:COMMIT_BIRD_CERT_SHA1) { $env:COMMIT_BIRD_CERT_SHA1 } else { $env:MEETING_COPILOT_CERT_SHA1 }),
+    [Parameter(ParameterSetName = 'Signed')][string]$Thumbprint = $env:COMMIT_BIRD_CERT_SHA1,
     [Parameter(ParameterSetName = 'Preview', Mandatory)][switch]$UnsignedPreview
 )
 $ErrorActionPreference = 'Stop'
@@ -38,11 +38,11 @@ $folder = Join-Path $env:LOCALAPPDATA 'Programs\Commit Bird'
 $app = Join-Path $folder 'commit-bird.exe'
 $uninstall = Join-Path $folder 'Uninstall.exe'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Commit Bird.lnk'
-$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MeetingCopilot'
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CommitBird'
 foreach ($item in $folder, $shortcut, $key) {
     if (Test-Path -LiteralPath $item) { throw "Use a clean Windows profile. Already present at $item" }
 }
-if (Get-Process -Name commit-bird,commitbird,meeting-copilot -ErrorAction SilentlyContinue) { throw 'Commit Bird is already running.' }
+if (Get-Process -Name commit-bird -ErrorAction SilentlyContinue) { throw 'Commit Bird is already running.' }
 
 Invoke-TestProcess $setup.FullName '/S'
 Assert-Publisher $uninstall

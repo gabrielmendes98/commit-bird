@@ -1601,12 +1601,12 @@ impl PullServices {
 fn git_here(data: &Path) -> Result<Git, String> {
     let program = Git::find().ok_or_else(|| GitError::NotInstalled.message())?;
     let git = Git::new(program);
-    Ok(if commit_bird_core::config::env_os("COMMIT_BIRD_DATA_DIR").is_some() { git.isolated(data) } else { git })
+    Ok(if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some() { git.isolated(data) } else { git })
 }
 
 fn poll_interval() -> u64 {
-    let automation = commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some();
-    let wanted = automation.then(|| commit_bird_core::config::env_os("COMMIT_BIRD_PULLS_POLL_MS").and_then(|v| v.into_string().ok())?.parse::<u64>().ok()).flatten();
+    let automation = std::env::var_os("COMMIT_BIRD_AUTOMATION").is_some();
+    let wanted = automation.then(|| std::env::var("COMMIT_BIRD_PULLS_POLL_MS").ok()?.parse::<u64>().ok()).flatten();
     wanted.map_or(POLL_MS, |ms| ms.max(200))
 }
 

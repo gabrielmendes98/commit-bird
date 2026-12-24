@@ -188,7 +188,7 @@ mod imp {
         let uid = unsafe { libc::geteuid() };
         // A short, stable path also lets command-line and app-bundle launches rendezvous even
         // when their TMPDIR environments differ. Unix-domain socket paths have a 104-byte limit.
-        let directory = PathBuf::from(format!("/private/tmp/meeting-copilot-{uid}"));
+        let directory = PathBuf::from(format!("/private/tmp/commit-bird-{uid}"));
         match DirBuilder::new().mode(0o700).create(&directory) {
             Ok(()) => (),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn object_names_are_session_local() {
-        assert_eq!(object_name("Meeting Copilot", ""), "Local\\Meeting Copilot");
+        assert_eq!(object_name("Commit Bird", ""), "Local\\Commit Bird");
         assert_eq!(object_name("a\\b", ".signal"), "Local\\a_b.signal");
     }
 

@@ -185,7 +185,7 @@ fn notice(name: &str) -> String {
 }
 
 fn pace() -> Pace {
-    if commit_bird_core::config::env_os("COMMIT_BIRD_AUTOMATION").is_some() || cfg!(test) {
+    if std::env::var_os("COMMIT_BIRD_AUTOMATION").is_some() || cfg!(test) {
         return Pace { look: Duration::from_millis(200), longest: Duration::from_secs(1), give_up: Duration::from_secs(10) };
     }
     Pace::default()
@@ -270,7 +270,7 @@ impl Store {
             return Err(format!("This agent was sent with {}. Choose it in Settings, Meeting agent, first.", service.label()));
         }
         let Some(key) = w.agent.keys.get(service.key()) else { return Err(format!("Add your key of {} in Settings, Meeting agent.", service.label())) };
-        let address = service_at(w.isolated(), commit_bird_core::config::env_value(&s.env, "COMMIT_BIRD_AGENT_BASE_URL").map(String::as_str), &settings)?;
+        let address = service_at(w.isolated(), s.env.get("COMMIT_BIRD_AGENT_BASE_URL").map(String::as_str), &settings)?;
         meeting_agent(service, &address, settings.model(), key)
     }
 

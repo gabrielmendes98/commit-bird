@@ -263,7 +263,7 @@ pub(super) fn state(cx: &App) -> Option<Value> {
 
 /// For a still: the file comes from `COMMIT_BIRD_TRIAL`.
 pub fn open_for_still(store: &Entity<Store>, cx: &mut App) {
-    let Some(file) = commit_bird_core::config::env_os("COMMIT_BIRD_TRIAL") else { return };
+    let Some(file) = std::env::var_os("COMMIT_BIRD_TRIAL") else { return };
     if let Some(window) = cx.windows().into_iter().next() {
         let _ = window.update(cx, |_, window, cx| open(Path::new(&file), store, window, cx));
     }

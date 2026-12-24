@@ -232,7 +232,7 @@ mod imp {
     // distinguish different callers' names even on a case-insensitive volume.
     fn label(name: &str) -> CString {
         let encoded: String = name.bytes().map(|byte| format!("{byte:02x}")).collect();
-        CString::new(format!("com.meetingcopilot.autostart.{encoded}")).expect("ASCII label")
+        CString::new(format!("dev.gabrielocc.commit-bird.autostart.{encoded}")).expect("ASCII label")
     }
 
     fn take_string(value: *mut c_char) -> Option<String> {
@@ -312,7 +312,7 @@ mod imp {
         #[test]
         fn login_agent_label_is_safe_and_distinct() {
             let name = label("../Commit Bird & 😃");
-            assert!(name.to_str().unwrap().chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '.'));
+            assert!(name.to_str().unwrap().chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '.' || ch == '-'));
             assert_ne!(label("a"), label("A"));
         }
     }

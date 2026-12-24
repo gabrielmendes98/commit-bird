@@ -24,7 +24,7 @@ On normal quit, `terminal-layout.json` saves tab identities, kinds, folder refer
 
 ### Isolated project sessions
 
-`ProjectFolder.folder` remains the registered project path. `ProjectFolder.path()` selects the working directory for terminals, prompts, path copying and diffs. An isolated folder records its parent branch, starting commit and worktree under `<app data>/parallel/<session UUID>`. Restoration validates the path against that UUID. The generated local branch is `copilot/session-<UUID>`. Renaming the session has no effect on Git refs. Only the ticket branch type is accepted by the push command.
+`ProjectFolder.folder` remains the registered project path. `ProjectFolder.path()` selects the working directory for terminals, prompts, path copying and diffs. An isolated folder records its parent branch, starting commit and worktree under `<app data>/parallel/<session UUID>`. Restoration validates the path against that UUID. The generated local branch is `commit-bird/session-<UUID>`. Renaming the session has no effect on Git refs. Only the ticket branch type is accepted by the push command.
 
 **Merge into parent branch** reviews a local merge. Diverged branches use a disposable detached worktree to check for conflicts on older Git versions. The merge requires both clean checkouts, the original parent branch and the two reviewed commits. Divergent histories get a merge commit in the temporary checkout. The parent advances with a fast-forward only. Changes made during review require a new review.
 
@@ -97,7 +97,7 @@ git merge --no-ff --no-edit --no-autostash --no-overwrite-ignore --no-stat (--no
 git merge --abort
 git diff --name-only --diff-filter=U -z --
 git merge --ff-only --no-edit --no-autostash --no-overwrite-ignore --no-stat <commit>
-git update-ref -d refs/heads/copilot/session-<UUID> <expected merged commit>
+git update-ref -d refs/heads/commit-bird/session-<UUID> <expected merged commit>
 git worktree remove <path>
 git fetch --no-tags --no-recurse-submodules --no-auto-maintenance --no-write-fetch-head origin +refs/heads/<branch>:refs/remotes/origin/<branch>
 git status --porcelain=v2 --branch -z --untracked-files=normal --ignore-submodules=none --ignored=no|traditional
