@@ -1,9 +1,9 @@
 //! An isolated folder for one read-only CLI run. Keep its lock outside the
 //! reviewer's working directory so it sees just REVIEW.md and the patches.
-use super::{claim_lease, create_directory, create_file, real_directory, remove_private_file};
+use super::{Lease, claim_lease, create_directory, create_file, real_directory, remove_private_file};
 use crate::paths::create_private_dir;
 use crate::workbench::{is_id, new_id};
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -12,7 +12,7 @@ const EXTENSION: &str = "review-v1";
 
 pub struct ReviewFiles {
     folder: PathBuf,
-    lease: Option<File>,
+    lease: Option<Lease>,
 }
 
 fn patch_name(name: &str) -> bool {
@@ -41,10 +41,9 @@ impl ReviewFiles {
                 result => result?,
             }
             let mut run = Self { folder, lease: None };
-            let mut lease = create_file(&run.folder.with_extension(EXTENSION))?;
-            lease.try_lock().map_err(io::Error::other)?;
-            write!(lease, "{id}/review")?;
-            run.lease = Some(lease);
+            let marker = create_file(&run.folder.with_extension(EXTENSION))?;
+            let lease = run.lease.insert(Lease::acquire(marker)?);
+            write!(lease.0, "{id}/review")?;
             create_directory(&run.folder.join("diffs"))?;
             for (name, text) in files {
                 if name != "REVIEW.md" && !name.strip_prefix("diffs/").is_some_and(patch_name) {
@@ -69,11 +68,10 @@ impl ReviewFiles {
             return;
         }
         let Ok(entries) = fs::read_dir(&root) else { return };
-        for entry in entries.flatten() {
-            let marker = entry.path();
-            if marker.extension().and_then(|s| s.to_str()) != Some(EXTENSION) {
-                continue;
-            }
+        let markers: Vec<_> = entries.flatten().map(|entry| entry.path())
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some(EXTENSION)).collect();
+        for marker in markers {
+            if !matches!(real_directory(&root), Ok(true)) { return; }
             let Some(id) = marker.file_stem().and_then(|s| s.to_str()).filter(|id| is_id(id)) else {
                 continue;
             };
@@ -102,12 +100,12 @@ fn clean_inputs(folder: &Path) -> io::Result<()> {
     let mut result = remove_private_file(&folder.join("REVIEW.md"));
     let diffs = folder.join("diffs");
     if real_directory(&diffs)? {
+        let mut patches = Vec::new();
         for entry in fs::read_dir(&diffs)? {
             let entry = entry?;
-            if entry.file_name().to_str().is_some_and(patch_name) {
-                result = result.and(remove_private_file(&entry.path()));
-            }
+            if entry.file_name().to_str().is_some_and(patch_name) { patches.push(entry.path()); }
         }
+        for path in patches { result = result.and(remove_private_file(&path)); }
         let _ = fs::remove_dir(diffs);
     }
     let _ = fs::remove_dir(folder);

@@ -19,9 +19,27 @@ const CURSOR: &str = "cursor";
 // The bridge checks this layout against the SDK before passing it a request.
 const CURSOR_FILES: [&str; 4] = ["agents.ndjson", "checkpoints.ndjson", "run_events.ndjson", "runs.ndjson"];
 
+/// Release the lock explicitly on a normal handoff. On Unix a duplicated
+/// descriptor can otherwise keep the same open file description locked after
+/// the original handle closes. A hard exit still relies on OS cleanup.
+struct Lease(File);
+
+impl Lease {
+    fn acquire(file: File) -> io::Result<Self> {
+        file.try_lock().map_err(io::Error::other)?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 pub struct TemporaryCapture {
     path: PathBuf,
-    lease: Option<File>,
+    lease: Option<Lease>,
     // Only a meeting run has an answer, a working directory and numbered images.
     images: Option<usize>,
 }
@@ -78,8 +96,9 @@ fn remove_private_file(path: &Path) -> io::Result<()> {
 }
 
 fn remove_meeting_files(folder: &Path, count: usize) -> io::Result<()> {
-    // Iterate over actual files so a damaged count cannot cause unbounded work.
-    let mut result = Ok(());
+    // Enumerate actual files before deleting them. Directory iterators can
+    // skip entries if the directory changes, and the count may be damaged.
+    let mut owned = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -91,9 +110,11 @@ fn remove_meeting_files(folder: &Path, count: usize) -> io::Result<()> {
             && (1..=count).contains(&n)
             && n.to_string() == number
         {
-            result = result.and(remove_private_file(&entry.path()));
+            owned.push(entry.path());
         }
     }
+    let mut result = Ok(());
+    for path in owned { result = result.and(remove_private_file(&path)); }
     let work = folder.join("work");
     if work.symlink_metadata().is_ok_and(|info| plain(&info) && info.is_dir()) {
         let _ = fs::remove_dir(work);
@@ -142,15 +163,15 @@ fn create_directory(path: &Path) -> io::Result<()> {
     fs::create_dir(path)
 }
 
-fn claim_lease(marker: &Path) -> Option<(File, String)> {
+fn claim_lease(marker: &Path) -> Option<(Lease, String)> {
     let info = marker.symlink_metadata().ok()?;
     if !info.is_file() || !plain(&info) || !(37..=80).contains(&info.len()) {
         return None;
     }
-    let mut lease = OpenOptions::new().read(true).write(true).open(&marker).ok()?;
-    lease.try_lock().ok()?;
+    let file = OpenOptions::new().read(true).write(true).open(marker).ok()?;
+    let mut lease = Lease::acquire(file).ok()?;
     let mut tag = String::new();
-    (&mut lease).take(81).read_to_string(&mut tag).ok()?;
+    (&mut lease.0).take(81).read_to_string(&mut tag).ok()?;
     Some((lease, tag))
 }
 
@@ -214,13 +235,11 @@ impl TemporaryCapture {
         // A cleanup pass cannot claim the folder before the marker is complete.
         // No capture exists until this process holds the lock.
         let mut pending = Self { path: folder.join(name), lease: None, images };
-        let mut lease = create_file(&folder.join(LEASE))?;
-        lease.try_lock().map_err(io::Error::other)?;
+        let lease = pending.lease.insert(Lease::acquire(create_file(&folder.join(LEASE))?)?);
         match images {
-            Some(count) => write!(lease, "{id}/{name}/{count}")?,
-            None => write!(lease, "{id}/{name}")?,
+            Some(count) => write!(lease.0, "{id}/{name}/{count}")?,
+            None => write!(lease.0, "{id}/{name}")?,
         }
-        pending.lease = Some(lease);
         Ok(pending)
     }
 
@@ -248,6 +267,12 @@ impl Drop for TemporaryCapture {
         if !folder.symlink_metadata().is_ok_and(|info| plain(&info) && info.is_dir()) {
             return;
         }
+        if self.lease.is_none() {
+            // An interrupted reservation or a previous owner cannot authorize
+            // deleting any inputs or markers after handing the lock off.
+            let _ = fs::remove_dir(folder);
+            return;
+        }
         let main =
             if self.path.ends_with(CURSOR) { remove_cursor_files(&self.path) } else { remove_private_file(&self.path) };
         let other = self.images.map(|count| remove_meeting_files(folder, count));
@@ -269,6 +294,7 @@ pub fn cleanup_interrupted() {
 
 fn cleanup(parent: &Path) {
     let Ok(entries) = fs::read_dir(parent) else { return };
+    let mut candidates = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
@@ -278,7 +304,12 @@ fn cleanup(parent: &Path) {
         if id.to_string() != suffix || !entry.metadata().is_ok_and(|info| plain(&info) && info.is_dir()) {
             continue;
         }
-        drop(TemporaryCapture::abandoned(&entry.path(), id, meeting));
+        candidates.push((entry.path(), id, meeting));
+    }
+    for (path, id, meeting) in candidates {
+        if matches!(real_directory(&path), Ok(true)) {
+            drop(TemporaryCapture::abandoned(&path, id, meeting));
+        }
     }
 }
 
@@ -448,6 +479,44 @@ mod tests {
         for name in saves {
             assert_eq!(fs::read(folder.join(name)).unwrap(), b"keep");
         }
+    }
+
+    #[test]
+    fn handing_off_a_lease_never_gives_the_previous_owner_cleanup_rights() {
+        let root = tempfile::tempdir().unwrap();
+        let mut old = MeetingFiles::new_in(root.path(), &[SAMPLE.to_vec()]).unwrap();
+        let folder = old.work.parent().unwrap().to_owned();
+        let image = old.images[0].clone();
+        let id = Uuid::parse_str(folder.file_name().unwrap().to_str().unwrap().strip_prefix(MEETING).unwrap()).unwrap();
+        // Model a descriptor that is still open when a process is starting.
+        #[cfg(unix)]
+        let _duplicate = old.answer.lease.as_ref().unwrap().0.try_clone().unwrap();
+        assert!(TemporaryCapture::abandoned(&folder, id, true).is_none());
+        drop(old.answer.lease.take());
+        let new = TemporaryCapture::abandoned(&folder, id, true).expect("the lock was released");
+        drop(old);
+        cleanup(root.path());
+        assert_eq!(fs::read(&image).unwrap(), SAMPLE);
+        assert!(folder.join(LEASE).exists());
+        drop(new);
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn one_cleanup_pass_reclaims_multiple_folders_and_numbered_images() {
+        let root = tempfile::tempdir().unwrap();
+        let images = vec![SAMPLE.to_vec(); 24];
+        let mut runs = (0..5).map(|_| MeetingFiles::new_in(root.path(), &images).unwrap()).collect::<Vec<_>>();
+        let live = runs.pop().unwrap();
+        for run in &mut runs { drop(run.answer.lease.take()); }
+        cleanup(root.path());
+        for run in &runs {
+            assert!(run.images.iter().all(|p| !p.exists()));
+            assert!(!run.work.parent().unwrap().exists());
+        }
+        assert!(live.images.iter().all(|p| fs::read(p).unwrap() == SAMPLE));
+        drop(live);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
     }
 
     #[test]
