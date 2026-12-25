@@ -31,6 +31,8 @@ Run the Rust workspace tests and the Windows regression cases `github`, `people`
 
 ## Evidence
 
+**FLAT-04 and FLAT-05 · 25 December 2026 · Retry and restart.** All 248 Windows core checks passed, including a [combined archive and account test](../../rust/crates/core/tests/meeting_history.rs). It blocks a team import while storage is unavailable, retries with the original ID, reopens the saved records, rejects a mixed-account request and prevents a duplicate save.
+
 **FLAT-04 and FLAT-05 · 25 December 2026 · Destination and archive writes.** Selecting a project on Meeting leaves the visible board in place. The capture keeps its chosen account and offers only destinations from that account until it ends. A missing previous destination still allows **No tickets**. Imported and captured transcripts enter search only after the account link is saved. The app checks the saved link before requesting drafts and again before accepting them. A change to the saved owner, a stale link map or an unreadable file blocks the affected operation.
 
 On Windows, 247 core tests passed and all desktop targets compiled. The [recovery scenario](../../rust/e2e/hidden_desktop_recovery.py) now starts on a different board from the selected project and simulates an unavailable ownership file during import. Keep the full desktop run, interrupted capture with board changes, repeated recovery and provider request inspection open.

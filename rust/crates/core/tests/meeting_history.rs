@@ -15,6 +15,40 @@ fn strings(items: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn failed_owner_link_then_retry_and_restart_preserves_both_meeting_scopes() {
+    use commit_bird_core::workbench::{MeetingWorkspaces, Workspace, WorkspaceKind, WorkspaceStore, new_id};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut owners = WorkspaceStore::new(root);
+    owners.load().unwrap();
+    let team = owners.add(Workspace::new(WorkspaceKind::Organization, "Acme", "alice", "acme")).unwrap();
+    let mut links = MeetingWorkspaces::new(root);
+    links.load().unwrap();
+    let history = MeetingHistory::new(root.join("meetings"));
+    let first = history.add_past("Personal", 10, 20, "Personal phrase").unwrap();
+    let id = new_id();
+    fs::create_dir(links.file()).unwrap();
+    assert!(history.save_linked(&id, Some("Team"), 30, 40, "Team phrase", |id| links.set(id, &team.id, &owners)).is_err());
+    assert!(history.get(&id).is_err());
+    assert_eq!(history.list("").unwrap().len(), 1);
+    assert_eq!(fs::read_dir(history.dir()).unwrap().count(), 1);
+    fs::remove_dir(links.file()).unwrap();
+    let second = history.save_linked(&id, Some("Team"), 30, 40, "Team phrase", |id| links.set(id, &team.id, &owners)).unwrap();
+    drop(links);
+    let mut loaded = MeetingWorkspaces::new(root);
+    loaded.load().unwrap();
+    let restored = MeetingHistory::new(root.join("meetings"));
+    assert_eq!(restored.get(&id).unwrap(), second);
+    assert_eq!(restored.get(&first.id).unwrap(), first);
+    assert!(loaded.verify_group(&owners, &team, std::slice::from_ref(&id)));
+    assert!(loaded.verify_group(&owners, &Workspace::personal(), std::slice::from_ref(&first.id)));
+    assert!(!loaded.verify_group(&owners, &Workspace::personal(), &[first.id, id.clone()]));
+    assert!(restored.save_linked(&id, None, 10, 30, "duplicate", |_| panic!()).is_err());
+    assert_eq!(restored.list("").unwrap().len(), 2);
+}
+
+#[test]
 fn a_generated_title_is_saved_with_the_recap_and_used_by_search_and_export() {
     let dir = tempfile::tempdir().unwrap();
     let history = MeetingHistory::new(dir.path());
