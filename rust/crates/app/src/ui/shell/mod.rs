@@ -34,8 +34,7 @@ mod titlebar;
 pub use full::{full_window, session_box};
 pub use header::page_header;
 use places::{Place, place_of};
-pub use places::{ShellState, add_workspace_dialog, workspace_menu};
-pub use sidebar::WORKSPACE_MENU;
+pub use places::{ShellState, add_workspace_dialog};
 
 /// What a page puts in the frame.
 pub struct Frame {

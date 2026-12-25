@@ -505,18 +505,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             code_too_much(&mut s.workbench);
             ShotWindow::Workspace
         }
-        "S45" => {
-            use commit_bird_core::workbench::{Workspace, WorkspaceKind};
-            s.page = Page::Board;
-            s.workbench = shared_board(false);
-            // A rail that is long enough for a tooltip below the open menu.
-            let mut all = s.workbench.workspaces.to_vec();
-            all.push(Workspace { id: "w2".into(), kind: WorkspaceKind::Owner, name: "octo-labs".into(), account: Some("alice".into()), login: Some("octo-labs".into()) });
-            all.push(Workspace { id: "w3".into(), kind: WorkspaceKind::Organization, name: "globex".into(), account: Some("alice".into()), login: Some("globex".into()) });
-            s.workbench.workspaces = std::sync::Arc::new(all);
-            ShotWindow::Workspace
-        }
-        "S20" | "S20P" | "S21" => {
+        "S20" | "S20P" | "S21" | "S45" => {
             s.page = Page::Board;
             s.workbench = shared_board(false);
             s.workbench.people.people = people(true).people.people;
@@ -1219,6 +1208,7 @@ index 1dc8e0d..dec6839 100644
 
 /// The ticket of the samples of the Code page.
 pub const SAMPLE_TICKET: &str = "t1";
+pub const BOARD_MENU_TICKET: u64 = 4;
 
 const SAMPLE_STAYS: &str = "2 files are not committed.";
 
@@ -1437,6 +1427,14 @@ mod tests {
         for status in TicketStatus::ALL {
             assert_eq!(board.workbench.column(status).len(), 2, "{status:?}");
         }
+        let actions = state("S45");
+        assert_eq!(actions.page, Page::Board);
+        let menu = actions.workbench.tickets.iter().find(|t| t.number == BOARD_MENU_TICKET).unwrap();
+        assert!(menu.is_shared());
+        assert_eq!(menu.status, TicketStatus::InProgress);
+        let project = actions.workbench.projects.iter().find(|p| Some(&p.id) == menu.project_id.as_ref()).unwrap();
+        assert_eq!(project.workspace, menu.workspace);
+        assert_eq!(project.board_repository.as_deref(), Some(menu.remote.as_ref().unwrap().repository.as_str()));
         let ticket = open_ticket_for("S21").unwrap();
         let open = board.workbench.tickets.iter().find(|t| t.id == ticket).unwrap().clone();
         let purposes: Vec<String> = open.repositories.iter().map(|r| format!("{:?}", r.purpose)).collect();

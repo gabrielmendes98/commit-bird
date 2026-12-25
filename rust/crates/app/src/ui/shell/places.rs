@@ -1,15 +1,11 @@
-//! Home and the workspaces: which one is shown, how to go there, and what can be done with a
-//! workspace.
-use commit_bird_core::workbench::WorkspaceKind;
+//! Sidebar destinations, open sessions and GitHub account setup.
 #[cfg(test)]
 use commit_bird_core::workbench::TicketStatus;
 use gpui_kit::*;
 
 use crate::controller::{Action, Store};
-use crate::github;
 use crate::model::{AppState, Page};
-use crate::ui::kit::{self, MenuEntry, icons, menu_row, menu_separator};
-use crate::ui::settings::Section;
+use crate::ui::kit;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::code::Phase;
 use crate::workbench::WorkbenchAction;
@@ -125,58 +121,7 @@ fn send(store: &Entity<Store>, action: WorkbenchAction, cx: &mut App) {
     Store::dispatch(store, Action::Workbench(action), cx);
 }
 
-/// The menu under the name of the workspace. What cannot be done now says why.
-pub fn workspace_menu(view: &Entity<WorkspaceView>, cx: &App) -> Vec<MenuEntry> {
-    let store = view.read(cx).store.clone();
-    let state = &store.read(cx).state;
-    let w = &state.workbench;
-    let active = w.active();
-    let personal = active.kind == WorkspaceKind::Personal;
-    let working = w.github.work.is_some().then(|| "Wait for the current action on GitHub to finish.".to_string());
-    let only_here = "Personal stays on this PC.".to_string();
-    let invite = if personal {
-        Some(only_here.clone())
-    } else {
-        // Known once the people of this workspace were read; until then the page says it.
-        let here = crate::people::place(w);
-        w.people.people.as_ref().filter(|p| here.as_ref().is_some_and(|(place, account)| p.place == *place && p.account == *account)).and_then(crate::people::only_text)
-    };
-    let refresh = if personal { Some(only_here) } else { working };
-    let settings = |section: Section| {
-        let view = view.clone();
-        move |_: &mut Window, cx: &mut App| view.update(cx, |v, cx| v.open_settings_at(section, cx))
-    };
-    let question = format!("Remove the workspace {}? Its projects and tickets must be moved or deleted first, and nothing changes on GitHub.", github::workspace_label(&active));
-    let remove = {
-        let (store, id) = (store.clone(), active.id.clone());
-        kit::confirm(question, move |cx| send(&store, WorkbenchAction::RemoveWorkspace(id.clone()), cx))
-    };
-    let add_project = {
-        let view = view.clone();
-        move |window: &mut Window, cx: &mut App| {
-            view.update(cx, |v, cx| {
-                Store::dispatch(&v.store, Action::OpenPage(Page::Projects), cx);
-                crate::ui::projects::new_project(v, window, cx);
-            })
-        }
-    };
-    vec![
-        menu_row("Invite people").icon(icons::INVITE).blocked(invite).probe("menuInvite").on_pick(settings(Section::People)).into(),
-        menu_row("Add project").icon(icons::ADD).probe("menuAddProject").on_pick(add_project).into(),
-        menu_row("Refresh").icon(icons::REFRESH).blocked(refresh).probe("menuRefresh").on_pick(move |_, cx| send(&store, WorkbenchAction::RefreshBoard, cx)).into(),
-        menu_row("GitHub settings").icon(icons::SETTINGS).probe("menuGithub").on_pick(settings(Section::Github)).into(),
-        menu_separator(),
-        menu_row("Remove workspace")
-            .icon(icons::DELETE)
-            .danger()
-            .blocked(personal.then_some("Personal is always there."))
-            .probe("menuRemove")
-            .on_pick(move |window, cx| remove(&ClickEvent::default(), window, cx))
-            .into(),
-    ]
-}
-
-/// "Add workspace", a dialog over whatever page is open, while its panel is open in the state.
+/// Choose the GitHub account and owner to connect for new projects.
 pub fn add_workspace_dialog(view: &WorkspaceView, state: &AppState, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     let open = state.workbench.github.add.is_some() && !state.focus_active();
     let (entity, store) = (cx.entity(), view.store.clone());

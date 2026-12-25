@@ -382,7 +382,7 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
             }
             if args.id == "S45" {
                 let opened = cx.windows().into_iter().next();
-                let _ = opened.map(|window| window.update(cx, |_, window, cx| open_floats(&view, window, cx)));
+                let _ = opened.map(|window| window.update(cx, |_, window, cx| ui::board::open_menu_for_still(&events, shots::BOARD_MENU_TICKET, window, cx)));
             }
             let terminals = matches!(args.id.as_str(), "TERM" | "S41");
             if args.id == "S41D" {
@@ -438,13 +438,6 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
             .detach();
         }
     }
-}
-
-/// Still S45: the menu of the workspace, and the tooltip of another button of the rail.
-fn open_floats(view: &Entity<ui::workspace::WorkspaceView>, window: &mut Window, cx: &mut App) {
-    let entries = ui::shell::workspace_menu(view, cx);
-    ui::kit::open_menu(ui::shell::WORKSPACE_MENU.into(), Some(220.), entries, window, cx);
-    ui::kit::force_tip("rail-add", cx);
 }
 
 /// The kit on one picture: the window takes it part by part, and the parts are put together.

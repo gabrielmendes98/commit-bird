@@ -26,6 +26,7 @@ mod owners;
 mod publish;
 mod ticket;
 
+pub use card::open_menu_for_still;
 pub use ticket::open_ticket;
 
 /// Narrower than this a column is not readable.

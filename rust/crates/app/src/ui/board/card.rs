@@ -275,6 +275,15 @@ fn tools(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>) -> Div {
         .child(kit::icon_button(menu_id(ticket), icons::MORE, "More").size(28., 16.).probe(format!("cardMore{}", ticket.number)).menu(move |_, _| menu(&of_menu, &menu_store, draft)))
 }
 
+/// S45 uses the actual card menu and the Refresh button in the board header.
+pub fn open_menu_for_still(store: &Entity<Store>, number: u64, window: &mut Window, cx: &mut App) {
+    let w = &store.read(cx).state.workbench;
+    let ticket = w.tickets.iter().find(|t| t.number == number).expect("sample board ticket");
+    let entries = menu(ticket, store, is_draft(ticket, w));
+    kit::open_menu(menu_id(ticket), Some(220.), entries, window, cx);
+    kit::force_tip("board-refresh", cx);
+}
+
 /// The same with words, and what is needed less often.
 fn menu(ticket: &Ticket, store: &Entity<Store>, draft: bool) -> Vec<MenuEntry> {
     let send = |action: WorkbenchAction| {
