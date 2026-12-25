@@ -166,7 +166,7 @@ class Desktop:
         report["archiveView"] = self.last_state.get("archiveView")
         report["workspaceFrames"] = (self.last_state.get("renders") or {}).get("workspace")
         report["resultCount"] = len(self.last_state.get("meetings") or [])
-        report["archiveControls"] = [key for key in ("historySearch", "meeting0", "meetingDetail")
+        report["archiveControls"] = [key for key in ("conversation", "historySearch", "historySearchFocused", "meeting0", "meetingDetail")
                                      if key in (self.last_state.get("probes") or {})]
         return report
 

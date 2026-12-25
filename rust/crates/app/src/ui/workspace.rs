@@ -208,6 +208,19 @@ impl WorkspaceView {
                 _ => {}
             }),
         ];
+        // An idle Metal display link can leave a dirty workspace waiting for
+        // an input event. Ask AppKit for one display pass on page transitions
+        // and changes within the archive, including a return via Find a meeting.
+        #[cfg(target_os = "macos")]
+        subs.push(cx.subscribe_in(&store, window, |this, _, event: &StoreEvent, window, cx| {
+            let in_archive = this.store.read(cx).state.page == Page::History;
+            if matches!(event, StoreEvent::OpenPage(_))
+                || (in_archive && matches!(event, StoreEvent::MeetingOpened { .. } | StoreEvent::MeetingClosed | StoreEvent::ArchiveSearched))
+            {
+                window.refresh();
+                crate::win::request_display(window);
+            }
+        }));
         subs.push(cx.subscribe_in(&mode_select, window, |this, select, _: &fields::Picked, _, cx| {
             let id = fields::select_value(select, cx);
             if !id.is_empty() {

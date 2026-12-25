@@ -6,6 +6,12 @@
 
 On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797219280) passed. The separate Apple silicon packaging job timed out in the hosted runner queue twice and the [macOS 15 attempt](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801723497) also had no runner. The [Intel Mac package and launch](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801726742) and [unsigned Windows installer](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797222732) passed. [Local results](account-evidence.md) include the hidden Windows desktop suites. The previews do not establish production signing, notarization or physical-device support.
 
+### Reopening a filtered archive · 25 December 2026
+
+The [Apple silicon preview on `f2e7b30`](https://github.com/gabrielmendes98/commit-bird/actions/runs/51858630314/job/160328127354) passed Back and Forward. After leaving and reopening the archive it still displayed a meeting detail at workspace frame 14. The workspace was visible and dirty, with its display link attached. The [Intel preview on `8bbe453`](https://github.com/gabrielmendes98/commit-bird/actions/runs/51856905225/job/160322664957) completed 44 checks.
+
+AppKit now receives a display request on page changes and archive transitions, including Find a meeting. The shared [archive exercise](../../rust/e2e/meeting_archive.py) waits for the meeting conversation to replace the detail view and for the focused search to replace the conversation. Nine Windows snapshot assertions accepted the expected controls and rejected stale or unfocused views. Native validation of the updated transition remains open.
+
 ### Terminal startup and frame timing · 25 December 2026
 
 [Windows on dcb57d6](https://github.com/gabrielmendes98/commit-bird/actions/runs/51851430601/job/160304976791) passed 1,081 Rust tests with two opt-in skips, 68 terminal checks, 49 stage checks and 38 archive checks. The active sample reached 51.03 fps and the paused clock ran at 50.22 Hz. All 1,985 checks with a complete summary passed. The direct Code script stopped on a ticket assertion before it could report a total. This revision predates the terminal layout fix. The [Apple silicon Rust job on 0fb1e8c](https://github.com/gabrielmendes98/commit-bird/actions/runs/51854469065/job/160314739958) was cancelled in the hosted runner queue.

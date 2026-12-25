@@ -44,6 +44,19 @@ def titles(state):
     return [record["title"] for record in state["meetings"]]
 
 
+def left_archive(state):
+    # The sidebar and the page name can change before the old detail frame is gone.
+    probes = state["probes"]
+    return (state["page"] == "Meeting" and {"findMeeting", "conversation"} <= probes.keys()
+            and "meetingDetail" not in probes and "historySearch" not in probes and no_recent(state))
+
+
+def reopened_empty_search(state):
+    probes = state["probes"]
+    return (state["page"] == "History" and {"historySearch", "historySearchFocused"} <= probes.keys()
+            and "meetingDetail" not in probes and "conversation" not in probes and not titles(state))
+
+
 def exercise(command, wait, data, records):
     wait("one sidebar opens without credentials or recent meetings", lambda s:
          not s["hasSttKey"] and not s["hasAgentKey"] and no_recent(s)
@@ -70,11 +83,9 @@ def exercise(command, wait, data, records):
     wait("renaming keeps the open date and duration outside the search results", lambda s:
          not titles(s) and {"meetingDetail", "meetingTime"} <= s["probes"].keys() and preserved(data, records))
     command("page meeting")
-    wait("leaving the archive keeps the sidebar clear", lambda s:
-         s["page"] == "Meeting" and "findMeeting" in s["probes"] and no_recent(s))
+    wait("leaving the archive draws the meeting and keeps the sidebar clear", left_archive)
     command("find-meeting")
-    wait("reopening the archive respects the existing filter",
-         lambda s: "historySearchFocused" in s["probes"] and not titles(s))
+    wait("reopening the archive respects the existing filter", reopened_empty_search)
     command("history-filter")
     wait("clearing the filter restores all records", lambda s:
          len(titles(s)) == 12 and titles(s)[-1] == RENAMED and "meeting0" in s["probes"])
