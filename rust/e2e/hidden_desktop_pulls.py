@@ -526,6 +526,17 @@ def main():
         check("a draft was sent with exactly the text of the dialog", sent["draft"] is True and sent["body"] == "What changed\n\nMy own words." and text_hash(sent["body"]) == body["hash"], (sent, body))
         check("one push each", pushed() == ["api", "web"], pushed())
 
+        # A retry still needs the original destination and current access.
+        n = len(gh_log())
+        github(lambda s: s["repos"]["acme/web"]["permissions"].update(alice="read"))
+        s = do("pull-retry web", lambda s: "write access" in (part(s, "web")["failed"] or {}).get("text", "") and not s["pulls"]["create"]["running"])
+        check("revoked access blocks the retry without switching accounts", not writes(n) and pushed() == ["api", "web"] and s["pulls"]["create"]["account"] == "alice", writes(n))
+        github(lambda s: s["repos"]["acme/web"]["permissions"].update(alice="write"))
+        github(lambda s: s["repos"]["acme/web"].update(private=True))
+        s = do("pull-retry web", lambda s: "visibility changed" in (part(s, "web")["failed"] or {}).get("text", "") and not s["pulls"]["create"]["running"])
+        check("a visibility change blocks a retry before any write", not writes(n) and pushed() == ["api", "web"], writes(n))
+        github(lambda s: s["repos"]["acme/web"].update(private=False))
+
         # ---- Try again does only the create, also when its first answer gets lost
         fault("POST", "repos/acme/web/pulls", "after", "unreachable")
         s = do("pull-retry web", lambda s: (part(s, "web")["failed"] or {}).get("retry") == "ReadFirst")

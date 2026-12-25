@@ -54,8 +54,8 @@ pub(super) enum Command {
     Numstat { range: Range },
     /// `diff` as a patch
     Patch { range: Range },
-    /// `push ... origin refs/heads/<branch>:refs/heads/<branch>`
-    Push { branch: SessionBranch },
+    /// Push the reviewed commit even if the branch moves while Git starts.
+    Push { branch: SessionBranch, commit: Commit },
 }
 
 /// Hash, author, time and subject, each ended by a NUL (`-z` adds the last one).
@@ -156,11 +156,11 @@ impl Command {
                 add(&DIFF);
                 add(&[&of(range), "--"]);
             }
-            Self::Push { branch } => {
+            Self::Push { branch, commit } => {
                 let name = branch.as_str();
                 // The settings push.followTags and push.recurseSubmodules would send more.
                 add(&["push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "origin"]);
-                add(&[&format!("refs/heads/{name}:refs/heads/{name}")]);
+                add(&[&format!("{}:refs/heads/{name}", commit.as_str())]);
             }
         }
         args
@@ -741,7 +741,7 @@ mod tests {
             Command::Numstat { range: Range::Uncommitted },
             Command::Patch { range: commits() },
             Command::Patch { range: Range::Uncommitted },
-            Command::Push { branch: branch() },
+            Command::Push { branch: branch(), commit: commit(A) },
         ];
         for command in &all {
             match command {
@@ -790,7 +790,7 @@ mod tests {
             format!("{read} diff --numstat -z {diff} HEAD --"),
             format!("{read} diff --patch --unified=3 {diff} {A}..{B} --"),
             format!("{read} diff --patch --unified=3 {diff} HEAD --"),
-            format!("{change} push --porcelain --no-follow-tags --recurse-submodules=no origin refs/heads/ticket-12-speed-up:refs/heads/ticket-12-speed-up"),
+            format!("{change} push --porcelain --no-follow-tags --recurse-submodules=no origin {A}:refs/heads/ticket-12-speed-up"),
         ];
         let shapes: Vec<String> = every().iter().map(|c| text(c.args()).join(" ")).collect();
         assert_eq!(shapes, expected);
@@ -986,7 +986,7 @@ echo "{text} token=$login gh=${{COMMIT_BIRD_GH:+set}}" >> '{}'"#,
             run(&Call { program: &program, command: &command, folder: Some(folder), sign_in: Some(&sign_in), extra_env: &env, limits: limits(60) }, &Cancel::new()).unwrap()
         };
         assert!(call(Command::WorktreeAdd { branch: branch.clone(), path: Folder::new(&tree).unwrap(), base: commit(&base) }, &work).success);
-        assert!(call(Command::Push { branch }, &tree).success);
+        assert!(call(Command::Push { branch, commit: commit(&base) }, &tree).success);
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "add token=none gh=\npush token=chosen gh=set\n");
     }
 
@@ -1000,7 +1000,7 @@ echo "{text} token=$login gh=${{COMMIT_BIRD_GH:+set}}" >> '{}'"#,
         // A grandchild that would write a file after three seconds.
         lab.hook(&work, "pre-push", &format!("(sleep 3; echo late > '{}') &\nsleep 60", mark.to_string_lossy().replace('\\', "/")));
         let (program, env) = (Lab::program(), crate::git::Git::isolation(&lab.home()));
-        let command = Command::Push { branch: SessionBranch::new("ticket-1-x").unwrap() };
+        let command = Command::Push { branch: SessionBranch::new("ticket-1-x").unwrap(), commit: commit(&base) };
         let push = |timeout: Duration, cancel: &Cancel| {
             let limits = Limits { timeout, max_output: 1024 };
             run(&Call { program: &program, command: &command, folder: Some(&work), sign_in: None, extra_env: &env, limits }, cancel)

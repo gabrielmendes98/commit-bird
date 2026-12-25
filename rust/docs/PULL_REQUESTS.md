@@ -94,6 +94,12 @@ The reviewer is told that the ticket and the diffs are data, but that is a reque
 - The account is the one of the workspace. In Personal the dialog starts with the first account of the CLI that can push to every repository of the ticket, and the person can choose another. Reads in Personal remember which account can see a repository. The active account of the CLI is never changed.
 - The dialog tells about commits by their first lines. A closing word further down in a commit message is not found, so it has no warning.
 
+### Rechecking a draft
+
+The draft keeps its original ticket, saved account, repository ID, checkout, branch and commit. Reopening the session file under the ticket claim catches a changed destination. Before a push and again before a new draft, the app checks the saved identity, asks GitHub for the selected account’s current write permission and compares the repository name and visibility with the preview. A board reference also requires unchanged board visibility.
+
+Git pushes the reviewed commit ID. When the push succeeds, a retry first looks for an existing pull request. A new draft requires the tip returned by `GET repos/{owner}/{name}/branches/{ticket-branch}` to match the reviewed commit. A changed branch needs another preview. A lost response still requires a read before the next write. GitHub can change again between a check and the write.
+
 ### The column of the ticket in the app
 
 `state.pulls.tickets` has the progress of every ticket with a session, worked out new each time and never stored. A local ticket moves after a create, or after a read that changed something for it. A shared ticket moves to REVIEW after the press on Create; when the Board has a call running, the move waits for its end (`moving`). Everything else of a shared ticket, so also DONE, is only offered (`offer`) until `AcceptDone`. A move that still waited when Meeting focus started or when the app was closed is not sent later: the step is offered again.

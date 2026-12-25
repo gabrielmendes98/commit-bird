@@ -28,7 +28,7 @@ use std::time::Duration;
 pub use crate::gh::Cancel;
 pub use error::GitError;
 pub use parse::{FileChange, LogEntry, Status, Worktree};
-pub use session::{Closed, StartError, Started, TreeCheck, TreeState, TreeWork, check_close, check_plan, close_session, create_session, push_tree, tree_work};
+pub use session::{Closed, StartError, Started, TreeCheck, TreeState, TreeWork, check_close, check_plan, close_session, create_session, push_reviewed_tree, push_tree, tree_work};
 
 use crate::gh::Token;
 use proc::{Call, Command, Limits, RunError, SignIn};
@@ -290,8 +290,16 @@ impl Git {
     /// the commit that is there now. The pre-push hook of the repository runs. Nothing here
     /// tries again; see [`GitError::push_unknown`].
     pub fn push(&self, folder: &Path, branch: &str, access: Option<&GitHubAccess>, cancel: &Cancel) -> Result<String, GitError> {
-        let command = Command::Push { branch: SessionBranch::new(branch)? };
+        self.push_at(folder, branch, None, access, cancel)
+    }
+
+    fn push_at(&self, folder: &Path, branch: &str, expected: Option<&str>, access: Option<&GitHubAccess>, cancel: &Cancel) -> Result<String, GitError> {
+        let target = SessionBranch::new(branch)?;
         let commit = self.local_branch(folder, branch, cancel)?.ok_or(GitError::NoSuchBranch)?;
+        if expected.is_some_and(|head| head != commit) {
+            return Err(GitError::Refused { message: "The commits changed. Reopen the draft to review them.".into() });
+        }
+        let command = Command::Push { branch: target, commit: Commit::new(&commit)? };
         self.call(&command, folder, access, cancel)?;
         // A clone that follows one branch only does not keep a copy of this one. It is needed to
         // know later that the work is safe on the remote. The push itself is done, so a problem
@@ -538,11 +546,15 @@ mod tests {
         lab.commit(&work, "local.txt", "x\n", "Only here");
         let log = lab.root.join("hook");
         lab.hook(&work, "pre-push", &format!("cat > '{}'", log.to_string_lossy().replace('\\', "/")));
-        assert_eq!(git.push(&tree, BRANCH, None, &go()), Ok(first.clone()));
+        // A stale preview stops before the hook. The successful push gives
+        // the hook the exact source commit and the destination branch.
+        assert!(matches!(git.push_at(&tree, BRANCH, Some(&base), None, &go()), Err(GitError::Refused { .. })));
+        assert!(!log.exists());
+        assert_eq!(git.push_at(&tree, BRANCH, Some(&first), None, &go()), Ok(first.clone()));
         let remote = lab.remote_of("api");
         let refs = || lab.run(&remote, &["for-each-ref", "--format=%(refname) %(objectname)"]);
         assert_eq!(refs(), format!("refs/heads/main {base}\nrefs/heads/{BRANCH} {first}"));
-        assert!(std::fs::read_to_string(&log).unwrap().starts_with(&format!("refs/heads/{BRANCH} {first} refs/heads/{BRANCH}")));
+        assert!(std::fs::read_to_string(&log).unwrap().starts_with(&format!("{first} {first} refs/heads/{BRANCH}")));
         assert_eq!(git.origin_branch(&work, BRANCH, &go()).unwrap(), Some(first.clone()));
         assert!(!lab.try_run(&tree, &["rev-parse", "--abbrev-ref", "@{upstream}"]).0, "the push wrote settings");
         // Again with nothing new is fine.

@@ -310,6 +310,15 @@ pub fn tree_work(git: &Git, tree: &SessionTree, cancel: &Cancel) -> Result<TreeW
 /// is there now. Refused when another branch is checked out in the folder or there is no commit
 /// to push. Files that are not committed are not pushed; [`tree_work`] shows them.
 pub fn push_tree(git: &Git, tree: &SessionTree, access: Option<&GitHubAccess>, cancel: &Cancel) -> Result<String, GitError> {
+    push_checked(git, tree, None, access, cancel)
+}
+
+/// A draft authorizes only the commit that was shown in its preview.
+pub fn push_reviewed_tree(git: &Git, tree: &SessionTree, expected: &str, access: &GitHubAccess, cancel: &Cancel) -> Result<String, GitError> {
+    push_checked(git, tree, Some(expected), Some(access), cancel)
+}
+
+fn push_checked(git: &Git, tree: &SessionTree, expected: Option<&str>, access: Option<&GitHubAccess>, cancel: &Cancel) -> Result<String, GitError> {
     let status = git.status(&tree.path, false, cancel)?;
     if status.branch.as_deref() != Some(tree.branch.as_str()) {
         return Err(GitError::Refused { message: other_branch(&status, tree) });
@@ -318,7 +327,7 @@ pub fn push_tree(git: &Git, tree: &SessionTree, access: Option<&GitHubAccess>, c
     if git.count(&tree.path, &tree.base_commit, &head, cancel)? == 0 {
         return Err(GitError::Refused { message: "There are no commits to push yet.".into() });
     }
-    git.push(&tree.path, &tree.branch, access.filter(|_| tree.github.is_some()), cancel)
+    git.push_at(&tree.path, &tree.branch, expected, access.filter(|_| tree.github.is_some()), cancel)
 }
 
 fn other_branch(status: &Status, tree: &SessionTree) -> String {

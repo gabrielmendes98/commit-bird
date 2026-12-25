@@ -81,7 +81,7 @@ The folder is `<root>/ticket-<number>-<slug>/`, with one folder per Change repos
 
 ### Pushing and closing
 
-`push_tree` pushes the branch of one worktree to the branch of the same name on `origin`. It refuses when another branch is checked out or there is no new commit. The pre-push hook of the repository runs. Nothing tries again by itself: after a timeout, a cancel or a lost connection `GitError::push_unknown()` is true, and the remote has to be read before a second try.
+`push_tree` pushes the branch of one worktree to the branch of the same name on `origin`. It refuses when another branch is checked out or there is no new commit. Drafts call `push_reviewed_tree` with the commit shown in the dialog. A change before the push stops it. Git receives the exact commit ID as the source of the refspec, so a later change to the local branch cannot include unseen work. The pre-push hook still runs and receives that ID as its local ref. Nothing tries again by itself: after a timeout, a cancel or a lost connection `GitError::push_unknown()` is true, and the remote has to be read before a second try.
 
 `check_close` gives one `TreeState` per worktree:
 - `Gone`: the folder was deleted by hand.
@@ -116,7 +116,7 @@ git rev-list --count <commit>..<commit>
 git log -z --format=... --no-color --no-decorate --no-show-signature --encoding=UTF-8 --max-count=<n> <commit>..<commit> --
 git diff --numstat -z <diff options> <commit>..<commit>|HEAD --
 git diff --patch --unified=3 <diff options> <commit>..<commit>|HEAD --
-git push --porcelain --no-follow-tags --recurse-submodules=no origin refs/heads/<ticket branch>:refs/heads/<ticket branch>
+git push --porcelain --no-follow-tags --recurse-submodules=no origin <full commit ID>:refs/heads/<ticket branch>
 ```
 
 Before each of them except `--version`: `--no-pager -c core.fsmonitor=false`, and `-c core.quotePath=false` for reads. The diff options are `--no-ext-diff --no-textconv --no-color --find-renames --submodule=short --ignore-submodules=none --src-prefix=a/ --dst-prefix=b/`.
