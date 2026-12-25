@@ -485,7 +485,26 @@ impl MeetingWorkspaces {
             && self.workspace_of(id) == chosen.id && current.workspace_of(id) == chosen.id)
     }
 
-    /// The workspace id of a meeting; Personal when it is not listed.
+    /// An unchanged local ID must still refer to the original GitHub account.
+    fn same_owner(&self, owners: &WorkspaceStore, owner: &str) -> bool {
+        if owner == PERSONAL_WORKSPACE { return true; }
+        let Ok(expected) = owners.get(owner) else { return false };
+        let mut known = WorkspaceStore::new(&self.dir);
+        known.load_file(false).is_ok() && known.get(owner).as_ref() == Ok(&expected)
+    }
+
+    /// A single ticket destination is independent of unrelated malformed
+    /// entries. Never treat a missing or malformed link for this ID as a grant.
+    pub fn verify_owner(&self, owners: &WorkspaceStore, meeting: &str, owner: &str) -> bool {
+        if self.unreadable || !is_id(meeting) || self.kept.contains_key(meeting)
+            || self.workspace_of(meeting) != owner || !self.same_owner(owners, owner) {
+            return false;
+        }
+        let mut current = Self::new(&self.dir);
+        current.load_file(false).is_ok() && !current.kept.contains_key(meeting)
+            && current.workspace_of(meeting) == owner
+    }
+
     /// Every meeting that is not Personal, with its workspace.
     pub fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
         self.map.iter().map(|(meeting, workspace)| (meeting.as_str(), workspace.as_str()))
@@ -508,6 +527,16 @@ impl MeetingWorkspaces {
         }
         if !workspaces.exists(workspace_id) {
             return Err("Workspace not found.".into());
+        }
+        // A second writer or a restored backup may have changed other
+        // meetings since launch. Never replace its map with our stale copy.
+        let mut current = Self::new(&self.dir);
+        if current.load_file(false).is_err() || self.kept.contains_key(meeting_id)
+            || current.kept != self.kept
+            || current.entries().collect::<std::collections::BTreeMap<_, _>>()
+                != self.entries().collect::<std::collections::BTreeMap<_, _>>()
+            || !self.same_owner(workspaces, workspace_id) {
+            return Err("Meeting accounts changed. Reopen the app and review the destination.".into());
         }
         let mut map: Vec<(String, String)> =
             self.map.iter().filter(|(meeting, _)| meeting != meeting_id).cloned().collect();
@@ -742,6 +771,36 @@ mod tests {
         fs::write(owners.file(), "broken").unwrap();
         assert!(!ok(&personal, &[&c]));
         assert!(!root.path().join("workspaces.json.bad").exists());
+    }
+
+    #[test]
+    fn late_account_changes_cannot_redirect_drafts_or_replace_other_links() {
+        let root = tempfile::tempdir().unwrap();
+        let mut owners = open(root.path());
+        let team = owners.add(ws("acme")).unwrap();
+        let mut map = MeetingWorkspaces::new(root.path());
+        map.load().unwrap();
+        let (a, b) = (super::super::new_id(), super::super::new_id());
+        map.set(&a, &team.id, &owners).unwrap();
+        assert!(map.verify_owner(&owners, &a, &team.id));
+        assert!(map.verify_owner(&owners, &b, PERSONAL_WORKSPACE));
+        let mut changed = map.clone();
+        changed.set(&b, &team.id, &owners).unwrap();
+        let saved = fs::read(map.file()).unwrap();
+        assert!(!map.verify_owner(&owners, &b, PERSONAL_WORKSPACE));
+        assert!(map.set(&a, PERSONAL_WORKSPACE, &owners).is_err());
+        assert_eq!(fs::read(map.file()).unwrap(), saved);
+        map.load().unwrap();
+        let mut other = team.clone();
+        other.account = Some("bob".into());
+        fs::write(owners.file(), json!({"workspaces":[other]}).to_string()).unwrap();
+        assert!(!map.verify_owner(&owners, &a, &team.id));
+        assert!(map.set(&super::super::new_id(), &team.id, &owners).is_err());
+        assert_eq!(fs::read(map.file()).unwrap(), saved);
+        fs::write(map.file(), "damaged").unwrap();
+        assert!(map.set(&b, PERSONAL_WORKSPACE, &owners).is_err());
+        assert_eq!(fs::read_to_string(map.file()).unwrap(), "damaged");
+        assert!(!root.path().join("meeting-workspaces.json.bad").exists());
     }
 
     #[test]

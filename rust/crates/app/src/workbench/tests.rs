@@ -720,6 +720,26 @@ fn select(w: &mut WorkbenchServices, s: &mut WorkbenchState, id: &str) {
 }
 
 #[test]
+fn switching_the_saved_owner_before_dispatch_or_completion_blocks_drafts() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &["One"]);
+    let personal = s.projects[0].id.clone();
+    let owner = add_org(&mut w, &mut s, "acme", "alice");
+    let m = meeting();
+    let job = w.begin_tickets(&mut s, false, &env(), &m, Some(&personal), false).unwrap().unwrap();
+    let mut external = w.meeting_workspaces.clone();
+    external.set(&m.id, &owner, &w.workspaces).unwrap();
+    let result = w.finish_tickets(&mut s, &job.meeting, job.project.as_deref(), false, Ok(vec![draft("Late", &[])]));
+    assert!(result.error && result.text.contains("meeting account changed"));
+    assert_eq!(s.meeting_count(&m.id), 0);
+    assert!(w.begin_tickets(&mut s, false, &env(), &m, Some(&personal), false).is_err());
+    assert!(s.working.is_none());
+    external.set(&m.id, PERSONAL_WORKSPACE, &w.workspaces).unwrap();
+    assert!(w.ticket_destination(&s, &m.id, Some(&personal), false).is_ok());
+}
+
+#[test]
 fn a_workspace_has_its_own_board_projects_and_count_and_the_choice_is_kept() {
     let dir = TempDir::new();
     let mut s = WorkbenchState::default();
@@ -1434,8 +1454,16 @@ fn migration_keeps_same_named_projects_and_pauses_conflicting_destinations() {
     assert!(state.needs_destination());
     assert!(state.meeting_project().is_none());
     assert_ne!(state.project_names[&first], state.project_names[&second]);
-    w.choose_destination(&mut state, &env(), &org, Some(&second)).unwrap();
     select(&mut w, &mut state, PERSONAL_WORKSPACE);
+    let owner = state.destination_owner(Some(&second)).unwrap();
+    assert_eq!(owner, org);
+    w.choose_destination(&mut state, &env(), &owner, Some(&second)).unwrap();
+    assert_eq!(state.active_workspace, PERSONAL_WORKSPACE);
+    state.listening_workspace = Some(org.clone());
+    assert!(state.destination_owner(Some(&first)).is_none());
+    assert_eq!(state.destination_owner(None).as_ref(), Some(&org));
+    assert_eq!(state.destination_owner(Some(&second)).as_ref(), Some(&org));
+    state.listening_workspace = None;
     assert_eq!(state.listening_destination().id, org);
     drop(w);
     let mut restored = WorkbenchState::default();

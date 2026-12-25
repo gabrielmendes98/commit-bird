@@ -74,6 +74,16 @@ impl WorkbenchState {
         })
     }
 
+    /// A direct selection never switches the visible board. Only the owner
+    /// already recorded for a live or paused meeting may receive its drafts.
+    pub(super) fn destination_owner(&self, project: Option<&str>) -> Option<String> {
+        let Some(id) = project else { return Some(self.listening_destination().id) };
+        let target = self.all_projects.iter().find(|p| p.id == id)?;
+        (self.known_owner(&target.workspace)
+            && self.listening_workspace.as_ref().is_none_or(|owner| *owner == target.workspace))
+            .then(|| target.workspace.clone())
+    }
+
     pub fn needs_destination(&self) -> bool {
         match self.settings.meeting_project.as_deref() {
             Some("none") => false,

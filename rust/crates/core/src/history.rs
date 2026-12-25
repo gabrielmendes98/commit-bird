@@ -215,33 +215,47 @@ impl MeetingHistory {
     /// The live checkpoint and final history entry share one identifier.
     /// Writes are serialized by the profile's single desktop instance.
     pub fn finish_capture(&self, id: &str, started_at_ms: i64, end: i64, transcript: &str) -> Result<Meeting, String> {
+        self.save_linked(id, None, started_at_ms, end, transcript, |_| Ok(()))
+    }
+
+    /// A meeting with a title and timestamps from its original source.
+    pub fn add_past(&self, title: &str, started_at: i64, ended_at: i64, transcript: &str) -> Result<Meeting, String> {
+        let id = uuid::Uuid::new_v4().to_string();
+        self.save_linked(&id, Some(title), started_at, ended_at, transcript, |_| Ok(()))
+    }
+
+    /// Flush the private transcript first, then establish its account before
+    /// the final rename makes the record visible in search. A failed link
+    /// drops the temporary file. Existing recordings keep their original ID.
+    pub fn save_linked(
+        &self,
+        id: &str,
+        title: Option<&str>,
+        started_at: i64,
+        ended_at: i64,
+        transcript: &str,
+        link: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<Meeting, String> {
         let file = self.file(id)?;
         if file.try_exists().map_err(|e| e.to_string())? {
             return Err("This meeting was already saved.".into());
         }
+        let title = match title {
+            Some(title) => bounded_text(Some(title), 160, "Title", false)?,
+            None => meeting_title(started_at),
+        };
         let meeting = Meeting {
             id: id.to_owned(),
-            title: meeting_title(started_at_ms),
-            started_at: started_at_ms,
-            ended_at: end,
-            transcript: js_trim(transcript).to_string(),
-            notes: String::new(),
-        };
-        write_private_json(&self.file(&meeting.id)?, &meeting)?;
-        Ok(meeting)
-    }
-
-    /// A meeting that was not heard here: with a title and times of its own. The file is the same.
-    pub fn add_past(&self, title: &str, started_at: i64, ended_at: i64, transcript: &str) -> Result<Meeting, String> {
-        let meeting = Meeting {
-            id: uuid::Uuid::new_v4().to_string(),
-            title: bounded_text(Some(title), 160, "Title", false)?,
+            title,
             started_at,
             ended_at,
             transcript: js_trim(transcript).to_string(),
             notes: String::new(),
         };
-        write_private_json(&self.file(&meeting.id)?, &meeting)?;
+        let bytes = serde_json::to_vec(&meeting).map_err(|error| error.to_string())?;
+        let pending = crate::paths::prepare_write(&file, &bytes)?;
+        link(id)?;
+        pending.commit()?;
         Ok(meeting)
     }
 
@@ -475,6 +489,25 @@ mod tests {
         assert!(history.has_records());
         assert!(history.list("").unwrap().is_empty());
         assert_eq!(fs::read(path).unwrap(), b"incomplete");
+    }
+
+    #[test]
+    fn a_failed_owner_link_never_publishes_an_import_as_personal() {
+        let root = tempfile::tempdir().unwrap();
+        let history = MeetingHistory::new(root.path());
+        let id = uuid::Uuid::new_v4().to_string();
+        let failed = history.save_linked(&id, Some("Imported"), 20, 30, "private", |pending| {
+            assert_eq!(pending, id);
+            assert!(history.get(pending).is_err() && history.list("").unwrap().is_empty());
+            Err("link unavailable".to_owned())
+        });
+        assert_eq!(failed.unwrap_err(), "link unavailable");
+        assert_eq!(fs::read_dir(history.dir()).unwrap().count(), 0);
+        let saved = history.save_linked(&id, Some("Imported"), 20, 30, "private", |_| Ok(())).unwrap();
+        assert_eq!(saved.title, "Imported");
+        assert!(history.save_linked(&id, None, 40, 50, "other", |_| panic!("existing ID")).is_err());
+        assert_eq!(history.get(&id).unwrap(), saved);
+        assert_eq!(history.list("").unwrap().len(), 1);
     }
 
     #[test]

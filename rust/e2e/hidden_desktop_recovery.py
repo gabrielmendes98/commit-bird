@@ -80,15 +80,19 @@ def exercise(a):
             org = state["activeWorkspace"]
             check("Meeting does not require a workspace switcher", "listenWorkspace" not in a.probes())
             step("add-project Checklist", lambda s: s["projects"])
+            step("workspace personal", lambda s: s["activeWorkspace"] == "personal")
             a.page("meeting")
             click("autoTickets")
             click("autoTickets1")
             state = a.wait(lambda s: s["listeningWorkspace"] == org and s["autoTickets"])
-            check("The project determines the meeting destination", state["activeWorkspace"] == org and state["autoTickets"])
+            check("the destination changes without switching the board",
+                  state["activeWorkspace"] == "personal" and state["listeningWorkspace"] == org
+                  and state["autoTickets"] == "Checklist")
             state = step("hold-meeting A short team decision.", lambda s: s["meetings"][0]["hasNotes"])
             check("a short meeting goes to the team even with automatic tickets enabled",
                   list(state["meetingWorkspaces"].values()) == [org] and not state["allTicketCount"])
             a.page("meeting")
+            step("workspace acme", lambda s: s["activeWorkspace"] == org)
             step("auto-tickets", lambda s: not s["autoTickets"])
             state = step("hold-meeting " + words, lambda s: len(s["meetings"]) == 2 and s["meetings"][0]["hasNotes"])
             check("No tickets keeps the meeting in the team",
@@ -188,6 +192,17 @@ def exercise(a):
             source = Path(a.work) / "Import.txt"
             source.write_text("Sam will confirm the launch date.", encoding="utf8")
             old = set(history.glob("*.json"))
+            before = len(calls)
+            owners.rename(original)
+            owners.mkdir()
+            try:
+                state = step("import-transcript " + str(source),
+                             lambda s: "could not be imported" in a.notice(s).lower())
+                check("a failed owner write leaves no searchable import or provider request",
+                      set(history.glob("*.json")) == old and source.exists() and len(calls) == before)
+            finally:
+                owners.rmdir()
+                original.rename(owners)
             state = step("import-transcript " + str(source),
                          lambda s: len(s["meetings"]) == 5 and s["meetings"][0]["hasNotes"])
             imported, = set(history.glob("*.json")) - old

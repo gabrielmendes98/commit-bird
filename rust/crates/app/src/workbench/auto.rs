@@ -49,9 +49,13 @@ impl WorkbenchServices {
 
     /// Puts a saved meeting into a workspace. `None` leaves it where it is.
     pub(crate) fn belongs_to(&mut self, state: &mut WorkbenchState, meeting: &str, workspace: Option<&str>) -> Result<(), String> {
-        if let Some(workspace) = workspace.filter(|w| self.meeting_workspaces.workspace_of(meeting) != *w) {
+        let Some(workspace) = workspace else { return Ok(()) };
+        if self.meeting_workspaces.workspace_of(meeting) != workspace {
             self.meeting_workspaces.set(meeting, workspace, &self.workspaces)?;
             self.publish(state);
+        } else if workspace != PERSONAL_WORKSPACE
+            && !self.meeting_workspaces.verify_owner(&self.workspaces, meeting, workspace) {
+            return Err("The original meeting account could not be verified.".into());
         }
         Ok(())
     }
@@ -130,7 +134,7 @@ impl Store {
         match self.workbench.as_mut()?.plan_auto(&mut self.state.workbench, meeting, workspace) {
             Ok(plan) => plan,
             Err(e) => {
-                self.workbench_message(Message::error(format!("{} stayed in Personal. Could not save its workspace. {e}", quoted(&meeting.title))), cx);
+                self.workbench_message(Message::error(format!("Tickets for {} are paused. {e}", quoted(&meeting.title))), cx);
                 None
             }
         }

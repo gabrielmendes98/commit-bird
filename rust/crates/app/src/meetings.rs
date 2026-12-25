@@ -35,19 +35,24 @@ impl Store {
     }
 
     pub(crate) fn archive_meeting(&mut self, ended: Ended, defer: bool, capture_id: Option<String>, cx: &mut Context<Self>) -> Result<Meeting, String> {
-        let Some(s) = self.services.as_mut() else { return Err("Meetings cannot be saved in preview mode.".into()) };
-        let meeting = match &ended.past {
-            Some((title, end)) => s.history.add_past(title, ended.started, *end, &ended.transcript)?,
-            None => match capture_id {
-                Some(id) => s.history.finish_capture(&id, ended.started, now_ms(), &ended.transcript)?,
-                None => s.history.add(ended.started, &ended.transcript)?,
-            },
-        };
+        let Some(s) = self.services.as_ref() else { return Err("Meetings cannot be saved in preview mode.".into()) };
+        let id = capture_id.unwrap_or_else(commit_bird_core::workbench::new_id);
+        let (title, end) = ended.past.as_ref().map_or_else(
+            || (None, now_ms()), |(title, end)| (Some(title.as_str()), *end),
+        );
+        let owner = ended.workspace.unwrap_or_else(|| self.state.workbench.active().id);
+        let meeting = s.history.save_linked(&id, title, ended.started, end, &ended.transcript, |id| {
+            if owner != commit_bird_core::workbench::PERSONAL_WORKSPACE {
+                self.workbench.as_mut().ok_or("The original meeting account is unavailable.")?
+                    .belongs_to(&mut self.state.workbench, id, Some(&owner))?;
+            }
+            Ok(())
+        })?;
         let direct = matches!(ended.extras.source, Source::Listen | Source::Import);
         if let Some(Err(e)) = self.workbench.as_mut().map(|w| w.keep_extras(&mut self.state.workbench, &meeting.id, Some(ended.extras))) {
             self.workbench_message(Message::error(format!("The names in {} could not be saved. {e}", quoted(&meeting.title))), cx);
         }
-        let project = self.plan_auto_tickets(&meeting, ended.workspace.as_deref(), cx).map(|p| p.project)
+        let project = self.plan_auto_tickets(&meeting, Some(&owner), cx).map(|p| p.project)
             .filter(|id| !direct || self.state.workbench.meeting_project().is_some_and(|p| p.id == *id));
         let saved = self.remember_work(&meeting.id, project);
         self.history_changed(cx);

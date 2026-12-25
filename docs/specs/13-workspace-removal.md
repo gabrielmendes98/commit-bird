@@ -31,6 +31,10 @@ Run the Rust workspace tests and the Windows regression cases `github`, `people`
 
 ## Evidence
 
+**FLAT-04 and FLAT-05 · 25 December 2026 · Destination and archive writes.** Selecting a project on Meeting leaves the visible board in place. The capture keeps its chosen account and offers only destinations from that account until it ends. A missing previous destination still allows **No tickets**. Imported and captured transcripts enter search only after the account link is saved. The app checks the saved link before requesting drafts and again before accepting them. A change to the saved owner, a stale link map or an unreadable file blocks the affected operation.
+
+On Windows, 247 core tests passed and all desktop targets compiled. The [recovery scenario](../../rust/e2e/hidden_desktop_recovery.py) now starts on a different board from the selected project and simulates an unavailable ownership file during import. Keep the full desktop run, interrupted capture with board changes, repeated recovery and provider request inspection open.
+
 [Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
 
 **FLAT-05 · 25 December 2026 · Windows development checks.** The [source picker](../../rust/crates/app/src/ui/home/scope.rs) requires an explicit selection for mixed profiles. The saved meetings list marks which matching records may be sent, up to eight. The [request builder](../../rust/crates/app/src/workbench/archive.rs) accepts those reviewed IDs or one directly opened meeting. A changed selection, account mismatch, missing record or unreadable [ownership file](../../rust/crates/core/src/workbench/workspaces.rs) stops the group request. A failed ownership file load also blocks replacement of that file.

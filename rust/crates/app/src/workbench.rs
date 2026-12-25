@@ -923,7 +923,15 @@ impl WorkbenchServices {
         if project.as_ref().is_some_and(|p| p.workspace != self.meeting_workspaces.workspace_of(meeting)) {
             return Err("That project belongs to another account. Confirm the new ticket destination first.".into());
         }
+        if !self.meeting_owner_current(meeting) {
+            return Err("The meeting account changed. Reopen the app and review the ticket destination.".into());
+        }
         Ok(project)
+    }
+
+    fn meeting_owner_current(&self, meeting: &str) -> bool {
+        let links = &self.meeting_workspaces;
+        links.verify_owner(&self.workspaces, meeting, links.workspace_of(meeting))
     }
 
     /// Prepares a ticket creation and marks it as running. `None`: nothing starts, during
@@ -967,6 +975,9 @@ impl WorkbenchServices {
             _ if stopped => Message::info("Ticket creation stopped."),
             Err(e) => Message::error(failed(e)),
             Ok(mut drafts) => {
+                if !self.meeting_owner_current(&meeting.id) {
+                    return Message::error(failed("The meeting account changed. Review the ticket destination and retry.".into()));
+                }
                 // The project or its repositories may have changed in the meantime.
                 let project = match project.map(|id| self.projects.get(id)).transpose() {
                     Ok(Some(p)) if p.workspace != self.meeting_workspaces.workspace_of(&meeting.id) => {
@@ -1243,7 +1254,9 @@ impl Store {
             WorkbenchAction::SetAutoTickets(project) => {
                 let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return };
                 let state = &mut self.state.workbench;
-                let owner = state.listening_workspace.clone().unwrap_or_else(|| state.active().id);
+                let Some(owner) = state.destination_owner(project.as_deref()) else {
+                    return self.notify_user("This meeting cannot use that project. Choose another destination.", true, cx);
+                };
                 if let Err(e) = w.choose_destination(state, &s.env, &owner, project.as_deref()) {
                     self.notify_user(e, true, cx);
                 } else {

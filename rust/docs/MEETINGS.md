@@ -25,7 +25,7 @@ What somebody said is a paragraph `Name: what was said` in the transcript. Names
 
 Choose a project on **Meeting** before listening, or choose **No tickets**. The account selected at the start stays with that capture through pause, resume and changes to the board you are viewing. During capture you can change the ticket destination within the same account. Imports keep the account selected when the import begins. Rooms keep their own destination. Meetings stay on this PC.
 
-If **End** cannot record the original account, the session stays open. Fix the storage problem and retry **End**.
+Selecting a project here leaves the board you are viewing unchanged. If the original account cannot be saved, **End** keeps the session open and a transcript import stays out of search. Fix the storage problem and retry **End** or import the file again. If the saved account changes while drafts are being prepared, the app stops before adding tickets. Check the account and project before retrying.
 
 **End and quit** saves the transcript and records unfinished work locally. When you reopen the app, **Saved meetings** shows progress. An interrupted recap resumes first. Drafts use the project selected when the meeting ended, even if another board is now open. Existing notes and tickets take precedence. A provider failure or a change of AI provider requires **Retry** or **Retry tickets** in the saved meeting. A deliberate stop cancels automatic drafting.
 
