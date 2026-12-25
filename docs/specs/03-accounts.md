@@ -28,6 +28,10 @@ Run the same sequence on both operating systems with an empty profile, an existi
 
 ## Evidence
 
+**AUTH-05 · 25 December 2026.** Settings and onboarding check for unsaved edits when you confirm a profile choice, sign out or delete the account. [Account controls](../../rust/crates/app/src/account.rs) wait for meetings, agents, notes, file imports, terminal startup, worktree changes, queued ticket moves, invitations, writes and reviews. While the request runs, the desktop hides the old profile and blocks new work. A failed request releases the lock and requires fresh confirmation for deletion. A usage refresh leaves the desktop available.
+
+Five [transition tests](../../rust/crates/app/src/account/transition_tests.rs) passed in an isolated Windows harness using the production guards and test doubles for the window and services. All desktop targets passed Cargo check and Clippy completed with existing warnings. Keep the full application, account round trip, unsaved form and native vault checks open on both systems.
+
 **AUTH-04 · Windows development build.** Eight [desktop account tests](../../rust/crates/app/src/account/client/tests.rs) passed, including dropped connections, revocation, a late reply after sign-out and locked credential cleanup. The opt-in desktop session check runs with the [API contract](../../service/tests/contract.py) to verify simultaneous refresh and included speech. [Sign-in recovery](../troubleshooting.md#i-cant-sign-in-or-the-code-expired) covers reconnection and expired credentials. Repeat with the hosted service and native stores on both platforms.
 
 [Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.

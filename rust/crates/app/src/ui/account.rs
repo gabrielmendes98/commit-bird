@@ -1,6 +1,28 @@
 use crate::account::{Command, Status};
-use crate::ui::kit;
+use crate::controller::{Action, Store};
+use crate::ui::{kit, workspace::WorkspaceView};
 use gpui_kit::*;
+
+/// Check current drafts at activation, including when returning from browser sign-in.
+pub(super) fn manage(view: &WorkspaceView, cmd: Command, cx: &mut App) -> Result<(), String> {
+    let state = &view.store.read(cx).state;
+    if state.work_locked() {
+        return Ok(());
+    }
+    if cmd.changes_profile() {
+        if view.settings_changed(state, cx) {
+            return Err("Save or reset your settings before changing profiles.".into());
+        }
+        if view.has_unsaved_edits(None, cx) {
+            return Err("Save or discard your edits before changing profiles.".into());
+        }
+        if let Some(reason) = view.store.read(cx).profile_blocker() {
+            return Err(reason.into());
+        }
+    }
+    Store::dispatch(&view.store, Action::Account(cmd), cx);
+    Ok(())
+}
 
 pub(super) fn panel(state: &Status, act: impl Fn(Command) -> kit::Click) -> Div {
     use Command::*;

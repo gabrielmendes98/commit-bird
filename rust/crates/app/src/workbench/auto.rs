@@ -152,7 +152,7 @@ impl Store {
 
     pub(crate) fn resume_drafts(&mut self, id: &str, cx: &mut Context<Self>) {
         use crate::meetings::Phase::Pending;
-        if self.state.access.locked() { return; }
+        if self.state.work_locked() { return; }
         let Some(work) = self.recovery.get(id).filter(|w| w.tickets == Pending && w.notes != Pending) else { return };
         if self.state.workbench.meeting_count(id) > 0 {
             return self.drafts_finished(id, false, cx);
@@ -176,7 +176,7 @@ impl Store {
 
     /// Starts what waits, when it may. Called after every change of the store.
     pub(super) fn next_auto_tickets(&mut self, cx: &mut Context<Self>) {
-        if self.state.access.locked() { return; }
+        if self.state.work_locked() { return; }
         let focus = self.state.focus_active();
         while let (Some(w), Some(s)) = (self.workbench.as_mut().filter(|w| !w.auto.is_empty()), self.services.as_ref()) {
             match w.next_auto(&mut self.state.workbench, focus, &s.env, |id| s.history.get(id).ok()) {

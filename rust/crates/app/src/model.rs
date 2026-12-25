@@ -360,6 +360,11 @@ impl AppState {
         both.min_by_key(|heard| heard.over)
     }
 
+    /// Prevent new work while the current profile is unavailable.
+    pub(crate) fn work_locked(&self) -> bool {
+        self.access.locked() || self.account.changing_profile
+    }
+
     /// A session is open: listening, or paused.
     pub fn session_open(&self) -> bool {
         self.listening || self.session_started_at.is_some()

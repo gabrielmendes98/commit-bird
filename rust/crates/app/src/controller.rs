@@ -283,7 +283,7 @@ impl Store {
     /// Adds files to the context library without the file dialog (automation, drops).
     pub fn dispatch_paths(this: &Entity<Store>, paths: Vec<std::path::PathBuf>, cx: &mut App) {
         this.update(cx, |store, cx| {
-            if !store.state.access.locked() { store.add_files(&paths, cx); }
+            store.add_files(&paths, cx);
         });
     }
 
@@ -396,6 +396,9 @@ impl Store {
     // ---------- actions ----------
 
     fn handle(&mut self, action: Action, cx: &mut Context<Self>) {
+        if self.state.account.changing_profile {
+            return;
+        }
         if self.started && !self.state.access.locked() && matches!(action,
             Action::Capture | Action::StartInterview | Action::SessionHotkey | Action::OverlayAudio |
             Action::Screenshot | Action::FullScreenshot | Action::Chat { screen: true, .. }) {
@@ -1109,10 +1112,10 @@ impl Store {
     /// action that obtained this token may use its result. A routine recheck
     /// that confirms access leaves it valid.
     pub(crate) fn device_action(&self) -> Option<CancellationToken> {
-        (!self.state.access.locked()).then(|| self.capture_access.child_token())
+        (!self.state.work_locked()).then(|| self.capture_access.child_token())
     }
 
-    fn invalidate_capture_access(&mut self) {
+    pub(crate) fn invalidate_capture_access(&mut self) {
         std::mem::take(&mut self.capture_access).cancel();
         self.pending_quiet = None;
         self.quiet.cancel();
@@ -1292,7 +1295,7 @@ impl Store {
 
     /// For the off-screen checks: a meeting where this was said, without opening a sound device.
     pub(crate) fn hold_meeting(&mut self, words: &str, cx: &mut Context<Self>) {
-        if !self.state.access.locked() && self.services.is_some() && !self.state.session_open() && !self.state.busy {
+        if !self.state.work_locked() && self.services.is_some() && !self.state.session_open() && !self.state.busy {
             self.begin_session();
             self.state.transcript = words.into();
             self.archive_session(false, cx);

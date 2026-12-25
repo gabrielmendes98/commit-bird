@@ -1931,6 +1931,7 @@ impl Store {
     /// write at a time. A read replaces the same read that still runs. False when nothing
     /// started.
     fn pull_start<T: Send + 'static>(&mut self, work: PullWork, job: impl FnOnce(&Cancel) -> T + Send + 'static, done: impl FnOnce(&mut Store, T, &mut Context<Store>) + 'static, cx: &mut Context<Self>) -> bool {
+        if self.state.work_locked() { return false; }
         if self.state.focus_active() {
             self.workbench_message(Message::info(FOCUS_WAITS), cx);
             return false;

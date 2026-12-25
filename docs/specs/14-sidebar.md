@@ -29,6 +29,8 @@ Update the Windows `workbench`, `layout`, `subsessions`, `people` and `pulls` ch
 
 ## Evidence
 
+**SIDE-06 · 25 December 2026.** A [profile change](03-accounts.md) hides sidebar rows and pauses navigation until restart or failure. Commands and session links check the lock again when clicked. The [transition tests](../../rust/crates/app/src/account/transition_tests.rs) exercise the work lock independently of device approval. Switching between accounts with different alerts and session rows still needs a packaged desktop check.
+
 **SIDE-01 through SIDE-05 · 25 December 2026.** The [Windows archive test](../../rust/e2e/hidden_desktop_archive.py) now opens all nine sidebar rows from an isolated profile without provider keys or projects. [Project labels](../../rust/crates/app/src/workbench/links.rs) distinguish duplicate names in the sidebar, archive, project links, Board and commands. A [test](../../rust/crates/app/src/workbench/tests.rs) covers same-named folders under different private paths. The previous rail name formatter has been removed. The [session test](../../rust/e2e/hidden_desktop_subsessions.py) checks navigation between a running session and an empty one without launching another tool.
 
 The desktop test targets compiled on Windows. The new pointer and keyboard journeys still need native results. Keep narrow layouts, native Mac input, screenshots and account isolation open.

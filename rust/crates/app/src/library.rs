@@ -14,7 +14,7 @@ const STACK: usize = 16 << 20;
 impl Store {
     /// Keep selection order. Check the persisted library for duplicates on the worker.
     pub fn add_files(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        if self.state.access.locked() { return; }
+        if self.state.work_locked() { return; }
         if self.state.stealth {
             return self.notify_user("Turn off stealth mode before importing documents.", true, cx);
         }

@@ -250,7 +250,7 @@ enum Event {
 fn act(cx: &Context<WorkspaceView>, event: Event) -> kit::Click {
     let view = cx.entity();
     Box::new(move |_, window, cx| view.update(cx, |v, cx| {
-        if v.store.read(cx).state.access.locked() { return; }
+        if v.store.read(cx).state.work_locked() { return; }
         v.onboarding.error.clear();
         if let Err(error) = change(v, event, window, cx) { v.onboarding.error = error; }
         cx.notify();
@@ -263,7 +263,7 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
     }
     match event {
         Event::Source(source) if source == v.onboarding.source => return Ok(()),
-        Event::Manage(cmd) => {Store::dispatch(&v.store,Action::Account(cmd),cx);return Ok(())}
+        Event::Manage(cmd) => return super::account::manage(v, cmd, cx),
         Event::ChooseGroq(groq) if !v.onboarding.included && !v.onboarding.on_device && groq == v.onboarding.groq => return Ok(()),
         Event::ChooseCodex(codex) if codex == v.onboarding.codex_selected() => {
             v.onboarding.assistant = Some(codex);

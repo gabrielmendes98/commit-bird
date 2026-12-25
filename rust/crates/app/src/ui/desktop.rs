@@ -243,7 +243,7 @@ pub(super) fn prepare_code(
 ) -> bool {
     let Some(view) = current(cx) else { return false };
     let state = &store.read(cx).state;
-    if state.access.locked() || state.stealth || state.focus_active() { return false; }
+    if state.work_locked() || state.stealth || state.focus_active() { return false; }
     let w = &state.workbench;
     let destination = (owner == w.active_workspace).then_some(Page::Code);
     if view.read(cx).has_unsaved_edits(destination, cx) {
@@ -277,7 +277,7 @@ pub(super) fn open_session(store: &Entity<Store>, owner: &str, location: &CodeLo
 fn execute(command: Command, window: &mut Window, cx: &mut App) {
     let Some(view) = current(cx) else { return };
     let store = view.read(cx).store.clone();
-    if store.read(cx).state.access.locked() { return; }
+    if store.read(cx).state.work_locked() { return; }
     match command {
         Command::Full => window.toggle_fullscreen(),
         Command::Session(owner, location) => open_session(&store, &owner, &location, cx),

@@ -1198,6 +1198,7 @@ impl Store {
     }
 
     pub fn workbench_action(&mut self, action: WorkbenchAction, cx: &mut Context<Self>) {
+        if self.state.account.changing_profile { return; }
         match action {
             WorkbenchAction::ToggleFocus => {
                 if let Err(reason) = toggle_focus(&mut self.state) {
@@ -1363,7 +1364,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     /// Reacts to Meeting focus starting or ending. Called after every change of the store,
     /// before the windows are drawn.
     pub fn sync_focus(&mut self, cx: &mut Context<Self>) {
-        if self.state.access.locked() { return; }
+        if self.state.work_locked() { return; }
         self.code_focus(cx);
         self.sync_pulls(cx);
         self.next_auto_tickets(cx);
@@ -1457,7 +1458,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         done: impl FnOnce(&mut Store, T, &mut Context<Store>) + 'static,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.state.access.locked() { return false; }
+        if self.state.work_locked() { return false; }
         if self.state.focus_active() {
             self.workbench_message(Message::info("Meeting focus is on. GitHub waits until it ends."), cx);
             return false;

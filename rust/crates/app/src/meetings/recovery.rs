@@ -127,7 +127,7 @@ impl Store {
         id: &str,
         project: Option<String>,
     ) -> Result<(), String> {
-        if self.state.access.locked() {
+        if self.state.work_locked() {
             return self.remember_interrupted(id, project);
         }
         let work = Work::new(project, self.state.setting("AGENT_PROVIDER"));

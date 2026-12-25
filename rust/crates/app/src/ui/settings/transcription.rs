@@ -23,15 +23,13 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
     let says = state.permission_status.clone().unwrap_or_else(|| "Whether this app may use the microphone, system audio and screen capture.".into());
     div()
         .child(crate::ui::account::panel(&state.account, |cmd| {
-            let store = view.store.clone();
-            let dirty = view.settings_changed(state, cx);
+            let weak = view.view.clone();
             Box::new(move |_, _, cx| {
-                use crate::account::Command;
-                if dirty && matches!(cmd, Command::Open(_) | Command::SignOut | Command::Delete) {
-                    store.update(cx, |s, cx| s.notify_user("Save or reset your settings before changing profiles.", true, cx));
-                } else {
-                    crate::controller::Store::dispatch(&store, Action::Account(cmd), cx);
-                }
+                let _ = weak.update(cx, |view, cx| {
+                    if let Err(reason) = crate::ui::account::manage(view, cmd, cx) {
+                        view.store.update(cx, |s, cx| s.notify_user(reason, true, cx));
+                    }
+                });
             })
         }))
         .child(

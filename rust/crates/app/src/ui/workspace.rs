@@ -42,7 +42,7 @@ pub struct WorkspaceView {
 
 impl WorkspaceView {
     pub(crate) fn can_navigate(&self, forward: bool, state: &AppState) -> bool {
-        !state.access.locked() && !state.stealth && !state.focus_active() && !self.onboarding.showing(state)
+        !state.work_locked() && !state.stealth && !state.focus_active() && !self.onboarding.showing(state)
             && self.shell.visits.target(forward).is_some()
     }
 
@@ -335,7 +335,7 @@ impl WorkspaceView {
 
     /// The same search control is used from every page, including meeting details.
     pub(crate) fn find_meeting(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.store.read(cx).state.access.locked() { return; }
+        if self.store.read(cx).state.work_locked() { return; }
         if self.has_unsaved_edits(Some(Page::History), cx) {
             self.store.update(cx, |s, cx| s.notify_user("Save or discard your edits before searching meetings.", false, cx));
             return;
@@ -409,11 +409,16 @@ impl Render for WorkspaceView {
         let opacity = self.desktop.measure(&state, window, cx);
         probe::clear();
         probe::rendered(probe::Part::Workspace);
-        if kit::restrict_to_quit(state.access.locked(), cx) {
+        if kit::restrict_to_quit(state.work_locked(), cx) {
             window.focus(&self.focus, cx);
         }
         kit::begin_frame(cx);
         code::begin_frame(cx);
+        if state.account.changing_profile {
+            return div().size_full().flex().items_center().justify_center()
+                .bg(crate::theme::chrome()).text_color(crate::theme::text())
+                .track_focus(&self.focus).child("Changing profile…").into_any_element();
+        }
         if state.access.locked() {
             code::quit_question(self, &state, window, cx);
             return super::onboarding::permissions(self, &state, window)
