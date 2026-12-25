@@ -46,7 +46,7 @@ pub(super) fn panel(state: &Status, act: impl Fn(Command) -> kit::Click) -> Div 
         row = row.child(button("accountCancel", "Cancel", Cancel));
     } else if state.confirming {
         title = "Delete your Commit Bird account?";
-        message = "This permanently deletes your hosted account and usage records and revokes sessions on every device. Local files remain on disk. The account profile will no longer open through sign-in. Export anything you need first. Active subscriptions must be managed first. Commit Bird will restart.";
+        message = "This permanently deletes your hosted account and usage records and revokes sessions on every device. Local files remain on disk. The account profile will no longer open through sign-in. Export anything you need first. Manage active subscriptions and transfer shared billing first. A confirmed deletion may finish after you sign out. Commit Bird will restart.";
         row = row
             .child(button("accountCancel", "Cancel", Cancel))
             .child(button("accountDeleteConfirm", "Delete permanently", Delete));

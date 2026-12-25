@@ -31,6 +31,8 @@ The Windows development run passed 1,012 Rust desktop tests including both opt-i
 
 The deletion recovery scenario on PostgreSQL 17 interrupted an explicitly confirmed deletion, verified that another session and an outstanding sign-in grant lost access, then signed out and restarted the API. The worker completed the pending deletion against the simulated identity service exactly once. A separate identity remained available. Both an active subscription and ownership of another account's billing prevented deletion before an identity request was sent.
 
+The [desktop account tests](../../rust/crates/app/src/account/client/tests.rs) use a lockable memory store to check that a failed vault write cannot claim the local profile. Interrupted rotation retries the pending save after unlock without writing access tokens. Two loopback listeners use different ports and state. Expiry releases the first port and leaves the other attempt isolated. The opt-in desktop test passed alongside the browser and PostgreSQL scenarios with synthetic speech. Native vault behavior still needs the checks below.
+
 ## Release checks still open
 
 - Configure separate staging and production projects, hosts, mail senders, certificates and speech credentials. Set a funded monthly allowance. Verify live login, email expiry, reset, cancellation and revocation across devices.

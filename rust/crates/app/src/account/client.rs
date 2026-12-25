@@ -61,6 +61,9 @@ pub struct Login {
     pub token: String,
     #[serde(rename = "expiresAt")]
     expires: DateTime<Utc>,
+    // A rotated credential must reach the vault before callers can use it.
+    #[serde(skip)]
+    pending_save: bool,
 }
 #[derive(Serialize, Deserialize)]
 struct Saved {
@@ -169,6 +172,7 @@ pub fn open(root: PathBuf, vault: Arc<dyn SecretStore>) -> Result<Profile, Strin
         refresh: s.refresh,
         token: String::new(),
         expires: Utc::now(),
+        pending_save: false,
     }));
     Ok(Profile {
         client: Arc::new(Client {
@@ -260,7 +264,11 @@ impl Client {
                 return Err(INVALID.into());
             }
             *login = next;
+            login.pending_save = true;
+        }
+        if login.pending_save {
             self.persist(login)?;
+            login.pending_save = false;
         }
         Ok((login.id, login.token.clone()))
     }
@@ -277,10 +285,13 @@ impl Client {
         Ok(session.access)
     }
     pub async fn update(&self) -> Result<Access, String> {
-        let (id, token) = self.token().await?;
-        let access = self.read_access(id, &token).await?;
-        *self.access.write().unwrap() = Some(access.clone());
-        Ok(access)
+        let result = async {
+            let (id, token) = self.token().await?;
+            self.read_access(id, &token).await
+        }
+        .await;
+        *self.access.write().unwrap() = result.as_ref().ok().cloned();
+        result
     }
     pub async fn end(&self, delete: bool) -> Result<(), String> {
         let credentials = self.token().await;
@@ -296,7 +307,7 @@ impl Client {
                 .map_err(|_| "Deletion incomplete. Reconnect and retry.")?;
             match res.status().as_u16() {
                 204 => {}
-                409 => return Err("Manage your subscription before deleting this account.".into()),
+                409 => return Err("Manage your subscription or transfer shared billing before deleting this account.".into()),
                 _ => return Err("Deletion incomplete. Retry or contact support.".into()),
             }
         } else if let Ok((_, token)) = credentials {
@@ -355,6 +366,9 @@ impl Attempt {
             if buf[..offset].windows(4).any(|v| v == b"\r\n\r\n") {
                 break;
             }
+        }
+        if !buf[..offset].windows(4).any(|v| v == b"\r\n\r\n") {
+            return None;
         }
         let raw = std::str::from_utf8(&buf[..offset]).ok()?;
         let path = raw

@@ -9,8 +9,119 @@ fn login() -> Login {
         refresh: "secret-refresh".into(),
         token: "secret-access".into(),
         expires: Utc::now(),
+        pending_save: false,
     }
 }
+#[derive(Default)]
+struct Lockable {
+    open: std::sync::atomic::AtomicBool,
+    data: MemorySecretStore,
+}
+
+impl Lockable {
+    fn unlock(&self) {
+        self.open.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn lock(&self) {
+        self.open.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn check(&self) -> Result<(), String> {
+        if self.open.load(std::sync::atomic::Ordering::SeqCst) {
+            Ok(())
+        } else {
+            Err("private-vault-marker".into())
+        }
+    }
+}
+impl SecretStore for Lockable {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        self.check()?;
+        self.data.get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        self.check()?;
+        self.data.set(key, value)
+    }
+    fn delete(&self, key: &str) -> Result<(), String> {
+        self.check()?;
+        self.data.delete(key)
+    }
+}
+
+#[test]
+fn locked_vault_cannot_claim_a_profile_or_disclose_its_error() {
+    let root = tempfile::tempdir().unwrap();
+    let vault = Arc::new(Lockable::default());
+    let boot = || open(root.path().to_owned(), vault.clone());
+    assert_eq!(boot().err().unwrap(), VAULT);
+    vault.unlock();
+    let profile = boot().unwrap();
+    let history = root.path().join("history");
+    std::fs::write(&history, b"local marker").unwrap();
+    vault.lock();
+    assert_eq!(profile.client.activate(&login(), true).unwrap_err(), VAULT);
+    assert!(!root.path().join("account-binding.json").exists());
+    vault.unlock();
+    let guest = boot().unwrap();
+    assert!(!guest.client.signed_in);
+    assert_eq!(guest.dir, root.path());
+    assert_eq!(std::fs::read(&history).unwrap(), b"local marker");
+}
+
+#[tokio::test]
+async fn interrupted_rotation_must_finish_saving_after_unlock() {
+    let root = tempfile::tempdir().unwrap();
+    let vault = Arc::new(Lockable::default());
+    vault.unlock();
+    let client = open(root.path().to_owned(), vault.clone()).unwrap().client;
+    let mut rotated = login();
+    rotated.expires = Utc::now() + chrono::Duration::minutes(10);
+    rotated.pending_save = true;
+    let id = rotated.id;
+    *client.current.lock().await = Some(rotated);
+    vault.lock();
+    for _ in 0..2 {
+        assert_eq!(client.token().await.unwrap_err(), VAULT);
+    }
+    vault.unlock();
+    assert_eq!(client.token().await.unwrap().0, id);
+    let restored = open(root.path().to_owned(), vault.clone()).unwrap();
+    assert!(restored.client.signed_in);
+    assert_eq!(
+        restored.client.current.lock().await.as_ref().unwrap().id,
+        id
+    );
+    let saved = vault.get(&client.key).unwrap().unwrap();
+    assert!(!saved.contains("secret-access"));
+    assert!(!saved.contains("pending_save"));
+}
+
+#[tokio::test]
+async fn cancelled_attempt_releases_its_port_and_cannot_complete_another_attempt() {
+    let root = tempfile::tempdir().unwrap();
+    let client = open(
+        root.path().to_owned(),
+        Arc::new(MemorySecretStore::default()),
+    )
+    .unwrap()
+    .client;
+    let (first, _) = Attempt::start(&client).unwrap();
+    let (second, _) = Attempt::start(&client).unwrap();
+    let addr = first.listener.local_addr().unwrap();
+    assert_ne!(addr, second.listener.local_addr().unwrap());
+    assert_ne!(first.state, second.state);
+    let path = format!("code={}&state={}", random().unwrap(), first.state);
+    assert!(parse_callback(&path, &second.state).is_none());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(30), first.finish(&client))
+            .await
+            .is_err()
+    );
+    let _reopened = TcpListener::bind(addr).await.unwrap();
+    assert!(client.current.lock().await.is_none());
+    assert!(!root.path().join("account-binding.json").exists());
+}
+
 #[test]
 fn linking_is_explicit_and_does_not_expose_history_on_sign_out() {
     let root = tempfile::tempdir().unwrap();

@@ -12,7 +12,7 @@ The [service](../../service/README.md) implements the account and access contrac
 
 - [ ] **API-01 · Service and database** — Provide a documented local start, health and readiness checks, and a schema for stable account IDs, billing owners, unique Stripe customer and subscription references, access state and processed event IDs. A database outage makes readiness fail without exposing internals.
 - [ ] **API-02 · Environment isolation** — Staging and production use separate stores, provider credentials, callback addresses and email settings. A staging token or billing event cannot alter production data.
-- [ ] **API-03 · Migrations and restore** — Bootstrap an empty database, upgrade a populated copy, simulate migration failure and restore a backup to an isolated environment. Compare accounts, access and billing event counts and record recovery time.
+- [x] **API-03 · Migrations and restore** — Bootstrap an empty database, upgrade a populated copy, simulate migration failure and restore a backup to an isolated environment. Compare accounts, access and billing event counts and record recovery time.
 - [ ] **API-04 · Transport and configuration** — Serve the API over HTTPS. Load secrets outside source control and fail safely on missing configuration. Exercise verification and recovery email delivery, expiry, retry and redaction.
 - [ ] **API-05 · Account boundaries** — Specify authenticated session, plan, checkout and billing portal operations. Derive account and billing rights from the verified session. Requests without a valid session or for another owner return no protected data and cause no writes.
 - [ ] **API-06 · Resource limits** — Bound costly operations per account and unauthenticated entry point. Test a burst, a useful retry response and normal requests from a second account. Repeating a purchase request creates at most one purchase.
@@ -36,6 +36,8 @@ The [versioned contract](../../service/README.md) defines the free beta endpoint
 [Current architecture](../../rust/docs/ARCHITECTURE.md) · [Local history](../../rust/crates/core/src/history.rs) · [Accounts](03-accounts.md) · [Billing](04-billing.md)
 
 ## Evidence
+
+**API-03 · Verified locally on PostgreSQL 17.** The [restore test](../../service/tests/restore.py) bootstrapped the schema, populated the first migration, rolled back a deliberately failed upgrade and applied all four migrations. Restoring the logical sample into a second database took 0.156 seconds. Account, access, event and usage counts and the billing owner matched. This synthetic timing does not estimate a hosted recovery objective. The production rehearsal is tracked by OPS-09.
 
 [Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
 

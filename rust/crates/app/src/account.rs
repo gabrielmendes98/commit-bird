@@ -108,6 +108,11 @@ impl Store {
         if let Some(a) = client.access.read().unwrap().as_ref() {
             state.active = a.state == "active" && a.remaining_seconds > 0;
             state.label = format!("{} · {}", a.label(), a.speech_provider);
+        } else {
+            state.active = false;
+            if state.signed_in && state.label.is_empty() {
+                state.label = "Refresh usage to check your access.".into();
+            }
         }
     }
     pub fn account_action(&mut self, cmd: Command, cx: &mut Context<Self>) {
