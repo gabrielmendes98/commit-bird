@@ -728,6 +728,8 @@ impl Store {
                 if fresh {
                     self.terminals.remove(id);
                     code.remove_tab(id);
+                    // A session switch can already have saved the starting tab.
+                    self.save_sessions();
                 } else if let Some(tab) = code.tab_mut(id) {
                     (tab.starting, tab.running, tab.program) = (false, false, false);
                 }
@@ -899,6 +901,9 @@ impl Store {
     pub(super) fn tab_closed(&mut self, id: &str, cx: &mut Context<Self>) {
         let ended = self.terminals.remove(id);
         let Some(tab) = self.state.workbench.code.remove_tab(id) else { return };
+        // Project switches save the current layout. Persist removal before
+        // waiting on the process, including when closing a restored tab.
+        self.save_sessions();
         let (Some(ended), Some(w)) = (ended, self.workbench.as_ref()) else { return };
         let gone = w.runtime().spawn_blocking(move || wait_until_gone(&[ended]));
         cx.spawn(async move |this, cx| {

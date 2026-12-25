@@ -23,7 +23,13 @@ def exercise(a, folder, log):
     def wait(pred, seconds=12):
         s = a.wait(pred, seconds)
         if not pred(s):
-            raise AssertionError((s["page"], a.notice(s), sorted(s["probes"])))
+            code = s["code"]
+            raise AssertionError((s["page"], a.notice(s), {
+                "wait_line": pred.__code__.co_firstlineno,
+                "tabs": len(code["tabs"]), "active": code["active"], "starts": len(starts()),
+                "running": [tab["running"] for tab in code["tabs"]],
+                "personal": s["activeWorkspace"] == "personal", "terminal": "codeTerminal" in s["probes"],
+            }))
         return s
 
     def starts():
@@ -107,6 +113,11 @@ def exercise(a, folder, log):
     for count in range(4, 0, -1):
         a.cmd(f"code-close-tab {count} confirmed")
         wait(lambda s: len(s["code"]["tabs"]) == count - 1)
+        layout = json.loads(a.read("terminal-layout.json"))
+        remaining = {row[0] for row in layout["tabs"]}
+        check(f"closing tab {count} updates the saved layout before shutdown",
+              len(remaining) == count - 1 and set(layout["last"].values()) <= remaining
+              and (layout["active"] is None or layout["active"] in remaining))
     check("closing direct terminals keeps the original checkout and no tracking artifacts",
           (folder / "local.txt").read_text() == "untouched" and (folder / ".git").is_dir()
           and not (folder / "TICKET.md").exists() and not a.state()["allTicketCount"])
@@ -143,6 +154,8 @@ def exercise(a, folder, log):
     a.page("projects")
     click("projectBoard")
     s = wait(lambda s: s["page"] == "Board" and s["boardProject"] == folder.name)
+    check("a forced restart leaves closed tabs closed without starting a CLI",
+          not s["code"]["tabs"] and not s["code"]["sessions"] and len(starts()) == 3)
     check("other projects' tickets stay off the filtered board", not any(s["columns"]) and len(s["tickets"]) == 1)
     check("the empty project keeps the launcher when another project has tickets", "projectCode" in s["probes"])
     click("projectNewTicket")

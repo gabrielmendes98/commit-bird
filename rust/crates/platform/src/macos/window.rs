@@ -1,10 +1,11 @@
-//! Main-thread AppKit operations. Only the initial GPUI view conversion borrows
-//! a pointer. All subsequent operations look up a live NSWindow by number.
+//! Main-thread AppKit operations. Resolving a window number or requesting
+//! a display pass borrows a live GPUI view for the call only.
 use commit_bird_core::Rect;
 use std::ffi::c_void;
 
 unsafe extern "C" {
     fn mc_window_number(view: *mut c_void) -> isize;
+    fn mc_request_display(view: *mut c_void) -> bool;
     fn mc_foreground() -> isize;
     fn mc_hide(number: isize) -> bool;
     fn mc_show(number: isize, focus: bool) -> bool;
@@ -54,6 +55,14 @@ pub fn show_no_activate(number: isize) -> Result<(), String> {
 
 pub fn focus(number: isize) -> bool {
     unsafe { mc_show(number, true) }
+}
+
+/// Mark the backing layer for an asynchronous display pass without focusing it.
+///
+/// # Safety
+/// The NSView must be live on its main thread for the duration of the call.
+pub unsafe fn request_display(view: *mut c_void) -> bool {
+    unsafe { mc_request_display(view) }
 }
 
 pub fn is_visible(number: isize) -> bool {

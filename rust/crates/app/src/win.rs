@@ -15,6 +15,18 @@ pub fn hwnd_of(window: &Window) -> Option<isize> {
     }
 }
 
+/// Wake the GPUI subview itself, not the surrounding AppKit content view.
+#[cfg(target_os = "macos")]
+pub fn request_display(window: &Window) {
+    if let Ok(handle) = HasWindowHandle::window_handle(window)
+        && let RawWindowHandle::AppKit(view) = handle.as_raw()
+    {
+        // SAFETY: GPUI owns the borrowed NSView on the main thread. AppKit
+        // schedules display later and the bridge retains no pointer.
+        unsafe { commit_bird_platform::window::request_display(view.ns_view.as_ptr()); }
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use windows::Win32::Foundation::{HWND, POINT, RECT};

@@ -474,8 +474,11 @@ pub(crate) fn navigate(forward: bool, window: &mut Window, cx: &mut App) {
         if v.store.read(cx).state.page != next.page { return; }
         if next.page == Page::History {
             v.page_state.saved_answers_open = next.answers;
-            // Invalidate the detail frame even for a matching search and scroll offset.
+            // A detail and its results share a window. A previous frame may
+            // already be marked dirty while the Metal display link is idle.
             window.refresh();
+            #[cfg(target_os = "macos")]
+            win::request_display(window);
         }
         if let Some(section) = next.section { v.show_section(section, cx); }
         if let Some(id) = next.ticket { super::board::open_ticket(v, &id, window, cx); }

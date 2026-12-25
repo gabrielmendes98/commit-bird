@@ -98,10 +98,18 @@ mod tests {
             serde_json::from_value::<Saved>(old.clone()).unwrap().restore(&mut w);
             w.code
         };
-        let current = restore("source");
+        let mut current = restore("source");
         assert_eq!(current.current_folder().unwrap().name, "Main");
         assert_eq!(current.active.as_deref(), Some("shell"));
         assert!(!current.tabs[0].running);
+        // Closing the restored tab removes it from every index, including
+        // the persisted snapshot. Its project remains available to reopen.
+        current.remove_tab("shell").unwrap();
+        let saved = serde_json::to_value(Saved::from_code(&current)).unwrap();
+        assert_eq!(saved["tabs"], serde_json::json!([]));
+        assert_eq!(saved["last"], serde_json::json!({}));
+        assert!(saved["active"].is_null());
+        assert_eq!(saved["folders"][0]["id"], "session-a");
         let moved = restore("new-path");
         assert!(moved.tabs.is_empty() && moved.folders.is_empty() && moved.active.is_none());
     }

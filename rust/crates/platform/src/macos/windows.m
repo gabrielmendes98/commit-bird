@@ -1,6 +1,7 @@
 // Minimal AppKit boundary. Rust stores a window number, never a borrowed pointer.
 // AppKit coordinates start at the bottom left. Keep the desktop in logical points.
 #import <AppKit/AppKit.h>
+#import <QuartzCore/CALayer.h>
 
 typedef struct { int32_t x, y, width, height; } MCRect;
 
@@ -21,6 +22,17 @@ static NSWindow *lookup(NSInteger number) {
 NSInteger mc_window_number(void *view) {
     if (!NSThread.isMainThread || !view) return 0;
     return ((__bridge NSView *)view).window.windowNumber;
+}
+
+// Request one AppKit display pass for GPUI's actual layer-backed view.
+// AppKit decides when to draw. Never order a window forward or change focus.
+bool mc_request_display(void *view) {
+    if (!NSThread.isMainThread || !view) return false;
+    NSView *native = (__bridge NSView *)view;
+    if (!native.window.isVisible || native.window.isMiniaturized) return false;
+    native.needsDisplay = YES;
+    [native.layer setNeedsDisplay];
+    return true;
 }
 
 NSInteger mc_foreground(void) {

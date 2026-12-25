@@ -35,6 +35,7 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
         let clock = Instant::now();
         let mut done = 0u64;
         let mut measurement = None;
+        let mut frame_status = None;
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
             // Keep filesystem and JSON encoding work off the render thread.
@@ -63,12 +64,19 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
                         }
                         continue;
                     }
+                    if line == "frame-status" && std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some() {
+                        frame_status = cx.update(workspace_frame_status);
+                        continue;
+                    }
                     cx.update(|cx| run(line, &store, cx));
                 }
                 done += text.len() as u64;
             }
             let mut snapshot = cx.update(|cx| state_snapshot(&store, notified.get(), clock, cx));
             snapshot["commandBytes"] = done.into();
+            if let Some(status) = &frame_status {
+                snapshot["frameStatus"] = status.clone();
+            }
             if let Some(result) = &measurement {
                 snapshot["renderSample"] = result.clone();
             }
@@ -92,6 +100,24 @@ fn pending_commands(path: &Path, offset: u64) -> io::Result<String> {
     input.read_to_end(&mut bytes)?;
     bytes.truncate(bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1));
     String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+// Read only requested frame state for the test window. The full compositor
+// report includes window titles and display identifiers and must stay local.
+fn workspace_frame_status(cx: &mut App) -> Option<serde_json::Value> {
+    let id = cx.global::<AppWindows>().workspace.as_ref()?.0.window_id().as_u64();
+    let report = cx.debug_state();
+    let window = report["windows"].as_array()?.iter().find(|item| item["id"] == id)?;
+    let frame = &window["frame"];
+    let platform = &window["platform"];
+    let source = &platform["frame_source"];
+    Some(serde_json::json!({
+        "dirty": frame["dirty"].as_bool(), "present": frame["needs_present"].as_bool(),
+        "refresh": frame["refreshing"].as_bool(), "callbacks": frame["next_frame_callbacks"].as_u64(),
+        "visible": platform["occlusion_state_visible"].as_bool(), "activeSpace": platform["is_on_active_space"].as_bool(),
+        "attached": source["attached"].as_bool(), "paused": source["paused"].as_bool(), "woken": source["woken"].as_bool(),
+        "installed": platform["request_frame_callback_installed"].as_bool(),
+    }))
 }
 
 fn run(line: &str, store: &Entity<Store>, cx: &mut App) {

@@ -1876,6 +1876,9 @@ impl Store {
         for tab in &tabs {
             self.state.workbench.code.remove_tab(tab);
         }
+        if !tabs.is_empty() {
+            self.save_sessions();
+        }
         let Some(w) = self.workbench.as_ref() else { return Ok(()) };
         let session = job.session.clone();
         let running = w.runtime().spawn_blocking(move || {

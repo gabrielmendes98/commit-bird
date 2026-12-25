@@ -26,7 +26,7 @@ Existing saved tabs appear under **Main**. Use the Code session menu to switch, 
 
 **Changes** lists the current checkout’s tracked changes against HEAD and its untracked paths. Isolated sessions also show committed changes from the merge base. The session bar reports CLI process state. An explicit bell or terminal notification requests attention. A process exit carries no claim about task success.
 
-On normal quit, `terminal-layout.json` saves tab identities, kinds, folder references and selection. `desktop-layout.json` saves split orientation, panel sizes and window placement. Startup checks folder associations and restores stopped tabs. **Reopen** starts a fresh process after validating the project and path again. No terminal output, commands or generated titles are saved in these files.
+On normal quit, `terminal-layout.json` saves tab identities, kinds, folder references and selection. `desktop-layout.json` saves split orientation, panel sizes and window placement. Closing a tab updates the saved layout before waiting for its process to exit. Closing a ticket session removes its tabs together. Startup checks folder associations and restores stopped tabs. **Reopen** starts a fresh process after validating the project and path again. No terminal output, commands or generated titles are saved in these files.
 
 `ProjectFolder` is separate from stored `CodeSession` worktrees. It uses `Task::Open` with the CLI's usual interactive permissions and no initial prompt. Opening a terminal never generates a ticket, writes `TICKET.md` or updates the board. A meeting action can target a named project session directly.
 

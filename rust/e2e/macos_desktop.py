@@ -139,6 +139,17 @@ class Desktop:
             time.sleep(0.1)
         report = self.diagnostic()
         report["workspaceFramesBeforeWait"] = before
+        # Capture the window's display-link state only after a timeout. Never
+        # accept a late state or trigger a redraw to make an assertion pass.
+        if (self.auto / "commands.txt").is_file():
+            self.command("frame-status")
+            end = time.monotonic() + 1
+            while time.monotonic() < end:
+                status = (self.state() or {}).get("frameStatus")
+                if status is not None:
+                    report["frameStatus"] = status
+                    break
+                time.sleep(0.05)
         raise AssertionError(f"{name}: no matching state within {self.timeout:g}s; {report}")
 
     def command(self, line):

@@ -32,7 +32,13 @@ int main(void) {
         assert(mc_no_activate(number, true));
         assert(mc_protection(number, true) && mc_protection_requested(number));
         assert(mc_show(number, false) && mc_visible(number));
+        NSWindow *key = NSApp.keyWindow;
+        panel.contentView.needsDisplay = NO;
+        assert(mc_request_display((__bridge void *)panel.contentView));
+        assert(panel.contentView.needsDisplay && NSApp.keyWindow == key);
         assert(mc_hide(number) && !mc_visible(number));
+        assert(!mc_request_display((__bridge void *)panel.contentView) && !mc_visible(number));
+        assert(!mc_request_display(NULL));
         assert(mc_protection(number, false) && !mc_protection_requested(number));
         assert(mc_no_activate(number, false));
         assert(mc_click_through(number, false) && !mc_click_through_enabled(number));
