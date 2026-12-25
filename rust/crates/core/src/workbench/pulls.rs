@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::projects::github_address;
-use super::sharing::{ZWJ, neutralize};
+use super::sharing::{CLOSING, ZWJ, neutralize};
 use super::tickets::{LINE_MAX, TITLE_MAX, Ticket, TicketStatus, clamp_text};
 use super::valid_login;
 
@@ -947,17 +947,43 @@ fn cut_title(title: &str) -> String {
     if title.chars().count() <= PULL_TITLE_MAX { title.to_string() } else { title.chars().take(PULL_TITLE_MAX - 1).chain(['…']).collect() }
 }
 
-/// The closing keyword and the issue it names in a commit message, such as `Fixes #4`.
-fn closes_an_issue(message: &str) -> Option<String> {
-    let words: Vec<&str> = message.split_whitespace().collect();
-    words.windows(2).find_map(|pair| {
-        let word = pair[0].trim_end_matches(':').trim_start_matches(|c: char| !c.is_alphanumeric());
-        // `neutralize` changes a lone word only when it is one of GitHub's closing keywords.
-        let closing = !word.is_empty() && word.chars().all(char::is_alphabetic) && neutralize(word, false) != word;
-        let target = pair[1].trim_end_matches(['.', ',', ';', ')']);
-        let digit_after = |mark: &str| target.to_ascii_lowercase().rsplit_once(mark).is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-        (closing && (digit_after("#") || digit_after("/issues/") || digit_after("gh-"))).then(|| one_line(&format!("{word} {target}"), 80))
-    })
+/// Recognize a reference without echoing an arbitrary path, URL or credentials
+/// from the message. The number must fit the same representation as a GitHub issue.
+fn issue_target(target: &str) -> Option<String> {
+    if target.len() > 190 { return None; }
+    let number = |s: &str| {
+        if !s.bytes().all(|b| b.is_ascii_digit()) { return None; }
+        s.parse::<u64>().ok().filter(|n| *n > 0)
+    };
+    if let Some(n) = target.strip_prefix('#') {
+        return Some(format!("#{}", number(n)?));
+    }
+    if target.get(..3).is_some_and(|s| s.eq_ignore_ascii_case("gh-")) {
+        return Some(format!("GH-{}", number(&target[3..])?));
+    }
+    let lower = target.to_ascii_lowercase();
+    let (repo, n) = if let Some(url) = lower.strip_prefix("https://github.com/").or_else(|| lower.strip_prefix("http://github.com/")) {
+        url.split_once("/issues/")?
+    } else {
+        target.split_once('#')?
+    };
+    let n = number(n)?;
+    (repo.len() <= 140 && is_repository(repo)).then(|| format!("{repo}#{n}"))
+}
+
+/// A private message is only borrowed during the scan. Keep one bounded
+/// reference, never the surrounding message, for the person reviewing the draft.
+pub fn commit_warning(message: &str) -> Option<PullWarning> {
+    let mut words = message.split_whitespace().peekable();
+    while let Some(token) = words.next() {
+        let word = token.trim_end_matches(':').trim_start_matches(|c: char| !c.is_alphanumeric());
+        if CLOSING.iter().any(|keyword| word.eq_ignore_ascii_case(keyword))
+            && let Some(target) = issue_target(words.peek()?.trim_end_matches(['.', ',', ';', ')']))
+        {
+            return Some(PullWarning::CommitCloses { words: format!("{word} {target}") });
+        }
+    }
+    None
 }
 
 /// What the person should know before pressing "Create pull request".
@@ -971,6 +997,8 @@ pub enum PullWarning {
     PrivateBoard { board: String },
     /// A commit message closes an issue when the branch is merged. The app cannot change that.
     CommitCloses { words: String },
+    /// The range includes commits outside the bounded message scan.
+    MoreCommits { scanned: usize },
 }
 
 impl PullWarning {
@@ -980,7 +1008,8 @@ impl PullWarning {
             Self::Public { repository, known: false } => format!("It is not known who can see {repository}. Treat this pull request as public."),
             Self::MeetingText => "The ticket text comes from a meeting. Everyone will be able to read it.".into(),
             Self::PrivateBoard { board } => format!("This names the board {board}, which is not public, where everyone can read it."),
-            Self::CommitCloses { words } => format!("A commit message says \"{words}\". GitHub closes that issue when the pull request is merged."),
+            Self::CommitCloses { words } => format!("A commit message references an issue with “{words}”. Merging may close it on GitHub."),
+            Self::MoreCommits { scanned } => format!("Only the newest {scanned} commits were checked. Review the older messages in Git for issue-closing keywords."),
         }
     }
 }
@@ -1001,8 +1030,8 @@ pub fn warnings(ticket: &Ticket, commits: &[String], place: &PullPlace, options:
     {
         all.push(PullWarning::PrivateBoard { board: board.repository.clone() });
     }
-    if let Some(words) = commits.iter().find_map(|message| closes_an_issue(message)) {
-        all.push(PullWarning::CommitCloses { words });
+    if let Some(warning) = commits.iter().find_map(|message| commit_warning(message)) {
+        all.push(warning);
     }
     all
 }
@@ -1581,6 +1610,18 @@ index 1,2..3
     }
 
     #[test]
+    fn issue_warnings_keep_only_a_valid_reference_from_a_commit_body() {
+        let message = "Subject\n\nInternal marker\n\nFiXeS: https://GitHub.com/org/repo/issues/19.\nOther text";
+        assert_eq!(commit_warning(message), Some(PullWarning::CommitCloses { words: "FiXeS org/repo#19".into() }));
+        for target in ["#0", "#12x", "/private/path#1", "https://private@github.com/o/r/issues/3",
+                       "https://outside.invalid/o/r/issues/1", "hidden-gh-12", "x#12", "gh-+1", "a/b#01#2", "🙃"] {
+            assert!(commit_warning(&format!("Fixes {target}")).is_none(), "{target}");
+        }
+        assert_eq!(commit_warning("fixes it\n\nClosed gh-3"), Some(PullWarning::CommitCloses { words: "Closed GH-3".into() }));
+        assert_eq!(commit_warning("Resolves #41, later"), Some(PullWarning::CommitCloses { words: "Resolves #41".into() }));
+    }
+
+    #[test]
     fn the_warnings_before_a_pull_request() {
         let shared = shared();
         let all = PullOptions { include_ticket_text: true, include_board_reference: true };
@@ -1606,7 +1647,7 @@ index 1,2..3
             ("See #4", false),
             ("prefix #4", false),
         ] {
-            assert_eq!(closes_an_issue(message).is_some(), closes, "{message}");
+            assert_eq!(commit_warning(message).is_some(), closes, "{message}");
         }
     }
 

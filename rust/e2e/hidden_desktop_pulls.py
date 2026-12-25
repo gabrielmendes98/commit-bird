@@ -818,7 +818,7 @@ def main():
         make_session(6, "personal", ids["personal"])
         os.makedirs(os.path.join(tree(6, "api"), "src"))
         open(os.path.join(tree(6, "api"), "src", "more6.txt"), "w").write("draft-line-marker\n")
-        commit(6, "api", "src/login6.txt", "fixed\n", "Repair the sign-in form")
+        commit(6, "api", "src/login6.txt", "fixed\n", "Repair the sign-in form\n\nprivate-body-marker\n\nFixes #7321")
         commit(6, "web", "login6.txt", "fixed\n", "Repair the sign-in form")
         github(lambda s: s["repos"]["acme/api"].setdefault("files", {}).update({branch(6): [{"filename": "src/" + name, "status": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+fixed"} for name in ("login6.txt", "more6.txt")]}))
         start()
@@ -845,6 +845,9 @@ def main():
         n = len(gh_log())
         p = len(pushed())
         s = press("pullsCreateFor6", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
+        check("a closing keyword below the subject requires review without exposing the message",
+              "A commit message may close an issue." in part(s, "api")["warnings"]
+              and all(marker not in json.dumps(s["pulls"]["create"]) for marker in ("private-body-marker", "#7321")), part(s, "api")["warnings"])
         ok_if("the button beside the work opens its dialog, and there is no other", lambda s: "pullsCreate" not in s["probes"] and steps(s) == {"api": "ready", "web": "ready"} and "dialog" in wait(lambda s: "dialog" in s["probes"], 5)["probes"], s)
         s = press("dialogCancel", lambda s: not s["pulls"]["create"])
         ok_if("Cancel closes it", lambda s: not s["pulls"]["create"] and writes(n) == [], s)
@@ -924,6 +927,7 @@ def main():
         s = press("createRetry-web", lambda s: steps(s) == {"api": "done", "web": "done"})
         sent = {c["path"].split("/")[2]: c["body"] for c in calls(n) if c["method"] == "POST"}
         ok_if("Try again makes the other one", lambda s: steps(s) == {"api": "done", "web": "done"} and column(s, 6) == "REVIEW", s)
+        check("commit bodies and closing keywords stay out of the generated draft", all(marker not in sent["api"]["body"] for marker in ("private-body-marker", "7321")), sent["api"]["title"])
         check("what was typed is what was sent, as drafts", sent["api"]["base"] == "develop" and sent["web"]["title"] == "Another title!" and "ZZ9" in sent["web"]["body"] and text_hash(sent["web"]["body"]) == body["hash"] and sent["api"]["draft"] and sent["web"]["draft"], sent)
         s = press("createShow", lambda s: not s["pulls"]["create"] and s["page"] == "Pulls")
         ok_if("from another page the dialog leads to the list", lambda s: not s["pulls"]["create"] and s["page"] == "Pulls", s)

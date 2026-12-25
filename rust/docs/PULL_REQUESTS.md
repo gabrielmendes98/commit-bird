@@ -102,7 +102,7 @@ If a reply was lost, the next press checks the original and edited text. A match
 - A write starts in `ConfirmCreate`, `RetryCreate`, `ConfirmPost` or `AcceptDone`, and nowhere else. The page opening, Refresh, the read every 5 minutes, the end of Meeting focus and a verdict write nothing to GitHub.
 - A worker gets a clone of the session store. It writes a pull request into the session file under the claim of the ticket, and the app loads the sessions again after it.
 - The account is the one of the workspace. In Personal the dialog starts with the first account of the CLI that can push to every repository of the ticket, and the person can choose another. Reads in Personal remember which account can see a repository. The active account of the CLI is never changed.
-- The dialog tells about commits by their first lines. A closing word further down in a commit message is not found, so it has no warning.
+- The dialog lists commit subjects. When preparing a draft it also checks the full messages of up to 200 outgoing commits for issue-closing keywords. The first matching reference requires acknowledgement. For longer ranges a separate warning asks for review of older commits in Git. The message bodies stay out of the dialog state and the generated draft. Automation reports a warning without the reference. Ordinary history reads still request subjects alone.
 
 ### Reviewing committed files
 

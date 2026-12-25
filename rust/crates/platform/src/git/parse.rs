@@ -156,6 +156,30 @@ pub(super) fn log(stdout: &[u8]) -> Result<Vec<LogEntry>, GitError> {
         .collect()
 }
 
+/// Only the subjects survive the callback. The extra record distinguishes an
+/// exact limit from a truncated scan without another Git process.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DraftLog {
+    pub subjects: Vec<String>,
+    pub truncated: bool,
+}
+
+pub(super) fn draft_log(stdout: &[u8], max: usize, mut inspect: impl FnMut(&str)) -> Result<DraftLog, GitError> {
+    let mut log = DraftLog { subjects: Vec::new(), truncated: false };
+    if stdout.is_empty() { return Ok(log); }
+    let mut fields = stdout.strip_suffix(&[0]).ok_or(GitError::Unreadable)?.split(|b| *b == 0);
+    while let Some(subject) = fields.next() {
+        let message = fields.next().ok_or(GitError::Unreadable)?;
+        if log.subjects.len() == max {
+            log.truncated = true;
+            break;
+        }
+        log.subjects.push(line(&String::from_utf8_lossy(subject)));
+        inspect(&String::from_utf8_lossy(message));
+    }
+    Ok(log)
+}
+
 /// A changed file with its line counts. Both are `None` for a binary file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileChange {
@@ -282,6 +306,26 @@ pub(super) fn push_error(stdout: &[u8], stderr: &[u8], secrets: &[&str]) -> GitE
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draft_log_bounds_each_subject_and_only_lends_the_messages() {
+        let data = b"One\0One\n\nPrivate details\n\0Two\0Two\n\0";
+        let mut seen = 0;
+        let log = draft_log(data, 1, |msg| {
+            assert!(msg.contains("Private details"));
+            seen += 1;
+        }).unwrap();
+        assert_eq!(seen, 1);
+        assert_eq!(log.subjects, ["One"]);
+        assert!(log.truncated);
+        assert!(!draft_log(data, 2, |_| {}).unwrap().truncated);
+        assert!(draft_log(b"", 1, |_| panic!()).unwrap().subjects.is_empty());
+        for incomplete in [b"One\0".as_slice(), b"One\0One"] {
+            assert_eq!(draft_log(incomplete, 1, |_| panic!()), Err(GitError::Unreadable));
+        }
+        let long = format!("{}\0text\0", "x".repeat(TEXT_MAX + 1));
+        assert_eq!(draft_log(long.as_bytes(), 1, |_| {}).unwrap().subjects[0].len(), TEXT_MAX);
+    }
 
     const A: &str = "3d621fe024b43b6eea1590248dd374be434b77d8";
     const B: &str = "066bb6e024b43b6eea1590248dd374be434b77d8";

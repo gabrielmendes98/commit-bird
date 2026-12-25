@@ -29,7 +29,7 @@ use std::time::Duration;
 
 pub use crate::gh::Cancel;
 pub use error::GitError;
-pub use parse::{FileChange, LogEntry, Status, Worktree};
+pub use parse::{DraftLog, FileChange, LogEntry, Status, Worktree};
 pub use session::{Closed, StartError, Started, TreeCheck, TreeState, TreeWork, check_close, check_plan, close_session, create_session, push_reviewed_tree, push_tree, tree_work};
 
 use crate::gh::Token;
@@ -276,6 +276,13 @@ impl Git {
         parse::log(&self.call(&command, folder, None, cancel)?.stdout)
     }
 
+    /// Scan the most recent messages privately during draft preparation.
+    /// Ordinary history and session reads still request only commit subjects.
+    pub fn draft_log(&self, folder: &Path, from: &str, to: &str, cancel: &Cancel, inspect: impl FnMut(&str)) -> Result<DraftLog, GitError> {
+        let command = Command::DraftLog { from: Commit::new(from)?, to: Commit::new(to)?, max: LOG_MAX + 1 };
+        parse::draft_log(&self.call(&command, folder, None, cancel)?.stdout, LOG_MAX as usize, inspect)
+    }
+
     /// The changed files with their line counts.
     pub fn files(&self, folder: &Path, changes: &Changes, cancel: &Cancel) -> Result<Vec<FileChange>, GitError> {
         let command = Command::Numstat { range: changes.range()? };
@@ -412,6 +419,19 @@ mod tests {
         assert!(work.to_string_lossy().chars().count() + format!("/{base}..{head}").len() > 260);
         assert_eq!(git.count(&work, &base, &head, &go()), Ok(1));
         assert_eq!(git.log(&work, &base, &head, &go()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn only_the_draft_inspector_sees_a_commit_body() {
+        let lab = Lab::new();
+        let (git, work) = (lab.git(), lab.repository("draft", "main"));
+        let base = lab.run(&work, &["rev-parse", "HEAD"]);
+        let head = lab.commit(&work, "change.txt", "two\n", "Repair\n\nFixes #8\nPrivate detail");
+        let mut found = false;
+        let log = git.draft_log(&work, &base, &head, &go(), |message| found |= message.contains("Fixes #8")).unwrap();
+        assert!(found && !log.truncated);
+        assert_eq!(log.subjects, ["Repair"]);
+        assert_eq!(git.log(&work, &base, &head, &go()).unwrap()[0].subject, "Repair");
     }
 
     #[test]

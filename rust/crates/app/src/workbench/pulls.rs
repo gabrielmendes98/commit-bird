@@ -20,7 +20,7 @@ use std::time::Duration;
 use commit_bird_core::capture_temp::ReviewFiles;
 use commit_bird_core::workbench::pulls::{
     Checks, Diff, PULL_BODY_MAX, PULL_TITLE_MAX, PullDetails, PullReview, PullWarning, ReviewState, StatusStep, already_posted, parse_checks, parse_diff, parse_files, parse_pull, parse_pull_reviews, plain_line, pull_text, pulls_of_branch,
-    status_step, warnings,
+    commit_warning, status_step, warnings,
 };
 use commit_bird_core::workbench::reviews::{ReviewDiff, cli_id, cli_label, parse_review, review_comment, review_files, reviewer_for};
 use commit_bird_core::workbench::sessions::{Claim, CodeSession, SessionTree, text_hash};
@@ -212,6 +212,8 @@ pub struct CreatePart {
     pub branch: String,
     /// The first lines of the commit messages, oldest first.
     pub commits: Vec<String>,
+    /// Derived while borrowing full commit messages. The bodies never enter the dialog.
+    commit_warnings: Vec<PullWarning>,
     /// Files that are not committed: see [`uncommitted_text`].
     pub uncommitted: usize,
     pub body: String,
@@ -326,7 +328,9 @@ impl CreatePart {
         // A failed Git check still leaves an editable preview. Show its privacy
         // warnings, but never accept consent for an unverified destination.
         let warnings = if matches!(self.step, CreateStep::Ready | CreateStep::Failed { .. }) && !self.place.repository.is_empty() {
-            warnings(ticket, &self.commits, &self.place, &self.options)
+            let mut all = warnings(ticket, &[], &self.place, &self.options);
+            all.extend_from_slice(&self.commit_warnings);
+            all
         } else {
             Vec::new()
         };
@@ -956,6 +960,7 @@ fn check_create(program: &Path, git: &Git, job: &CheckJob, cancel: &Cancel) -> C
             base: job.bases.get(&tree.repository_id).unwrap_or(&tree.base_branch).clone(),
             branch: tree.branch.clone(),
             commits: Vec::new(),
+            commit_warnings: Vec::new(),
             uncommitted: 0,
             body: String::new(),
             edited: false,
@@ -1045,8 +1050,17 @@ fn check_part(gh: &Gh, git: &Git, tree: &SessionTree, account: Option<&str>, row
             draft_base(git, tree, &part.base, &head, cancel)?
         }
     };
-    let commits = git.log(&tree.path, &from, &head, cancel).map_err(|e| git_message(&e, tree))?;
-    part.commits = commits.into_iter().rev().map(|c| c.subject).collect();
+    let mut closing = None;
+    let log = git.draft_log(&tree.path, &from, &head, cancel, |message| {
+        if closing.is_none() {
+            closing = commit_warning(message);
+        }
+    }).map_err(|e| git_message(&e, tree))?;
+    part.commit_warnings.extend(closing);
+    if log.truncated {
+        part.commit_warnings.push(PullWarning::MoreCommits { scanned: log.subjects.len() });
+    }
+    part.commits = log.subjects.into_iter().rev().collect();
     if let Some(number) = part.updating() && !part.commits.is_empty() {
         part.notes.push(format!("Pull request #{number} is there. The new commits are pushed to it."));
     }
@@ -3151,7 +3165,10 @@ pub fn pulls_json(w: &WorkbenchState) -> Value {
         json!({
             "repository": p.repository, "github": p.place.repository, "public": p.place.public, "base": p.base, "branch": p.branch,
             "commits": p.commits.len(), "uncommitted": uncommitted_text(p.uncommitted), "body": text(&p.body), "edited": p.edited,
-            "warnings": p.warnings.iter().map(PullWarning::text).collect::<Vec<_>>(), "understood": p.understood, "notes": p.notes,
+            "warnings": p.warnings.iter().map(|warning| match warning {
+                PullWarning::CommitCloses { .. } => "A commit message may close an issue.".to_string(),
+                other => other.text(),
+            }).collect::<Vec<_>>(), "understood": p.understood, "notes": p.notes,
             "pull": p.pull.as_ref().map(pull), "pushed": p.pushed, "step": p.step.name(), "failed": failed,
         })
     };
@@ -3695,6 +3712,30 @@ mod tests {
         let job = PartJob { closed: Vec::new(), ..world.job(&world.dialog(), "api", false) };
         world.change(|s| s.closed = true);
         assert!(world.push(&job).unwrap_err().text.contains("is closed") && world.create(&job).unwrap_err().text.contains("is closed"));
+        assert!(world.writes().is_empty());
+    }
+
+    #[test]
+    fn draft_commit_body_requires_acknowledgement_without_copying_the_message() {
+        let world = World::with_work(false);
+        world.commit("api", "further.txt", "more\n", "Address feedback\n\nBODY-MARKER\n\nResolves: private-board/backlog#1234.");
+        let mut dialog = world.dialog();
+        let part = dialog.part("api").unwrap();
+        assert_eq!(part.commits, ["Repair the sign-in form", "Address feedback"]);
+        assert_eq!(part.warnings, [PullWarning::CommitCloses { words: "Resolves private-board/backlog#1234".into() }]);
+        assert!(dialog.can_send(part).unwrap_err().contains("read the warnings"));
+        assert!(!format!("{part:?}").contains("BODY-MARKER"));
+        assert!(!part.body.contains("private-board"));
+        dialog.set_body(&world.ticket, "api", "Reviewed text");
+        dialog.set_option(&world.ticket, CreateOption::TicketText, true);
+        let part = dialog.part("api").unwrap();
+        assert!(!part.understood && !part.warnings.is_empty());
+        dialog.acknowledge("api", true);
+        assert!(dialog.can_send(dialog.part("api").unwrap()).is_ok());
+        let mut state = WorkbenchState { all_tickets: Arc::new(vec![world.ticket.clone()]), ..Default::default() };
+        state.pulls.create = Some(dialog);
+        let shown = pulls_json(&state).to_string();
+        assert!(shown.contains("may close an issue") && !shown.contains("BODY-MARKER") && !shown.contains("private-board"));
         assert!(world.writes().is_empty());
     }
 

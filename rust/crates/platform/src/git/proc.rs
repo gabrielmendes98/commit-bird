@@ -52,6 +52,8 @@ pub(super) enum Command {
     Count { from: Commit, to: Commit },
     /// `log` of `<from>..<to>`, newest first, in our format
     Log { from: Commit, to: Commit, max: u32 },
+    /// Only for a draft. Inspect the message before dropping it.
+    DraftLog { from: Commit, to: Commit, max: u32 },
     /// `diff --numstat -z`
     Numstat { range: Range },
     /// `diff` as a patch
@@ -149,8 +151,9 @@ impl Command {
             // Without the `--` git looks for a file with the name `a..b` in the folder. In a long
             // folder that path is too long for Windows, and the command fails.
             Self::Count { from, to } => add(&["rev-list", "--count", &range(from, to), "--"]),
-            Self::Log { from, to, max } => {
-                add(&["log", "-z", LOG_FORMAT, "--no-color", "--no-decorate", "--no-show-signature", "--encoding=UTF-8"]);
+            Self::Log { from, to, max } | Self::DraftLog { from, to, max } => {
+                let format = if matches!(self, Self::DraftLog { .. }) { "--format=%s%x00%B" } else { LOG_FORMAT };
+                add(&["log", "-z", format, "--no-color", "--no-decorate", "--no-show-signature", "--encoding=UTF-8"]);
                 add(&[&format!("--max-count={max}"), &range(from, to), "--"]);
             }
             Self::Numstat { range } => {
@@ -746,6 +749,7 @@ mod tests {
             Command::MergeBase { a: commit(A), b: commit(B) },
             Command::Count { from: commit(A), to: commit(B) },
             Command::Log { from: commit(A), to: commit(B), max: 50 },
+            Command::DraftLog { from: commit(A), to: commit(B), max: 51 },
             Command::Numstat { range: commits() },
             Command::Numstat { range: Range::Uncommitted },
             Command::Patch { range: commits() },
@@ -758,7 +762,7 @@ mod tests {
                 Command::Conflicts | Command::FastForward { .. } | Command::Retire { .. } => {}
                 Command::Version | Command::WorktreeList | Command::WorktreeAdd { .. } | Command::WorktreeRemove { .. } | Command::Fetch { .. } => {}
                 Command::Status { .. } | Command::Resolve { .. } | Command::OriginHead | Command::OriginUrls { .. } | Command::MergeBase { .. } | Command::Count { .. } => {}
-                Command::Log { .. } | Command::Numstat { .. } | Command::Patch { .. } | Command::Push { .. } => {}
+                Command::Log { .. } | Command::DraftLog { .. } | Command::Numstat { .. } | Command::Patch { .. } | Command::Push { .. } => {}
             }
         }
         all
@@ -797,6 +801,7 @@ mod tests {
             format!("{read} merge-base {A} {B}"),
             format!("{read} rev-list --count {A}..{B} --"),
             format!("{read} log -z --format=%H%x00%an%x00%at%x00%s --no-color --no-decorate --no-show-signature --encoding=UTF-8 --max-count=50 {A}..{B} --"),
+            format!("{read} log -z --format=%s%x00%B --no-color --no-decorate --no-show-signature --encoding=UTF-8 --max-count=51 {A}..{B} --"),
             format!("{read} diff --numstat -z {diff} {A}..{B} --"),
             format!("{read} diff --numstat -z {diff} HEAD --"),
             format!("{read} diff --patch --unified=3 {diff} {A}..{B} --"),

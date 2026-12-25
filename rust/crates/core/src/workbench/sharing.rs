@@ -91,7 +91,7 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-const CLOSING: [&str; 9] = ["close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved"];
+pub(super) const CLOSING: [&str; 9] = ["close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved"];
 
 /// `text` made harmless for GitHub: `@name` cannot mention, `#123`, `GH-123` and
 /// `owner/name#1` cannot reference an issue, and a closing keyword cannot close one (a

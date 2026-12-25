@@ -39,6 +39,8 @@ Use the [Windows runner](../../rust/e2e/run_regression.py) with `notes`, `recap`
 
 ## Evidence
 
+**WORK-07 commit warnings** · Windows checks passed for 250 core tests, five focused Git and CLI tests and 24 isolated pull request tests. The [draft worker](../../rust/crates/app/src/workbench/pulls.rs) required acknowledgement for a closing keyword below the commit subject. The marker stayed out of the draft and the issue reference stayed out of automation. The [Git parser](../../rust/crates/platform/src/git/parse.rs) also flagged a longer range and rejected incomplete input. The desktop and live-service cases remain open.
+
 **WORK-07 draft comparison** · In the Windows development checkout, the three `draft_preview_` tests in [the pull request workers](../../rust/crates/app/src/workbench/pulls.rs) passed against temporary Git repositories and a simulated GitHub CLI. They cover selected bases, changed tips, update ranges, excluded local edits, draft preservation and redacted state. [The desktop exercise](../../rust/e2e/hidden_desktop_pulls.py) also opens the file preview and returns to the edited draft. Signed builds and authorized external writes still need separate evidence.
 
 [Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
