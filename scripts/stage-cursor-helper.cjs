@@ -53,6 +53,7 @@ function stageCursorHelper(destination) {
   if (!license) throw new Error('The Node runtime license was not found. Use an official Node distribution for packaging.');
   fs.copyFileSync(license, path.join(destination, 'NODE-LICENSE.txt'));
   fs.copyFileSync(path.join(root, 'scripts/cursor-bridge.cjs'), path.join(destination, 'bridge.cjs'));
+  require('./helper-inventory.cjs').writeInventory(destination);
   // Check SDK loading without making a request or having credentials.
   execFileSync(node, ['-e', 'const s = require("@cursor/sdk"); if (typeof s.Agent.create !== "function" || !s.JsonlLocalAgentStore) process.exit(1)'], { cwd: destination, stdio: 'inherit' });
 }

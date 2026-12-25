@@ -123,7 +123,9 @@ jobs:
             lipo "$executable" -verify_arch "$arch"
             shasum -a 256 "$executable"
           done
-          cd "$app/Contents/Resources/cursor-helper"
+          helper="$app/Contents/Resources/cursor-helper"
+          "$helper/node" scripts/helper-inventory.cjs "$helper"
+          cd "$helper"
           ./node -e 'const s = require("@cursor/sdk"); if (typeof s.Agent.create !== "function" || !s.JsonlLocalAgentStore) process.exit(1)'
       - name: Query audio devices and the installed speech model without recording
         if: "!cancelled() && steps.package.outcome == 'success'"

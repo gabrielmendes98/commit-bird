@@ -61,6 +61,8 @@ try {
     try {
         & (Join-Path $cursor 'node.exe') -e 'const s = require("@cursor/sdk"); if (typeof s.Agent.create !== "function" || !s.JsonlLocalAgentStore) process.exit(1)'
         if ($LASTEXITCODE -ne 0) { throw 'The packaged Cursor SDK failed to load.' }
+        & (Join-Path $cursor 'node.exe') (Join-Path $PSScriptRoot 'helper-inventory.cjs') $cursor
+        if ($LASTEXITCODE -ne 0) { throw 'Installed runtime inventory failed verification.' }
     } finally {
         Pop-Location
     }

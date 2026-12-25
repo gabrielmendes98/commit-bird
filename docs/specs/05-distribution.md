@@ -28,4 +28,8 @@ For each build capture commit, version, OS, architecture, public filename, check
 
 ## Evidence
 
+**DIST-05 · Partial.** [Helper staging](../../scripts/stage-cursor-helper.cjs) writes `runtime-inventory.json` in the packaged `cursor-helper` directory. [Inventory verification](../../scripts/helper-inventory.cjs) runs with the bundled Node executable during the Windows clean installation and Mac bundle checks. It compares the packaged platform, architecture, Node version, dependency names, nested versions and declared license information, checks for the Node license and verifies the architecture-specific SDK. The `review` list flags missing declarations and missing license notices for manual inspection. A matching inventory does not establish distribution rights.
+
+The [inventory tests](../../tests/helper-inventory.test.cjs) exercise missing notices and runtime licensing, incompatible native package identity, version changes and private manifest fields. Record the Swift toolchain and native helper evidence separately. Review license obligations before publishing signed packages.
+
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.
