@@ -54,6 +54,8 @@ The [workflow coverage test](../../tests/workflow-coverage.test.cjs) exercises e
 
 ## Evidence
 
+**OPS-04 · Partial.** The [deployment order](../../service/README.md#deployment-order) separates offline configuration checks, migration, read-only verification and API startup. The [contract test](../../service/tests/contract.py) exercises wrong environments, incomplete restores, changed migration history and startup without migrations. The [recovery drill](../../service/tests/restore.py) runs the API against a populated local restore. Public staging, compatible desktop versions, site rollout, Stripe test events and a hosted rollback still need evidence.
+
 **OPS-08 · Partial.** The [aggregate monitor](../../service/README.md#read-only-operations-check) reports usage, in-flight reservations, stalled uploads, session counts and deletion backlog. The [PostgreSQL drill](../../service/tests/restore.py) verifies thresholds, UTC month boundaries, the output allowlist and unavailable state using restored synthetic data. Live routing, crash reports, downloads, provider costs and payment monitoring still require connected environments and agreed policies.
 
 [Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.

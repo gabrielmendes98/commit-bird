@@ -13,7 +13,7 @@ pub struct Identity {
 }
 impl Service {
     async fn identity_call(&self, path: &str, data: Value, auth: Option<&str>) -> Result<Value> {
-        let url = format!("{}/auth/v1/{path}", self.cfg.issuer);
+        let url = format!("{}/auth/v1/{path}", self.binding.issuer);
         let mut req = self
             .http
             .request(
@@ -51,7 +51,7 @@ pub async fn identity(
     h: HeaderMap,
     Json(i): Json<Identity>,
 ) -> Result<Json<Value>> {
-    if h.get("origin").and_then(|v| v.to_str().ok()) != Some(&s.cfg.origin) {
+    if h.get("origin").and_then(|v| v.to_str().ok()) != Some(&s.binding.origin) {
         return Err(BAD);
     }
     let email = i.email.trim().to_lowercase();
@@ -239,7 +239,7 @@ pub async fn delete(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
 // Never hold a database lock while calling the provider.
 pub async fn retry_deletions(s: &App) -> Result<()> {
     for _ in 0..8 {
-        config::check(&s.db, &s.cfg).await?;
+        config::check(&s.db, &s.binding).await?;
         let id: Option<Uuid> = sqlx::query_scalar(
             "UPDATE bird.accounts SET deletion_retry_at=now()+interval '5 minutes'
              WHERE id=(SELECT a.id FROM bird.accounts a JOIN bird.access x ON x.account_id=a.id
@@ -259,7 +259,7 @@ pub async fn retry_deletions(s: &App) -> Result<()> {
 async fn finish_deletion(s: &App, id: Uuid) -> Result<()> {
     let res = s
         .http
-        .delete(format!("{}/auth/v1/admin/users/{id}", s.cfg.issuer))
+        .delete(format!("{}/auth/v1/admin/users/{id}", s.binding.issuer))
         .header("apikey", &s.cfg.admin)
         .send()
         .await
@@ -267,7 +267,7 @@ async fn finish_deletion(s: &App, id: Uuid) -> Result<()> {
     if !res.status().is_success() && res.status() != 404 {
         return Err(DOWN);
     }
-    config::check(&s.db, &s.cfg).await?;
+    config::check(&s.db, &s.binding).await?;
     sqlx::query("DELETE FROM bird.accounts WHERE id=$1 AND deleting")
         .bind(id)
         .execute(&s.db)

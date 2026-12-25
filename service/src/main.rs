@@ -12,7 +12,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use chrono::{DateTime, Utc};
-use config::Config;
+use config::{Binding, Config};
 use ring::{
     digest,
     rand::{SecureRandom, SystemRandom},
@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 type App = Arc<Service>;
 struct Service {
+    binding: Binding,
     cfg: Config,
     db: PgPool,
     http: reqwest::Client,
@@ -107,7 +108,7 @@ impl Service {
 }
 
 async fn ready(State(s): State<App>) -> Result<StatusCode> {
-    config::check(&s.db, &s.cfg).await?;
+    config::check(&s.db, &s.binding).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn session(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
@@ -136,7 +137,7 @@ async fn guard(State(s): State<App>, req: Request, next: Next) -> Result<Respons
     // A redirected database or restored snapshot must fail closed before
     // identity requests, usage reservations or even rate counters are written.
     if path.starts_with("/v1/") {
-        config::check(&s.db, &s.cfg).await?;
+        config::check(&s.db, &s.binding).await?;
     }
     if matches!(
         path,
@@ -220,25 +221,73 @@ fn routes(s: App) -> Router {
         .with_state(s)
 }
 
+enum Mode {
+    Start,
+    CheckConfig,
+    CheckDatabase,
+    MigrateOnly,
+    ServeOnly,
+}
+
+impl Mode {
+    fn parse() -> Self {
+        let mut args = std::env::args_os().skip(1);
+        match (args.next().as_deref(), args.next()) {
+            (None, None) => Self::Start,
+            (Some(arg), None) if arg == "--check-config" => Self::CheckConfig,
+            (Some(arg), None) if arg == "--check-database" => Self::CheckDatabase,
+            (Some(arg), None) if arg == "--migrate-only" => Self::MigrateOnly,
+            (Some(arg), None) if arg == "--serve-only" => Self::ServeOnly,
+            _ => {
+                eprintln!(
+                    "Usage: commit-bird-api [--check-config|--check-database|--migrate-only|--serve-only]"
+                );
+                std::process::exit(2)
+            }
+        }
+    }
+}
+
+fn invalid_config<T>(_: Failure) -> T {
+    eprintln!("Invalid API configuration. See service/README.md.");
+    std::process::exit(2)
+}
+
 #[tokio::main]
 async fn main() {
-    let Ok((cfg, database, bind)) = Config::load() else {
-        eprintln!("Invalid API configuration. See service/README.md.");
-        std::process::exit(2)
+    let mode = Mode::parse();
+    let (binding, database) = Binding::load().unwrap_or_else(invalid_config);
+    let api = match mode {
+        Mode::CheckDatabase | Mode::MigrateOnly => None,
+        _ => Some(Config::load(&binding).unwrap_or_else(invalid_config)),
     };
+    if matches!(mode, Mode::CheckConfig) {
+        println!("API configuration valid.");
+        return;
+    }
     let Ok(db) = PgPoolOptions::new()
         .max_connections(12)
         .acquire_timeout(Duration::from_secs(3))
-        .connect(&database)
+        .connect_with(database)
         .await
     else {
         eprintln!("Database unavailable.");
         std::process::exit(3)
     };
-    if config::migrate(&db, &cfg).await.is_err() {
+    let result = match mode {
+        Mode::Start | Mode::MigrateOnly => config::migrate(&db, &binding).await,
+        Mode::CheckDatabase | Mode::ServeOnly => config::verify_schema(&db, &binding).await,
+        Mode::CheckConfig => unreachable!(),
+    };
+    if result.is_err() {
         eprintln!("Database migration or environment check failed.");
         std::process::exit(4)
     }
+    let Some((cfg, bind)) = api else {
+        db.close().await;
+        println!("Database binding and migration history verified.");
+        return;
+    };
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(35))
         .redirect(reqwest::redirect::Policy::none())
@@ -247,7 +296,12 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .expect("API port unavailable");
-    let state = Arc::new(Service { cfg, db, http });
+    let state = Arc::new(Service {
+        binding,
+        cfg,
+        db,
+        http,
+    });
     let worker = state.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
@@ -264,7 +318,7 @@ async fn main() {
         let mut tick = tokio::time::interval(Duration::from_secs(300));
         loop {
             tick.tick().await;
-            if config::check(&cleanup.db, &cleanup.cfg).await.is_err() {
+            if config::check(&cleanup.db, &cleanup.binding).await.is_err() {
                 continue;
             }
             for sql in [

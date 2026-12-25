@@ -1,10 +1,16 @@
 use super::*;
+use sqlx::postgres::PgConnectOptions;
 use std::env::var;
 
-pub struct Config {
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
+
+pub struct Binding {
     pub environment: String,
     pub origin: String,
     pub issuer: String,
+}
+
+pub struct Config {
     pub public: String,
     pub admin: String,
     pub provider: String,
@@ -27,18 +33,24 @@ fn origin(raw: String, local: bool) -> Result<String> {
     }
     Ok(raw)
 }
-impl Config {
-    pub fn load() -> Result<(Self, String, SocketAddr)> {
+impl Binding {
+    pub fn load() -> Result<(Self, PgConnectOptions)> {
         let environment = setting("BIRD_ENV")?;
         let local = environment == "local";
         if !matches!(environment.as_str(), "local" | "staging" | "production") {
             return Err(BAD);
         }
-        let port = setting("PORT")?.parse::<u16>().map_err(|_| BAD)?;
-        let bind = SocketAddr::from((if local { [127, 0, 0, 1] } else { [0, 0, 0, 0] }, port));
         let database = setting("BIRD_DATABASE_URL")?;
         let parsed = reqwest::Url::parse(&database).map_err(|_| BAD)?;
-        if !matches!(parsed.scheme(), "postgres" | "postgresql") {
+        let options = database.parse::<PgConnectOptions>().map_err(|_| BAD)?;
+        if !matches!(parsed.scheme(), "postgres" | "postgresql")
+            || parsed.host_str() != Some(options.get_host())
+            || options.get_socket().is_some()
+            || options.get_port() == 0
+            || parsed
+                .query_pairs()
+                .any(|(k, _)| matches!(&*k, "host" | "hostaddr" | "ssl-mode"))
+        {
             return Err(BAD);
         }
         if local {
@@ -52,13 +64,30 @@ impl Config {
         {
             return Err(BAD);
         }
-        let issuer = origin(setting("BIRD_SUPABASE_URL")?, local)?;
-        let origin_url = origin(setting("BIRD_ORIGIN")?, local)?;
+        Ok((
+            Self {
+                environment,
+                issuer: origin(setting("BIRD_SUPABASE_URL")?, local)?,
+                origin: origin(setting("BIRD_ORIGIN")?, local)?,
+            },
+            options,
+        ))
+    }
+}
+
+impl Config {
+    pub fn load(binding: &Binding) -> Result<(Self, SocketAddr)> {
+        let local = binding.environment == "local";
+        let port = setting("PORT")?.parse::<u16>().map_err(|_| BAD)?;
+        if port == 0 {
+            return Err(BAD);
+        }
+        let bind = SocketAddr::from((if local { [127, 0, 0, 1] } else { [0, 0, 0, 0] }, port));
         let provider = setting("BIRD_PROVIDER")?;
         let endpoint = match provider.as_str() {
             "groq" => "https://api.groq.com/openai/v1/audio/transcriptions".into(),
             "openai" => "https://api.openai.com/v1/audio/transcriptions".into(),
-            "fixture" if local => format!("{issuer}/audio/transcriptions"),
+            "fixture" if local => format!("{}/audio/transcriptions", binding.issuer),
             _ => return Err(BAD),
         };
         let seconds = setting("BIRD_INCLUDED_SECONDS")?
@@ -78,9 +107,6 @@ impl Config {
         }
         Ok((
             Self {
-                environment,
-                origin: origin_url,
-                issuer,
                 public,
                 admin,
                 provider,
@@ -90,19 +116,63 @@ impl Config {
                 requests,
                 proxy: !local && var("BIRD_TRUST_PROXY").as_deref() == Ok("1"),
             },
-            database,
             bind,
         ))
     }
 }
-pub async fn migrate(db: &PgPool, cfg: &Config) -> Result<()> {
-    let bound: bool = sqlx::query_scalar("SELECT to_regclass('bird.environment') IS NOT NULL")
+
+pub async fn verify_schema(db: &PgPool, cfg: &Binding) -> Result<()> {
+    check(db, cfg).await?;
+    // SQLx's migration runner may create its bookkeeping table. A read-only
+    // deployment check must also leave an uninitialized database untouched.
+    let applied: Vec<(i64, bool, Vec<u8>)> = sqlx::query_as(
+        "SELECT version, success, checksum FROM public._sqlx_migrations ORDER BY version",
+    )
+    .fetch_all(db)
+    .await?;
+    let expected = MIGRATOR
+        .iter()
+        .filter(|m| !m.migration_type.is_down_migration())
+        .map(|m| (m.version, true, m.checksum.as_ref()));
+    if !applied
+        .iter()
+        .map(|(v, ok, sum)| (*v, *ok, sum.as_slice()))
+        .eq(expected)
+    {
+        return Err(DOWN);
+    }
+    // History alone cannot detect a partial restore that omitted a table.
+    let complete: bool = sqlx::query_scalar(
+        "SELECT bool_and(to_regclass(name) IS NOT NULL) FROM unnest(ARRAY[
+            'bird.accounts','bird.access','bird.events','bird.grants','bird.sessions',
+            'bird.rates','bird.chunks','bird.operational_summary'
+        ]) AS objects(name)",
+    )
+    .fetch_one(db)
+    .await?;
+    if !complete {
+        return Err(DOWN);
+    }
+    Ok(())
+}
+
+pub async fn migrate(db: &PgPool, cfg: &Binding) -> Result<()> {
+    // SQLx creates its history table in the first schema on the search path.
+    let public: bool = sqlx::query_scalar("SELECT current_schema() = 'public'")
         .fetch_one(db)
         .await?;
-    if bound {
+    if !public {
+        return Err(DOWN);
+    }
+    let initialized: bool = sqlx::query_scalar(
+        "SELECT to_regnamespace('bird') IS NOT NULL OR to_regclass('public._sqlx_migrations') IS NOT NULL",
+    )
+    .fetch_one(db)
+    .await?;
+    if initialized {
         check(db, cfg).await?
     }
-    sqlx::migrate!().run(db).await.map_err(|_| DOWN)?;
+    MIGRATOR.run(db).await.map_err(|_| DOWN)?;
     sqlx::query(
         "INSERT INTO bird.environment(name,issuer,origin) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
     )
@@ -111,9 +181,9 @@ pub async fn migrate(db: &PgPool, cfg: &Config) -> Result<()> {
     .bind(&cfg.origin)
     .execute(db)
     .await?;
-    check(db, cfg).await
+    verify_schema(db, cfg).await
 }
-pub(crate) async fn check(db: &PgPool, cfg: &Config) -> Result<()> {
+pub(crate) async fn check(db: &PgPool, cfg: &Binding) -> Result<()> {
     sqlx::query("SELECT 1 FROM bird.environment WHERE name=$1 AND issuer=$2 AND origin=$3")
         .bind(&cfg.environment)
         .bind(&cfg.issuer)

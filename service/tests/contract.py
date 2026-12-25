@@ -134,6 +134,84 @@ def advance_rate_window():
         db.execute("UPDATE bird.rates SET expires=now()-interval '1 second'")
 
 
+def check_commands(binary, env):
+    def run(expected, *args, settings=env, **changes):
+        result = subprocess.run([binary, *args], env=dict(settings, **changes),
+                                timeout=10, capture_output=True)
+        assert result.returncode == expected, (args, result.returncode)
+        logs = result.stdout + result.stderr
+        assert b"marker" not in logs and env["BIRD_DATABASE_URL"].encode() not in logs
+
+    offline = "postgresql://127.0.0.1:1/unused-marker"
+    run(0, "--check-config", BIRD_DATABASE_URL=offline)
+    run(2, "--check-config", BIRD_SPEECH_KEY="")
+    run(2, "--check-config", PORT="0")
+    run(2, "--check-config", BIRD_DATABASE_URL=offline + "?host=example.invalid")
+    run(2, "--private-marker")
+    run(2, "--migrate-only", "--check-config")
+    staging = dict(env, BIRD_ENV="staging", BIRD_ORIGIN="https://api.example.test",
+                   BIRD_SUPABASE_URL="https://auth.example.test", BIRD_PROVIDER="groq",
+                   BIRD_DATABASE_URL="postgresql://postgres@db.example.test/db?sslmode=verify-full")
+    run(0, "--check-config", settings=staging)
+    run(2, "--check-config", settings=staging, BIRD_PROVIDER="fixture")
+    run(2, "--check-config", settings=staging,
+        BIRD_DATABASE_URL=staging["BIRD_DATABASE_URL"] + "&ssl-mode=disable")
+    run(2, "--check-config", settings=staging, BIRD_DATABASE_URL=offline)
+    run(3, "--check-database", BIRD_DATABASE_URL=offline)
+    run(0, "--check-config")
+    print("PASS offline configuration, invalid command, connection and redaction checks", flush=True)
+
+    if not os.getenv("CB_DB_FAULTS"):
+        return
+    import psycopg
+    db_env = {k: v for k, v in env.items() if not k.startswith("BIRD_") and k != "PORT"}
+    for key in ("BIRD_ENV", "BIRD_ORIGIN", "BIRD_SUPABASE_URL", "BIRD_DATABASE_URL"):
+        db_env[key] = env[key]
+    url = db_env["BIRD_DATABASE_URL"]
+    readonly = url + ("&" if "?" in url else "?") + "options=-c%20default_transaction_read_only%3Don"
+    with psycopg.connect(url, autocommit=True) as db:
+        run(4, "--check-database", settings=db_env)
+        run(4, "--serve-only")
+        assert db.execute("SELECT to_regclass('public._sqlx_migrations'), "
+                          "to_regclass('bird.environment')").fetchone() == (None, None)
+        run(4, "--migrate-only", settings=db_env, BIRD_DATABASE_URL=readonly)
+        run(0, "--migrate-only", settings=db_env)
+        run(0, "--migrate-only", settings=db_env)
+        run(0, "--check-database", settings=db_env, BIRD_DATABASE_URL=readonly)
+        for flag in ("--check-database", "--migrate-only", "--serve-only"):
+            run(4, flag, BIRD_ORIGIN="http://127.0.0.1:1")
+        db.execute("ALTER TABLE bird.chunks RENAME TO missing_chunks")
+        try:
+            run(4, "--check-database")
+            run(4, "--serve-only")
+        finally:
+            db.execute("ALTER TABLE bird.missing_chunks RENAME TO chunks")
+        db.execute("ALTER TABLE bird.environment RENAME TO hidden_binding")
+        try:
+            run(4, "--migrate-only", settings=db_env)
+            assert db.execute("SELECT to_regclass('bird.environment')").fetchone() == (None,)
+        finally:
+            db.execute("ALTER TABLE bird.hidden_binding RENAME TO environment")
+        version, checksum = db.execute(
+            "SELECT version, checksum FROM public._sqlx_migrations ORDER BY version DESC LIMIT 1"
+        ).fetchone()
+        try:
+            db.execute("UPDATE public._sqlx_migrations SET success=false WHERE version=%s", (version,))
+            run(4, "--check-database")
+            db.execute("UPDATE public._sqlx_migrations SET success=true, checksum=%s WHERE version=%s",
+                       (b"changed", version))
+            run(4, "--check-database")
+            run(4, "--serve-only")
+            db.execute("UPDATE public._sqlx_migrations SET checksum=%s, version=%s WHERE version=%s",
+                       (checksum, version + 1, version))
+            run(4, "--check-database")
+        finally:
+            db.execute("UPDATE public._sqlx_migrations SET success=true, checksum=%s, version=%s "
+                       "WHERE version IN (%s, %s)", (checksum, version, version, version + 1))
+        run(0, "--check-database", settings=db_env)
+    print("PASS isolated migrations, read-only history, binding and drift checks", flush=True)
+
+
 def check_database():
     import psycopg
     with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
@@ -319,6 +397,7 @@ if __name__ == "__main__":
                    BIRD_SUPABASE_URL="http://127.0.0.1:"+str(server.server_port),
                    BIRD_SUPABASE_PUBLISHABLE_KEY="public-marker",BIRD_SUPABASE_SECRET_KEY="admin-marker",
                    BIRD_INCLUDED_SECONDS="2", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE="12")
+        check_commands(binary, env)
         p = subprocess.Popen([binary],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         try:
             for _ in range(100):
@@ -346,7 +425,7 @@ if __name__ == "__main__":
                 p.terminate()
                 logs = p.communicate(timeout=10)[0]
                 assert b"marker" not in logs and b"user@" not in logs
-                p = subprocess.Popen([binary], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                p = subprocess.Popen([binary, "--serve-only"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 check_restart_recovery(uid)
             assert subprocess.run([binary],env=dict(env,BIRD_ORIGIN="http://127.0.0.1:11111"),
                                   timeout=10, capture_output=True).returncode == 4
