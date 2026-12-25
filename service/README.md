@@ -72,6 +72,14 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 
 A failed request returns a status and a short error code such as `{"error":"allowance_exhausted"}`. Invalid sessions give 401, quota gives 403, a repeated completed chunk gives 409, rate limits give 429 with a retry interval, and provider failure gives 503. An upstream speech failure releases the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
 
+## Interrupted transcription and retries
+
+A request reserves whole seconds against the signed-in account before the provider receives a segment. Both devices see that reservation in the remaining allowance. An account may have two uploads in progress. An upload spanning midnight on the first day of a UTC month keeps its slot and request ID while its seconds count toward the original month.
+
+Once the service accepts the segment, disconnecting the desktop cannot recall it. The API gives the provider up to 35 seconds and allows up to 45 seconds for the call and database update together, even if the client disconnects. A successful provider result counts once. A provider failure releases the seconds. The service never stores a transcript for replay.
+
+If the API process or database fails before recording the result, the reservation expires after two minutes. A retry can then reuse the same ID without waiting for scheduled cleanup. A late response from the original attempt cannot overwrite the retry. Compare the operational summary with provider billing separately, since an interrupted provider request can still incur vendor costs.
+
 ## Session changes during transcription
 
 The API checks the device session before reading an upload, before reserving time and before returning the transcript. A private [session ID](migrations/0005_session_identity.sql) stays the same when the client refreshes both credentials. A separate sign-in on the same account cannot take over an upload. The API never returns that ID to clients.

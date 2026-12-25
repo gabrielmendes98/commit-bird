@@ -95,10 +95,20 @@ pub async fn transcribe(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AUTH)?;
-    let (used,inflight,duplicate):(i64,i64,bool)=sqlx::query_as(
-        "SELECT COALESCE(sum(seconds),0)::bigint,count(*) FILTER(WHERE NOT complete),COALESCE(bool_or(request_id=$2),false) FROM bird.chunks
-        WHERE account_id=$1 AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date AND (complete OR created>now()-interval '2 minutes')")
-        .bind(id).bind(rid).fetch_one(&mut *tx).await?;
+    // The monthly allowance resets at midnight UTC. Work already in progress
+    // keeps its slot and request ID even when it crosses that boundary.
+    let (used, inflight, duplicate): (i64, i64, bool) = sqlx::query_as(
+        "SELECT COALESCE(sum(seconds) FILTER (
+             WHERE period=date_trunc('month',now() AT TIME ZONE 'UTC')::date
+         ),0)::bigint, count(*) FILTER (WHERE NOT complete),
+         COALESCE(bool_or(request_id=$2),false)
+         FROM bird.chunks WHERE account_id=$1
+         AND (complete OR created>now()-interval '2 minutes')",
+    )
+    .bind(id)
+    .bind(rid)
+    .fetch_one(&mut *tx)
+    .await?;
     if duplicate {
         return Err(Failure(StatusCode::CONFLICT, "already_submitted"));
     }
@@ -108,28 +118,38 @@ pub async fn transcribe(
     if inflight >= 2 {
         return Err(Failure(StatusCode::TOO_MANY_REQUESTS, "retry_later"));
     }
-    let reserved=sqlx::query("INSERT INTO bird.chunks(account_id,request_id,seconds,period) VALUES($1,$2,$3,date_trunc('month',now() AT TIME ZONE 'UTC')::date) ON CONFLICT DO NOTHING")
-        .bind(id).bind(rid).bind(seconds).execute(&mut *tx).await?;
-    if reserved.rows_affected() != 1 {
-        return Err(Failure(StatusCode::CONFLICT, "already_submitted"));
-    }
+    // Reclaim an expired reservation immediately, even between cleanup runs.
+    // Its database timestamp identifies this particular attempt at settlement.
+    let created: DateTime<Utc> = sqlx::query_scalar(
+        "INSERT INTO bird.chunks AS old(account_id, request_id, seconds, period)
+         VALUES($1,$2,$3,date_trunc('month',now() AT TIME ZONE 'UTC')::date)
+         ON CONFLICT(account_id, request_id) DO UPDATE
+         SET seconds=excluded.seconds, period=excluded.period, created=excluded.created
+         WHERE NOT old.complete AND old.created<=now()-interval '2 minutes'
+         RETURNING created",
+    )
+    .bind(id)
+    .bind(rid)
+    .bind(seconds)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Failure(StatusCode::CONFLICT, "already_submitted"))?;
     tx.commit().await?;
-    let result = s.upload(wav, lang).await;
-    let sql = if result.is_ok() {
-        "UPDATE bird.chunks SET complete=true WHERE account_id=$1 AND request_id=$2"
-    } else {
-        "DELETE FROM bird.chunks WHERE account_id=$1 AND request_id=$2"
-    };
-    let n = sqlx::query(sql)
-        .bind(id)
-        .bind(rid)
-        .execute(&s.db)
-        .await?
-        .rows_affected();
-    let text = result?;
-    if n != 1 {
-        return Err(AUTH);
-    }
+
+    // Once accepted, a client disconnect must not abandon the provider result
+    // and turn a completed upload into a refundable reservation.
+    let worker = s.clone();
+    let lang = lang.to_owned();
+    let text = tokio::spawn(async move {
+        tokio::time::timeout(
+            Duration::from_secs(45),
+            settle(&worker, id, rid, created, wav, &lang),
+        )
+        .await
+        .unwrap_or(Err(DOWN))
+    })
+    .await
+    .map_err(|_| DOWN)??;
     // The provider already completed the work. Keep its usage charge, but
     // release the transcript only to the same, still-authorized login.
     let access = s.access(session).await?;
@@ -138,6 +158,40 @@ pub async fn transcribe(
     }
     Ok(Json(json!({"text":text,"access":access})))
 }
+
+async fn settle(
+    s: &Service,
+    id: Uuid,
+    rid: Uuid,
+    created: DateTime<Utc>,
+    wav: Bytes,
+    lang: &str,
+) -> Result<String> {
+    let result = s.upload(wav, lang).await;
+    config::check(&s.db, &s.binding).await?;
+    let sql = if result.is_ok() {
+        "UPDATE bird.chunks SET complete=true
+         WHERE account_id=$1 AND request_id=$2 AND created=$3 AND NOT complete
+         AND created>now()-interval '2 minutes'"
+    } else {
+        "DELETE FROM bird.chunks
+         WHERE account_id=$1 AND request_id=$2 AND created=$3 AND NOT complete"
+    };
+    let affected = sqlx::query(sql)
+        .bind(id)
+        .bind(rid)
+        .bind(created)
+        .execute(&s.db)
+        .await?
+        .rows_affected();
+    let text = result?;
+    if affected != 1 {
+        // A deleted account also removes its outstanding usage records.
+        return Err(AUTH);
+    }
+    Ok(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

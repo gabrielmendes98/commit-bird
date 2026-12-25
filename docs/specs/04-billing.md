@@ -59,6 +59,8 @@ Record the expected transition, test event ID, observed access and time to conve
 
 ## Evidence
 
+**PAY-05 · Included speech, verified locally.** Two sessions on one account competed for the final second in the [contract test](../../service/tests/contract.py). Closing the first connection during processing left the reservation visible to the other session. A successful upload counted once, a failed one released the second and a late failure could not erase the retry. Simulated month rollover reset the allowance while preserving duplicate protection and the two active upload slots. The [service guide](../../service/README.md#interrupted-transcription-and-retries) covers retry timing. Paid plans, actual provider charges and hosted limits still need verification.
+
 [Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
 
 [Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.

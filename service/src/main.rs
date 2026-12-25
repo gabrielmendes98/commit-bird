@@ -357,7 +357,7 @@ async fn main() {
                 "DELETE FROM bird.grants WHERE expires<now()",
                 "DELETE FROM bird.sessions WHERE valid_until<now()",
                 "DELETE FROM bird.rates WHERE expires<now()",
-                "DELETE FROM bird.chunks WHERE (NOT complete AND created<now()-interval '2 minutes') OR period<date_trunc('month',now() AT TIME ZONE 'UTC')::date",
+                "DELETE FROM bird.chunks WHERE created<=now()-interval '2 minutes' AND (NOT complete OR period<date_trunc('month',now() AT TIME ZONE 'UTC')::date)",
             ] {
                 let _ = sqlx::query(sql).execute(&cleanup.db).await;
             }

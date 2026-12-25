@@ -2,6 +2,7 @@
 import base64
 import concurrent.futures as futures
 import hashlib
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -46,11 +47,11 @@ class Provider(BaseHTTPRequestHandler):
             assert self.headers["Authorization"] == "Bearer speech-marker"
             assert b"expected-marker" in data and b"user@" not in data and b"private-" not in data
             uploads.append(len(data))
-            if denied.is_set():
-                return self.reply({"error": "provider-marker"}, 503)
             if blocked.is_set():
                 upload_pending.set()
                 unblock.wait(8)
+            if denied.is_set():
+                return self.reply({"error": "provider-marker"}, 503)
             return self.reply({"text": "local sample"})
         assert self.headers["apikey"] == "public-marker"
         form = json.loads(data)
@@ -301,7 +302,7 @@ def check_speech_revocation():
         assert db.execute("SELECT count(*),sum(count) FROM bird.rates").fetchone() == rates
         assert len(uploads) == uploads_before
 
-        for event in ("refresh", "logout", "reset", "expired", "disabled"):
+        for event in ("refresh", "logout", "reset", "expired", "disabled", "deleted"):
             email = event + "-speech@fixture.test"
             current = request("/v1/exchange", grant(email))
             other = request("/v1/exchange", grant(email))
@@ -320,6 +321,9 @@ def check_speech_revocation():
                         request("/v1/logout", {}, current["token"], 204)
                     elif event == "reset":
                         request("/v1/exchange", grant(email, "reset"))
+                    elif event == "deleted":
+                        request("/v1/account", token=other["token"], method="DELETE",
+                                headers={"X-Confirm-Delete":"delete-my-account"}, expect=204)
                     elif event == "expired":
                         db.execute("UPDATE bird.sessions SET expires=now()-interval '1 minute' "
                                    "WHERE token=%s", (hashlib.sha256(current["token"].encode()).digest(),))
@@ -342,10 +346,132 @@ def check_speech_revocation():
             if event == "reset":
                 request("/v1/session", token=other["token"], expect=401)
             assert db.execute("SELECT complete, seconds FROM bird.chunks WHERE account_id=%s "
-                              "AND request_id=%s", (current["id"],rid)).fetchall() == [(True,1)]
-        assert len(uploads) == uploads_before + 5
+                              "AND request_id=%s", (current["id"],rid)).fetchall() == ([] if event == "deleted" else [(True,1)])
+        assert len(uploads) == uploads_before + 6
     print("PASS no writes on rejected credentials and in-flight speech refresh, logout, reset, "
           "expiry and access changes", flush=True)
+
+
+def check_interrupted_uploads():
+    import psycopg
+    advance_rate_window()
+
+    def pause_provider():
+        upload_pending.clear()
+        unblock.clear()
+        blocked.set()
+
+    def abandon(device, rid):
+        connection = HTTPConnection("127.0.0.1", api_port, timeout=8)
+        try:
+            connection.request("POST", "/v1/transcriptions", wav, {
+                "Content-Type": "audio/wav", "Authorization": "Bearer " + device["token"],
+                "Idempotency-Key": rid, "X-Audio-Language": "en",
+            })
+            assert upload_pending.wait(5)
+        finally:
+            connection.close()
+
+    def wait_for_settlement(device, rid, expected):
+        for _ in range(100):
+            rows = db.execute("SELECT complete, seconds FROM bird.chunks WHERE account_id=%s "
+                              "AND request_id=%s", (device["id"], rid)).fetchall()
+            if rows == expected:
+                return
+            time.sleep(.05)
+        raise AssertionError("Unexpected speech reservation after disconnect")
+
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        first = request("/v1/exchange", grant("shared-quota@fixture.test"))
+        second = request("/v1/exchange", grant("shared-quota@fixture.test"))
+        assert first["id"] == second["id"] and first["token"] != second["token"]
+        before = len(uploads)
+        assert audio(first["token"], str(uuid.uuid4()))["access"]["remainingSeconds"] == 1
+        last = str(uuid.uuid4())
+        pause_provider()
+        try:
+            abandon(first, last)
+            assert request("/v1/access", token=second["token"])["access"]["remainingSeconds"] == 0
+            audio(second["token"], last, 409)
+            audio(second["token"], str(uuid.uuid4()), 403)
+        finally:
+            blocked.clear()
+            unblock.set()
+        wait_for_settlement(first, last, [(True, 1)])
+        audio(second["token"], last, 409)
+        assert request("/v1/access", token=first["token"])["access"]["remainingSeconds"] == 0
+        assert len(uploads) == before + 2
+
+        # A failure after the client closes its socket still releases the unit.
+        other = request("/v1/exchange", grant("retry@fixture.test"))
+        pause_provider()
+        denied.set()
+        try:
+            abandon(other, last)
+            audio(other["token"], last, 409)
+            blocked.clear()
+            unblock.set()
+            wait_for_settlement(other, last, [])
+        finally:
+            blocked.clear()
+            unblock.set()
+            denied.clear()
+        assert audio(other["token"], last)["access"]["remainingSeconds"] == 1
+
+        # Advance only the first attempt's reservation to simulate a stalled
+        # worker. Its eventual failure must not delete the successful retry.
+        rid = str(uuid.uuid4())
+        pause_provider()
+        with futures.ThreadPoolExecutor(1) as pool:
+            late = pool.submit(audio, other["token"], rid, 503)
+            try:
+                assert upload_pending.wait(5)
+                db.execute("UPDATE bird.chunks SET created=now()-interval '3 minutes' "
+                           "WHERE account_id=%s AND request_id=%s", (other["id"], rid))
+                blocked.clear()
+                assert audio(other["token"], rid)["access"]["remainingSeconds"] == 0
+                denied.set()
+            finally:
+                blocked.clear()
+                unblock.set()
+            try:
+                late.result()
+            finally:
+                denied.clear()
+        wait_for_settlement(other, rid, [(True, 1)])
+        audio(other["token"], rid, 409)
+        assert len(uploads) == before + 6
+    print("PASS two-device last unit, interrupted upload settlement, refund and stale retry", flush=True)
+
+
+def prepare_rollover():
+    import psycopg
+    device = request("/v1/exchange", grant("rollover@fixture.test"))
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as db:
+        for age in ("0 minutes", "0 minutes", "3 minutes"):
+            db.execute("INSERT INTO bird.chunks(account_id,request_id,seconds,period,created) "
+                       "VALUES(%s,%s,1,date_trunc('month',now() AT TIME ZONE 'UTC')-interval '1 month',"
+                       "now()-%s::interval)", (device["id"], uuid.uuid4(), age))
+    return device
+
+
+def check_rollover(device):
+    import psycopg
+    # The startup cleanup must retain both live requests from the previous month.
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        for _ in range(100):
+            pending = db.execute("SELECT request_id FROM bird.chunks WHERE account_id=%s",
+                                 (device["id"],)).fetchall()
+            if len(pending) == 2:
+                break
+            time.sleep(.05)
+        assert len(pending) == 2
+        assert request("/v1/access", token=device["token"])["access"]["remainingSeconds"] == 2
+        audio(device["token"], str(pending[0][0]), 409)
+        audio(device["token"], str(uuid.uuid4()), 429)
+        db.execute("UPDATE bird.chunks SET complete=true WHERE account_id=%s", (device["id"],))
+        assert audio(device["token"], str(uuid.uuid4()))["access"]["remainingSeconds"] == 1
+    print("PASS monthly reset, duplicate IDs and concurrent slots survive cleanup", flush=True)
 
 
 def prepare_interrupted_deletion():
@@ -488,6 +614,7 @@ if __name__ == "__main__":
             if os.getenv("CB_DB_FAULTS"):
                 check_database()
                 check_speech_revocation()
+                check_interrupted_uploads()
             if os.getenv("CB_BROWSER_CONTRACT"):
                 advance_rate_window()
                 subprocess.run(["node", str(Path(__file__).with_name("browser.cjs"))],
@@ -499,11 +626,13 @@ if __name__ == "__main__":
                                cwd=Path(__file__).resolve().parents[2]/"rust",check=True)
             if os.getenv("CB_DB_FAULTS"):
                 uid = prepare_interrupted_deletion()
+                rollover = prepare_rollover()
                 p.terminate()
                 logs = p.communicate(timeout=10)[0]
                 assert b"marker" not in logs and b"user@" not in logs
                 p = subprocess.Popen([binary, "--serve-only"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 check_restart_recovery(uid)
+                check_rollover(rollover)
             assert subprocess.run([binary],env=dict(env,BIRD_ORIGIN="http://127.0.0.1:11111"),
                                   timeout=10, capture_output=True).returncode == 4
             print("PASS database environment mismatch rejected",flush=True)
