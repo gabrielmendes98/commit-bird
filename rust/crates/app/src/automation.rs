@@ -43,10 +43,10 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
             if let Ok(text) = cx.background_executor().spawn(async move { pending_commands(&source, done) }).await {
                 for line in text.lines() {
                     use crate::ui::code::trial;
-                    if let Some((id, interval)) = trial::frames::request(line) {
+                    if let Some((id, interval, source)) = trial::frames::request(line) {
                         // Suspend the driver, not the window. The normal app loop
                         // continues without serializing profiles every 100 ms.
-                        if let Some(start) = cx.update(trial::begin_sample) {
+                        if let Some(start) = cx.update(|cx| trial::begin_sample(source, cx)) {
                             let before = crate::ui::probe::renders();
                             while start.elapsed() < interval {
                                 let left = interval.saturating_sub(start.elapsed());
@@ -57,6 +57,7 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
                             let frames = cx.update(trial::end_sample);
                             measurement = Some(serde_json::json!({
                                 "id": id, "seconds": elapsed.as_secs_f64(),
+                                "clockOnly": source == trial::frames::Source::Clock,
                                 "before": before, "after": after, "frames": frames,
                             }));
                         }

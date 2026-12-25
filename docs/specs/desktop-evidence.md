@@ -8,6 +8,8 @@ On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes9
 
 ### Windows archive and appearance · 25 December 2026
 
+The [stage test](../../rust/e2e/hidden_desktop_stage.py) now measures the paused window's callback rate separately from idle and active rendering. This helps distinguish slow frame delivery from slow drawing. On Windows, all desktop targets compiled, the three isolated [sampler tests](../../rust/crates/app/src/ui/code/trial/frames.rs) passed and simulated reports distinguished both sample types and rejected seven invalid measurements. The active ten-second threshold is unchanged. A Windows desktop run with the extra measurement is pending.
+
 The [Windows run on ce0d2e3](https://github.com/gabrielmendes98/commit-bird/actions/runs/51843150549/job/160278354708) passed 1,066 Rust tests with two opt-in skips and 1,955 of 1,956 desktop checks. The terminal reached 45.77 fps with 174 gaps over 25 ms and no inactive frames. Suspending automation snapshots during the sample was insufficient. The 50 fps target remains open.
 
 On [d1c1837](https://github.com/gabrielmendes98/commit-bird/actions/runs/51841193038/job/160272125438) Windows passed 1,060 Rust tests with two opt-in skips and 1,950 of 1,951 desktop checks. The terminal stand-in drew 488 frames over 10.014 seconds, or 48.73 frames per second. That missed the 50 fps target. This revision predates the frame isolation change in `596e682`. Keep the target unchanged and check the later revisions separately.

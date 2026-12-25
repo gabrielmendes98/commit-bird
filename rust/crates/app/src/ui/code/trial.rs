@@ -44,7 +44,7 @@ impl Render for Stub {
         self.drawn += 1;
         self.window_active = window.is_window_active();
         if let Some(sample) = &mut self.sample {
-            sample.observe(Instant::now(), self.window_active);
+            sample.observe(None, Instant::now(), self.window_active);
         }
         if self.running {
             window.request_animation_frame();
@@ -134,13 +134,31 @@ pub fn command(what: &str, store: &Entity<Store>, cx: &mut App) {
     });
 }
 
-pub(crate) fn begin_sample(cx: &mut App) -> Option<Instant> {
+// Count frame opportunities on the same window with the terminal paused.
+// GPUI runs these callbacks even when nothing is dirty. Never notify the
+// view, change the window's focus, or request a redraw for this measurement.
+fn next_tick(window: &Window, start: Instant) {
+    window.on_next_frame(move |window, cx| {
+        let Some(trial) = cx.try_global::<Trial>() else { return };
+        let more = trial.stub.clone().update(cx, |stub, _| {
+            stub.sample.as_mut().is_some_and(|sample| {
+                sample.observe(Some(start), Instant::now(), window.is_window_active())
+            })
+        });
+        if more { next_tick(window, start); }
+    });
+}
+
+pub(crate) fn begin_sample(source: frames::Source, cx: &mut App) -> Option<Instant> {
     let stub = cx.try_global::<Trial>()?.stub.clone();
-    Some(stub.update(cx, |stub, _| {
-        let start = Instant::now();
-        stub.sample = Some(frames::Frames::new(start));
-        start
-    }))
+    let start = Instant::now();
+    if source == frames::Source::Clock {
+        if stub.read(cx).running { return None; }
+        let (handle, ..) = cx.global::<AppWindows>().workspace.clone()?;
+        handle.update(cx, |_, window, _| next_tick(window, start)).ok()?;
+    }
+    stub.update(cx, |stub, _| stub.sample = Some(frames::Frames::new(start, source)));
+    Some(start)
 }
 
 pub(crate) fn end_sample(cx: &mut App) -> Option<serde_json::Value> {
@@ -149,6 +167,7 @@ pub(crate) fn end_sample(cx: &mut App) -> Option<serde_json::Value> {
         let mut sample = stub.sample.take()?;
         sample.elapsed_until(Instant::now());
         Some(serde_json::json!({
+            "observations": sample.observations,
             "inactive": sample.inactive,
             "gaps": sample.gaps,
             "maxGapMs": sample.longest.as_secs_f64() * 1000.,

@@ -57,10 +57,12 @@ def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if not ok else ""), flush=True)
 
 
-def read_measurement(result, sample_id, seconds):
+def read_measurement(result, sample_id, seconds, clock_only=False):
     """Reject stale or shortened samples. Always include delayed frames in elapsed time."""
     if not result or result["id"] != sample_id or not result.get("frames"):
         raise RuntimeError("missing render measurement")
+    if result.get("clockOnly") is not clock_only:
+        raise RuntimeError("wrong frame sample type")
     took = result["seconds"]
     if not math.isfinite(took) or took < seconds:
         raise RuntimeError("render measurement ended early")
@@ -70,7 +72,17 @@ def read_measurement(result, sample_id, seconds):
     delta = {key: b[key] - a[key] for key in a}
     if min(delta.values()) < 0:
         raise RuntimeError("render counter reset during measurement")
-    return delta, took, result["frames"]
+    timing = result["frames"]
+    if not clock_only and timing["observations"] != delta["terminal"]:
+        raise RuntimeError("terminal counter disagrees with observed frames")
+    return delta, took, timing
+
+
+def clock_summary(delta, took, timing):
+    """Frame opportunities while paused. Never adjust the active rate or the pass threshold."""
+    hz = timing["observations"] / took
+    return (f"paused clock {hz:.2f} Hz in {took:.2f}s, {timing['gaps']} gaps over 25 ms, "
+            f"{timing['inactive']} inactive ticks, {delta['terminal']} terminal redraws")
 
 
 def cpu_sample(process):
@@ -217,7 +229,7 @@ def main():
 
     sample_id = 0
 
-    def count(seconds):
+    def count(seconds, clock_only=False):
         # The app timestamps both samples and suspends only automation file
         # I/O for the full interval. Never use a previous measurement.
         nonlocal sample_id
@@ -225,10 +237,11 @@ def main():
         millis = math.ceil(seconds * 1000)
         if not 1 <= millis <= 300_000:
             raise ValueError("render measurement must be between 1 ms and 300 seconds")
-        cmd(f"measure-renders {sample_id} {millis}")
+        command = "measure-clock" if clock_only else "measure-renders"
+        cmd(f"{command} {sample_id} {millis}")
         time.sleep(seconds)
         last = wait(lambda s: s["renderSample"]["id"] == sample_id, 6)
-        return read_measurement(last.get("renderSample"), sample_id, seconds)
+        return read_measurement(last.get("renderSample"), sample_id, seconds, clock_only)
 
     def activate(h):
         # The frame scheduler throttles inactive windows. Only attach queues on
@@ -257,6 +270,10 @@ def main():
         settled()
         idle, took, _ = count(SECONDS)
         print(f"idle for {took:.1f} s: {idle}", flush=True)
+        # Separate from both idle and busy samples. Request only GPUI frame
+        # callbacks, with no terminal painting or view invalidation.
+        clock = clock_summary(*count(min(3, SECONDS), clock_only=True))
+        print(clock, flush=True)
         baseline = state()["renders"]["terminal"]
         cmd("trial run")
         for _ in range(3):
@@ -356,7 +373,7 @@ def main():
         mock_proc.kill()
         user32.CloseDesktop(desktop)
     # The regression runner publishes only failure labels and this summary.
-    print(f"{sum(results)}/{len(results)} checks passed (stand-in {rate:.2f} fps, {load}, {cadence})", flush=True)
+    print(f"{sum(results)}/{len(results)} checks passed (stand-in {rate:.2f} fps, {load}, {cadence}, {clock})", flush=True)
 
 
 def run_checks():
