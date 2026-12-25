@@ -103,6 +103,9 @@ fn the_shell_learns_every_size_also_while_output_runs() {
         open.session.resize(101, 33);
         open.see("the new size", |s| s.columns == 101 && s.rows.len() == 33);
         open.see("the end of the flood", |s| s.text().contains("flood done"));
+        // The child can print its last line before the shell owns input again.
+        // Require a fresh answer after the resize before asking for the size.
+        open.ready(&shell, 73);
         open.type_line(match shell.id {
             "cmd" => "powershell -NoProfile -Command \"[Console]::WindowWidth*1000+[Console]::WindowHeight\"",
             "powershell" | "pwsh" => "[Console]::WindowWidth*1000+[Console]::WindowHeight",

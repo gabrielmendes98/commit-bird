@@ -12,6 +12,10 @@ The [Apple silicon preview on `f2e7b30`](https://github.com/gabrielmendes98/comm
 
 AppKit now receives a display request on page changes and archive transitions, including Find a meeting. The shared [archive exercise](../../rust/e2e/meeting_archive.py) waits for the meeting conversation to replace the detail view and for the focused search to replace the conversation. Nine Windows snapshot assertions accepted the expected controls and rejected stale or unfocused views. Native validation of the updated transition remains open.
 
+### Reading the shell size after output · 25 December 2026
+
+[Windows on `f2e7b30`](https://github.com/gabrielmendes98/commit-bird/actions/runs/51858630314/job/160328127237) printed the final line of a 20,000-line stream and echoed the size command, then timed out before showing the answer. The [test](../../rust/crates/term/tests/shells.rs) now requires a fresh response at the prompt after the stream ends. It keeps the 60 resizes during output, final 101 × 33 dimensions and exact shell output assertions. The focused test passed locally with one Windows worker in 15.62 seconds. A hosted rerun remains open.
+
 ### Terminal startup and frame timing · 25 December 2026
 
 [Windows on dcb57d6](https://github.com/gabrielmendes98/commit-bird/actions/runs/51851430601/job/160304976791) passed 1,081 Rust tests with two opt-in skips, 68 terminal checks, 49 stage checks and 38 archive checks. The active sample reached 51.03 fps and the paused clock ran at 50.22 Hz. All 1,985 checks with a complete summary passed. The direct Code script stopped on a ticket assertion before it could report a total. This revision predates the terminal layout fix. The [Apple silicon Rust job on 0fb1e8c](https://github.com/gabrielmendes98/commit-bird/actions/runs/51854469065/job/160314739958) was cancelled in the hosted runner queue.
