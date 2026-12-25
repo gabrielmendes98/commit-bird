@@ -25,6 +25,15 @@ def main():
         desktop.kill()
         desktop.start()
         meeting_archive.after_restart(desktop.cmd, wait, desktop.data, records)
+        pages = ("History", "Context", "Modes", "Board", "Pulls", "Projects", "Code", "Transcript", "Meeting")
+        rows = {"nav-" + name.lower() for name in pages}
+        for page in pages:
+            if not desktop.click("nav-" + page.lower()):
+                raise AssertionError(page)
+            wait(page + " opens from the same nine sidebar rows without starting a session",
+                 lambda s: s["page"] == page and rows <= s["probes"].keys()
+                 and meeting_archive.no_recent(s) and "workspaceMenu" not in s["probes"]
+                 and not s["session"] and not s["listening"])
         desktop.cmd("quit")
         check("the second launch exits", desktop.ended(15))
     finally:

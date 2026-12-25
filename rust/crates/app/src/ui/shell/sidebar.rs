@@ -113,8 +113,10 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
         for (i, parent) in direct.iter().enumerate() {
             if direct[..i].iter().any(|other| parent.same_checkout(other)) { continue; }
             let Some(project) = w.project(&parent.project) else { continue };
-            let title = project.repositories.iter().find(|r| r.id == parent.repository && project.repositories.len() > 1)
-                .map(|r| format!("{} · {}", project.name, r.name)).unwrap_or_else(|| project.name.clone());
+            let mut title = w.project_label(project);
+            if let Some(repo) = project.repositories.iter().find(|r| r.id == parent.repository && project.repositories.len() > 1) {
+                title.push_str(&format!(" · {}", repo.name));
+            }
             let action = CodeAction::OpenProject { project: project.id.clone(), repository: parent.repository.clone() };
             let store = view.store.clone();
             let row = kit::row(SharedString::from(format!("project-session-{}", parent.repository)), title)

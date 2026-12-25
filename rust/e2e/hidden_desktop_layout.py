@@ -80,19 +80,56 @@ def exercise(a, folder, starts):
     destinations = {"nav-meeting", "nav-transcript", "nav-history", "nav-context", "nav-modes",
                     "nav-board", "nav-pulls", "nav-projects", "nav-code"}
     check("All destinations share one sidebar", destinations <= set(a.probes()))
+    def position(page, back, forward):
+        def there(s):
+            return s["page"] == page and s["navigation"] == {"back": back, "forward": forward}
+        state = a.wait(there, 6)
+        return there(state) and not state["session"] and not state["listening"]
+
+    check("The first page has no history in either direction", position("Meeting", False, False))
+    click("nav-meeting")
+    check("Reopening Meeting adds no history", position("Meeting", False, False))
     click("nav-transcript")
+    check("Transcript is the newest page", position("Transcript", True, False))
     click("nav-projects")
     click("historyBack")
     check("Back restores Transcript", a.wait(lambda s: s["page"] == "Transcript", 4)["page"] == "Transcript")
     click("historyForward")
-    check("Forward restores Projects", a.wait(lambda s: s["page"] == "Projects", 4)["page"] == "Projects")
+    check("Forward restores Projects", position("Projects", True, False))
+    shortcut(0x25, 18, 0xA4)  # Alt+Left
+    check("Alt+Left returns to Transcript", position("Transcript", True, True))
+    shortcut(0x27, 18, 0xA4)  # Alt+Right
+    check("Alt+Right restores Projects", position("Projects", True, False))
+    a.page("settings")
+    assert shown("settingsClose")
+    click("settings:desktop")
+    assert shown("themeLight")
+    click("historyBack")
+    check("Back returns to the previous Settings section", position("Settings", True, True)
+          and "themeLight" not in a.probes())
+    click("historyBack")
+    check("Back leaves Settings for Projects", position("Projects", True, True))
+    click("historyForward")
+    check("Forward returns to Settings", position("Settings", True, True) and shown("settingsClose"))
+    click("historyForward")
+    check("Forward restores Desktop settings", position("Settings", True, False) and shown("themeLight"))
+    click("historyBack")
+    click("historyBack")
+    assert position("Projects", True, True)
     click("nav-meeting")
+    check("A new click clears the forward branch", position("Meeting", True, False))
     a.key(0x7A)
-    check("F11 enters fullscreen", "titleBar" not in a.probes() and "fullscreen" in a.probes())
+    check("F11 keeps navigation in fullscreen", "titleBar" not in a.probes()
+          and {"fullscreen", "historyBack", "historyForward"} <= a.probes().keys()
+          and position("Meeting", True, False))
     a.key(0x7A)
     check("F11 restores captions", shown("titleBar"))
     click("toggleSidebar")
     check("Collapse releases navigation width", "findMeeting" not in a.probes() and "sidebar" not in a.probes())
+    click("historyBack")
+    check("Back still works while collapsed", position("Projects", True, True) and "sidebar" not in a.probes())
+    click("historyForward")
+    check("Forward keeps the sidebar collapsed", position("Meeting", True, False) and "sidebar" not in a.probes())
     shortcut(0x7A, 16, 0xA0)
     check("Shift+F11 keeps navigation hidden", "sidebar" not in a.probes())
     click("focusView")
@@ -126,6 +163,7 @@ def exercise(a, folder, starts):
     a.cmd("focus")
     assert a.wait(lambda s: s["focusActive"])["focusActive"]
     a.page("history")
+    check("Meeting focus disables both history shortcuts", position("History", False, False))
     check(
         "Meeting focus hides workspace and project filters",
         shown("historyDate") and "historyWorkspace" not in a.probes() and "historyProject" not in a.probes(),

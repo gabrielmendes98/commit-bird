@@ -891,6 +891,28 @@ fn session(id: &str, ticket: &str, number: u64) -> CodeSession {
     }
 }
 
+#[test]
+fn history_returns_to_existing_tabs_without_replaying_a_terminal_action() {
+    let (_terminals, mut code, _senders, _events) = three();
+    let original = code.tabs.clone();
+    let first = code.location();
+    assert_eq!(first, CodeLocation::Session("s1".into()));
+    code.select("c");
+    let second = code.location();
+    code.restore_location(&first, Some("b"));
+    assert_eq!(code.ticket.as_deref(), Some("t1"));
+    assert_eq!(code.active.as_deref(), Some("b"));
+    code.restore_location(&second, Some("b"));
+    assert_eq!(code.ticket.as_deref(), Some("t2"));
+    assert_eq!(code.active.as_deref(), Some("c"));
+    code.restore_location(&first, Some("no-longer-open"));
+    assert_eq!(code.active.as_deref(), Some("b"));
+    code.restore_location(&CodeLocation::Overview, None);
+    assert_eq!(code.location(), CodeLocation::Overview);
+    assert!(code.active.is_none());
+    assert_eq!(code.tabs, original);
+}
+
 /// Two tabs of one session and one of another, with live fakes; "a" is on the page.
 #[expect(clippy::type_complexity, reason = "a test helper")]
 fn three() -> (Terminals<Fake>, CodeState, Vec<Box<dyn Fn(Signal)>>, async_channel::Receiver<Heard>) {

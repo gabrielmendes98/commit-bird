@@ -50,7 +50,7 @@ pub(super) fn titlebar(view: &crate::ui::workspace::WorkspaceView, state: &AppSt
                 .right(px(3. * CAPTION_WIDTH))
             .window_control_area(WindowControlArea::Drag))
         .child(probe("titleBar"))
-        .when(!state.access.locked(), |bar| bar.child(div().absolute().top(px(2.)).left(px(if cfg!(target_os = "macos") { 88. } else { 8. })).child(crate::ui::desktop::controls(view,window))))
+        .when(!state.access.locked(), |bar| bar.child(div().absolute().top(px(2.)).left(px(if cfg!(target_os = "macos") { 88. } else { 8. })).child(crate::ui::desktop::controls(view, state, window))))
         .child(img(crate::assets::app_mark(false, window.scale_factor())).flex_none().size(px(18.)))
         .child(div().min_w_0().cut().in_middle().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(name))
         // Over the scrim of a dialog as well: the window can always be closed.

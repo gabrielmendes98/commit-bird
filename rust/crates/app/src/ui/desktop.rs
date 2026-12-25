@@ -301,10 +301,9 @@ fn execute(command: Command, window: &mut Window, cx: &mut App) {
 }
 pub fn key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     let m = k.modifiers;
-    if m.alt && !m.shift && !m.control && !m.platform && matches!(k.key.as_str(), "left" | "right")
-        && !kit::dialog_is_open(cx) && !super::code::TerminalView::has_keyboard(window)
-        && !cfg!(target_os = "macos") {
-        navigate(k.key == "right", window, cx);
+    if let Some(forward) = history_shortcut(k, cfg!(target_os = "macos"))
+        && !kit::dialog_is_open(cx) && !super::code::TerminalView::has_keyboard(window) {
+        navigate(forward, window, cx);
         return true;
     }
     let cmd = match k.key.as_str() {
@@ -331,52 +330,107 @@ pub fn key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     execute(cmd, window, cx);
     true
 }
+fn history_shortcut(k: &Keystroke, mac: bool) -> Option<bool> {
+    let m = k.modifiers;
+    if m.shift || m.control || m.function { return None; }
+    match (mac, m.platform, m.alt, k.key.as_str()) {
+        (true, true, false, "[") | (false, false, true, "left") => Some(false),
+        (true, true, false, "]") | (false, false, true, "right") => Some(true),
+        _ => None,
+    }
+}
+
 pub(crate) fn navigate(forward: bool, window: &mut Window, cx: &mut App) {
-    use crate::workbench::{WorkbenchAction as Work, PullAction, code::CodeAction};
+    use crate::workbench::{Filter, WorkbenchAction as Work, PullAction};
+    use super::shell::history::{List, Position};
     let Some(view) = current(cx) else { return };
     let v = view.read(cx);
     let store = v.store.clone();
     let state = &store.read(cx).state;
-    if state.access.locked() || state.stealth || state.focus_active() || v.onboarding.showing(state) { return; }
-    // Only validate owner-scoped records against the owner currently loaded.
-    let next = loop {
-        let Some(next) = view.read(cx).shell.visits.target(forward).cloned() else { return };
-        let w = &store.read(cx).state.workbench;
-        let local = next.owner.as_ref() == Some(&w.active_workspace);
-        let missing = next.owner.as_ref().is_some_and(|id| !local && !w.workspaces.iter().any(|o| &o.id == id))
-            || next.project.as_ref().is_some_and(|id| !w.all_projects.iter().any(|p| &p.id == id))
-            || (local && (next.ticket.as_ref().is_some_and(|id| !w.tickets.iter().any(|t| &t.id == id))
-                || next.tab.as_ref().is_some_and(|id| w.code.tab(id).is_none())));
-        if !missing { break next; }
-        view.update(cx, |v, cx| {
-            v.shell.visits.discard_target(forward);
-            cx.notify();
-        });
-        store.update(cx, |s, cx| s.notify_user("Skipped a destination that is no longer available.", false, cx));
-    };
-    if view.read(cx).has_unsaved_edits(Some(next.page), cx) {
-        store.update(cx, |s,cx| s.notify_user("Save or discard your edits before navigating.", false, cx));
+    if !v.can_navigate(forward, state) || kit::dialog_is_open(cx) || store.read(cx).recording().is_some() {
         return;
     }
-    if next.owner.as_ref().is_some_and(|owner| !select_owner(&store, owner, cx)) { return; }
-    let offset = view.update(cx, |v,_| {
-        v.shell.visits.step(forward);
-        v.shell.visits.offset()
-    });
-    Store::dispatch(&store, Action::OpenPage(next.page), cx);
-    if next.page == Page::History {
-        if let Some(id) = next.meeting { Store::dispatch(&store, Action::OpenMeeting(id), cx); }
-    }
-    if next.page == Page::Pulls {
-        let action = match next.pull {
-            Some((repository, number)) if store.read(cx).state.workbench.pulls.row(&repository, number).is_some() =>
-                PullAction::Open { repository, number },
-            _ => PullAction::CloseOpen,
+
+    // Peek first. A failed scope switch or an unsaved edit must not consume
+    // even the unavailable visits between here and the intended destination.
+    let mut skipped = 0;
+    let (next, meeting) = loop {
+        let Some(next) = v.shell.visits.candidate(forward, skipped) else {
+            if skipped > 0 {
+                view.update(cx, |v, cx| {
+                    v.shell.visits.discard(forward, skipped);
+                    cx.notify();
+                });
+                store.update(cx, |s, cx| s.notify_user("That destination is no longer available.", false, cx));
+            }
+            return;
         };
-        Store::dispatch(&store, Action::Workbench(Work::Pull(action)), cx);
+        if v.has_unsaved_edits(Some(next.page), cx) {
+            store.update(cx, |s,cx| s.notify_user("Save or discard your edits before navigating.", false, cx));
+            return;
+        }
+        if next.available(&state.workbench) {
+            let Some(id) = &next.meeting else { break (next.clone(), None) };
+            // A deleted meeting must never route to a stale detail or a
+            // different record. Pass the checked data directly to the view.
+            if let Some(services) = &store.read(cx).services
+                && let Ok(record) = services.history.get(id)
+                && record.id == *id {
+                break (next.clone(), Some(Box::new(record)));
+            }
+        }
+        skipped += 1;
+    };
+    if next.owner.as_ref().is_some_and(|owner| !select_owner(&store, owner, cx)) { return; }
+    let Some(Position { offset, list }) = view.update(cx, |v,_| {
+        v.shell.visits.discard(forward, skipped);
+        v.shell.visits.step(forward)
+    }) else { return };
+    let mut board_position = None;
+    match list {
+        List::Archive { query, filters } => {
+            view.update(cx, |v, cx| {
+                let ps = &mut v.page_state;
+                // Cancel any pending debounced search from the view just left.
+                ps.search_generation += 1;
+                if ps.filters != filters || fields::input_value(&ps.history_search, cx) != query {
+                    ps.history_answer = None;
+                    ps.history_asked = None;
+                    ps.filters = filters;
+                    ps.history_search.update(cx, |input, cx| input.set_value(query.clone(), window, cx));
+                }
+            });
+            Store::dispatch(&store, Action::RestoreArchive { query, meeting }, cx);
+        }
+        List::Board(mut filter, position) => {
+            let w = &store.read(cx).state.workbench;
+            if let Filter::Project(id) = &filter && w.project(id).is_none() { filter = Filter::All; }
+            if filter != w.filter {
+                Store::dispatch(&store, Action::Workbench(Work::SetFilter(filter)), cx);
+            }
+            board_position = Some(position);
+            Store::dispatch(&store, Action::OpenPage(next.page), cx);
+        }
+        List::Pulls(filter) => {
+            Store::dispatch(&store, Action::OpenPage(next.page), cx);
+            if filter != store.read(cx).state.workbench.pulls.filter {
+                Store::dispatch(&store, Action::Workbench(Work::Pull(PullAction::SetFilter(filter))), cx);
+            }
+            let action = match next.pull {
+                Some((repository, number)) => PullAction::Open { repository, number },
+                None => PullAction::CloseOpen,
+            };
+            Store::dispatch(&store, Action::Workbench(Work::Pull(action)), cx);
+        }
+        List::Code { tab } => {
+            if let Some(location) = next.code {
+                Store::dispatch(&store, Action::RestoreCode { location, tab }, cx);
+            }
+        }
+        List::None => Store::dispatch(&store, Action::OpenPage(next.page), cx),
     }
-    if let Some(id) = next.tab.filter(|id| store.read(cx).state.workbench.code.tab(id).is_some()) {
-        Store::dispatch(&store, Action::Workbench(Work::Code(CodeAction::SelectTab(id))), cx);
+    if skipped > 0 {
+        store.update(cx, |s, cx| s.notify_user("Skipped a destination that is no longer available.", false, cx));
     }
     // Run after the ordinary page-open handlers reset their list selection.
     window.defer(cx, move |window,cx| view.update(cx, |v,cx| {
@@ -384,13 +438,14 @@ pub(crate) fn navigate(forward: bool, window: &mut Window, cx: &mut App) {
         if next.page == Page::History { v.page_state.saved_answers_open = next.answers; }
         if let Some(section) = next.section { v.show_section(section, cx); }
         if let Some(id) = next.ticket { super::board::open_ticket(v, &id, window, cx); }
+        if let Some(position) = board_position { v.board.restore_position(&position); }
         if next.page == Page::Projects { super::projects::restore(v, next.project, window, cx); }
         v.main_scroll.set_offset(offset);
         cx.notify();
     }));
 }
 
-pub fn controls(view: &WorkspaceView, window: &Window) -> Div {
+pub fn controls(view: &WorkspaceView, state: &AppState, window: &Window) -> Div {
     let layout = &view.desktop.layout;
     let full = window.is_fullscreen();
     let button = |id: &'static str, icon, name: &'static str, cmd: Command| {
@@ -404,10 +459,12 @@ pub fn controls(view: &WorkspaceView, window: &Window) -> Div {
         .items_center()
         .gap(px(2.))
         .child(kit::icon_button("history-back", icons::BACK, "Back")
-            .size(28., 16.).probe("historyBack").disabled(view.shell.visits.target(false).is_none())
+            .size(28., 16.).probe("historyBack").disabled(!view.can_navigate(false, state))
+            .line(if cfg!(target_os = "macos") { "Command + [" } else { "Alt + Left" })
             .on_click(|_, window, cx| navigate(false, window, cx)))
         .child(kit::icon_button("history-forward", gpui_kit::assets::IconName::ArrowRight, "Forward")
-            .size(28., 16.).probe("historyForward").disabled(view.shell.visits.target(true).is_none())
+            .size(28., 16.).probe("historyForward").disabled(!view.can_navigate(true, state))
+            .line(if cfg!(target_os = "macos") { "Command + ]" } else { "Alt + Right" })
             .on_click(|_, window, cx| navigate(true, window, cx)))
         .child(
             button(
@@ -695,6 +752,19 @@ pub fn resize_listeners(view: Entity<WorkspaceView>) -> impl IntoElement {
 mod tests {
     use super::*;
     use core::prelude::v1::test;
+    #[test]
+    fn history_shortcuts_respect_platform_and_editing_keys() {
+        for (keys, mac, direction) in [
+            ("alt-left", false, Some(false)), ("alt-right", false, Some(true)),
+            ("cmd-[", true, Some(false)), ("cmd-]", true, Some(true)),
+            ("alt-left", true, None), ("cmd-[", false, None),
+            ("ctrl-left", false, None), ("alt-shift-left", false, None),
+            ("cmd-shift-]", true, None), ("right", false, None),
+        ] {
+            assert_eq!(history_shortcut(&Keystroke::parse(keys).unwrap(), mac), direction, "{keys}");
+        }
+    }
+
     #[test]
     fn layout_loads_old_values_and_limits_bad_sizes() {
         let mut l: Layout = serde_json::from_str(r#"{"sidebar":9999,"horizontal":-1}"#).unwrap();

@@ -842,7 +842,12 @@ fn state_snapshot(store: &Entity<Store>, notified: u64, clock: Instant, cx: &App
         all.insert("recordingShortcut".into(), serde_json::json!(store.read(cx).recording()));
         all.insert("shortcutsOff".into(), serde_json::json!(store.read(cx).shortcuts_off()));
         if let Some((_, view, _)) = windows.workspace.as_ref() {
-            all.insert("boardLayout".into(), view.read(cx).board.layout(cx, &s.workbench));
+            let v = view.read(cx);
+            all.insert("navigation".into(), serde_json::json!({
+                "back": v.can_navigate(false, s),
+                "forward": v.can_navigate(true, s),
+            }));
+            all.insert("boardLayout".into(), v.board.layout(cx, &s.workbench));
             all.insert("shortcutForm".into(), crate::ui::settings::shortcuts_on_the_form(&view.read(cx).settings));
             // Render counters are sampled on the UI thread. File polling can lag either endpoint.
             all.insert("renderTime".into(), clock.elapsed().as_secs_f64().into());

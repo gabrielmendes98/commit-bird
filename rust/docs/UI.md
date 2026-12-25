@@ -51,6 +51,8 @@ Weights: 400 and 600 only. Segoe UI has no 500; it is drawn as Semibold and look
 
 The main window opens at 1280 × 800 with a minimum of 940 × 620. The sidebar scrolls independently, with the session and user controls pinned at the bottom. The title bar includes Back, Forward, sidebar visibility, command search and window controls. Fullscreen moves navigation controls into the page header.
 
+Use **Alt + Left** and **Alt + Right** on Windows or **Command + [** and **Command + ]** on Mac to go Back and Forward. Each visit remembers its own archive search, filters and scroll position. Board keeps its project and column positions. Code returns to the same session and selects its earlier tab when available. Navigation never restarts a terminal. A new destination after Back clears Forward. The app skips unavailable destinations and explains what happened. Navigation history stays in memory and clears on restart.
+
 ### First launch
 
 Commit Bird checks device permissions before showing meeting setup. If access is missing, follow the instructions for the named permission and select **Check again** after changing system settings. Automatic recovery waits until access is available. A paused recording requires manual resumption.

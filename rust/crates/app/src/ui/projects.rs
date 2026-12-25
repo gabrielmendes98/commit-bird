@@ -187,6 +187,14 @@ fn board_changed(v: &ProjectsView, project: &Project, cx: &App) -> bool {
     board_address(&fields::input_value(&v.board, cx)) != project.board_repository
 }
 
+/// Restoring a project refills its repository fields. Protect edits to them.
+pub(super) fn unsaved(v: &WorkspaceView, cx: &App) -> bool {
+    let projects = &v.projects;
+    (projects.editing_board && current(v, cx).is_some_and(|p| board_changed(projects, &p, cx)))
+        || !fields::input_value(&projects.address, cx).trim().is_empty()
+        || (projects.finding && !projects.picked.is_empty())
+}
+
 fn save_board(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
     if !v.projects.editing_board { return; }
     let Some(project) = current(v, cx).filter(|p| board_changed(&v.projects, p, cx)) else { return };

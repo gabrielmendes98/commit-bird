@@ -4,7 +4,7 @@
 
 ## Starting point
 
-The rail currently switches between Home and a workspace. The sidebar changes its header, rows and session list with that selection. Board appears in the workspace sidebar.
+The previous rail switched between Home and a workspace. The current sidebar groups meeting and development pages in a single list.
 
 Build the sidebar against the project and repository model in [workspace removal](13-workspace-removal.md). Coordinate the [header history](12-navigation.md) and [removal of Recent meetings](15-recent-meetings.md).
 
@@ -25,8 +25,12 @@ Update the Windows `workbench`, `layout`, `subsessions`, `people` and `pulls` ch
 
 ## Implementation references
 
-[Sidebar](../../rust/crates/app/src/ui/shell/sidebar.rs) · [Rail](../../rust/crates/app/src/ui/shell/rail.rs) · [Page and session selection](../../rust/crates/app/src/ui/shell/places.rs) · [Command search and layout](../../rust/crates/app/src/ui/desktop.rs) · [Windows layout tests](../../rust/e2e/hidden_desktop_layout.py) · [UI guide](../../rust/docs/UI.md)
+[Sidebar](../../rust/crates/app/src/ui/shell/sidebar.rs) · [Project labels](../../rust/crates/app/src/workbench/links.rs) · [Page and session selection](../../rust/crates/app/src/ui/shell/places.rs) · [Command search and layout](../../rust/crates/app/src/ui/desktop.rs) · [Windows layout tests](../../rust/e2e/hidden_desktop_layout.py) · [UI guide](../../rust/docs/UI.md)
 
 ## Evidence
+
+**SIDE-01 through SIDE-05 · 25 December 2026.** The [Windows archive test](../../rust/e2e/hidden_desktop_archive.py) now opens all nine sidebar rows from an isolated profile without provider keys or projects. [Project labels](../../rust/crates/app/src/workbench/links.rs) distinguish duplicate names in the sidebar, archive, project links, Board and commands. A [test](../../rust/crates/app/src/workbench/tests.rs) covers same-named folders under different private paths. The previous rail name formatter has been removed. The [session test](../../rust/e2e/hidden_desktop_subsessions.py) checks navigation between a running session and an empty one without launching another tool.
+
+The desktop test targets compiled on Windows. The new pointer and keyboard journeys still need native results. Keep narrow layouts, native Mac input, screenshots and account isolation open.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

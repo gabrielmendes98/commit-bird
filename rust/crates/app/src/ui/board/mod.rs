@@ -62,7 +62,31 @@ pub struct BoardView {
     meeting_project: SelectBox,
 }
 
+#[derive(Clone)]
+pub(crate) struct BoardPosition {
+    columns: Point<Pixels>,
+    cards: [Point<Pixels>; 4],
+    details: Point<Pixels>,
+    people: Point<Pixels>,
+}
+
 impl BoardView {
+    pub(crate) fn position(&self) -> BoardPosition {
+        BoardPosition {
+            columns: self.columns_scroll.offset(),
+            cards: self.cards_scroll.each_ref().map(|s| s.offset()),
+            details: self.details_scroll.offset(),
+            people: self.people_scroll.offset(),
+        }
+    }
+
+    pub(crate) fn restore_position(&self, position: &BoardPosition) {
+        self.columns_scroll.set_offset(position.columns);
+        for (scroll, offset) in self.cards_scroll.iter().zip(position.cards) { scroll.set_offset(offset); }
+        self.details_scroll.set_offset(position.details);
+        self.people_scroll.set_offset(position.people);
+    }
+
     pub(super) fn selected_ticket(&self) -> Option<String> {
         self.form.as_ref().map(|form| form.id.clone())
     }
@@ -166,7 +190,7 @@ fn filter_value(filter: &Filter) -> String {
 
 fn project_options(w: &WorkbenchState) -> Vec<Opt> {
     let mut options = vec![Opt::new(NO_PROJECT, "No project")];
-    options.extend(w.projects.iter().map(|p| Opt::new(p.id.clone(), one_line(&p.name))));
+    options.extend(w.projects.iter().map(|p| Opt::new(p.id.clone(), w.project_label(p))));
     options
 }
 
@@ -182,7 +206,7 @@ fn filter_options(w: &WorkbenchState) -> Vec<Opt> {
 fn meeting_project_options(v: &WorkspaceView, w: &WorkbenchState) -> (Vec<Opt>, String) {
     let workspace = v.page_state.selected_meeting.as_deref().map(|m| w.meeting_workspace(m)).unwrap_or_else(|| w.active().id);
     let mut options = vec![Opt::new(NO_PROJECT, "No project")];
-    options.extend(w.projects_in(&workspace).into_iter().map(|p| Opt::new(p.id.clone(), one_line(&p.name))));
+    options.extend(w.projects_in(&workspace).into_iter().map(|p| Opt::new(p.id.clone(), w.project_label(p))));
     (options, w.default_project_in(&workspace).unwrap_or_default())
 }
 

@@ -50,6 +50,9 @@ pub enum Action {
     // Windows.
     OpenWorkspace,
     OpenPage(Page),
+    /// A return through the header, after checking the record still exists.
+    RestoreArchive { query: String, meeting: Option<Box<commit_bird_core::history::Meeting>> },
+    RestoreCode { location: crate::workbench::code::CodeLocation, tab: Option<String> },
     ToggleOverlay,
     DismissOverlay,
     MoveOverlay(i32, i32),
@@ -426,16 +429,29 @@ impl Store {
                     return;
                 }
                 self.state.page = page;
-                if page == Page::History && has_services {
-                    self.search_meetings(self.state.meeting_search.clone(), cx);
-                }
-                if page == Page::Projects {
-                    self.check_repositories(cx);
-                }
-                if page == Page::Code {
-                    self.code_opened(cx);
+                match page {
+                    Page::History if has_services => self.search_meetings(self.state.meeting_search.clone(), cx),
+                    Page::Projects => self.check_repositories(cx),
+                    Page::Code => self.code_opened(cx),
+                    _ => {}
                 }
                 cx.emit(StoreEvent::OpenPage(page));
+            }
+            Action::RestoreArchive { query, meeting } => {
+                if self.state.stealth || self.state.focus_active() || !has_services { return; }
+                self.state.page = Page::History;
+                self.search_meetings(query, cx);
+                cx.emit(StoreEvent::OpenPage(Page::History));
+                if let Some(m) = meeting { Self::show_meeting(*m, cx); }
+            }
+            Action::RestoreCode { location, tab } => {
+                if self.state.stealth || self.state.focus_active() { return; }
+                let w = &mut self.state.workbench;
+                if !location.available(w, &w.active_workspace) { return; }
+                w.code.restore_location(&location, tab.as_deref());
+                self.state.page = Page::Code;
+                cx.emit(StoreEvent::WorkbenchChanged);
+                cx.emit(StoreEvent::OpenPage(Page::Code));
             }
             Action::OpenWorkspace => {
                 if !self.state.stealth {
@@ -591,7 +607,7 @@ impl Store {
             Action::SaveAllSettings(input, workbench) => self.save_settings(input, Some(workbench), cx),
             Action::SearchMeetings(q) => self.search_meetings(q, cx),
             Action::OpenMeeting(id) => match self.svc().history.get(&id) {
-                Ok(m) => cx.emit(StoreEvent::MeetingOpened { times: Some((m.started_at, m.ended_at)), id: m.id, title: m.title, notes: m.notes, transcript: m.transcript }),
+                Ok(m) => Self::show_meeting(m, cx),
                 Err(e) => self.notify_user(e, true, cx),
             },
             Action::SaveMeeting { id, title, notes } => {
@@ -606,7 +622,7 @@ impl Store {
                             self.update_work(&id, |work| work.notes = crate::meetings::Phase::Done, cx);
                         }
                         self.notify_user("Meeting saved.", false, cx);
-                        cx.emit(StoreEvent::MeetingOpened { times: Some((m.started_at, m.ended_at)), id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
+                        Self::show_meeting(m, cx);
                         self.history_changed(cx);
                     }
                     Err(e) => self.notify_user(e, true, cx),
@@ -1919,6 +1935,12 @@ impl Store {
     }
 
     // ---------- history ----------
+
+    fn show_meeting(m: commit_bird_core::history::Meeting, cx: &mut Context<Self>) {
+        cx.emit(StoreEvent::MeetingOpened {
+            times: Some((m.started_at, m.ended_at)), id: m.id, title: m.title, notes: m.notes, transcript: m.transcript,
+        });
+    }
 
     fn search_meetings(&mut self, query: String, cx: &mut Context<Self>) {
         let mut tasks = std::collections::HashMap::new();

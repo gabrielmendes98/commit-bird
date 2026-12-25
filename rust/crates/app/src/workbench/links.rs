@@ -10,25 +10,30 @@ pub(super) fn labels(w: &WorkbenchState) -> BTreeMap<String, String> {
         *counts.entry(project.name.to_lowercase()).or_insert(0usize) += 1;
     }
     let mut labels = BTreeMap::new();
-    for p in w
-        .all_projects
-        .iter()
-        .filter(|p| counts[&p.name.to_lowercase()] > 1)
-    {
+    let mut occurrences = BTreeMap::new();
+    for p in w.all_projects.iter().filter(|p| counts[&p.name.to_lowercase()] > 1) {
         let owner = w.workspace(&p.workspace);
-        let location = p
-            .repositories
-            .iter()
-            .find_map(|r| {
-                r.github
-                    .clone()
-                    .or_else(|| r.path.as_ref().map(|path| path.display().to_string()))
-            })
-            .unwrap_or_else(|| p.id.clone());
-        labels.insert(
-            p.id.clone(),
-            one_line(&format!("{} · {} · {}", p.name, owner.name, location)),
-        );
+        let location = p.repositories.iter().find_map(|r| {
+            r.github.clone().or_else(|| r.path.as_ref()?.file_name().map(|s| s.to_string_lossy().into_owned()))
+        });
+        let mut title = format!("{} · {}", p.name, owner.name);
+        if let Some(location) = location { title.push_str(&format!(" · {location}")); }
+        let title = one_line(&title);
+        *occurrences.entry(title.to_lowercase()).or_insert(0usize) += 1;
+        labels.insert(p.id.clone(), title);
+    }
+    // Two checkouts can have both the same project name and the same folder
+    // name. Distinguish these without putting a full local path in a menu.
+    let mut prefixes = BTreeMap::new();
+    for id in labels.keys() {
+        *prefixes.entry(id.chars().take(8).collect::<String>()).or_insert(0usize) += 1;
+    }
+    for (id, title) in &mut labels {
+        if occurrences[&title.to_lowercase()] > 1 {
+            let short = id.chars().take(8).collect::<String>();
+            title.push_str(" · ");
+            title.push_str(if prefixes[&short] == 1 { &short } else { id });
+        }
     }
     labels
 }
@@ -39,6 +44,12 @@ impl WorkbenchState {
             .get(&p.id)
             .cloned()
             .unwrap_or_else(|| one_line(&p.name))
+    }
+
+    /// History can point across project owners. Hidden shared tickets remain
+    /// in the local store for synchronization but are no longer destinations.
+    pub fn visible_ticket(&self, owner: &str, id: &str) -> bool {
+        self.all_tickets.iter().any(|t| t.id == id && t.workspace == owner && !t.remote.as_ref().is_some_and(|r| r.hidden))
     }
 
     pub fn meeting_project(&self) -> Option<&Project> {

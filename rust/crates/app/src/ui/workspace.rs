@@ -41,11 +41,17 @@ pub struct WorkspaceView {
 }
 
 impl WorkspaceView {
+    pub(crate) fn can_navigate(&self, forward: bool, state: &AppState) -> bool {
+        !state.access.locked() && !state.stealth && !state.focus_active() && !self.onboarding.showing(state)
+            && self.shell.visits.target(forward).is_some()
+    }
+
     pub(crate) fn has_unsaved_edits(&self, destination: Option<Page>, cx: &App) -> bool {
         let state = &self.store.read(cx).state;
         let affects = |page| state.page == page || destination.is_none_or(|target| target == page);
         (affects(Page::History) && pages::meeting_edited(&self.page_state, cx))
             || (affects(Page::Board) && board::unsaved(self, cx))
+            || (affects(Page::Projects) && projects::unsaved(self, cx))
             || ((affects(Page::Meeting) || affects(Page::History)) && self.page_state.recap.has_drafts(cx))
             || (affects(Page::Modes) && self.page_state.mode_edited)
             || (state.page == Page::Settings && self.settings_changed(state, cx))
@@ -401,7 +407,18 @@ impl Render for WorkspaceView {
             return super::onboarding::permissions(self, &state, window);
         }
         if !self.onboarding.showing(&state) && !state.stealth && !state.focus_active() {
-            self.shell.visits.record(shell::history::Visit {
+            use shell::history::{List, Position, Visit};
+            let list = match state.page {
+                Page::History => List::Archive {
+                    query: state.meeting_search.clone(),
+                    filters: self.page_state.filters.clone(),
+                },
+                Page::Board => List::Board(state.workbench.filter.clone(), self.board.position()),
+                Page::Pulls => List::Pulls(state.workbench.pulls.filter),
+                Page::Code => List::Code { tab: state.workbench.code.active.clone() },
+                _ => List::None,
+            };
+            self.shell.visits.record(Visit {
                 page: state.page,
                 meeting: if state.page == Page::History { self.page_state.selected_meeting.clone() } else { None },
                 answers: state.page == Page::History && self.page_state.saved_answers_open,
@@ -409,10 +426,9 @@ impl Render for WorkspaceView {
                 ticket: (state.page == Page::Board).then(|| self.board.selected_ticket()).flatten(),
                 project: (state.page == Page::Projects).then(|| projects::selected(self, &state.workbench)).flatten(),
                 pull: (state.page == Page::Pulls).then(|| state.workbench.pulls.open.clone()).flatten(),
-                tab: (state.page == Page::Code).then(|| state.workbench.code.active.clone()).flatten(),
+                code: (state.page == Page::Code).then(|| state.workbench.code.location()),
                 owner: state.page.is_work().then(|| state.workbench.active_workspace.clone()),
-            });
-            self.shell.visits.remember(self.main_scroll.offset());
+            }, Position { offset: self.main_scroll.offset(), list });
         }
         self.shell.follow(state.page);
         if self.settings.place.follow(state.page, state.focus_active(), self.settings.model_provider == "codex") {

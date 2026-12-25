@@ -159,6 +159,14 @@ def exercise(a, folder, log):
         and len(starts()) == 1,
         sessions(),
     )
+    click("historyBack")
+    check("Back restores Main and its running tabs without another launch",
+          shown("codeTab2") and current() == main and len(starts()) == 1
+          and [tab["id"] for tab in a.state()["code"]["tabs"]] == first_tabs)
+    click("historyForward")
+    check("Forward returns to the empty session without launching a shell",
+          shown("projectStart-claude") and current() == review and "codeTab1" not in a.probes()
+          and len(starts()) == 1 and [tab["id"] for tab in a.state()["code"]["tabs"]] == first_tabs)
     click("projectStart-claude")
     code = running(2)
     check(

@@ -353,6 +353,31 @@ pub struct ProjectFolder {
     pub shell: Option<String>,
 }
 
+/// Stable Code destinations for Back and Forward. A folder can be open
+/// before its first terminal exists. A plan is distinct from a running session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CodeLocation {
+    Overview,
+    Folder(String),
+    Session(String),
+    Plan(String),
+}
+
+impl CodeLocation {
+    pub fn available(&self, w: &WorkbenchState, owner: &str) -> bool {
+        let code = &w.code;
+        let ticket = |id: &str| w.visible_ticket(owner, id);
+        match self {
+            Self::Overview => true,
+            Self::Folder(id) => code.folder(id).is_some_and(|f| f.workspace == owner
+                && w.all_projects.iter().any(|p| p.id == f.project && p.workspace == owner)),
+            Self::Session(id) => code.session(id).is_some_and(|s| s.workspace == owner && ticket(&s.ticket_id)),
+            Self::Plan(id) => owner == w.active_workspace && ticket(id) && code.session_of(id).is_none()
+                && code.setup.as_ref().is_some_and(|s| s.ticket == *id),
+        }
+    }
+}
+
 /// What the Code page shows. Live terminals are not in here: the state is cloned.
 #[derive(Clone, Debug, Default)]
 pub struct CodeState {
@@ -394,6 +419,49 @@ pub struct CodeState {
 }
 
 impl CodeState {
+    pub fn location(&self) -> CodeLocation {
+        if let Some(folder) = self.current_folder() {
+            CodeLocation::Folder(folder.id.clone())
+        } else if let Some(session) = self.current() {
+            CodeLocation::Session(session.id.clone())
+        } else if let Some(id) = &self.ticket {
+            CodeLocation::Plan(id.clone())
+        } else {
+            CodeLocation::Overview
+        }
+    }
+
+    /// Select only existing records. Do not run a setup, create folders,
+    /// launch a terminal or restart a CLI while revisiting a session.
+    pub(crate) fn restore_location(&mut self, location: &CodeLocation, tab: Option<&str>) {
+        match location {
+            CodeLocation::Overview => {
+                self.direct = None;
+                self.ticket = None;
+                self.active = None;
+                return;
+            }
+            CodeLocation::Plan(id) => {
+                self.direct = None;
+                self.ticket = Some(id.clone());
+                self.active = None;
+                return;
+            }
+            CodeLocation::Folder(id) => self.activate_folder(id),
+            CodeLocation::Session(id) => {
+                self.ticket = self.session(id).map(|s| s.ticket_id.clone());
+                self.direct = None;
+                self.show_session(id);
+            }
+        }
+        // A closed tab falls back to another tab of this session, if any.
+        if let Some(tab) = tab.and_then(|id| self.tab(id))
+            && matches!(location, CodeLocation::Folder(id) | CodeLocation::Session(id) if *id == tab.session) {
+            let id = tab.id.clone();
+            self.select(&id);
+        }
+    }
+
     pub fn folder(&self, id: &str) -> Option<&ProjectFolder> {
         self.folders.iter().find(|f| f.id == id)
     }

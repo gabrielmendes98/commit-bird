@@ -26,7 +26,6 @@ mod foot;
 mod full;
 mod header;
 pub(super) mod places;
-pub(super) mod rail;
 mod room;
 mod sidebar;
 pub(crate) mod history;
@@ -179,7 +178,7 @@ fn page(view: &WorkspaceView, state: &AppState, frame: Frame, wide: bool, window
         .flex_col()
         .bg(t::page())
         .child(header::header(if window.is_fullscreen() {
-            frame.header.tool(crate::ui::desktop::controls(view, window))
+            frame.header.tool(crate::ui::desktop::controls(view, state, window))
         } else {
             frame.header
         }))

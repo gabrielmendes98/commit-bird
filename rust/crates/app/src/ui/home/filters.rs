@@ -4,13 +4,12 @@ use crate::{
     model::MeetingItem,
     ui::{
         kit::{self, icons},
-        shell::rail,
         workspace::WorkspaceView,
     },
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Filters {
     project: String,
     days: String,
@@ -71,7 +70,7 @@ fn picker(
         .iter()
         .find(|(k, _)| k == selected)
         .map(|(_, v)| v.clone())
-        .unwrap_or_else(|| label.to_string());
+        .unwrap_or_else(|| if value.is_empty() { label.to_string() } else { "Project unavailable".to_string() });
     let entity = cx.entity();
     let choices = std::iter::once((String::new(), label.to_string()))
         .chain(options)
@@ -79,6 +78,7 @@ fn picker(
     kit::button(id, title.chars().take(26).collect::<String>())
         .quiet()
         .on(!value.is_empty())
+        .tip(kit::Tip::new(title))
         .probe(id)
         .menu(move |_, _| {
             choices
@@ -98,19 +98,7 @@ fn picker(
 pub(super) fn bar(v: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div {
     let w = &v.store.read(cx).state.workbench;
     let f = &v.page_state.filters;
-    let projects = w
-        .all_projects
-        .iter()
-        .map(|p| {
-            let mut name = p.name.clone();
-            if w.workspaces.len() > 1 {
-                if let Some(s) = w.workspaces.iter().find(|s| s.id == p.workspace) {
-                    name = format!("{} / {name}", rail::name_of(s));
-                }
-            }
-            (p.id.clone(), name)
-        })
-        .collect();
+    let projects = w.all_projects.iter().map(|p| (p.id.clone(), w.project_label(p))).collect();
     let dates = [("1", "Today"), ("7", "Last 7 days"), ("30", "Last 30 days"), ("90", "Last 90 days")]
         .into_iter()
         .map(|(n, d)| (n.to_owned(), d.to_owned()))
@@ -161,14 +149,14 @@ pub(super) fn project(store: &Entity<Store>, meeting: &str, cx: &App) -> Option<
     let label = projects
         .iter()
         .find(|p| Some(&p.id) == selected.as_ref())
-        .map_or("Link project", |p| &p.name)
-        .to_owned();
+        .map_or_else(|| "Link project".to_owned(), |p| w.project_label(p));
     let entries = std::iter::once((None, "No project".to_string()))
-        .chain(projects.into_iter().map(|p| (Some(p.id.clone()), p.name.clone())))
+        .chain(projects.into_iter().map(|p| (Some(p.id.clone()), w.project_label(p))))
         .collect::<Vec<_>>();
     let (s, id) = (store.clone(), meeting.to_string());
     Some(
-        kit::button("link-project", label)
+        kit::button("link-project", label.chars().take(26).collect::<String>())
+            .tip(kit::Tip::new(label))
             .quiet()
             .icon(icons::PROJECTS)
             .probe("linkProject")

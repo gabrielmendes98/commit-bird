@@ -205,6 +205,24 @@ mod tests {
     }
 
     #[test]
+    fn empty_folder_sessions_are_distinct_history_destinations() {
+        use super::super::CodeLocation;
+        let second = ProjectFolder { id: "second".into(), preferred: false, ..base() };
+        let mut code = CodeState { folders: vec![base(), second], ..Default::default() };
+        code.activate_folder("first");
+        let previous = code.location();
+        code.activate_folder("second");
+        let next = code.location();
+        assert_ne!(previous, next);
+        code.restore_location(&previous, None);
+        assert_eq!(code.location(), CodeLocation::Folder("first".into()));
+        code.restore_location(&next, None);
+        assert_eq!(code.location(), CodeLocation::Folder("second".into()));
+        assert!(code.tabs.is_empty() && code.active.is_none());
+        assert_eq!(code.folders.len(), 2);
+    }
+
+    #[test]
     fn restored_paths_are_bound_to_the_session_and_shared_uses_the_project_root() {
         let data = std::env::temp_dir().join(commit_bird_core::workbench::new_id());
         let mut f = base();

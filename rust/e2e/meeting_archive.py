@@ -36,6 +36,10 @@ def no_recent(state):
     return not any(name.startswith("recentMeeting") for name in state["probes"])
 
 
+def arrows(state, back, forward):
+    return state.get("navigation") == {"back": back, "forward": forward}
+
+
 def titles(state):
     return [record["title"] for record in state["meetings"]]
 
@@ -77,7 +81,8 @@ def exercise(command, wait, data, records):
 
 
 def after_restart(command, wait, data, records):
-    wait("the same profile returns to the sidebar", lambda s: "findMeeting" in s["probes"] and no_recent(s))
+    wait("a restart returns to the sidebar with empty navigation history",
+         lambda s: "findMeeting" in s["probes"] and no_recent(s) and arrows(s, False, False))
     command("find-meeting")
     wait("all meeting IDs, notes, times and transcripts survive restart", lambda s:
          "historySearch" in s["probes"] and len(titles(s)) == len(records) and preserved(data, records))
@@ -87,3 +92,49 @@ def after_restart(command, wait, data, records):
     command("open-first-meeting")
     wait("the renamed meeting reopens with timing", lambda s:
          {"meetingDetail", "meetingTime"} <= s["probes"].keys() and no_recent(s))
+    command("find-meeting")
+    wait("a new visit opens the archive from the detail",
+         lambda s: "historySearch" in s["probes"] and titles(s) == [RENAMED] and arrows(s, True, False))
+    command("history-filter session 12")
+    newest = ["Planning session 12"]
+    wait("the new visit uses a different search",
+         lambda s: titles(s) == newest and "meeting0" in s["probes"] and arrows(s, True, False))
+    command("history-back")
+    wait("Back restores the detail and its original filter in one step", lambda s:
+         "meetingDetail" in s["probes"] and titles(s) == [RENAMED] and arrows(s, True, True))
+    command("history-back")
+    wait("Back again restores the first search", lambda s:
+         "historySearch" in s["probes"] and titles(s) == [RENAMED] and arrows(s, True, True))
+    command("history-forward")
+    wait("Forward returns to the selected meeting", lambda s:
+         "meetingDetail" in s["probes"] and arrows(s, True, True))
+    command("history-forward")
+    wait("Forward restores the second search and stops at the end", lambda s:
+         "historySearch" in s["probes"] and titles(s) == newest and arrows(s, True, False))
+
+    # Simulate losing a record outside the app. Only move the synthetic file in
+    # this fixture, and put it back even if a native assertion fails.
+    ident = next(key for key, record in records.items() if record["title"] == FIRST)
+    original = Path(data, "meetings", ident + ".json")
+    held = original.with_suffix(".unavailable")
+    if held.exists() or not preserved(data, records):
+        raise AssertionError("archive fixture changed before the missing-record check")
+    original.rename(held)
+    try:
+        command("history-back")
+        wait("Back skips a missing record, explains why and restores the earlier filter", lambda s:
+             "historySearch" in s["probes"] and "meetingDetail" not in s["probes"]
+             and not titles(s) and arrows(s, True, True)
+             and "no longer available" in (s.get("notice") or {}).get("text", ""))
+    finally:
+        held.rename(original)
+    command("history-forward")
+    wait("Forward bypasses the discarded record even after it returns", lambda s:
+         titles(s) == newest and "historySearch" in s["probes"] and arrows(s, True, False))
+    command("history-back")
+    wait("Back reloads current data for the earlier search", lambda s:
+         titles(s) == [RENAMED] and "historySearch" in s["probes"] and arrows(s, True, True))
+    command("page transcript")
+    wait("a new route discards Forward without starting a meeting", lambda s:
+         s["page"] == "Transcript" and "transcript" in s["probes"] and arrows(s, True, False)
+         and not s["session"] and not s["listening"] and preserved(data, records))

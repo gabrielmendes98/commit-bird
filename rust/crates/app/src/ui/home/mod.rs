@@ -21,6 +21,7 @@ mod layout;
 mod meeting;
 mod meetings;
 mod filters;
+pub(crate) use filters::Filters;
 pub(crate) fn outstanding(notes: &str) -> Vec<String> {
     recap::outstanding(notes)
 }

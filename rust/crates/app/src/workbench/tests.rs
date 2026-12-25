@@ -1385,6 +1385,29 @@ fn the_names_of_a_meeting_are_kept_sent_and_forgotten() {
 }
 
 #[test]
+fn duplicate_project_labels_distinguish_checkouts_without_displaying_private_paths() {
+    let make = |id: &str, path: &str| {
+        let mut project = Project::new("Checkout");
+        project.id = id.into();
+        let mut repository = Repository::new("client");
+        repository.path = Some(path.into());
+        project.repositories.push(repository);
+        project
+    };
+    let mut state = WorkbenchState::default();
+    let a = make("12345678-a", "private/one/client");
+    let b = make("12345678-b", "private/two/client");
+    let c = make("87654321-c", "private/other/client");
+    let unique = Project::new("Docs");
+    state.all_projects = vec![a.clone(), b.clone(), c.clone(), unique.clone()].into();
+    state.project_names = links::labels(&state).into();
+    let names = [&a, &b, &c].map(|p| state.project_label(p));
+    assert_eq!(names.iter().collect::<std::collections::BTreeSet<_>>().len(), 3);
+    assert!(names.iter().all(|name| name.contains("client") && !name.contains("private")));
+    assert_eq!(state.project_label(&unique), "Docs");
+}
+
+#[test]
 fn migration_keeps_same_named_projects_and_pauses_conflicting_destinations() {
     let dir = TempDir::new();
     let mut state = WorkbenchState::default();
