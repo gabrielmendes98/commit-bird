@@ -845,21 +845,32 @@ fn repositories_from_github_keep_their_role_tie_a_clone_and_are_added_once() {
 }
 
 #[test]
-fn ask_ai_only_sees_the_meetings_of_the_active_workspace() {
+fn archive_selection_is_explicit_and_independent_of_the_board() {
     let dir = TempDir::new();
     let mut s = WorkbenchState::default();
     let mut w = services(&dir, &mut s);
     let (a, b) = (new_id(), new_id());
-    // Nothing assigned and Personal active: every meeting, as before.
-    let all = w.ask_scope();
-    assert!(all(&a) && all(&b));
+    let ids = || [a.as_str(), b.as_str()].into_iter();
+    let personal = Workspace::personal();
+    assert_eq!(s.archive_owner(None), Some(personal.clone()));
     let acme = add_org(&mut w, &mut s, "acme", "alice");
     w.meeting_workspaces.set(&a, &acme, &w.workspaces).unwrap();
-    let in_acme = w.ask_scope();
-    assert!(in_acme(&a) && !in_acme(&b));
+    w.publish(&mut s);
+    let account = s.workspace(&acme);
+    assert_eq!(s.archive_group(None, ids()), ArchiveSource::Unselected);
+    let chosen = s.archive_group(Some(&account), ids());
+    assert_eq!(chosen, ArchiveSource::Group { owner: account.clone(), ids: vec![a.clone()] });
+    assert!(w.verify_archive_group(&account, std::slice::from_ref(&a)));
     select(&mut w, &mut s, "personal");
-    let in_personal = w.ask_scope();
-    assert!(!in_personal(&a) && in_personal(&b));
+    assert_eq!(s.archive_group(None, ids()), ArchiveSource::Unselected);
+    assert_eq!(s.archive_group(Some(&account), ids()), chosen);
+    assert_eq!(s.archive_group(Some(&personal), ids()), ArchiveSource::Group { owner: personal.clone(), ids: vec![b.clone()] });
+    assert!(!w.verify_archive_group(&personal, &[a, b]));
+    let mut stale = account;
+    stale.account = Some("bob".into());
+    assert_eq!(s.archive_owner(Some(&stale)), None);
+    s.archive_links_unavailable = true;
+    assert_eq!(s.archive_owner(Some(&personal)), None);
 }
 
 #[test]

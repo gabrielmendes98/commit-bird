@@ -304,11 +304,6 @@ pub fn status_text(g: &GithubState) -> Option<String> {
     }
 }
 
-/// The line on the History page that says which meetings Ask AI reads; only outside Personal.
-pub fn ask_scope_text(w: &crate::workbench::WorkbenchState) -> Option<String> {
-    (!w.is_personal()).then(|| format!("Ask AI uses the meetings of {} only. A meeting you choose is always used by itself.", workspace_label(&w.active())))
-}
-
 // ---------- reading answers (pure) ----------
 
 fn full_name(repository: &Value) -> Option<&str> {

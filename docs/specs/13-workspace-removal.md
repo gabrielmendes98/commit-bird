@@ -33,4 +33,8 @@ Run the Rust workspace tests and the Windows regression cases `github`, `people`
 
 [Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
 
+**FLAT-05 · 25 December 2026 · Windows development checks.** The [source picker](../../rust/crates/app/src/ui/home/scope.rs) requires an explicit selection for mixed profiles. The saved meetings list marks which matching records may be sent, up to eight. The [request builder](../../rust/crates/app/src/workbench/archive.rs) accepts those reviewed IDs or one directly opened meeting. A changed selection, account mismatch, missing record or unreadable [ownership file](../../rust/crates/core/src/workbench/workspaces.rs) stops the group request. A failed ownership file load also blocks replacement of that file.
+
+All 245 core tests passed, including same-named owners with different accounts, malformed links and ownership changes. Two isolated tests of the request builder with the real history and AI libraries passed. Distinct synthetic phrases established which content reached the provider payload. A later arrival was excluded and an unavailable record stopped the request. No network call was made. Windows desktop test targets compiled, all 32 Node tests passed and the 37 Python scripts parsed. The [Windows mock scenario](../../rust/e2e/hidden_desktop_github.py) exercises the picker and outgoing requests. Native execution on both platforms and a signed upgrade still need evidence.
+
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

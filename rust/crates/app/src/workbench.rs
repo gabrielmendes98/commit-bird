@@ -219,6 +219,7 @@ pub struct WorkbenchState {
     pub listening_workspace: Option<String>,
     /// Meeting id to workspace id, for the meetings that are not Personal.
     pub meeting_workspaces: Arc<BTreeMap<String, String>>,
+    pub(crate) archive_links_unavailable: bool,
     /// The source and the speakers of the meetings that this PC did not hear itself.
     pub meeting_extras: Arc<BTreeMap<String, MeetingExtras>>,
     pub github: GithubState,
@@ -268,6 +269,28 @@ impl WorkbenchState {
 
     pub fn is_personal(&self) -> bool {
         self.active_workspace.is_empty() || self.active_workspace == PERSONAL_WORKSPACE
+    }
+
+    pub(crate) fn needs_archive_choice(&self) -> bool {
+        !self.meeting_workspaces.is_empty() || self.workspaces.iter().any(|w| w.id != PERSONAL_WORKSPACE)
+    }
+
+    /// Never infer the source of an archive question from a board, project
+    /// or CLI login. A stale selection must not silently become Personal.
+    pub(crate) fn archive_owner(&self, chosen: Option<&Workspace>) -> Option<Workspace> {
+        if self.archive_links_unavailable { return None; }
+        match chosen {
+            Some(owner) => self.workspaces.iter().find(|w| *w == owner).cloned(),
+            None if !self.needs_archive_choice() => Some(Workspace::personal()),
+            None => None,
+        }
+    }
+
+    pub(crate) fn archive_group<'a>(&self, chosen: Option<&Workspace>, visible: impl Iterator<Item=&'a str>) -> ArchiveSource {
+        let Some(owner) = self.archive_owner(chosen) else { return ArchiveSource::Unselected };
+        let here = |id: &str| self.meeting_workspaces.get(id).map_or(PERSONAL_WORKSPACE, String::as_str) == owner.id;
+        let ids = ask_pick(visible, |id| *id, Some(&here)).into_iter().map(str::to_owned).collect();
+        ArchiveSource::Group { owner, ids }
     }
 
     /// The workspace of a saved meeting; Personal unless one was chosen.
@@ -346,12 +369,13 @@ pub fn one_line(text: &str) -> String {
     spaced.split(' ').filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
-/// The most meetings "Ask AI" reads when none was chosen.
-pub const ASK_MEETINGS_MAX: usize = 8;
+mod archive;
+pub(crate) use archive::ArchiveSource;
+use archive::ASK_MEETINGS_MAX;
 
 /// The meetings "Ask AI" reads: those in scope (all without a scope), the first
 /// [`ASK_MEETINGS_MAX`] of them in the order given. The scope is applied before the cap.
-pub fn ask_pick<T>(listed: Vec<T>, id: impl Fn(&T) -> &str, in_scope: Option<&dyn Fn(&str) -> bool>) -> Vec<T> {
+pub fn ask_pick<T>(listed: impl IntoIterator<Item=T>, id: impl Fn(&T) -> &str, in_scope: Option<&dyn Fn(&str) -> bool>) -> Vec<T> {
     listed.into_iter().filter(|m| in_scope.is_none_or(|f| f(id(m)))).take(ASK_MEETINGS_MAX).collect()
 }
 
@@ -625,6 +649,7 @@ impl WorkbenchServices {
         state.project_names = Arc::new(links::labels(state));
         state.meeting_extras = Arc::new(self.extras.entries().clone());
         self.publish_keys(state);
+        state.archive_links_unavailable = !self.meeting_workspaces.can_group();
         state.meeting_workspaces = Arc::new(self.meeting_workspaces.entries().map(|(m, w)| (m.to_string(), w.to_string())).collect());
         if state.active_workspace != active {
             state.filter = Filter::All;
@@ -659,11 +684,8 @@ impl WorkbenchServices {
         }
     }
 
-    /// Whether a saved meeting belongs to the active workspace, as a test to keep: the
-    /// meetings "Ask AI" may send when no meeting was chosen.
-    pub fn ask_scope(&self) -> impl Fn(&str) -> bool + 'static {
-        let (meetings, active) = (self.meeting_workspaces.clone(), self.active_id());
-        move |meeting| commit_bird_core::workbench::same_workspace(&meetings, &active)(meeting)
+    pub(crate) fn verify_archive_group(&self, owner: &Workspace, ids: &[String]) -> bool {
+        ids.len() <= ASK_MEETINGS_MAX && self.meeting_workspaces.verify_group(&self.workspaces, owner, ids)
     }
 
     fn save_project(&mut self, project: Project) -> Result<Project, String> {

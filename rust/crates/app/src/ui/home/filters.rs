@@ -176,7 +176,7 @@ pub(super) fn project(store: &Entity<Store>, meeting: &str, cx: &App) -> Option<
             }),
     )
 }
-pub(super) fn actions(visible: &[&MeetingItem], store: &Entity<Store>, cx: &App) -> Div {
+pub(super) fn actions(visible: &[&MeetingItem], marked: &[String], store: &Entity<Store>, cx: &App) -> Div {
     let s = store.read(cx);
     let mut body = div().flex().flex_col().gap(px(10.));
     for (i, m) in visible.iter().enumerate() {
@@ -189,6 +189,9 @@ pub(super) fn actions(visible: &[&MeetingItem], store: &Entity<Store>, cx: &App)
                 .probe(format!("openActions{i}"))
                 .on_click(move |_, _, cx| Store::dispatch(&store, Action::OpenMeeting(id.clone()), cx)),
         );
+        if marked.contains(&m.id) {
+            block = block.child(kit::chip("Included in Ask AI"));
+        }
         for task in items {
             block = block.child(
                 div()

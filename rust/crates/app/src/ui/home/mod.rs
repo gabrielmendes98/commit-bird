@@ -21,6 +21,7 @@ mod layout;
 mod meeting;
 mod meetings;
 mod filters;
+mod scope;
 pub(crate) use filters::Filters;
 pub(crate) fn outstanding(notes: &str) -> Vec<String> {
     recap::outstanding(notes)
@@ -51,6 +52,10 @@ pub struct PageState {
     pub(in crate::ui) saved_answers_open: bool,
     expanded_answer: Option<String>,
     pub history_question: Entity<InputState>,
+    /// An explicit source for saved-meeting questions, only for this window.
+    pub(crate) history_owner: Option<commit_bird_core::workbench::Workspace>,
+    /// Exact IDs shown by the last rendered list, including its filters.
+    history_preview: std::cell::RefCell<Option<crate::workbench::ArchiveSource>>,
     pub meeting_title: Entity<InputState>,
     pub meeting_notes: Entity<TextareaState>,
     pub selected_meeting: Option<String>,
@@ -123,6 +128,8 @@ impl PageState {
             meeting_saved: Default::default(),
             notes_open: false,
             recap: recap::Recap::new(store.read(cx).services.as_ref().map(|s| s.history.dir().to_owned()), window, cx),
+            history_owner: None,
+            history_preview: Default::default(),
             history_answer: None,
             history_asked: None,
             context_text: growing(&state.context_text, "Background, project details, or what to prepare for", 4, window, cx),
@@ -195,6 +202,7 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
         "meetingAudio": state.audio_source().as_str(),
         "composerMode": fields::select_value(&view.mode_select, cx),
         "askName": meetings::ask_name(view, state, cx),
+        "askScope": ps.history_owner.as_ref().map(|owner| &owner.id),
         "heardAt": state.heard_at.as_slice(),
         "said": ps.said.json(),
         "recap": ps.recap.json(ps, cx),

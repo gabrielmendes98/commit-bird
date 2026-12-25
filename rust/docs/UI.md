@@ -62,6 +62,7 @@ If a permission is revoked, Commit Bird stops capture and keeps the confirmed tr
 ### Sidebar
 
 - **Find a meeting** opens Saved meetings and focuses its search. The archive keeps the last search when you open a meeting, go Back or switch pages. The search clears when the app restarts. Use project, date and open-action filters to narrow the archive.
+- In **Saved meetings**, use **Choose a source** for a question about several meetings when the profile includes multiple accounts. Review the cards marked **Included in Ask AI**. A question includes up to eight matching meetings. The choice lasts for this window and stays separate from the board. Open one meeting to ask about it alone.
 - **Meeting**, **Transcript**, **Saved meetings**, **Context library** and **Modes** stay together.
 - **Board**, **Pull requests**, **Projects** and **Code** share this list. Meeting focus hides development pages until focus ends.
 - **Projects** lists saved projects with their original owners. Selected projects retain their GitHub account and repository associations. **Sessions** shows available terminal sessions for the current owner.

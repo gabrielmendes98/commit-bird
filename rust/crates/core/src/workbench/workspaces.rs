@@ -102,7 +102,11 @@ fn normalize_workspace(workspace: &Workspace) -> Result<Workspace, String> {
 
 /// Reads `{key: ...}` from a store file; on failure copies the file to `<file>.bad`.
 pub(super) fn read_keyed(file: &std::path::Path, key: &str, what: &str) -> Result<Option<Value>, String> {
-    if !file.exists() {
+    read_keyed_with_backup(file, key, what, true)
+}
+
+fn read_keyed_with_backup(file: &std::path::Path, key: &str, what: &str, backup: bool) -> Result<Option<Value>, String> {
+    if !file.try_exists().map_err(|_| format!("Could not check the {what} file."))? {
         return Ok(None);
     }
     let value = read_text_file(file)
@@ -114,6 +118,7 @@ pub(super) fn read_keyed(file: &std::path::Path, key: &str, what: &str) -> Resul
         });
     match value {
         Ok(value) => Ok(Some(value)),
+        Err(()) if !backup => Err(format!("The {what} file could not be read.")),
         Err(()) => {
             let mut backup = file.as_os_str().to_owned();
             backup.push(".bad");
@@ -146,11 +151,16 @@ impl WorkspaceStore {
     /// repeats an id or the same account and login, is reported and kept as read. A file
     /// that is not a list at all is copied to `workspaces.json.bad` and reported as an error.
     pub fn load(&mut self) -> Result<LoadReport, String> {
+        self.load_file(true)
+    }
+
+    fn load_file(&mut self, backup: bool) -> Result<LoadReport, String> {
         self.workspaces.clear();
         self.kept.clear();
-        let entries = match read_keyed(&self.file(), "workspaces", "workspaces")? {
+        let entries = match read_keyed_with_backup(&self.file(), "workspaces", "workspaces", backup)? {
             None => return Ok(LoadReport::default()),
             Some(Value::Array(entries)) => entries,
+            Some(_) if !backup => return Err("The account list could not be read.".into()),
             Some(_) => {
                 let _ = fs::copy(self.file(), self.dir.join("workspaces.json.bad"));
                 return Err("The workspaces file could not be read. A copy was kept as workspaces.json.bad.".into());
@@ -393,6 +403,7 @@ pub struct MeetingWorkspaces {
     dir: PathBuf,
     map: Vec<(String, String)>,
     kept: Map<String, Value>,
+    unreadable: bool,
 }
 
 fn valid_workspace_id(id: &str) -> bool {
@@ -401,7 +412,7 @@ fn valid_workspace_id(id: &str) -> bool {
 
 impl MeetingWorkspaces {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into(), map: Vec::new(), kept: Map::new() }
+        Self { dir: dir.into(), map: Vec::new(), kept: Map::new(), unreadable: true }
     }
 
     pub fn file(&self) -> PathBuf {
@@ -411,11 +422,17 @@ impl MeetingWorkspaces {
     /// Reads `meeting-workspaces.json` (`{"meetings": {meeting id: workspace id}}`). An
     /// entry that is not a meeting id and a workspace id is reported and kept as read.
     pub fn load(&mut self) -> Result<LoadReport, String> {
+        self.load_file(true)
+    }
+
+    fn load_file(&mut self, backup: bool) -> Result<LoadReport, String> {
+        self.unreadable = true;
         self.map.clear();
         self.kept.clear();
-        let entries = match read_keyed(&self.file(), "meetings", "meeting workspaces")? {
-            None => return Ok(LoadReport::default()),
+        let entries = match read_keyed_with_backup(&self.file(), "meetings", "meeting workspaces", backup)? {
+            None => Map::new(),
             Some(Value::Object(entries)) => entries,
+            Some(_) if !backup => return Err("The meeting links could not be read.".into()),
             Some(_) => {
                 let _ = fs::copy(self.file(), self.dir.join("meeting-workspaces.json.bad"));
                 return Err("The meeting workspaces file could not be read. A copy was kept as meeting-workspaces.json.bad.".into());
@@ -439,7 +456,33 @@ impl MeetingWorkspaces {
                 }
             }
         }
+        self.unreadable = false;
         Ok(report)
+    }
+
+    /// An unreadable link must never make a meeting look Personal to Ask AI.
+    pub fn can_group(&self) -> bool {
+        !self.unreadable && self.kept.is_empty()
+    }
+
+    /// Recheck the exact group and meeting IDs shown to the user. A changed
+    /// account, missing link or damaged file requires another review. This
+    /// check never writes the profile, even when a file is malformed.
+    pub fn verify_group(&self, owners: &WorkspaceStore, chosen: &Workspace, ids: &[String]) -> bool {
+        if !self.can_group() || ids.is_empty() || owners.get(&chosen.id).as_ref() != Ok(chosen) {
+            return false;
+        }
+        let mut current = Self::new(&self.dir);
+        let mut known = WorkspaceStore::new(&self.dir);
+        if current.load_file(false).is_err() || !current.can_group()
+            || !known.load_file(false).is_ok_and(|report| report.skipped.is_empty())
+            || known.list() != owners.list()
+        {
+            return false;
+        }
+        let mut seen = std::collections::HashSet::new();
+        ids.iter().all(|id| is_id(id) && seen.insert(id)
+            && self.workspace_of(id) == chosen.id && current.workspace_of(id) == chosen.id)
     }
 
     /// The workspace id of a meeting; Personal when it is not listed.
@@ -457,6 +500,9 @@ impl MeetingWorkspaces {
 
     /// Puts a meeting in a workspace that exists in `workspaces`. Personal removes the entry.
     pub fn set(&mut self, meeting_id: &str, workspace_id: &str, workspaces: &WorkspaceStore) -> Result<(), String> {
+        if self.unreadable {
+            return Err("Restore the meeting links file before changing a meeting's account.".into());
+        }
         if !is_id(meeting_id) {
             return Err("Invalid meeting identifier.".into());
         }
@@ -666,6 +712,58 @@ mod tests {
         assert!(!visible_to_others(&json!({"private": true})));
         assert!(!visible_to_others(&json!({"visibility": "private", "private": true})));
         assert!(visible_to_others(&json!({})));
+    }
+
+    #[test]
+    fn group_questions_require_the_same_account_and_only_its_reviewed_meetings() {
+        let root = tempfile::tempdir().unwrap();
+        let mut owners = open(root.path());
+        let first = owners.add(ws("acme")).unwrap();
+        let second = owners.add(Workspace::new(WorkspaceKind::Organization, "acme", "bob", "acme")).unwrap();
+        let mut map = MeetingWorkspaces::new(root.path());
+        map.load().unwrap();
+        let (a, b, c) = (super::super::new_id(), super::super::new_id(), super::super::new_id());
+        map.set(&a, &first.id, &owners).unwrap();
+        map.set(&b, &second.id, &owners).unwrap();
+        let personal = Workspace::personal();
+        let ok = |owner: &Workspace, ids: &[&str]| map.verify_group(&owners, owner,
+            &ids.iter().map(|id| id.to_string()).collect::<Vec<_>>());
+        assert!(ok(&first, &[&a]) && ok(&second, &[&b]) && ok(&personal, &[&c]));
+        assert!(!ok(&first, &[&b]) && !ok(&first, &[&a, &c]) && !ok(&personal, &[&a]));
+        assert!(!ok(&first, &[]) && !ok(&first, &[&a, &a]) && !ok(&personal, &["bad"]));
+        let mut changed = first.clone();
+        changed.account = Some("bob".into());
+        assert!(!ok(&changed, &[&a]));
+        let mut separate = map.clone();
+        separate.set(&c, &second.id, &owners).unwrap();
+        assert!(!ok(&personal, &[&c]));
+        fs::remove_file(map.file()).unwrap();
+        assert!(!ok(&second, &[&b]));
+        fs::write(owners.file(), "broken").unwrap();
+        assert!(!ok(&personal, &[&c]));
+        assert!(!root.path().join("workspaces.json.bad").exists());
+    }
+
+    #[test]
+    fn broken_meeting_links_never_fall_back_to_personal_or_overwrite_the_file() {
+        let root = tempfile::tempdir().unwrap();
+        let owners = open(root.path());
+        let mut map = MeetingWorkspaces::new(root.path());
+        let id = super::super::new_id();
+        let ids = std::slice::from_ref(&id);
+        assert!(!map.can_group());
+        map.load().unwrap();
+        assert!(map.verify_group(&owners, &Workspace::personal(), ids));
+        fs::write(map.file(), "bad").unwrap();
+        assert!(!map.verify_group(&owners, &Workspace::personal(), ids));
+        assert!(!root.path().join("meeting-workspaces.json.bad").exists());
+        assert!(map.load().is_err() && !map.can_group());
+        assert!(map.set(&id, PERSONAL_WORKSPACE, &owners).is_err());
+        assert_eq!(fs::read_to_string(map.file()).unwrap(), "bad");
+        fs::write(map.file(), json!({"meetings": {id.clone(): false}}).to_string()).unwrap();
+        assert_eq!(map.load().unwrap().skipped.len(), 1);
+        assert!(!map.can_group());
+        assert!(!map.verify_group(&owners, &Workspace::personal(), ids));
     }
 
     #[test]

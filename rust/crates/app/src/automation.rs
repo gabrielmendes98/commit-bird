@@ -242,10 +242,16 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             Some(m) => Action::ExportMeeting { id: m.id.clone(), copy: true },
             None => return,
         },
-        "ask-history" => Action::AskHistory { visible:None,id: None, question: arg.clone(), query: String::new() },
+        "ask-history" => {
+            let Some((handle, view, _)) = cx.global::<AppWindows>().workspace.clone() else { return };
+            let _ = handle.update(cx, |_, window, cx| view.update(cx, |v, cx| {
+                crate::ui::home::ask_history(v, None, arg, window, cx);
+            }));
+            return;
+        }
         // The same question about the first meeting of the list, chosen by name.
         "ask-first-meeting" => match store.read(cx).state.meetings.first() {
-            Some(m) => Action::AskHistory { visible:None,id: Some(m.id.clone()), question: arg.clone(), query: String::new() },
+            Some(m) => Action::AskHistory { source: crate::workbench::ArchiveSource::One(m.id.clone()), question: arg },
             None => return,
         },
         "add-context" => {
@@ -744,7 +750,6 @@ fn workbench_json(state: &AppState) -> serde_json::Value {
         "workspaceLine": crate::github::workspace_line(&w.active()),
         "allTicketCount": w.all_tickets.len(),
         "openCount": w.open_count(),
-        "askScope": crate::github::ask_scope_text(w),
         "allProjects": w.all_projects.iter().map(|p| serde_json::json!({"name": p.name, "workspace": p.workspace})).collect::<Vec<_>>(),
         "meetingWorkspaces": &*w.meeting_workspaces,
         "listeningWorkspace": w.listening_destination().id,

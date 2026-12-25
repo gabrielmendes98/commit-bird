@@ -12,13 +12,35 @@ use crate::ui::probe::probe;
 use crate::ui::shell::{Frame, Header, body_width, page_header};
 use crate::ui::workspace::WorkspaceView;
 use crate::ui::{fields, markdown};
-use crate::workbench::ask_pick;
+use crate::workbench::ArchiveSource;
+use super::scope;
 
 /// What stands for the answer until it is there.
 const THINKING: &str = "Thinking…";
 
 /// `askHistory(id, filter, prompt)`: the prompt defaults to the question, then the search text.
 pub fn ask_history(v: &mut WorkspaceView, id: Option<String>, prompt: String, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    if id != v.page_state.selected_meeting || v.page_state.saved_answers_open
+        || v.store.read(cx).state.page != Page::History || v.store.read(cx).state.access.locked() { return; }
+    let source = match &id {
+        Some(meeting) => ArchiveSource::One(meeting.clone()),
+        None => {
+            if fields::input_value(&v.page_state.history_search, cx) != v.store.read(cx).state.meeting_search {
+                v.store.update(cx, |s, cx| s.notify_user("Wait for search results before asking AI.", false, cx));
+                return;
+            }
+            let source = scope::source(v, cx);
+            if matches!(source, ArchiveSource::Unselected) {
+                v.store.update(cx, |s, cx| s.notify_user("Choose a meeting source or open one meeting.", false, cx));
+                return;
+            }
+            if v.page_state.history_preview.borrow().as_ref() != Some(&source) {
+                v.store.update(cx, |s, cx| s.notify_user("The meeting list changed. Review the results and ask again.", false, cx));
+                return;
+            }
+            source
+        }
+    };
     let ps = &mut v.page_state;
     let search = fields::input_value(&ps.history_search, cx);
     let prompt = [prompt, fields::input_value(&ps.history_question, cx), search.clone()].into_iter().find(|p| !p.is_empty()).unwrap_or_default();
@@ -36,11 +58,7 @@ pub fn ask_history(v: &mut WorkspaceView, id: Option<String>, prompt: String, wi
     // The answer comes at the top of the page.
     v.main_scroll.set_offset(point(px(0.), px(0.)));
     cx.notify();
-    let visible = ps
-        .filters
-        .active()
-        .then(|| ps.filters.visible(v.store.read(cx)).map(|m| m.id.clone()).collect());
-    Store::dispatch(&v.store, Action::AskHistory { id, question: prompt, query: search, visible }, cx);
+    Store::dispatch(&v.store, Action::AskHistory { source, question: prompt }, cx);
 }
 
 /// There is no answer: the question is in the field again, unless another one is written there.
@@ -130,6 +148,7 @@ fn chips(store: &Store, meeting: &MeetingItem) -> Vec<Div> {
 /// Saved meetings, or the one that is open.
 pub fn history(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Context<WorkspaceView>) -> Frame {
     let open = view.page_state.selected_meeting.clone();
+    if open.is_some() || view.page_state.saved_answers_open { view.page_state.history_preview.take(); }
     if open.is_none() && view.page_state.saved_answers_open {
         return saved_answers(view, state, cx);
     }
@@ -142,24 +161,18 @@ pub fn history(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
 
 /// What a question is asked about, in the field it is written in. Nothing when there is nothing
 /// to ask: the same meetings are sent as in `Store::ask_history`.
-pub(super) fn ask_name(view: &WorkspaceView, state: &AppState, cx: &App) -> Option<String> {
+pub(super) fn ask_name(view: &WorkspaceView, _state: &AppState, cx: &App) -> Option<String> {
     if view.page_state.selected_meeting.is_some() {
         return Some("Ask about this meeting".into());
     }
-    let searching = !fields::input_value(&view.page_state.history_search, cx).trim().is_empty();
-    let w = &state.workbench;
-    let active = w.active().id;
-    let here = |meeting: &str| w.meeting_workspace(meeting) == active;
-    let visible = view.page_state.filters.visible(view.store.read(cx)).collect::<Vec<_>>();
-    let count = visible.len();
-    let asked = ask_pick(visible, |m| m.id.as_str(), Some(&here)).len();
-    match asked {
+    let ArchiveSource::Group { ids, .. } = scope::source(view, cx) else { return None };
+    let count = view.page_state.filters.visible(view.store.read(cx)).count();
+    match ids.len() {
         0 => None,
-        1 if searching || count == 1 => Some("Ask this meeting".into()),
-        _ if asked == count => Some(format!("Ask these {asked} meetings")),
-        1 => Some(format!("Ask about the latest meeting in {}", w.active().name)),
-        // Only the latest ones are sent, or only those of the workspace that is open.
-        _ => Some(format!("Ask about the latest {asked} meetings in {}", w.active().name)),
+        1 if count == 1 => Some("Ask this meeting".into()),
+        n if n == count => Some(format!("Ask these {n} meetings")),
+        1 => Some("Ask about the marked meeting".into()),
+        n => Some(format!("Ask about the {n} marked meetings")),
     }
 }
 
@@ -231,12 +244,22 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
     let columns = (f32::from(body_width(window)) / 300.).floor().clamp(1., 3.);
     let width = (body_width(window) - GAP * (columns - 1.)) / columns;
     let visible = ps.filters.visible(store.read(cx)).collect::<Vec<_>>();
+    let source = scope::source(view, cx);
+    ps.history_preview.replace(Some(source.clone()));
+    let marked: &[String] = match &source {
+        ArchiveSource::Group { ids, .. } if state.workbench.needs_archive_choice() || ids.len() < visible.len() => ids,
+        _ => &[],
+    };
     let posts = visible.iter().copied().enumerate().map(|(n, meeting)| {
+        let mut tags = chips(store.read(cx), meeting);
+        if marked.contains(&meeting.id) {
+            tags.push(kit::chip("Included in Ask AI"));
+        }
         card::card(SharedString::from(format!("meeting-{}", meeting.id)), width, meeting.name())
             .about(meeting.line.clone())
             .date(format_date(meeting.started_at))
             .beside(columns > 1.)
-            .chips(chips(store.read(cx), meeting))
+            .chips(tags)
             .probe(format!("meeting{n}"))
             .on_click(act(store, Action::OpenMeeting(meeting.id.clone())))
     });
@@ -251,7 +274,7 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
             kit::empty_page(icons::SAVED, "Your meeting history", "Meetings with recorded speech appear here when they end.", vec![open])
         }
     } else if ps.filters.open {
-        filters::actions(&visible, store, cx)
+        filters::actions(&visible, marked, store, cx)
     } else {
         div().grid().grid_cols(columns as u16).gap(GAP).children(posts)
     };
@@ -260,7 +283,7 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
         .child(kit::search_field(&ps.history_search).probe("historySearch"))
         .when(ps.history_search.read(cx).focus_handle(cx).is_focused(window), |d| d.child(probe("historySearchFocused")))
         .child(filters::bar(view, cx))
-        .children(crate::github::ask_scope_text(&state.workbench).map(|text| div().id("ask-scope").mt(px(12.)).child(kit::help(text))))
+        .children(scope::picker(ps, state, &source, cx))
         .children(answer(ps, store, None))
         .child(
             div()

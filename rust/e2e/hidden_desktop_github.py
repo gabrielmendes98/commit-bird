@@ -278,7 +278,7 @@ def main():
             sent = [r for r in requests() if "chat" in r["path"]]
             if sent:
                 return sent[-1]["summary"]
-            if "No matching meetings" in notice(state()):
+            if "No matching meetings" in notice(state()) and state()["askName"] is None:
                 return None
             time.sleep(0.2)
         return None
@@ -303,6 +303,21 @@ def main():
         cmd(f"scroll-main {max(0, y + h / 2 - top - height / 2):.0f}")
         time.sleep(0.5)
 
+    def choose_source(login):
+        wait(lambda s: not s["busy"])
+        cmd("page history")
+        s = wait(lambda s: "askSource" in s["probes"] and not s["busy"])
+        pos, owner = next((i, x) for i, x in enumerate(s["workspaces"])
+                          if (x["login"] or x["id"]).lower() == login)
+        reveal("askSource")
+        click(*middle("askSource"))
+        row = f"askSource{pos}"
+        wait(lambda s: row in s["probes"])
+        click(*middle(row))
+        result = wait(lambda s: s["askScope"] == owner["id"] and row not in s["probes"])
+        check(f"the saved meeting source can be set to {login} without moving the board",
+              result["askScope"] == owner["id"] and s["activeWorkspace"] == result["activeWorkspace"])
+
     secrets = (ALICE_TOKEN, BOB_TOKEN)
 
     try:
@@ -319,10 +334,16 @@ def main():
         click(*middle("settings:github"))
         s = wait(lambda s: "ghConnect" in s.get("probes", {}), 4)
         check("the GitHub section has a Connect button", "ghConnect" in s.get("probes", {}), s.get("probes"))
+        cmd("page history")
+        wait(lambda s: s["page"] == "History" and "historyQuestion" in s["probes"] and len(s["meetings"]) == 3)
         base = ask()
         check("Ask AI (Personal, nothing assigned) sends all three meetings", base is not None and len(base["messages"]) >= 2 and sent_chars(base) > archive_chars(MEETINGS[:3]), base)
         check("... and nobody has a workspace file yet", not os.path.exists(os.path.join(data, "workspaces.json")) and not os.path.exists(os.path.join(data, "meeting-workspaces.json")), os.listdir(data))
         wait(lambda s: not s["busy"], 20)
+        cmd("page settings")
+        wait(lambda s: "settings:github" in s["probes"])
+        if "ghConnect" not in probes():
+            click(*middle("settings:github"))
         reveal("ghConnect")
         click(*middle("ghConnect"))
         s = wait(lambda s: gh(s)["connection"] != "unchecked", 8)
@@ -505,21 +526,38 @@ def main():
         check("new tickets of that meeting are Personal, the others untouched", len(s["tickets"]) == 3 and s["allTicketCount"] == 6 and s["openCount"] == 3 and sum(t["workspace"] == "personal" for t in s["ticketWorkspaces"]) == 3, (s["tickets"], s["ticketWorkspaces"]))
         step_check("the organization still has its own three", "workspace acme", lambda s: len(s["tickets"]) == 3 and s["openCount"] == 3 and all(t["project"] == "Acme app" for t in s["tickets"]))
 
-        # ---- Ask AI never mixes workspaces
+        # ---- Ask AI uses one explicitly chosen account independently of the board
         step_check("the newest meeting goes to the organization", "meeting-workspace acme;confirmed", lambda s: len(s["meetingWorkspaces"]) == 1)
-        check("a line on History says which workspace Ask AI uses", state()["askScope"] == "Ask AI uses the meetings of Organization acme only. A meeting you choose is always used by itself.", state()["askScope"])
+        cmd("page history")
+        s = wait(lambda s: "askSource" in s["probes"] and not s["busy"])
+        check("a mixed archive asks for a source before showing a composer",
+              not s["askScope"] and "historyQuestion" not in s["probes"])
+        requests(clear=True)
+        cmd("ask-history What did we decide?")
+        s = wait(lambda s: "Choose a meeting source" in notice(s))
+        check("an unscoped question never reaches the mock",
+              "Choose a meeting source" in notice(s) and not any("chat" in r["path"] for r in requests()))
+        choose_source("acme")
         inside = ask()
+        check("only Acme terms appear in the organization request",
+              inside is not None and "Acme planning" in inside["messages"][-1]["text"]
+              and "Personal review" not in inside["messages"][-1]["text"])
         chosen = ask(command="ask-first-meeting")
         check("in the organization only its meeting is sent: exactly the request for that meeting alone", inside is not None and chosen is not None and inside == chosen and sent_chars(inside) < sent_chars(base), (inside and sent_chars(inside), chosen and sent_chars(chosen), sent_chars(base)))
-        step_check("in Personal the other two are sent", "workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        wait(lambda s: not s["busy"])
+        step_check("change the board to Personal", "workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        cmd("page history")
+        wait(lambda s: "askSource" in s["probes"] and "historyQuestion" in s["probes"])
+        check("the same organization selection survives a board change", inside is not None and ask() == inside)
+        choose_source("personal")
         outside = ask()
         check("... not the organization's", outside is not None and sent_chars(base) - sent_chars(outside) == archive_chars(MEETINGS[:3]) - archive_chars(MEETINGS[1:3]) and "Personal review" in outside["messages"][-1]["text"] and "Acme planning" not in outside["messages"][-1]["text"], (outside and [m["text"] for m in outside["messages"]], [m["text"] for m in base["messages"]], archive_chars(MEETINGS[:3]), archive_chars(MEETINGS[1:3])))
         chosen_here = ask(command="ask-first-meeting")
         check("a meeting chosen by name is always just that one, in any workspace", chosen_here == chosen, (chosen_here, chosen))
-        step_check("in a workspace without meetings there is nothing to send", "workspace bob", lambda s: s["activeWorkspace"] != "personal")
+        choose_source("bob")
         none = ask()
         check("... and the request says so without sending anything", none is None and "No matching meetings" in notice(state()), (none, state()["notice"]))
-        step_check("back in Personal", "workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        choose_source("personal")
         step_check("the newest meeting is Personal again", "meeting-workspace personal;confirmed", lambda s: s["meetingWorkspaces"] == {})
         again = ask()
         check("with nothing assigned and Personal active the request is byte for byte the first one", again is not None and again == base, (again, base))

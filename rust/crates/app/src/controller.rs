@@ -87,7 +87,7 @@ pub enum Action {
     ExportMeeting { id: String, copy: bool },
     DeleteMeeting(String),
     LinkProject(String, Option<String>),
-    AskHistory { id: Option<String>, question: String, query: String, visible:Option<std::collections::HashSet<String>> },
+    AskHistory { source: crate::workbench::ArchiveSource, question: String },
     // Context library (`app-context-*`).
     /// A transcript that another program wrote becomes a saved meeting.
     ImportTranscript,
@@ -692,7 +692,7 @@ impl Store {
                     Err(e) => self.notify_user(e, true, cx),
                 }
             }
-            Action::AskHistory { id, question, query, visible } => self.ask_history(id, question, query, visible, cx),
+            Action::AskHistory { source, question } => self.ask_history(source, question, cx),
             Action::ImportTranscript => self.choose_transcript(cx),
             Action::AddContext => self.add_context(cx),
             Action::RemoveContext(id) => {
@@ -2107,7 +2107,7 @@ impl Store {
         .detach();
     }
 
-    fn ask_history(&mut self, id: Option<String>, question: String, query: String,visible:Option<std::collections::HashSet<String>>, cx: &mut Context<Self>) {
+    fn ask_history(&mut self, source: crate::workbench::ArchiveSource, question: String, cx: &mut Context<Self>) {
         if let Err(e) = self.assert_agent_ready() {
             cx.emit(StoreEvent::HistoryAnswerFailed);
             return self.notify_user(e, true, cx);
@@ -2119,57 +2119,36 @@ impl Store {
                 return self.notify_user(e, true, cx);
             }
         };
-        let scope = self.workbench.as_ref().map(|w| w.ask_scope());
-        let history = &self.svc().history;
-        let selected: Vec<commit_bird_core::history::Meeting> = match &id {
-            Some(id) => history.get(id).into_iter().collect(),
-            // Only the meetings of the workspace Board shows; with nothing assigned and Personal
-            // active this is every meeting, as before.
-            None => {
-                let mut listed = history.list(&query).unwrap_or_default();
-                if let Some(visible) = visible {
-                    listed.retain(|m| visible.contains(&m.id));
-                }
-                crate::workbench::ask_pick(listed, |m| m.id.as_str(), scope.as_ref().map(|f| f as &dyn Fn(&str) -> bool)).into_iter().filter_map(|m| history.get(&m.id).ok()).collect()
+        let Some(services) = &self.services else { cx.emit(StoreEvent::HistoryAnswerFailed); return; };
+        let req = match source.request(
+            &services.history,
+            |owner, ids| self.workbench.as_ref().is_some_and(|w| w.verify_archive_group(owner, ids)),
+            prompt,
+            services.output_language(),
+        ) {
+            Ok(request) => request,
+            Err(e) => {
+                cx.emit(StoreEvent::HistoryAnswerFailed);
+                return self.notify_user(e, true, cx);
             }
         };
-        if selected.is_empty() {
-            cx.emit(StoreEvent::HistoryAnswerFailed);
-            return self.notify_user("No matching meetings.", true, cx);
-        }
-        let single = selected.len() == 1;
-        let archived: Vec<request::ArchivedMeeting> = selected
-            .iter()
-            .map(|m| request::ArchivedMeeting {
-                title: &m.title,
-                started_at_ms: m.started_at,
-                transcript: utf16_prefix(&m.transcript, if single { 75_000 } else { 7_000 }),
-                notes: utf16_prefix(&m.notes, if single { 20_000 } else { 2_000 }),
-            })
-            .collect();
-        let transcript = request::archive_transcript(&archived);
         let provider = match self.svc().provider() {
             Ok(p) => p,
-            Err(e) => return self.notify_user(e, true, cx),
+            Err(e) => { cx.emit(StoreEvent::HistoryAnswerFailed); return self.notify_user(e, true, cx); }
         };
-        let language = self.svc().output_language();
-        let req = request::ask_with_context_request(&AskInput {
-            question: prompt,
-            transcript: Some(transcript),
-            history: None,
-            mode: None,
-            reference: String::new(),
-            screenshot: None,
-            archive: true,
-            smart: false,
-            language,
-        });
         self.state.busy = true;
-        let job = self.svc().runtime.spawn(async move { provider.answer(&req, &mut |_: &str| {}, CancellationToken::new()).await });
+        let access = self.capture_access.clone();
+        let cancel = access.child_token();
+        let job = self.svc().runtime.spawn(async move { provider.answer(&req, &mut |_: &str| {}, cancel).await });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |s, cx| {
                 s.state.busy = false;
+                if access.is_cancelled() {
+                    cx.emit(StoreEvent::HistoryAnswerFailed);
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(answer) => cx.emit(StoreEvent::HistoryAnswer(if answer.is_empty() { "The provider returned no answer.".into() } else { answer })),
                     Err(e) => {
@@ -2230,18 +2209,6 @@ fn utf16_suffix(text: &str, units: usize) -> &str {
     text
 }
 
-/// `.slice(0, n)` in UTF-16 code units.
-fn utf16_prefix(text: &str, units: usize) -> &str {
-    let mut count = 0;
-    for (i, c) in text.char_indices() {
-        count += c.len_utf16();
-        if count > units {
-            return &text[..i];
-        }
-    }
-    text
-}
-
 fn dirs_documents() -> std::path::PathBuf {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|p| std::path::PathBuf::from(p).join("Documents")).unwrap_or_else(|| ".".into())
 }
@@ -2282,7 +2249,7 @@ pub fn restore_windows_after_capture(hidden: HiddenWindows, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ask_target, contextual_wanted, slice_from, utf16_prefix, utf16_suffix, AskTarget, Page, Store};
+    use super::{ask_target, contextual_wanted, slice_from, utf16_suffix, AskTarget, Page, Store};
 
     #[test]
     fn restoring_permissions_cannot_revive_an_in_flight_capture_or_answer() {
@@ -2443,7 +2410,6 @@ mod tests {
         assert_eq!(utf16_suffix("ab", 3), "ab");
         assert_eq!(utf16_suffix("a😀b", 2), "b");
         assert_eq!(utf16_suffix("a😀b", 3), "😀b");
-        assert_eq!(utf16_prefix("a😀b", 2), "a");
         // An offset inside a character moves to its start.
         assert_eq!(slice_from("aéb", 2), "éb");
         assert_eq!(slice_from("abc", 99), "");
