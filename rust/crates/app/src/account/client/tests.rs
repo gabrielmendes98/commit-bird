@@ -351,3 +351,267 @@ async fn offline_refresh_and_revocation_allow_retrying_locked_vault_cleanup() {
     };
     tokio::join!(user, service);
 }
+
+#[test]
+fn a_changed_or_malformed_binding_cannot_replace_the_profile_during_sign_in() {
+    let root = tempfile::tempdir().unwrap();
+    let vault = Arc::new(MemorySecretStore::default());
+    let boot = || open(root.path().to_owned(), vault.clone());
+    let client = boot().unwrap().client;
+    let marker = root.path().join("account-binding.json");
+    let other = serde_json::to_vec(&tag("another account")).unwrap();
+    std::fs::write(&marker, &other).unwrap();
+    let attempt = login();
+    for link in [true, false] {
+        assert!(client.activate(&attempt, link).is_err());
+        assert_eq!(std::fs::read(&marker).unwrap(), other);
+        assert!(vault.get(&client.key).unwrap().is_none());
+    }
+    for bad in [r#""""#, r#""invalid""#, "null", "{"] {
+        std::fs::write(&marker, bad).unwrap();
+        assert!(boot().is_err());
+        assert!(!client.can_link(attempt.id));
+        assert!(client.activate(&attempt, false).is_err());
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), bad);
+    }
+}
+
+#[test]
+fn incompatible_or_unavailable_account_folders_do_not_change_the_saved_login() {
+    let root = tempfile::tempdir().unwrap();
+    let vault = Arc::new(MemorySecretStore::default());
+    let boot = || open(root.path().to_owned(), vault.clone()).unwrap();
+    let client = boot().client;
+    let first = login();
+    let second = login();
+    client.activate(&first, false).unwrap();
+    let current = boot();
+    let before = vault.get(&client.key).unwrap().unwrap();
+    let parent = root.path().join("profiles");
+    let dir = parent.join(tag(&format!("{}/{}", client.base, second.id)));
+    std::fs::write(&parent, b"existing").unwrap();
+    assert!(!client.can_link(second.id));
+    assert!(current.client.activate(&second, false).is_err());
+    assert_eq!(std::fs::read(&parent).unwrap(), b"existing");
+    std::fs::remove_file(&parent).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let marker = dir.join("profile-format");
+    std::fs::write(&marker, b"2").unwrap();
+    assert!(current.client.activate(&second, false).is_err());
+    assert_eq!(std::fs::read(&marker).unwrap(), b"2");
+    assert_eq!(vault.get(&client.key).unwrap().as_ref(), Some(&before));
+    assert_eq!(boot().dir, current.dir);
+    std::fs::write(&marker, b"1").unwrap();
+    current.client.activate(&second, false).unwrap();
+    assert_eq!(boot().dir, dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn account_selection_rejects_redirected_folders_and_dangling_ownership_files() {
+    use std::os::unix::fs::symlink;
+    let root = tempfile::tempdir().unwrap();
+    let vault = Arc::new(MemorySecretStore::default());
+    let boot = || open(root.path().to_owned(), vault.clone());
+    let client = boot().unwrap().client;
+    let signed_in = login();
+    client.activate(&signed_in, false).unwrap();
+    let account = boot().unwrap().dir;
+    let parent = root.path().join("profiles");
+    let other = tempfile::tempdir().unwrap();
+    symlink(other.path(), &parent).unwrap();
+    assert!(boot().is_err());
+    std::fs::remove_file(&parent).unwrap();
+    std::fs::create_dir(&parent).unwrap();
+    symlink(other.path(), &account).unwrap();
+    assert!(boot().is_err());
+    assert!(client.activate(&signed_in, false).is_err());
+    vault.delete(&client.key).unwrap();
+    symlink(
+        other.path().join("missing"),
+        root.path().join("account-binding.json"),
+    )
+    .unwrap();
+    assert!(boot().is_err());
+    assert_eq!(std::fs::read_dir(other.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn an_unversioned_profile_keeps_local_and_shared_work_across_account_switches() {
+    use commit_bird_core::history::MeetingHistory;
+    use commit_bird_core::workbench::{
+        MeetingWorkspaces, PERSONAL_WORKSPACE, Project, ProjectStore, Repository, TicketEdit,
+        TicketStore, WorkbenchSettings, Workspace, WorkspaceKind, WorkspaceStore, new_id,
+        sessions::{CodeSession, SessionStore, SessionTree},
+        settings::Appearance,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let vault = Arc::new(MemorySecretStore::default());
+    let boot = || {
+        profile::check(dir).unwrap();
+        let user = open(dir.to_owned(), vault.clone()).unwrap();
+        profile::check(&user.dir).unwrap();
+        user
+    };
+
+    // All records predate the first format marker. Display names deliberately collide.
+    let history = MeetingHistory::new(dir);
+    let personal = history.add(1000, "Personal discussion").unwrap();
+    let mut owners = WorkspaceStore::new(dir);
+    let mut projects = ProjectStore::new(dir);
+    let mut links = MeetingWorkspaces::new(dir);
+    let mut tickets = TicketStore::new(dir);
+    let mut sessions = SessionStore::new(dir);
+    owners.load().unwrap();
+    links.load().unwrap();
+    projects.load().unwrap();
+    tickets.load().unwrap();
+    sessions.load().unwrap();
+    let local = projects.save(Project::new("Checkout")).unwrap();
+    let mut records = vec![];
+    for (account, org) in [("alice", "acme"), ("bob", "orchard")] {
+        let owner = owners
+            .add(Workspace::new(
+                WorkspaceKind::Organization,
+                org,
+                account,
+                org,
+            ))
+            .unwrap();
+        let meeting = history
+            .add(2000, &format!("Private discussion at {org}"))
+            .unwrap();
+        links.set(&meeting.id, &owner.id, &owners).unwrap();
+        let mut project = Project::new("Checkout");
+        project.workspace = owner.id.clone();
+        project.board_repository = Some(format!("{org}/board"));
+        let mut repo = Repository::new("api");
+        repo.github = Some(format!("{org}/api"));
+        repo.path = Some(dir.join("local").join(org));
+        project.repositories.push(repo.clone());
+        let project = projects.save_in(project, &owners).unwrap();
+        let ticket = tickets
+            .add_manual(&owner.id, &project.id, "Fix checkout", "", Some(&repo.id))
+            .unwrap();
+        let ticket = tickets
+            .edit(
+                &ticket.id,
+                TicketEdit {
+                    description: Some(format!("Private edit for {org}")),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let folder = dir.join("work").join(org);
+        let session = sessions
+            .save(CodeSession {
+                id: new_id(),
+                ticket_id: ticket.id.clone(),
+                ticket_number: ticket.number,
+                workspace: owner.id.clone(),
+                folder: folder.clone(),
+                created_at: 12,
+                updated_at: 14,
+                author_cli: Some("codex".into()),
+                shell: None,
+                closed: false,
+                pair_sent: vec![],
+                ticket_file_hash: None,
+                findings_hash: None,
+                worktrees: vec![SessionTree {
+                    repository_id: repo.id,
+                    name: repo.name,
+                    github: repo.github,
+                    original: repo.path.unwrap(),
+                    path: folder.join("api"),
+                    branch: format!("ticket-{}-checkout", ticket.number),
+                    base_branch: "main".into(),
+                    base_commit: "a".repeat(40),
+                    no_change: false,
+                    pull: None,
+                }],
+            })
+            .unwrap();
+        records.push((owner, meeting, project, ticket, session));
+    }
+    let settings = WorkbenchSettings {
+        active_workspace: Some(records[1].0.id.clone()),
+        appearance: Some(Appearance::White),
+        ..Default::default()
+    }
+    .save(dir, &Default::default())
+    .unwrap();
+    assert!(!dir.join("profile-format").exists());
+    let first = login();
+    let second = login();
+    let guest = boot();
+    assert!(guest.client.can_link(first.id));
+    // Abandoning this choice cannot create an ownership marker.
+    drop(guest);
+    assert!(!dir.join("account-binding.json").exists());
+    boot().client.activate(&first, true).unwrap();
+    let original = boot();
+    assert_eq!(original.dir, dir);
+    vault.delete(&original.client.key).unwrap();
+
+    let assert_empty = |path: &Path| {
+        assert!(MeetingHistory::new(path).list("").unwrap().is_empty());
+        let mut projects = ProjectStore::new(path);
+        projects.load().unwrap();
+        assert!(projects.list().is_empty());
+        let mut sessions = SessionStore::new(path);
+        sessions.load().unwrap();
+        assert!(sessions.list().is_empty());
+        assert_eq!(
+            WorkbenchSettings::load(path).unwrap(),
+            WorkbenchSettings::default()
+        );
+    };
+    let guest = boot();
+    assert_empty(&guest.dir);
+    guest.client.activate(&second, false).unwrap();
+    let other = boot();
+    assert_ne!(other.dir, guest.dir);
+    assert_empty(&other.dir);
+    let unrelated = ProjectStore::new(&other.dir)
+        .save(Project::new("Checkout"))
+        .unwrap();
+    assert_eq!(boot().dir, other.dir);
+    vault.delete(&other.client.key).unwrap();
+    boot().client.activate(&first, false).unwrap();
+    for _ in 0..2 {
+        let restored = boot();
+        assert_eq!(restored.dir, dir);
+        let history = MeetingHistory::new(&restored.dir);
+        let mut owners = WorkspaceStore::new(&restored.dir);
+        let mut links = MeetingWorkspaces::new(&restored.dir);
+        let mut projects = ProjectStore::new(&restored.dir);
+        let mut tickets = TicketStore::new(&restored.dir);
+        let mut sessions = SessionStore::new(&restored.dir);
+        owners.load().unwrap();
+        links.load().unwrap();
+        projects.load().unwrap();
+        tickets.load().unwrap();
+        sessions.load().unwrap();
+        assert_eq!(WorkbenchSettings::load(&restored.dir).unwrap(), settings);
+        assert_eq!(history.list("").unwrap().len(), 3);
+        assert_eq!(projects.list().len(), 3);
+        assert_eq!(projects.get(&local.id).unwrap(), local);
+        assert!(projects.get(&unrelated.id).is_err());
+        assert_eq!(links.workspace_of(&personal.id), PERSONAL_WORKSPACE);
+        assert_eq!(tickets.list().len(), 2);
+        assert_eq!(sessions.list().len(), 2);
+        for (owner, meeting, project, ticket, session) in &records {
+            assert_eq!(&owners.get(&owner.id).unwrap(), owner);
+            assert!(links.verify_owner(&owners, &meeting.id, &owner.id));
+            assert_eq!(
+                history.get(&meeting.id).unwrap().transcript,
+                meeting.transcript
+            );
+            assert_eq!(&projects.get(&project.id).unwrap(), project);
+            assert_eq!(&tickets.get(&ticket.id).unwrap(), ticket);
+            assert_eq!(&sessions.get(&session.id).unwrap(), session);
+        }
+    }
+}

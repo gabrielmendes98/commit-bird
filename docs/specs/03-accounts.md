@@ -28,6 +28,8 @@ Run the same sequence on both operating systems with an empty profile, an existi
 
 ## Evidence
 
+**AUTH-05 · Profile compatibility.** The [account round trip](13-workspace-removal.md#evidence) exercises legacy desktop data with separate account and guest folders. An unavailable destination, changed owner, damaged ownership record or incompatible target version stops activation before the saved login changes. Existing markers survive competing creation attempts. See the [client tests](../../rust/crates/app/src/account/client/tests.rs) and [format tests](../../rust/crates/app/src/profile.rs).
+
 **AUTH-05 · 25 December 2026.** Settings and onboarding check for unsaved edits when you confirm a profile choice, sign out or delete the account. [Account controls](../../rust/crates/app/src/account.rs) wait for meetings, agents, notes, file imports, terminal startup, worktree changes, queued ticket moves, invitations, writes and reviews. While the request runs, the desktop hides the old profile and blocks new work. A failed request releases the lock and requires fresh confirmation for deletion. A usage refresh leaves the desktop available.
 
 Five [transition tests](../../rust/crates/app/src/account/transition_tests.rs) passed in an isolated Windows harness using the production guards and test doubles for the window and services. All desktop targets passed Cargo check and Clippy completed with existing warnings. Keep the full application, account round trip, unsaved form and native vault checks open on both systems.

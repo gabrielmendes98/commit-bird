@@ -1,4 +1,5 @@
 //! Only the refresh credential and account identifier cross restarts, via the native vault.
+use crate::profile;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use chrono::{DateTime, Utc};
 use commit_bird_core::SecretStore;
@@ -76,6 +77,7 @@ pub struct Client {
     pub base: String,
     vault: Arc<dyn SecretStore>,
     root: PathBuf,
+    binding: Option<String>,
     key: String,
     current: Mutex<Option<Login>>,
     pub signed_in: bool,
@@ -130,15 +132,26 @@ pub struct Profile {
     pub dir: PathBuf,
 }
 fn owner(root: &Path) -> Result<Option<String>, String> {
-    let path = root.join("account-binding.json");
-    match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice::<String>(&bytes)
-            .map(Some)
-            .map_err(|_| "The local account link is damaged. Restore the profile backup.".into()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err("The local account link is unavailable.".into()),
-    }
+    let Some(bytes) = profile::read_marker(&root.join("account-binding.json"))
+        .map_err(|_| "The local account link is unavailable.")?
+    else {
+        return Ok(None);
+    };
+    let label = serde_json::from_slice::<String>(&bytes)
+        .ok()
+        .filter(|s| B64.decode(s).is_ok_and(|bytes| bytes.len() == 32))
+        .ok_or("The local account link is damaged. Restore the profile backup.")?;
+    Ok(Some(label))
 }
+
+/// Never follow a redirected parent, account directory or guest directory.
+fn separate(root: &Path, prefix: &str) -> Result<(PathBuf, bool), String> {
+    let parent = root.join("profiles");
+    let dir = parent.join(prefix);
+    let exists = profile::directory_present(&parent)? && profile::directory_present(&dir)?;
+    Ok((dir, exists))
+}
+
 pub fn open(root: PathBuf, vault: Arc<dyn SecretStore>) -> Result<Profile, String> {
     let base = api_origin()?;
     let key = format!("SESSION-{}", tag(&base));
@@ -154,7 +167,7 @@ pub fn open(root: PathBuf, vault: Arc<dyn SecretStore>) -> Result<Profile, Strin
     } else {
         let prefix = name.unwrap_or_else(|| "local".into());
         (
-            root.join("profiles").join(&prefix),
+            separate(&root, &prefix)?.0,
             Arc::new(Scoped {
                 vault: vault.clone(),
                 prefix,
@@ -180,6 +193,7 @@ pub fn open(root: PathBuf, vault: Arc<dyn SecretStore>) -> Result<Profile, Strin
             base,
             vault,
             root,
+            binding,
             key,
             current,
             signed_in,
@@ -211,12 +225,11 @@ pub async fn response<T: serde::de::DeserializeOwned>(
 
 impl Client {
     pub fn can_link(&self, id: Uuid) -> bool {
-        matches!(owner(&self.root), Ok(None))
-            && !self
-                .root
-                .join("profiles")
-                .join(tag(&format!("{}/{}", self.base, id)))
-                .exists()
+        !self.signed_in
+            && self.binding.is_none()
+            && matches!(owner(&self.root), Ok(None))
+            && separate(&self.root, &tag(&format!("{}/{}", self.base, id)))
+                .is_ok_and(|(_, present)| !present)
     }
     fn persist(&self, login: &Login) -> Result<(), String> {
         let data = serde_json::to_string(&Saved {
@@ -229,23 +242,36 @@ impl Client {
             .map_err(|_| VAULT.to_owned())
     }
     pub fn activate(&self, login: &Login, link: bool) -> Result<(), String> {
+        profile::version_present(&self.root)?;
+        if owner(&self.root)? != self.binding {
+            return Err(
+                "The local account link changed. Restart Commit Bird before signing in.".into(),
+            );
+        }
+        let prefix = tag(&format!("{}/{}", self.base, login.id));
         if link {
-            if !self.can_link(login.id) {
+            let path = self.root.join("account-binding.json");
+            let marker = serde_json::to_vec(&prefix).map_err(|_| INVALID)?;
+            if !self.can_link(login.id) || !profile::create_marker(&path, &marker)? {
                 return Err(
                     "This profile can no longer be linked. Choose a separate profile.".into(),
                 );
             }
-            // Fail closed if the process dies between the durable ownership marker and vault write.
-            let path = self.root.join("account-binding.json");
-            commit_bird_core::history::write_private_json(
-                &path,
-                &tag(&format!("{}/{}", self.base, login.id)),
-            )?;
+            // Leave the ownership marker in place on interruption. If the vault
+            // rejects the login, only undo the marker written by this attempt.
             if let Err(reason) = self.persist(login) {
-                let _ = std::fs::remove_file(path);
+                if owner(&self.root).ok().flatten().as_ref() == Some(&prefix) {
+                    let _ = std::fs::remove_file(path);
+                }
                 return Err(reason);
             }
             return Ok(());
+        }
+        if self.binding.as_ref() != Some(&prefix) {
+            let (dir, exists) = separate(&self.root, &prefix)?;
+            if exists {
+                profile::version_present(&dir)?;
+            }
         }
         self.persist(login)
     }
