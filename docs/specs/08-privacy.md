@@ -15,7 +15,7 @@ Inventory the existing app immediately. Extend the tests whenever API, AUTH, PAY
 - [ ] **SEC-03 · Redaction** — Place unique synthetic markers in keys, paths, prompts and meeting text. Trigger errors. No secret or meeting payload appears in normal logs, telemetry, crash reports or generated diagnostics.
 - [ ] **SEC-04 · Credential access** — Document which component can access provider keys, account refresh credentials, deployment credentials and signing material. Test least-privilege access, revocation and rotation. Provider and signing secrets must stay out of site bundles, child shells and pull request artifacts.
 - [ ] **SEC-05 · Isolation** — As user B try to access A’s profile, project data, cached access and billing portal through normal account switching and the API. Verify access follows membership and authorization before and after [workspace removal](13-workspace-removal.md). Revoke membership and test again after refresh.
-- [ ] **SEC-06 · Diagnostic export** — Offer a preview containing build, platform, operation, error category and correlation ID. Allow cancellation and local export. Verify no automatic upload of a support bundle and no meeting content in the export.
+- [x] **SEC-06 · Diagnostic export** — Offer a preview containing build, platform, operation, error category and correlation ID. Allow cancellation and local export. Verify no automatic upload of a support bundle and no meeting content in the export.
 - [ ] **SEC-07 · Deletion and retention** — Delete test data with an active plan and with an expired plan. Verify the documented behavior for local files, recovery copies, hosted records, backups and billing references. Test interruption, retry and revocation on another device.
 
 ## How to verify
@@ -27,6 +27,8 @@ Use synthetic content and disposable accounts. Attach a sanitized inventory, mar
 [Profile paths](../../rust/crates/core/src/paths.rs) · [Secret storage](../../rust/crates/platform/src/secrets.rs) · [AI requests](../../rust/crates/ai/src/request.rs) · [Account lifecycle](03-accounts.md) · [Sharing checks](../stealth-compatibility.md)
 
 ## Evidence
+
+**SEC-06 · Verified on Windows in the 0.1.0 development build.** In [Settings → Updates](../troubleshooting.md#review-and-save-a-support-report) the preview and the JSON file use the same [five-field snapshot](../../rust/crates/app/src/diagnostics.rs). The capture reads state flags and chooses fixed descriptions. A random reference ID identifies this report only. The save path uses the profile’s atomic writer and has no network request, analytics or clipboard step. Two Rust tests verified seeded private fields stay out of the report and an unavailable destination cannot overwrite an existing file. The [hidden desktop update suite](../../rust/e2e/hidden_desktop_updates.py) passed 32/32 checks on 25 December 2026, including preview, cancellation with no file, exactly one local export and retention after closing. Physical-device and signed-release checks remain separate.
 
 [Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
 

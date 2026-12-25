@@ -1,0 +1,44 @@
+# Commit Bird troubleshooting
+
+Before switching profiles, reinstalling or restarting, end the meeting and save any open work. Use the [sample meeting](commit-bird-onboarding.md) to check the interface without sending audio to a provider.
+
+## The app is waiting for permissions
+
+Select **Open privacy settings** on the launch screen. On Windows, check microphone access for the device, apps and desktop apps. On Mac, check the permissions named on the screen for Commit Bird and allow the helper when prompted. If macOS requests a restart, quit and reopen the app first. Select **Check again**. If the computer is managed and a required permission is restricted, contact its administrator.
+
+## The transcript is empty
+
+1. Open **Settings → Meeting and overlay → Meeting setup**. Test the microphone and system sound separately with **Test audio**. Speak for the microphone test and play a short clip for system sound. Check the meter and the selected input and output devices.
+2. For a silent meter, check mute, device selection and **Settings → Transcription → Check**. Try the device again after reconnecting a headset. On Mac, microphone capture requires macOS 15 or later.
+3. If the meter moves, check **Meeting audio language** and **Speech provider**. A successful audio test only checks local capture. Start listening with consent to test transcription. On a supported Mac, on-device speech may need a language model download and **Speech access**.
+4. For OpenAI or Groq, verify the transcription key belongs to the selected service. An assistant key and a coding subscription do not supply this key. Commit Bird never automatically redirects failed included transcription to another provider.
+
+## I can't sign in or the code expired
+
+Included transcription requires a configured Commit Bird service. The repository contains the beta implementation and [local evidence](specs/account-evidence.md). A live service and real mail delivery still require verification.
+
+- From **Settings → Transcription**, select **Sign in or create account**. Complete the browser step on the same computer. Use **Send a new code** for a new verification or reset code. To change the email address, use **Back to sign in**.
+- If the browser returns to an expired desktop request, cancel the pending sign-in and start again from the desktop. Never paste a callback URL, verification code or password into a support request.
+- For an inaccessible credential store, unlock your Windows or Mac user session and retry. Keep the existing profile intact.
+- If meetings seem to be missing after sign-in, check the displayed account. **Keep separate** starts a different profile. **Link this profile** connects the existing local profile to that identity. Use **Sign out and restart** to switch. Account deletion revokes hosted access, so export wanted data before confirming it.
+
+## Access, payment or assistant issues
+
+Select **Refresh usage** in **Settings → Transcription**. Check the remaining time and UTC reset date. If time runs out, wait for the reset or explicitly choose another supported provider. For an unavailable service, retry after reconnecting. For a rate limit, wait a minute before retrying.
+
+The free beta does not accept payments. If a checkout fails or a payment appears without access, avoid submitting another payment. Confirm the product and account shown on the receipt and use a verified support channel. Provide only the transaction reference and date. Never send card details, credentials or the full receipt. Paid activation and cancellation remain outside this build.
+
+Transcription-only setup does not configure an assistant. To use questions or generated notes, check **Settings → AI agent**. Code changes require your own eligible Claude Code or Codex subscription. Check the signed-in provider separately from Commit Bird and GitHub.
+
+## An installer or update shows a warning
+
+Stop if the package is unsigned, withdrawn, incompatible, or fails verification. Check the platform and version in **Settings → Updates**. On a Mac, check the chip in **About This Mac**. Use the [verified upgrade and recovery procedure](desktop-updates.md) before replacing software or restoring a profile. A source archive and an unsigned preview are for development. They do not establish publisher identity.
+
+## Review and save a support report
+
+1. Open **Settings → Updates** to see the build version and platform.
+2. Choose **Preview report**. The snapshot contains the build, platform, operation, error category and a random reference ID. The ID identifies this snapshot only. It is independent of your account and meeting IDs.
+3. Choose **Cancel** to discard the preview or **Save report** to write the reviewed fields to a JSON file in the current profile’s `support` folder. Select **Show in folder** to find it.
+4. Open the file locally before sharing it. The app does not upload it. Delete the file when no longer needed. If you close a saved preview with **Done**, the local copy stays in place.
+
+A report describes the current state. It contains no logs, meeting text, audio, screenshots, paths, credentials or raw error messages. If an issue has cleared, the report may no longer show it.

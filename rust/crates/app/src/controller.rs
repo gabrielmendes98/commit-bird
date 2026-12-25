@@ -96,6 +96,7 @@ pub enum Action {
     // Permissions (`app-permissions`, `app-request-microphone`).
     CheckPermissions,
     CheckUpdates,
+    Diagnostics(crate::diagnostics::Command),
     DownloadUpdate,
     ShowUpdate,
     OpenPrivacy(commit_bird_platform::permissions::PermissionKind),
@@ -457,6 +458,7 @@ impl Store {
                 cx.emit(StoreEvent::ResetOverlay);
             }
             Action::Quit => self.ask_quit(cx),
+            Action::Diagnostics(command) => self.diagnostics(command, cx),
             Action::CheckUpdates => self.check_updates(false, cx),
             Action::DownloadUpdate => self.check_updates(true, cx),
             Action::ShowUpdate => self.show_update(cx),

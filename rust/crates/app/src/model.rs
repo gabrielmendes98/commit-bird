@@ -268,6 +268,7 @@ pub struct AppState {
     pub has_stt_key: bool,
     pub speech: crate::readiness::Speech,
     pub updates: crate::updates::Status,
+    pub diagnostics: Option<crate::diagnostics::Preview>,
     pub languages: Vec<(String, String)>,
     pub displays: Vec<(String, String)>,
     pub modes: Vec<ModeInfo>,

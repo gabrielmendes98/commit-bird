@@ -141,6 +141,28 @@ def exercise(a, feed):
     subprocess.run(["node", "-e", FIXTURES, str(signer), str(feed), first["appVersion"]], check=True)
     click("checkUpdates")
     expect("offline", "failed")
+    reports = Path(a.data, "support")
+    click("diagnosticPreview")
+    check("diagnostic review needs a second action", shown("diagnosticExport") and not reports.exists())
+    click("diagnosticCancel")
+    check("cancelling a report writes nothing", shown("diagnosticPreview") and not reports.exists())
+    click("diagnosticPreview")
+    click("diagnosticExport")
+    check("export offers a local file", shown("diagnosticReveal"))
+    saved = list(reports.glob("diagnostics-*.json"))
+    check("one report per explicit save", len(saved) == 1)
+    text = saved[0].read_text(encoding="utf8")
+    report = json.loads(text)
+    check("diagnostics contain only the five reviewed fields",
+          set(report) == {"build", "platform", "operation", "errorCategory", "correlationId"}
+          and report["build"] == first["appVersion"]
+          and report["platform"] == "windows-x86_64"
+          and report["operation"] == "Desktop update"
+          and report["correlationId"] == saved[0].stem.removeprefix("diagnostics-")
+          and str(a.data) not in text and "product sync" not in text and "mock" not in text)
+    click("diagnosticClose")
+    check("closing the report preserves the saved copy", shown("diagnosticPreview")
+          and saved[0].read_text(encoding="utf8") == text)
     offer("current", "current")
     offer("mac", "failed")
     offer("bad", "failed")

@@ -8,6 +8,11 @@ on:
       - 'rust/crates/app/src/account/**'
       - 'scripts/**'
       - 'tests/**'
+      - 'README.md'
+      - 'TODO.md'
+      - 'docs/**'
+      - 'brand/**'
+      - 'rust/**/*.md'
       - 'package*.json'
       - '.github/workflows/service-site.yml'
   push:

@@ -1,6 +1,6 @@
 # First meeting setup
 
-A new profile opens with a sample meeting. Existing installations with saved settings, configured credentials or recent meetings go straight to the workspace. Reopen the checklist from **Settings → Meeting and overlay → Meeting setup** when no meeting or conversation is open.
+Grant required device permissions first. Use **Open privacy settings** and **Check again** if prompted. Setup does not record a meeting. After the permission check a new profile opens with a sample meeting. Existing installations with saved settings, configured credentials or recent meetings go straight to the workspace. Reopen the checklist from **Settings → Meeting and overlay → Meeting setup** when no meeting or conversation is open.
 
 ## 1. Try the sample
 
@@ -12,8 +12,8 @@ Ask what the team decided or who owns the follow-up. **View recap** shows a draf
 
 Choose **Set up my first meeting** to continue.
 
-1. **Assistant** offers Codex CLI when installed or OpenAI with an API key. Detection checks for the executable. Sign in to Codex before using it.
-2. **Transcription** uses a separate OpenAI or Groq key. The app saves keys through Windows Credential Manager. The first provider request checks access.
+1. **Assistant** offers Codex CLI or OpenAI with an API key. Detection checks for the executable. Sign in to Codex before using it. Choose **Continue with transcription only** to skip the assistant. Questions and generated notes need an assistant.
+2. **Transcription** offers your own OpenAI or Groq key, **On-device** on supported Macs, or **Commit Bird** on a configured beta service. For included transcription, select **Sign in or create account**, finish verification in the browser and choose your [local profile](specs/account-evidence.md). Save your work before restarting. The service has not yet been verified live. Personal keys use Windows Credential Manager or macOS Keychain.
 3. **Audio** lets you choose system sound, microphone or both. **Test audio** opens only the selected inputs for up to 12 seconds. Test audio stays in memory and is discarded. Changing sources, leaving the step or choosing **Stop test** ends the check. You can also save a source without testing.
 4. **Open Meeting** returns to the empty meeting. Choose **Start listening** to send meeting audio to the selected transcription service.
 
@@ -30,6 +30,8 @@ Choose **Set up later** from the sample or a guided step to open the workspace c
 ![Workspace checklist showing three setup tasks](commit-bird-onboarding/checklist.png)
 
 The app remembers the checklist, deferral or completion and the selected source in `onboarding.json`. It reads provider readiness from the current settings. Restarting partway through setup opens the checklist.
+
+For missing permissions, silent audio, account access and a local support report, see [Troubleshooting](troubleshooting.md).
 
 ## Verification
 

@@ -183,6 +183,7 @@ pub fn base_state() -> AppState {
         account: Default::default(),
         has_stt_key: true,
         updates: Default::default(),
+        diagnostics: None,
         speech: crate::readiness::Speech::initial(commit_bird_platform::macos_major_version()),
         languages: languages(),
         displays: vec![("1".into(), "Built-in Display".into())],

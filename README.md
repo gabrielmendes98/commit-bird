@@ -12,12 +12,24 @@ See [accounts and included transcription](docs/specs/account-evidence.md) for th
 
 Use the [technical launch plan](docs/specs/README.md) to pick an engineering task, check its dependencies and record test results. The [production checklist](TODO.md) tracks the wider launch.
 
+## Find a guide
+
+| Task | Guide |
+| --- | --- |
+| Install a verified release or roll back | [Updates and profile recovery](docs/desktop-updates.md) · [Windows installation tests](docs/windows-release.md) |
+| Set up a first meeting | [Onboarding](docs/commit-bird-onboarding.md) · [Audio](docs/commit-bird-audio.md) |
+| Choose a transcription provider or profile | [Accounts, included time and data isolation](docs/specs/account-evidence.md) |
+| Check billing and coding requirements | [Free beta and future paid plans](docs/specs/04-billing.md#plans) |
+| Fix a problem or review a local support report | [Troubleshooting](docs/troubleshooting.md) |
+| Contribute and verify changes | [Desktop tests](rust/TESTING.md) · [Website](site/README.md) · [Service tests](service/README.md#verification-and-recovery) |
+| Prepare a release | [Distribution](docs/specs/05-distribution.md) · [Release checks](docs/specs/10-release.md) |
+
 ## Requirements
 
 - **Windows:** Windows 10/11, Rust 1.99+ (MSVC toolchain), and Node.js 20+ (only needed for the optional Cursor SDK helper and Windows installer packaging)
 - **macOS:** macOS 13+ (microphone capture requires macOS 15+; local on-device SpeechAnalyzer requires macOS 26+), Rust 1.99+, Xcode with the macOS 26 SDK, and Node.js 20+
 - **AI provider:** OpenAI (`AGENT_API_KEY`), Cursor (`AGENT_API_KEY`), or Codex CLI (your existing Codex sign-in)
-- **Transcription:** OpenAI or Groq (`STT_PROVIDER_API_KEY`), or macOS on-device SpeechAnalyzer (`STT_PROVIDER=macos`, no key required)
+- **Transcription** supports a personal OpenAI or Groq key (`STT_PROVIDER_API_KEY`), macOS on-device SpeechAnalyzer (`STT_PROVIDER=macos`) or a signed-in Commit Bird account (`STT_PROVIDER=included`) on a configured beta service. Hosted beta access still needs a live deployment. Transcription alone needs no coding subscription.
 
 ## Build and run
 

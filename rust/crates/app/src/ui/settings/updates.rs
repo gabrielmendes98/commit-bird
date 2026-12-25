@@ -79,12 +79,72 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState) -> Div {
         }
         _ => {}
     }
-    panel.child(
-        actions.child(
-            kit::button("release-notes", "Release notes ↗")
-                .link()
-                .probe("releaseNotes")
-                .on_click(|_, _, cx| cx.open_url(updates::RELEASES)),
-        ),
-    )
+    panel
+        .child(
+            actions.child(
+                kit::button("release-notes", "Release notes ↗")
+                    .link()
+                    .probe("releaseNotes")
+                    .on_click(|_, _, cx| cx.open_url(updates::RELEASES)),
+            ),
+        )
+        .child(diagnostics(view, state))
+}
+
+fn diagnostics(view: &WorkspaceView, state: &AppState) -> Div {
+    use crate::diagnostics::{Command, Stage};
+    let button = |id: &'static str, label: &'static str, command| {
+        kit::button(id, label)
+            .raised()
+            .probe(id)
+            .on_click(view.act(Action::Diagnostics(command)))
+    };
+    let Some(preview) = &state.diagnostics else {
+        return super::rows().child(
+            kit::settings_row(
+                "Support report",
+                "Review a short diagnostic summary before saving it. Nothing is sent.",
+            )
+            .control(button(
+                "diagnosticPreview",
+                "Preview report",
+                Command::Preview,
+            ))
+            .last(),
+        );
+    };
+    let report = &preview.report;
+    let mut controls = div().flex().flex_wrap().gap(px(8.));
+    match preview.stage {
+        Stage::Preview => {
+            controls = controls
+                .child(button("diagnosticCancel", "Cancel", Command::Cancel))
+                .child(button("diagnosticExport", "Save report", Command::Export));
+        }
+        Stage::Saving => controls = controls.child(kit::help("Saving on this device…")),
+        Stage::Saved => {
+            controls = controls
+                .child(button("diagnosticClose", "Done", Command::Cancel))
+                .child(button(
+                    "diagnosticReveal",
+                    "Show in folder",
+                    Command::Reveal,
+                ));
+        }
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(div().text_color(t::strong()).child("Support report"))
+        .child(kit::help(
+            "These five fields make up the entire file. Only share it if you choose.",
+        ))
+        .child(format!("Build {} · {}", report.build, report.platform))
+        .child(format!("{} · {}", report.operation, report.error_category))
+        .child(kit::help(format!(
+            "Reference ID · {}",
+            report.correlation_id
+        )))
+        .child(controls)
 }
