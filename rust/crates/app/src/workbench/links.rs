@@ -12,11 +12,11 @@ pub(super) fn labels(w: &WorkbenchState) -> BTreeMap<String, String> {
     let mut labels = BTreeMap::new();
     let mut occurrences = BTreeMap::new();
     for p in w.all_projects.iter().filter(|p| counts[&p.name.to_lowercase()] > 1) {
-        let owner = w.workspace(&p.workspace);
+        let owner = w.project_owner_label(&p.workspace);
         let location = p.repositories.iter().find_map(|r| {
             r.github.clone().or_else(|| r.path.as_ref()?.file_name().map(|s| s.to_string_lossy().into_owned()))
         });
-        let mut title = format!("{} · {}", p.name, owner.name);
+        let mut title = format!("{} · {owner}", p.name);
         if let Some(location) = location { title.push_str(&format!(" · {location}")); }
         let title = one_line(&title);
         *occurrences.entry(title.to_lowercase()).or_insert(0usize) += 1;
@@ -44,6 +44,39 @@ impl WorkbenchState {
             .get(&p.id)
             .cloned()
             .unwrap_or_else(|| one_line(&p.name))
+    }
+
+    /// Never turn a missing GitHub connection into the local destination.
+    pub fn project_owner(&self, owner: &str) -> Option<Workspace> {
+        if owner == PERSONAL_WORKSPACE { return Some(Workspace::personal()); }
+        let mut matches = self.workspaces.iter().filter(|w| w.id == owner);
+        let found = matches.next()?;
+        if matches.next().is_some() || found.account.as_deref()?.trim().is_empty() || found.login.as_deref()?.trim().is_empty() {
+            return None;
+        }
+        Some(found.clone())
+    }
+
+    fn project_owner_label(&self, owner: &str) -> String {
+        match self.project_owner(owner) {
+            Some(Workspace { account: Some(account), login: Some(login), .. }) => format!("{login} as @{account}"),
+            Some(_) => "Personal".into(),
+            None => "Account unavailable".into(),
+        }
+    }
+
+    pub fn project_card_label(&self, project: &Project) -> String {
+        self.project_names.get(&project.id).cloned().unwrap_or_else(|| {
+            one_line(&format!("{} · {}", project.name, self.project_owner_label(&project.workspace)))
+        })
+    }
+
+    /// Recheck a card that was rendered before an account or project refresh.
+    pub fn can_reopen_project(&self, id: &str, expected: &Workspace) -> bool {
+        let mut rows = self.all_projects.iter().filter(|p| p.id == id);
+        rows.next().is_some_and(|p| p.workspace == expected.id)
+            && rows.next().is_none()
+            && self.project_owner(&expected.id).as_ref() == Some(expected)
     }
 
     /// History can point across project owners. Hidden shared tickets remain
@@ -168,6 +201,43 @@ pub(super) fn migrate(service: &mut WorkbenchServices, w: &mut WorkbenchState) {
         service.settings.meeting_project = Some(id.clone());
         w.settings.meeting_project = Some(id);
     }
+}
+
+#[core::prelude::v1::test]
+fn project_cards_distinguish_accounts_and_refuse_stale_or_missing_owners() {
+    let alice = Workspace::new(WorkspaceKind::Organization, "Team", "alice", "acme");
+    let bob = Workspace::new(WorkspaceKind::Organization, "Team", "bob", "acme");
+    let mut a = Project::new("Checkout");
+    let mut b = Project::new("Checkout");
+    a.workspace = alice.id.clone();
+    b.workspace = bob.id.clone();
+    let local = Project::new("Docs");
+    let mut state = WorkbenchState {
+        workspaces: vec![Workspace::personal(), alice.clone(), bob.clone()].into(),
+        all_projects: vec![a.clone(), b.clone(), local.clone()].into(),
+        ..Default::default()
+    };
+    state.project_names = labels(&state).into();
+    assert_eq!(state.project_card_label(&a), "Checkout · acme as @alice");
+    assert_eq!(state.project_card_label(&b), "Checkout · acme as @bob");
+    assert_eq!(state.project_card_label(&local), "Docs · Personal");
+    assert!(state.can_reopen_project(&a.id, &alice));
+    assert!(state.can_reopen_project(&local.id, &Workspace::personal()));
+    assert!(!state.can_reopen_project(&a.id, &bob));
+    assert!(!state.can_reopen_project("gone", &alice));
+
+    // Reusing an owner ID for a new account cannot redirect a click.
+    let mut other = bob.clone();
+    other.id = alice.id.clone();
+    state.workspaces = vec![other, bob.clone()].into();
+    assert!(!state.can_reopen_project(&a.id, &alice));
+    state.workspaces = vec![bob.clone()].into();
+    state.project_names = labels(&state).into();
+    assert!(state.project_card_label(&a).contains("Account unavailable"));
+    assert!(state.project_owner(&a.workspace).is_none());
+    assert!(!state.can_reopen_project(&a.id, &alice));
+    state.all_projects = vec![b.clone(), b.clone()].into();
+    assert!(!state.can_reopen_project(&b.id, &bob));
 }
 
 #[core::prelude::v1::test]

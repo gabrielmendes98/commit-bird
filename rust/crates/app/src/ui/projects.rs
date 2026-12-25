@@ -362,19 +362,33 @@ pub fn projects(view: &mut WorkspaceView, state: &AppState, window: &mut Window,
     let open = shown(&view.projects.open, w).map(|p| p.id.clone());
     let mut cards = Vec::with_capacity(w.projects.len());
     for project in w.all_projects.iter() {
-        // Resolve the owner from persisted data before exposing repository actions.
+        // A saved project must resolve to its original account before any
+        // repository action is offered. Never fall back to Personal.
+        let Some(owner) = w.project_owner(&project.workspace) else {
+            cards.push(kit::card().child(kit::banner(Tone::Warn, format!(
+                "{} · Account unavailable. Reconnect the GitHub account in Settings.", one_line(&project.name)
+            ))));
+            continue;
+        };
         if project.workspace != w.active_workspace {
             let id = project.id.clone();
-            let owner = project.workspace.clone();
             let store = view.store.clone();
             let target = entity.clone();
-            let label = format!("{} · {}", project.name, w.workspace(&owner).name);
-            cards.push(kit::card().child(kit::button(SharedString::from(format!("open-project-{id}")), label)
-                .icon(icons::PROJECTS).full().disabled(w.github.work.is_some())
+            cards.push(kit::card().child(kit::button(SharedString::from(format!("open-project-{id}")), w.project_card_label(project))
+                .icon(icons::PROJECTS).full().probe(format!("openProject-{id}")).disabled(w.github.work.is_some())
                 .on_click(move |_, window, cx| {
-                    Store::dispatch(&store, Action::Workbench(WorkbenchAction::SelectWorkspace(owner.clone())), cx);
-                    if store.read(cx).state.workbench.project(&id).is_some() {
-                        target.update(cx, |v,cx| { reload(v, window, cx); restore(v, Some(id.clone()), window, cx); });
+                    if target.read(cx).has_unsaved_edits(None, cx) {
+                        store.update(cx, |s, cx| s.notify_user("Save or discard your edits before switching projects.", false, cx));
+                        return;
+                    }
+                    if !store.read(cx).state.workbench.can_reopen_project(&id, &owner) {
+                        store.update(cx, |s, cx| s.notify_user("This project or its GitHub account changed. Reopen Projects.", true, cx));
+                        return;
+                    }
+                    if !super::desktop::select_owner(&store, &owner.id, cx) { return; }
+                    let current = &store.read(cx).state.workbench;
+                    if current.project(&id).is_some() && current.can_reopen_project(&id, &owner) {
+                        target.update(cx, |v, cx| { reload(v, window, cx); restore(v, Some(id.clone()), window, cx); });
                     }
                 })));
             continue;
@@ -422,6 +436,11 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
     let toggle = {
         let (e, id) = (entity.clone(), project.id.clone());
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            if unsaved(e.read(cx), cx) {
+                let store = e.read(cx).store.clone();
+                store.update(cx, |s, cx| s.notify_user("Save or discard your edits before closing this project.", false, cx));
+                return;
+            }
             let next = if on { Open::Closed } else { Open::Project(id.clone()) };
             e.update(cx, |v, cx| open(v, next, window, cx))
         }
@@ -453,12 +472,13 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
         .track_focus(&focus)
         .hover(|s| s.bg(t::menu()))
         .on_click(toggle)
+        .when(on, |d| d.relative().child(crate::ui::probe::probe(format!("projectReady-{}", project.id))))
         .child(kit::avatar(one_line(&project.name), 40.))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().cut().type_body().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(state.workbench.project_label(project)))
+                .child(div().cut().type_body().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(state.workbench.project_card_label(project)))
                 .child(kit::help(line).cut()),
         )
         .when(total > 0, |d| {

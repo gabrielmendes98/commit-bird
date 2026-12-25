@@ -439,15 +439,31 @@ def main():
         raw = open(log_file, encoding="utf8").read()
         return [m for m in MARKS if m in went or m in logged or m in shown] + [m for m in (TOKEN_WORD,) if m in raw]
 
+    def open_project(project, back_to_pulls=False):
+        # The two projects share both their name and GitHub repositories.
+        # Use the saved ID on the actual card, including after restarting.
+        key = project["id"]
+        ready, switch = "projectReady-" + key, "openProject-" + key
+        before = len(writes()), len(pushed())
+        s = press("nav-projects", lambda s: s["page"] == "Projects" and (ready in s["probes"] or switch in s["probes"]))
+        if switch in s["probes"]:
+            s = press(switch, lambda s: ready in s["probes"] and switch not in s["probes"])
+        check("the saved project opens its own board connection without writes",
+              ready in s["probes"] and len(s["projects"]) == 1
+              and s["projects"][0]["boardRepository"] == project.get("boardRepository")
+              and before == (len(writes()), len(pushed())), key)
+        if back_to_pulls:
+            press("nav-pulls", lambda s: s["page"] == "Pulls" and s["pulls"]["readAt"])
+
     try:
-        # ================= two workspaces, through the app; then tickets and sessions as files
+        # ================= legacy account fixture, then project cards for all navigation
         start()
         for line, pred in (
             ("add-project Home", lambda s: s["projects"]),
             ("add-repository acme/api", lambda s: len(s["projects"][0]["repositories"]) == 1),
             ("add-repository acme/web", lambda s: len(s["projects"][0]["repositories"]) == 2),
             ("add-workspace org acme alice", lambda s: any(w["name"] == "acme" for w in s["workspaces"]) and s["activeWorkspace"] != "personal"),
-            ("add-project Platform", lambda s: s["projects"]),
+            ("add-project Home", lambda s: s["projects"]),
             ("board-repository " + BOARD, lambda s: s["projects"][0]["boardRepository"] == BOARD),
             ("add-repository acme/api", lambda s: len(s["projects"][0]["repositories"]) == 1),
             ("add-repository acme/web", lambda s: len(s["projects"][0]["repositories"]) == 2),
@@ -482,7 +498,7 @@ def main():
         check("opening the profile reclaims an interrupted review before another run",
               not os.path.exists(interrupted) and not os.path.exists(marker))
         check("nothing calls gh at start", gh_log() == [], gh_log())
-        do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        open_project(projects["personal"])
         s = do("page pulls", lambda s: s["pulls"]["readAt"])
         ok_if("the page opens, reads, and has no pull request yet", lambda s: s["pulls"]["list"] == [] and not s["pulls"]["errors"], s)
         ok_if("the reviewer is the other CLI", lambda s: s["pulls"]["reviewer"]["1"]["cli"] == "codex" and s["pulls"]["reviewer"]["1"]["label"] == "Codex", s)
@@ -704,7 +720,7 @@ def main():
 
         # ================= a shared ticket
         start()
-        do(f"workspace {org}", lambda s: s["activeWorkspace"] == org)
+        open_project(projects[org])
         do("page board")
         for t in (2, 4):
             do(f"publish {t}", lambda s: s["shared"]["publish"] and s["shared"]["publish"]["check"])
@@ -806,7 +822,7 @@ def main():
         # ================= one CLI only: a sentence and no run
         before = (len(starts(claude)), len(starts(codex)))
         start(clis=("claude",))
-        do(f"workspace {org}", lambda s: s["activeWorkspace"] == org)
+        open_project(projects[org])
         s = do("page pulls", lambda s: s["pulls"]["reviewer"])
         ok_if("the page says what is missing", lambda s: "Codex" in s["pulls"]["reviewer"]["4"]["reason"], s)
         s = do("review-start 4", lambda s: "review" in s["pulls"]["errors"])
@@ -822,7 +838,7 @@ def main():
         commit(6, "web", "login6.txt", "fixed\n", "Repair the sign-in form")
         github(lambda s: s["repos"]["acme/api"].setdefault("files", {}).update({branch(6): [{"filename": "src/" + name, "status": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+fixed"} for name in ("login6.txt", "more6.txt")]}))
         start()
-        do("workspace personal", lambda s: s["activeWorkspace"] == "personal" and "nav-pulls" in s["probes"])
+        open_project(projects["personal"])
         s = press("nav-pulls", lambda s: s["page"] == "Pulls" and s["pulls"]["readAt"])
         ok_if("the row of the sidebar opens the page", lambda s: s["page"] == "Pulls" and len(s["pulls"]["list"]) == 4, s)
         s = press("pullsFilterMerged", lambda s: s["pulls"]["filter"] == "Merged")
@@ -1036,7 +1052,7 @@ def main():
         ok_if("Back goes to the list", lambda s: not s["pulls"]["open"] and f"pull-api-{number}" in wait(lambda s: f"pull-api-{number}" in s["probes"], 5)["probes"], s)
 
         # ---- the step that is offered for a shared ticket
-        do(f"workspace {org}", lambda s: s["activeWorkspace"] == org)
+        open_project(projects[org], back_to_pulls=True)
         merge("api", 4)
         merge("web", 4)
         n = len(gh_log())
@@ -1058,7 +1074,7 @@ def main():
         folder = os.path.dirname(tree(8, "api"))
         findings = os.path.join(folder, "FINDINGS.md")
         start()
-        do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        open_project(projects["personal"])
         do("code-choose 8", lambda s: s["page"] == "Code" and s["code"]["ticket"] == 8)
         pair = lambda s: s["code"]["pair"] or {"step": None}
         s = wait(lambda s: s["code"]["clis"], 10)
@@ -1159,7 +1175,7 @@ def main():
 
         # Only the explicit create pushes. A review must read the PR even with newer local commits.
         start()
-        do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        open_project(projects["personal"])
         do("page pulls", lambda s: s["page"] == "Pulls")
         do("pull-create 11", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["checking"])
         do("pull-confirm", lambda s: steps(s) == {"api": "done"}, 40)
@@ -1167,7 +1183,7 @@ def main():
         stop()
         commit(11, "api", "login11.txt", "local only\n", "Newer change")
         start()
-        do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
+        open_project(projects["personal"])
         do("code-choose 11", lambda s: s["code"]["ticket"] == 11 and "pairReview" in s["probes"])
         s = wait(lambda s: "newest commits" in pair(s)["words"][1], 15)
         ok_if("an open PR warns about the newer local commit", lambda s: "pull request" in pair(s)["words"][1], s)

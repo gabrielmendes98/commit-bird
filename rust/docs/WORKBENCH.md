@@ -13,6 +13,10 @@ Rules for every part:
 - Workbench data lives in its own files under the data folder. The meeting format and the settings tables of the original app do not change.
 - Tickets are local drafts until a person publishes them (step 3). Ticket sessions work in separate Git worktrees. Direct project terminals edit the local folder selected by the user. See [Code sessions](CODE_PANEL.md). Since step 2, part B the app reads from GitHub through the `gh` login of the person; since step 3 it writes issues and labels of the board repository, and since step 4 it sends and cancels invitations to an organization or a repository. Each write comes right after an action of the person, and there is no other one (see "Step 3" and "Step 4").
 
+### Choosing a project
+
+In **Projects**, a connected project shows its GitHub owner and the account used for access. A project saved under another account opens from its card. Save or discard unfinished edits first. If the connection is missing, the card displays **Account unavailable** and keeps repository actions closed. Check the linked account in Settings.
+
 ### Creating a project
 
 Open **Projects → New project** and choose one source. Only the selected source is validated and saved.
