@@ -262,12 +262,13 @@ pub(in crate::ui) fn permissions(v: &WorkspaceView, s: &AppState, window: &Windo
         .child(row().child(img(crate::assets::app_tile(window.scale_factor())).size(px(38.))).child(wordmark(150.)));
     if let Gate::Missing(kind, status) = s.access {
         let (title, why) = match kind {
+            Kind::Screen if !crate::readiness::mic_supported() => ("Allow screen and system audio", "Allow Commit Bird to capture screenshots and meeting audio. This Mac supports system audio only. Microphone capture requires macOS 15 or later. Restart if macOS asks."),
             Kind::Screen => ("Allow screen and system audio", "Commit Bird needs screen access for screenshots and meeting audio. Audio-only permission cannot capture screenshots. Restart the app if macOS asks."),
             Kind::Microphone if cfg!(windows) => ("Allow microphone access", "In Windows Settings, turn on microphone access for the device, apps and desktop apps. The last switch also applies to other desktop apps."),
-            Kind::Microphone => ("Allow microphone access", "Use your microphone for your voice or mix it with meeting audio. No audio is recorded during setup."),
-            Kind::Speech => ("Allow speech recognition", "Your Mac needs speech recognition permission to transcribe locally. This check does not download a model."),
+            Kind::Microphone => ("Allow microphone access", "Allow Commit Bird to record your voice or mix it with meeting audio. No audio is recorded during setup."),
+            Kind::Speech => ("Allow speech recognition", "Allow the bundled speech-transcribe helper to transcribe meetings on your Mac. This check does not download a model."),
         };
-        panel = panel.child(heading(title, why));
+        panel = panel.child(kit::small(crate::access::progress(kind, s.speech))).child(heading(title, why));
         let hint = match status {
             Status::Restricted => "Access is restricted. Check device settings or contact your administrator.",
             Status::Unknown => "We couldn't verify this permission. Check your settings and try again.",
@@ -276,31 +277,33 @@ pub(in crate::ui) fn permissions(v: &WorkspaceView, s: &AppState, window: &Windo
         };
         panel = panel.child(kit::help(hint));
         let store = v.store.clone();
-        let mut actions = row();
+        let mut actions = row().flex_wrap();
         #[cfg(target_os = "macos")]
-        if status == Status::NotDetermined || kind == Kind::Screen {
+        if s.access.can_request(kind) {
             let owner = store.clone();
-            actions = actions.child(kit::button("request-access", "Request access").primary().on_click(move |_,_,cx| {
-                let task = cx.background_executor().spawn(async move { commit_bird_platform::permissions::request(kind) });
-                let owner = owner.clone();
-                cx.spawn(async move |cx| {
-                    task.await;
-                    cx.update(|cx| owner.update(cx, |s,cx| s.check_device_access(cx)));
-                }).detach();
-            }));
+            actions = actions.child(kit::button("request-access", "Request access").primary().probe("requestAccess")
+                .on_click(move |_,_,cx| owner.update(cx, |s,cx| s.request_device_access(kind, cx))));
         }
-        actions = actions.child(kit::button("open-privacy", "Open privacy settings").raised()
+        actions = actions.child(kit::button("open-privacy", "Open privacy settings").raised().probe("openPrivacy")
             .on_click(v.act(Action::OpenPrivacy(kind))));
-        panel = panel.child(actions.child(kit::button("retry-access", "Check again").primary()
+        panel = panel.child(actions.child(kit::button("retry-access", "Check again").primary().probe("retryAccess")
             .on_click(move |_,_,cx| store.update(cx, |s,cx| {
-                s.state.access = Gate::Checking;
-                s.check_device_access(cx);
-                cx.notify();
+                if s.state.access == Gate::Missing(kind, status) { s.check_device_access(cx); }
             }))));
     } else {
-        panel = panel.child(heading("Checking device access…", "No meeting is being recorded during setup."));
+        #[cfg(target_os = "macos")]
+        let waiting = matches!(s.access, Gate::Requesting(_));
+        #[cfg(not(target_os = "macos"))]
+        let waiting = false;
+        panel = panel.child(if waiting {
+            heading("Waiting for permission…", "Respond to the macOS prompt. Commit Bird will check your settings again.")
+        } else {
+            heading("Checking device access…", "No meeting is being recorded during setup.")
+        });
     }
-    let pane = div().id("permission-setup").size_full().overflow_y_scroll().bg(t::page())
+    panel = panel.child(kit::button("quit-setup", "Quit Commit Bird").quiet().probe("quitSetup")
+        .on_click(|_, window, cx| crate::windows::request_close(window, cx)));
+    let pane = div().id("permission-setup").relative().child(probe("permissionSetup")).size_full().overflow_y_scroll().bg(t::page())
         .child(col().min_h((window.viewport_size().height - px(36.)).max(px(0.))).p(px(32.)).items_center().justify_center().child(panel));
     shell::full_window(v, s, pane, px(0.), window).into_any_element()
 }

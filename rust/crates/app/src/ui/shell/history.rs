@@ -72,6 +72,16 @@ impl History {
         self.index = self.entries.len() - 1;
     }
 
+    /// The debounced search can finish and open a result between two frames.
+    /// Keep the committed query on the list before a detail replaces it.
+    pub fn remember_search(&mut self, query: &str) {
+        if let Some(entry) = self.entries.get_mut(self.index)
+            && let List::Archive { query: saved, .. } = &mut entry.position.list
+            && saved != query {
+            query.clone_into(saved);
+        }
+    }
+
     pub fn target(&self, forward: bool) -> Option<&Visit> {
         self.candidate(forward, 0)
     }
@@ -114,6 +124,25 @@ mod tests {
 
     fn archive(query: &str) -> Position {
         Position { list: List::Archive { query: query.into(), filters: Default::default() }, ..Default::default() }
+    }
+
+    #[test]
+    fn a_search_can_finish_and_open_a_detail_before_the_list_repaints() {
+        let mut history = History::default();
+        history.record(page(Page::History), archive(""));
+        history.remember_search("oldest");
+        let detail = Visit { meeting: Some("old".into()), ..page(Page::History) };
+        history.record(detail.clone(), archive("oldest"));
+        history.record(page(Page::History), archive("oldest"));
+        history.remember_search("newest");
+        let List::Archive { query, .. } = history.step(false).unwrap().list else { panic!() };
+        assert_eq!(query, "oldest");
+        let List::Archive { query, .. } = history.step(false).unwrap().list else { panic!() };
+        assert_eq!(query, "oldest");
+        assert_eq!(history.target(true), Some(&detail));
+        history.step(true);
+        let List::Archive { query, .. } = history.step(true).unwrap().list else { panic!() };
+        assert_eq!(query, "newest");
     }
 
     #[test]

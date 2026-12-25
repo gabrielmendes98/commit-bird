@@ -159,6 +159,7 @@ pub enum StoreEvent {
     ContextImported,
     /// Saved meetings changed (`onHistoryChanged`).
     HistoryChanged,
+    ArchiveSearched,
     /// A mode was saved and activated; `None` when the save failed.
     ModeSaved(bool),
     /// `askHistory` failed.
@@ -185,6 +186,7 @@ pub struct Store {
     pub state: AppState,
     pub(crate) started: bool,
     pub(crate) permission_epoch: u64,
+    capture_access: CancellationToken,
     pub services: Option<Services>,
     pub audio_devices: commit_bird_platform::audio::Selection,
     interview: Option<Interview>,
@@ -230,6 +232,7 @@ impl Store {
             state,
             started: false,
             permission_epoch: 0,
+            capture_access: CancellationToken::new(),
             services: None,
             audio_devices: Default::default(),
             interview: None,
@@ -359,7 +362,8 @@ impl Store {
         cx.notify();
     }
 
-    fn set_overlay_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+    pub(crate) fn set_overlay_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        let visible = visible && !self.state.access.locked();
         if self.state.overlay_visible != visible {
             self.state.overlay_visible = visible;
             cx.emit(StoreEvent::OverlayVisibility(visible));
@@ -512,8 +516,15 @@ impl Store {
                 }
             }
             Action::OpenPrivacy(kind) => {
-                if let Err(e) = commit_bird_platform::permissions::open_privacy_settings(kind) {
-                    self.notify_user(e, true, cx);
+                if self.state.access.locked()
+                    && !matches!(self.state.access, crate::access::Gate::Missing(current, _) if current == kind) { return; }
+                if commit_bird_platform::permissions::open_privacy_settings(kind).is_err() {
+                    let hint = if cfg!(windows) {
+                        "Could not open Settings. Open Windows Settings, search for Microphone privacy settings, then choose Check again."
+                    } else {
+                        "Could not open System Settings. Open Privacy & Security manually, allow the requested access, then choose Check again."
+                    };
+                    self.notify_user(hint, true, cx);
                 }
             }
             Action::CopyText(text) => {
@@ -605,7 +616,10 @@ impl Store {
             }
             Action::SaveSettings(input) => self.save_settings(input, None, cx),
             Action::SaveAllSettings(input, workbench) => self.save_settings(input, Some(workbench), cx),
-            Action::SearchMeetings(q) => self.search_meetings(q, cx),
+            Action::SearchMeetings(q) => {
+                self.search_meetings(q, cx);
+                cx.emit(StoreEvent::ArchiveSearched);
+            }
             Action::OpenMeeting(id) => match self.svc().history.get(&id) {
                 Ok(m) => Self::show_meeting(m, cx),
                 Err(e) => self.notify_user(e, true, cx),
@@ -1089,6 +1103,27 @@ impl Store {
         .detach();
     }
 
+    fn invalidate_capture_access(&mut self) {
+        std::mem::take(&mut self.capture_access).cancel();
+        self.pending_quiet = None;
+        self.quiet.cancel();
+    }
+
+    /// A normal pause waits for a final transcription. On revocation, stop
+    /// the input immediately even if a question or a flush is still pending.
+    pub(crate) fn suspend_capture(&mut self, cx: &mut Context<Self>) {
+        self.invalidate_capture_access();
+        #[cfg(target_os = "macos")]
+        self.cancel_capture_start(cx);
+        if let Some(live) = self.svc().live.clone() {
+            let confirmed = live.transcript();
+            self.teardown_capture();
+            if !confirmed.trim().is_empty() { self.update_transcript(&confirmed); }
+            self.svc().paused_transcript = self.state.transcript.to_string();
+            self.show_stopped_recording(cx);
+        }
+    }
+
     fn teardown_capture(&mut self) {
         let s = self.svc();
         if let Some(mut c) = s.capture.take() {
@@ -1137,6 +1172,7 @@ impl Store {
         };
         self.state.busy = true;
         cx.notify();
+        let access = self.capture_access.clone();
         let flush = self.svc().runtime.spawn(async move {
             let text = live.flush_and_transcript().await;
             live.stop().await;
@@ -1145,6 +1181,11 @@ impl Store {
         cx.spawn(async move |this, cx| {
             let result = flush.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
+                if access.is_cancelled() {
+                    store.state.busy = false;
+                    cx.notify();
+                    return;
+                }
                 if let Some(mut c) = store.svc().capture.take() {
                     c.stop();
                 }
@@ -1206,7 +1247,7 @@ impl Store {
             let ended = crate::meetings::Ended { started, transcript, workspace, ..Default::default() };
             // Avoid sending a request that immediate shutdown would abandon. If
             // terminal confirmation can still be cancelled, process normally.
-            let defer = quitting && self.quits_immediately();
+            let defer = self.state.access.locked() || (quitting && self.quits_immediately());
             match self.archive_meeting(ended, defer, self.checkpoint.as_ref().map(|c| c.id.clone()), cx) {
                 Ok(meeting) => {
                     if !self.state.heard_at.is_empty() {
@@ -1404,7 +1445,7 @@ impl Store {
             Ok(p) => p,
             Err(e) => return self.send_state(Status::Error, e, None, cx),
         };
-        let cancel = CancellationToken::new();
+        let cancel = self.capture_access.child_token();
         self.svc().chat_cancel = Some(cancel.clone());
         self.state.chat_active = true;
         self.state.busy = true;
@@ -1425,6 +1466,11 @@ impl Store {
             if use_screen {
                 let restore = cx.update(hide_windows_for_capture);
                 cx.background_executor().timer(Duration::from_millis(100)).await;
+                if cancel.is_cancelled() {
+                    cx.update(|cx| restore_windows_after_capture(restore, cx));
+                    let _ = this.update(cx, |s, cx| s.finish_chat_cancelled(previous_reply, &question, cx));
+                    return;
+                }
                 win::flush_composition();
                 // AppKit display enumeration stays on the foreground thread.
                 // The utility, decoding and PNG scaling run off the event loop.
@@ -1450,13 +1496,17 @@ impl Store {
             if let Some(live) = live.filter(|l| l.active()) {
                 match handle.spawn(async move { live.flush_and_transcript().await }).await.map_err(|e| e.to_string()).and_then(|r| r) {
                     Ok(text) => {
-                        let _ = this.update(cx, |s, _| s.update_transcript(&text));
+                        if !cancel.is_cancelled() { let _ = this.update(cx, |s, _| s.update_transcript(&text)); }
                     }
                     Err(e) => {
                         let _ = this.update(cx, |s, cx| if cancel.is_cancelled() { s.finish_chat_cancelled(previous_reply, &question, cx) } else { s.finish_chat_error(e, &question, cx) });
                         return;
                     }
                 }
+            }
+            if cancel.is_cancelled() {
+                let _ = this.update(cx, |s, cx| s.finish_chat_cancelled(previous_reply, &question, cx));
+                return;
             }
             let prepared = this.update(cx, |s, cx| {
                 let transcript = s.state.transcript.clone();
@@ -1563,15 +1613,25 @@ impl Store {
             Ok(p) => p,
             Err(e) => return self.send_state(Status::Error, e, None, cx),
         };
+        let access = self.capture_access.clone();
         let overlay_was_visible = self.state.overlay_visible;
         self.set_overlay_visible(false, cx);
         self.state.busy = true;
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(80)).await;
+            if access.is_cancelled() {
+                let _ = this.update(cx, |s, cx| { s.state.busy = false; cx.notify(); });
+                return;
+            }
             let restore = cx.update(hide_windows_for_capture);
             // The original's capture starts a process, which gives the windows time to go.
             cx.background_executor().timer(Duration::from_millis(100)).await;
+            if access.is_cancelled() {
+                cx.update(|cx| restore_windows_after_capture(restore, cx));
+                let _ = this.update(cx, |s, cx| { s.state.busy = false; cx.notify(); });
+                return;
+            }
             win::flush_composition();
             #[cfg(target_os = "macos")]
             let png = cx.background_executor().spawn(async move {
@@ -1583,13 +1643,20 @@ impl Store {
             } else {
                 match crate::win::primary_screenshot() {
                     Some(shot) => {
-                        let rx = cx.update(|cx| crate::ui::region::open(shot, cx));
-                        Ok(rx.recv().await.ok().flatten())
+                        let selector = access.child_token();
+                        let rx = cx.update(|cx| crate::ui::region::open(shot, selector.clone(), cx));
+                        let selected = rx.recv().await.ok().flatten();
+                        selector.cancel();
+                        Ok(selected)
                     }
                     None => Err("Could not capture the screen.".into()),
                 }
             };
             cx.update(|cx| restore_windows_after_capture(restore, cx));
+            if access.is_cancelled() {
+                let _ = this.update(cx, |s, cx| { s.state.busy = false; cx.notify(); });
+                return;
+            }
             let png = match png {
                 Ok(Some(png)) => png,
                 Ok(None) => {
@@ -1617,6 +1684,8 @@ impl Store {
 
     /// The part of `runScreenshot` after the capture.
     fn answer_screenshot(&mut self, png: Vec<u8>, full: bool, provider: Arc<dyn commit_bird_ai::service::AgentProvider>, cx: &mut Context<Self>) {
+        if self.state.access.locked() { self.state.busy = false; cx.notify(); return; }
+        let access = self.capture_access.clone();
         self.send_state(Status::Thinking, "Reading the screenshot…", None, cx);
         let mode = self.meeting_mode();
         let reference = match self.svc().context.agent_context(mode.reference_ids.as_deref()) {
@@ -1634,13 +1703,16 @@ impl Store {
         let handle = self.svc().runtime.handle().clone();
         cx.spawn(async move |this, cx| {
             let (tx, rx) = async_channel::unbounded::<String>();
-            let job = handle.spawn(async move { provider.answer(&req, &mut move |full: &str| drop(tx.try_send(full.to_string())), CancellationToken::new()).await });
+            let cancel = access.child_token();
+            let job = handle.spawn(async move { provider.answer(&req, &mut move |full: &str| drop(tx.try_send(full.to_string())), cancel).await });
             while let Ok(text) = rx.recv().await {
+                if access.is_cancelled() { continue; }
                 let _ = this.update(cx, |s, cx| s.send_state(Status::Answer, text, None, cx));
             }
             let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |s, cx| {
                 s.state.busy = false;
+                if access.is_cancelled() { cx.notify(); return; }
                 match result {
                     Ok(answer) => {
                         let text = if answer.is_empty() { "The request wasn't clear.".to_string() } else { answer };
@@ -2211,6 +2283,22 @@ pub fn restore_windows_after_capture(hidden: HiddenWindows, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::{ask_target, contextual_wanted, slice_from, utf16_prefix, utf16_suffix, AskTarget, Page, Store};
+
+    #[test]
+    fn restoring_permissions_cannot_revive_an_in_flight_capture_or_answer() {
+        let mut store = Store::new(crate::shots::base_state());
+        let turn = store.quiet.activity();
+        store.pending_quiet = Some(turn);
+        let capture = store.capture_access.clone();
+        let answer = capture.child_token();
+        let region = capture.child_token();
+        answer.cancel();
+        assert!(!capture.is_cancelled() && !region.is_cancelled());
+        store.invalidate_capture_access();
+        assert!(capture.is_cancelled() && region.is_cancelled());
+        assert!(store.pending_quiet.is_none() && !store.quiet.is_current(turn));
+        assert!(!store.capture_access.is_cancelled());
+    }
 
     #[test]
     fn meeting_audio_overrides_the_default_and_gates_auto_answer() {

@@ -173,7 +173,7 @@ impl Render for RegionSelector {
 
 /// Opens the selector over the whole primary display and resolves with the PNG of the
 /// selected region, or `None` when cancelled.
-pub fn open(shot: Screenshot, cx: &mut App) -> async_channel::Receiver<RegionResult> {
+pub fn open(shot: Screenshot, cancel: tokio_util::sync::CancellationToken, cx: &mut App) -> async_channel::Receiver<RegionResult> {
     let (tx, rx) = async_channel::bounded(1);
     let bounds = Bounds::new(point(px(0.), px(0.)), size(px(shot.width as f32), px(shot.height as f32)));
     let options = WindowOptions {
@@ -193,7 +193,12 @@ pub fn open(shot: Screenshot, cx: &mut App) -> async_channel::Receiver<RegionRes
         window.focus(&focus, cx);
         view
     });
-    if result.is_err() {
+    if let Ok(handle) = result {
+        cx.spawn(async move |cx| {
+            cancel.cancelled().await;
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        }).detach();
+    } else {
         let _ = tx.try_send(None);
     }
     rx

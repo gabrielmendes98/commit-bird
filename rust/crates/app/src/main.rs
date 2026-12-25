@@ -223,7 +223,6 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
             s.notify_user(error, true, cx);
         }
         s.refresh_from_services();
-        if s.state.account.signed_in { s.account_action(account::Command::Refresh, cx); }
         s.inspect_speech(cx);
         s.check_device_access(cx);
     });
@@ -233,10 +232,17 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
     // One loop polls hotkeys, the tray menu and second-instance signals.
     cx.spawn(async move |cx| {
         let mut palette_check = std::time::Instant::now();
+        let mut previous_poll = std::time::SystemTime::now();
         loop {
             cx.background_executor().timer(Duration::from_millis(30)).await;
             let open_requested = instance.as_ref().is_some_and(|i| i.poll_signals());
+            // The monotonic clock can pause during sleep on Mac. Recheck on
+            // the first poll after a long gap even if no window was activated.
+            let now = std::time::SystemTime::now();
+            let resumed = now.duration_since(previous_poll).is_ok_and(|gap| gap >= Duration::from_secs(10));
+            previous_poll = now;
             cx.update(|cx| {
+                if resumed { store.update(cx, |s, cx| s.check_device_access(cx)); }
                 if palette_check.elapsed() >= Duration::from_secs(5) {
                     let saved = store.read(cx).state.workbench.settings.appearance.unwrap_or_default();
                     sync_theme(saved, cx);

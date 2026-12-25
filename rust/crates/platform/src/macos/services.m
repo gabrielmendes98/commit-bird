@@ -2,6 +2,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ServiceManagement/ServiceManagement.h>
+#import <dispatch/dispatch.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -150,9 +151,14 @@ bool commit_bird_macos_launch_agent_write(const char *label, const char *executa
 }
 
 void commit_bird_request_microphone(void) {
+    // Called on a background worker. Keep the UI in its pending state until
+    // AVFoundation replies, even if the prompt temporarily changes app focus.
+    dispatch_semaphore_t reply = dispatch_semaphore_create(0);
     [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
         (void)granted;
+        dispatch_semaphore_signal(reply);
     }];
+    dispatch_semaphore_wait(reply, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC));
 }
 
 void commit_bird_request_screen(void) {

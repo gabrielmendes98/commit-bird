@@ -147,7 +147,12 @@ class Desktop:
     def diagnostic(self):
         keys = ("page", "status", "overlayVisible", "overlayShown", "workspaceShown", "trayAvailable",
                 "stealth", "stealthAvailable", "busy", "configurationError", "notice")
-        return {key: self.last_state.get(key) for key in keys}
+        report = {key: self.last_state.get(key) for key in keys}
+        report["navigation"] = self.last_state.get("navigation")
+        report["resultCount"] = len(self.last_state.get("meetings") or [])
+        report["archiveControls"] = [key for key in ("historySearch", "meeting0", "meetingDetail")
+                                     if key in (self.last_state.get("probes") or {})]
+        return report
 
     def quit(self):
         self.command("quit")

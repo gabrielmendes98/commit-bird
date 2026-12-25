@@ -123,7 +123,7 @@ pub fn request_close(window: &mut Window, cx: &mut App) {
         if agent { details.push("Quitting won’t recall a meeting agent. You can recover its transcript when you reopen the app."); }
         if dirty { details.push("Unsaved changes will be discarded."); }
         let mut dialog = kit::dialog("Quit Commit Bird?").sentence(details.join(" "));
-        if session && crate::tray::available(cx) {
+        if session && !store.read(cx).state.access.locked() && crate::tray::available(cx) {
             dialog = dialog.body(kit::button("close-to-tray", "Keep meeting in tray").raised().probe("closeToTray")
                 .on_click(|_, window, cx| {
                     kit::close_dialog("close-app", window, cx);

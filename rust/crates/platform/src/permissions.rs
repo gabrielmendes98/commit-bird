@@ -319,7 +319,8 @@ mod tests {
 }
 
 
-/// Only call after an explicit click. This never opens a capture device.
+/// Only call on a background worker after an explicit click. This waits for
+/// the system prompt or helper without opening a capture device.
 #[cfg(target_os = "macos")]
 pub fn request(kind: PermissionKind) {
     unsafe extern "C" {

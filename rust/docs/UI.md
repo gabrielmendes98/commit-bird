@@ -55,7 +55,9 @@ Use **Alt + Left** and **Alt + Right** on Windows or **Command + [** and **Comma
 
 ### First launch
 
-Commit Bird checks device permissions before showing meeting setup. If access is missing, follow the instructions for the named permission and select **Check again** after changing system settings. Automatic recovery waits until access is available. A paused recording requires manual resumption.
+Commit Bird checks device permissions before showing meeting setup. The setup screen shows the first missing permission and your progress. Use **Request access** when available on Mac, or **Open privacy settings**. Return to Commit Bird or choose **Check again** after changing a setting. You can quit from any step. Automatic recovery and account refresh wait until access is available.
+
+If a permission is revoked, Commit Bird stops capture and keeps the confirmed transcript. Audio still awaiting transcription may be lost. Grant access again, then resume the recording or repeat the action yourself.
 
 ### Sidebar
 

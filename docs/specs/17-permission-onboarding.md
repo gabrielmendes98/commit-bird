@@ -50,4 +50,8 @@ Update the existing onboarding and installer checks to distinguish the permissio
 
 ## Evidence
 
+**PERM-01 through PERM-07 · 25 December 2026 · Windows development checks.** The [access checks](../../rust/crates/app/src/access.rs) run before account refresh and meeting recovery. The [setup screen](../../rust/crates/app/src/ui/onboarding/screen.rs) shows progress, settings help, a pending request and Quit. The [Mac microphone request](../../rust/crates/platform/src/macos/services.m) waits for the asynchronous reply on a worker. The app rechecks on activation and after a polling gap of at least ten seconds. The [controller](../../rust/crates/app/src/controller.rs) cancels capture, pending questions and screenshot work on revocation. It preserves confirmed text and requires a new action after access returns. Untranscribed audio may be lost.
+
+The locked Windows desktop test target compiled. Four isolated Rust tests passed for supported steps, failed checks, repeat requests and rechecking earlier grants. A fifth isolated test used the controller's cancellation method, real quiet timer revision and cancellation tokens with a minimal store. All 32 Node tests passed. Native prompts, keyboard and screen reader behavior, signed identities, sleep and wake, real capture revocation, the full entry-point matrix and the complete desktop tests remain open.
+
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

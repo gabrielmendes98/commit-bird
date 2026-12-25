@@ -17,6 +17,13 @@ impl Global for TrayState {}
 fn items(cx: &App) -> Vec<TrayItem> {
     let windows = cx.global::<AppWindows>();
     let state = &windows.store.read(cx).state;
+    if state.access.locked() {
+        return vec![
+            TrayItem::item("open", "Check device access", true),
+            TrayItem::Separator,
+            TrayItem::item("quit", "Quit", true),
+        ];
+    }
     let stealth_key = crate::ui::kit::shortcut_chip(&state.setting("STEALTH_HOTKEY"));
     vec![
         TrayItem::item("open", "Open Commit Bird", true),
@@ -98,6 +105,9 @@ pub fn available(cx: &App) -> bool {
 pub fn background(cx: &mut App) {
     if !available(cx) { return; }
     let windows = cx.global::<AppWindows>();
+    if windows.store.read(cx).state.access.locked() {
+        return crate::windows::open_workspace(cx);
+    }
     if let Some((_, _, hwnd)) = &windows.workspace {
         win::hide(*hwnd);
     }

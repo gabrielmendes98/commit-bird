@@ -46,9 +46,8 @@ pub fn show(cx: &mut App) {
         return;
     }
     let store = cx.global::<AppWindows>().store.clone();
-    if store.read(cx).state.stealth {
-        return;
-    }
+    if store.read(cx).state.stealth { return; }
+    if store.read(cx).state.access.locked() { return crate::windows::open_workspace(cx); }
     if let Some((_, hwnd)) = cx.global::<tray::TrayState>().panel {
         win::show_and_focus(hwnd);
         return;

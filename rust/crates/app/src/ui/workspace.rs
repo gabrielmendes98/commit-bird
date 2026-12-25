@@ -100,6 +100,12 @@ impl WorkspaceView {
                     }
                 }
                 StoreEvent::ContextImported => pages::apply_mode_import(this, cx),
+                StoreEvent::ArchiveSearched => {
+                    let state = &this.store.read(cx).state;
+                    if state.page == Page::History && !state.access.locked() {
+                        this.shell.visits.remember_search(&state.meeting_search);
+                    }
+                }
                 StoreEvent::HistoryChanged => {
                     let query = fields::input_value(&this.page_state.history_search, cx);
                     Store::dispatch(&this.store, Action::SearchMeetings(query), cx);
