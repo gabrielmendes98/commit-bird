@@ -145,6 +145,7 @@ pub(super) fn project(store: &Entity<Store>, meeting: &str, cx: &App) -> Option<
     if projects.is_empty() || s.state.focus_active() {
         return None;
     }
+    let problem = s.meeting_projects.problem();
     let selected = s.meeting_projects.get(meeting).cloned();
     let label = projects
         .iter()
@@ -159,6 +160,7 @@ pub(super) fn project(store: &Entity<Store>, meeting: &str, cx: &App) -> Option<
             .tip(kit::Tip::new(label))
             .quiet()
             .icon(icons::PROJECTS)
+            .blocked(problem)
             .probe("linkProject")
             .menu(move |_, _| {
                 entries

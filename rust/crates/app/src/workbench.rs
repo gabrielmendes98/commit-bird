@@ -1179,6 +1179,9 @@ impl Store {
         workbench.code.find = code::terminals::find_programs;
         workbench.publish(&mut self.state.workbench);
         links::migrate(&mut workbench, &mut self.state.workbench);
+        if let Some(problem) = self.meeting_projects.problem() {
+            workbench.problems.push(problem.into());
+        }
         self.workbench = Some(workbench);
         self.load_workbench_keys();
     }

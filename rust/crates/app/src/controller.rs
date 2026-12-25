@@ -1,6 +1,7 @@
 //! The controller: the Rust form of the flows in `src/main.ts`. Views send `Action`s;
 //! the store updates `AppState`, runs services on the tokio runtime and emits
 //! `StoreEvent`s for windows and views.
+mod project_links;
 mod replies;
 
 use std::sync::Arc;
@@ -215,7 +216,7 @@ pub struct Store {
     /// How much of the transcript has been answered (`answeredThrough`).
     answered_through: usize,
     pub outstanding: std::collections::HashMap<String, Vec<String>>,
-    pub meeting_projects: std::collections::BTreeMap<String, String>,
+    pub(crate) meeting_projects: project_links::ProjectLinks,
     /// How many files were added so far: the last id of `context_reading`.
     pub files_seen: u64,
     /// A removal or a notes edit invalidates any import being prepared.
@@ -262,10 +263,7 @@ impl Store {
 
     pub fn with_services(state: AppState, services: Services) -> Self {
         let mut store = Self::new(state);
-        store.meeting_projects = std::fs::read(services.data_dir.join("meeting-projects.json"))
-            .ok()
-            .and_then(|v| serde_json::from_slice(&v).ok())
-            .unwrap_or_default();
+        store.meeting_projects = project_links::ProjectLinks::load(&services.data_dir);
         store.state.saved_answers = commit_bird_core::saved_answers::SavedAnswers::load(&services.data_dir);
         store.services = Some(services);
         store.refresh_from_services();
@@ -657,14 +655,15 @@ impl Store {
                     Ok(()) => {
                         self.pending_auto_notes.remove(&id);
                         self.failed_notes.remove(&id);
-                        if self.meeting_projects.remove(&id).is_some() {
-                            let file=self.svc().data_dir.join("meeting-projects.json");
-                            let _ = commit_bird_core::history::write_private_json(&file, &self.meeting_projects);
-                        }
+                        let link_failed = self.meeting_projects.get(&id).is_some() && self.meeting_projects.set(id.clone(), None).is_err();
                         self.drop_work(&id, cx);
                         self.forget_speakers(&id);
                         cx.emit(StoreEvent::MeetingClosed);
-                        self.notify_user("Meeting deleted.", false, cx);
+                        if link_failed {
+                            self.notify_user("Meeting deleted. Its saved project link could not be removed. Reopen the app to check links.", true, cx);
+                        } else {
+                            self.notify_user("Meeting deleted.", false, cx);
+                        }
                         self.history_changed(cx);
                     }
                     Err(e) => self.notify_user(e, true, cx),
@@ -681,18 +680,8 @@ impl Store {
                 if self.svc().history.get(&id).is_err() {
                     return;
                 }
-                let mut links = self.meeting_projects.clone();
-                if let Some(project) = project {
-                    links.insert(id, project);
-                } else {
-                    links.remove(&id);
-                }
-                let file = self.svc().data_dir.join("meeting-projects.json");
-                match commit_bird_core::history::write_private_json(&file, &links) {
-                    Ok(()) => {
-                        self.meeting_projects = links;
-                        cx.notify();
-                    }
+                match self.meeting_projects.set(id, project) {
+                    Ok(()) => cx.notify(),
                     Err(e) => self.notify_user(e, true, cx),
                 }
             }
