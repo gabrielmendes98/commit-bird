@@ -799,6 +799,16 @@ fn meeting_focus_stops_a_check_and_lets_a_start_finish() {
 }
 
 #[test]
+fn a_replaced_session_folder_cannot_receive_a_restart() {
+    let (mut lab, session) = Lab::started(&["api"]);
+    assert_eq!(lab.w.terminal_folder(&lab.s.code, &session.id).unwrap().0, session.folder);
+    let mut stale = (*lab.s.code.sessions).clone();
+    stale[0].folder = session.folder.join("old");
+    lab.s.code.sessions = std::sync::Arc::new(stale);
+    assert!(lab.w.terminal_folder(&lab.s.code, &session.id).is_err());
+}
+
+#[test]
 fn another_workspace_does_not_show_the_ticket_of_this_one() {
     let (mut lab, session) = Lab::started(&["api"]);
     assert!(lab.s.code.ticket.is_some());

@@ -20,7 +20,7 @@ impl Visit {
     pub fn available(&self, w: &crate::workbench::WorkbenchState) -> bool {
         let Some(owner) = &self.owner else { return !self.page.is_work() };
         let local = owner == &w.active_workspace;
-        if !local && !w.workspaces.iter().any(|o| &o.id == owner) { return false; }
+        if !w.known_owner(owner) { return false; }
         if let Some(id) = &self.project
             && !w.all_projects.iter().any(|p| &p.id == id && &p.workspace == owner) { return false; }
         if self.ticket.as_ref().is_some_and(|id| !w.visible_ticket(owner, id)) { return false; }

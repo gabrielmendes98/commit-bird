@@ -31,13 +31,7 @@ impl Saved {
             if c.session(&folder.id).is_some() || c.folder(&folder.id).is_some() {
                 continue;
             }
-            if w.all_projects.iter().any(|p| {
-                p.workspace == folder.workspace
-                    && p.id == folder.project
-                    && p.repositories
-                        .iter()
-                        .any(|r| r.id == folder.repository && r.path.as_ref() == Some(&folder.folder))
-            }) {
+            if folder.linked_project(&w.all_projects).is_some() {
                 c.folders.push(folder);
             }
         }
@@ -74,14 +68,9 @@ impl Saved {
             .filter(|id| c.folder(id).is_some_and(|f| f.workspace == w.active_workspace))
         {
             c.activate_folder(&id);
-        } else if let Some(id) = self.active {
-            let here = c.tab(&id).is_some_and(|tab| {
-                c.folder(&tab.session).is_some_and(|f| f.workspace == w.active_workspace)
-                    || c.session(&tab.session).is_some_and(|s| s.workspace == w.active_workspace)
-            });
-            if here {
-                c.select(&id);
-            }
+        } else if let Some(id) = self.active
+            && w.code.tab(&id).is_some_and(|tab| w.tab_available(tab)) {
+            w.code.select(&id);
         }
     }
 }

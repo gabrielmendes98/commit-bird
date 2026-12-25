@@ -33,4 +33,6 @@ Update the Windows `workbench`, `layout`, `subsessions`, `people` and `pulls` ch
 
 The desktop test targets compiled on Windows. The new pointer and keyboard journeys still need native results. Keep narrow layouts, native Mac input, screenshots and account isolation open.
 
+**SIDE-04 · 25 December 2026 · Session links.** The [sidebar](../../rust/crates/app/src/ui/shell/sidebar.rs) and [command palette](../../rust/crates/app/src/ui/desktop.rs) list direct and ticket sessions in the open local profile. Rows use session IDs. Ticket numbers distinguish matching titles. The app checks unsaved edits and the original destination before changing boards. The [Code navigation tests](13-workspace-removal.md#evidence) cover links within a single profile. Keyboard, narrow-window, live terminal and product account switching checks remain open.
+
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

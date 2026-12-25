@@ -1002,8 +1002,18 @@ def main():
         expect("its session is closed again", lambda s: not session_of(s, 6) and tabs(s) == [] and gone("dialog")(s), 40)
 
         # ---- the sidebar, a session without a terminal, and Quit
+        s = state()
+        owner, original = s["activeWorkspace"], session_of(s, 2)["id"]
+        before = len(cli_starts())
+        cmd("workspace personal")
+        expect("a saved session stays reachable from another board", lambda s:
+               s["activeWorkspace"] == "personal" and "codeSession2" in s["probes"]
+               and not s["code"]["ticket"] and not tabs(s))
         press("codeSession2")
-        expect("a row of the sidebar opens its session", lambda s: s["code"]["ticket"] == 2 and "codeOpenShell" in s["probes"])
+        s = expect("the sidebar restores the original account and ticket session", lambda s:
+                   s["activeWorkspace"] == owner and s["code"]["ticket"] == 2 and "codeOpenShell" in s["probes"])
+        check("revisiting the ticket does not launch a CLI or terminal",
+              session_of(s, 2)["id"] == original and not tabs(s) and len(cli_starts()) == before)
         press("codeOpenCli")
         expect("... which offers to start the AI tool", lambda s: len(tabs(s)) == 1 and tabs(s)[0]["program"] and not tabs(s)[0]["starting"], 30)
         cmd("page board", "quit")

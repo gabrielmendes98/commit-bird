@@ -16,6 +16,7 @@ use commit_bird_term::Task;
 
 use super::*;
 
+mod destinations;
 pub mod pair;
 pub mod terminals;
 #[cfg(test)]
@@ -369,9 +370,12 @@ impl CodeLocation {
         let ticket = |id: &str| w.visible_ticket(owner, id);
         match self {
             Self::Overview => true,
-            Self::Folder(id) => code.folder(id).is_some_and(|f| f.workspace == owner
-                && w.all_projects.iter().any(|p| p.id == f.project && p.workspace == owner)),
-            Self::Session(id) => code.session(id).is_some_and(|s| s.workspace == owner && ticket(&s.ticket_id)),
+            Self::Folder(id) => code.folder(id).is_some_and(|f| {
+                f.workspace == owner && f.linked_project(&w.all_projects).is_some()
+            }),
+            Self::Session(id) => code.session(id).is_some_and(|s| {
+                s.workspace == owner && w.session_ticket(s).is_some()
+            }),
             Self::Plan(id) => owner == w.active_workspace && ticket(id) && code.session_of(id).is_none()
                 && code.setup.as_ref().is_some_and(|s| s.ticket == *id),
         }
@@ -921,9 +925,13 @@ impl WorkbenchServices {
     /// A project folder is a terminal target even when it has no Git metadata.
     fn choose_project(&mut self, state: &mut WorkbenchState, project: &str, repository: &str) -> Result<(), String> {
         let p = self.projects.get(project)?;
-        if p.workspace != self.active_id() { return Err("Switch to the project's workspace first.".into()); }
+        if p.workspace != self.active_id() { return Err("This project changed. Reopen it from Projects.".into()); }
         let folder = p.repositories.iter().find(|r| r.id == repository).and_then(|r| r.path.clone())
             .filter(|path| path.is_absolute()).ok_or("Choose a local folder in Projects first.")?;
+        if let Some(saved) = state.code.preferred_folder(&p.workspace, project, repository)
+            && saved.linked_project(std::slice::from_ref(&p)).is_none() {
+            return Err("This project folder changed. Reopen it from Projects.".into());
+        }
         if !state.code.setup.as_ref().is_some_and(|s| s.phase == Phase::Creating) {
             self.drop_check(state);
         }
@@ -948,19 +956,29 @@ impl WorkbenchServices {
     fn terminal_folder(&self, code: &CodeState, id: &str) -> Result<(PathBuf, Option<String>), String> {
         if let Some(f) = code.folder(id) {
             let project = self.projects.get(&f.project)?;
-            if project.workspace != self.active_id() || project.workspace != f.workspace ||
-                !project.repositories.iter().any(|r| r.id == f.repository && r.path.as_ref() == Some(&f.folder)) {
+            if project.workspace != self.active_id() || f.linked_project(std::slice::from_ref(&project)).is_none() {
                 return Err("This project folder changed. Reopen it from Projects.".into());
             }
             return Ok((f.path().to_owned(), f.shell.clone()));
         }
         let session = self.open_session(id)?;
+        let ticket = self.tickets.get(&session.ticket_id).map_err(|_| TICKET_GONE)?;
+        if session.workspace != self.active_id()
+            || ticket.workspace != session.workspace || ticket.number != session.ticket_number
+            || ticket.remote.as_ref().is_some_and(|r| r.hidden)
+            || code.session_of(&ticket.id).is_none_or(|s| s.id != id || s.folder != session.folder) {
+            return Err("This ticket or session changed. Reopen it from the board.".into());
+        }
         Ok((session.folder, session.shell))
     }
 
     /// Puts a ticket on the page. `Some`: it has no session, so its plan is checked.
     pub(super) fn begin_choose(&mut self, state: &mut WorkbenchState, id: &str) -> Result<Option<CheckJob>, String> {
         let (ticket, _) = self.ticket_now(id).ok_or(TICKET_GONE)?;
+        if ticket.workspace != self.active_id() || ticket.remote.as_ref().is_some_and(|r| r.hidden)
+            || state.code.session_of(id).is_some_and(|s| state.session_ticket(s).is_none()) {
+            return Err("This ticket or session changed. Reopen it from the board.".into());
+        }
         let creating = state.code.setup.as_ref().filter(|s| s.phase == Phase::Creating).map(|s| s.ticket.clone());
         let session = state.code.session_of(id).map(|s| s.id.clone());
         if let Some(other) = creating.as_ref().filter(|other| *other != id && session.is_none()) {
@@ -1377,13 +1395,16 @@ pub(super) fn prune(state: &mut WorkbenchState) {
         .cloned()
         .collect();
     let workspace = state.active_workspace.clone();
+    let unavailable = state.code.ticket.as_ref().is_some_and(|id| {
+        !state.visible_ticket(&workspace, id)
+            || state.code.session_of(id).is_some_and(|s| state.session_ticket(s).is_none())
+    });
     let code = &mut state.code;
     code.moves.retain(|id, _| !started.contains(id));
     let sessions = Arc::clone(&code.sessions);
     let open = |id: &str| sessions.iter().any(|s| s.id == id && !s.closed);
     code.work.retain(|id, _| open(id));
-    code.folders.retain(|f| state.all_projects.iter().any(|p| p.id == f.project && p.workspace == f.workspace &&
-        p.repositories.iter().any(|r| r.id == f.repository && r.path.as_ref() == Some(&f.folder))));
+    code.folders.retain(|f| f.linked_project(&state.all_projects).is_some());
     code.last_tab.retain(|id, _| open(id) || code.folders.iter().any(|f| &f.id == id));
     let creating = code.setup.as_ref().is_some_and(|s| s.phase == Phase::Creating);
     let moved = std::mem::replace(&mut code.workspace, workspace.clone()) != workspace;
@@ -1391,7 +1412,7 @@ pub(super) fn prune(state: &mut WorkbenchState) {
         code.direct = None;
         code.active = None;
     }
-    if code.ticket.as_deref().is_some_and(|id| known(id).is_none()) || (moved && code.ticket.is_some()) {
+    if unavailable || (moved && code.ticket.is_some()) {
         code.ticket = None;
         code.active = None;
     }
@@ -1512,7 +1533,10 @@ impl Store {
             CodeAction::OpenShell(session) => self.open_terminal(&session, None, Task::Open, None, cx),
             CodeAction::OpenCli { session, plan_only } => self.open_cli(&session, plan_only, cx),
             CodeAction::SelectTab(id) => {
-                self.state.workbench.code.select(&id);
+                let w = &mut self.state.workbench;
+                if w.code.tab(&id).is_some_and(|tab| w.tab_available(tab)) {
+                    w.code.select(&id);
+                }
                 Ok(())
             }
             CodeAction::NextTab => self.step_tab(1),

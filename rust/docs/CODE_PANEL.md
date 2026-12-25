@@ -10,6 +10,8 @@ For a ticket with pair review, confirm the proposed handoff. The app rechecks th
 
 **Code** is always available from the sidebar outside Meeting focus. Use **Ctrl+K** and search for a local project to open its folder directly. **F11** toggles fullscreen and **Shift+F11** hides navigation. These shortcuts work while a terminal has focus.
 
+Use **Sessions** in the sidebar or search for a session name or ticket number in **Ctrl+K**. A project row opens its last selected session for that repository. A session row opens that specific session. Changing boards clears the selected terminal but keeps the links to other work in the same local profile. Reopening a session selects its last tab without relaunching a CLI. If the folder or ticket has changed, check the original project or board before opening a new session.
+
 Use the two controls beside **+** to place terminals side by side or stack them. Splitting one tab adds a shell. With two or more tabs, the active tab shares the space with another tab in the same session. Click a pane to focus it, drag the divider to resize it and select the active split control to return to one pane.
 
 From a saved meeting, open the code action beside an unfinished task. Review the text and destination before opening Codex or Claude Code. **Review and paste** requires confirmation. The app keeps the instructions in memory for the new tab. When you confirm, it checks that the same terminal is active and a program is running in its shell. If the assistant exits during review, reopen the action in a new tab. You can also copy the text or review a ticket draft.

@@ -178,18 +178,20 @@ def exercise(a, folder, log):
     s = started(4)
     check("Codex starts in the chosen folder and leaves existing tickets alone",
           Path(starts()[-1]["cwd"]) == extra and len(s["tickets"]) == 2 and not s["code"]["ticket"])
+    # Legacy profiles can have several accounts. Reopen the exact session from
+    # a different board without using the old switcher or launching a new CLI.
+    session = s["code"]["projectSession"]
+    tab = s["code"]["active"]
     a.cmd("add-workspace org acme alice")
-    # The store changes before the next frame publishes the new window's controls.
     s = wait(lambda s: s["activeWorkspace"] != "personal" and "codeTerminal" not in s["probes"]
-             and "codeProject" + folder.name not in s["probes"])
-    check("the other workspace hides personal terminals",
+             and "subSession-" + session in s["probes"])
+    check("another board keeps the session link without showing terminal content",
           not s["code"]["projectFolder"] and not s["code"]["active"] and not s["tickets"])
-    a.cmd("workspace personal")
-    wait(lambda s: "codeProject" + folder.name in s["probes"])
-    click("codeProject" + folder.name)
-    s = wait(lambda s: "codeTerminal" in s["probes"])
-    check("returning to Personal restores the chosen folder without relaunching",
-          Path(s["code"]["projectFolder"]) == extra and len(starts()) == 4)
+    click("subSession-" + session)
+    s = wait(lambda s: s["activeWorkspace"] == "personal" and "codeTerminal" in s["probes"])
+    check("the session row reopens the original checkout and tab without relaunching",
+          s["code"]["projectSession"] == session and s["code"]["active"] == tab
+          and Path(s["code"]["projectFolder"]) == extra and len(starts()) == 4)
     a.cmd("code-close-tab 1 confirmed")
     wait(lambda s: not s["code"]["tabs"])
 

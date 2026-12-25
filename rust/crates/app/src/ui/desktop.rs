@@ -8,6 +8,7 @@ use crate::{
     controller::{Action, Store},
     model::{AppState, Page},
     theme as t, win,
+    workbench::code::CodeLocation,
     windows::AppWindows,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -211,7 +212,7 @@ enum Command {
     Go(Page),
     Display(Rect),
     Project(String, String),
-    Session(String),
+    Session(String, CodeLocation),
     Fold,
     Focus,
     Full,
@@ -224,12 +225,53 @@ fn current(cx: &App) -> Option<Entity<WorkspaceView>> {
 pub(super) fn select_owner(store: &Entity<Store>, owner: &str, cx: &mut App) -> bool {
     let w = &store.read(cx).state.workbench;
     if w.active_workspace == owner { return true; }
-    if w.github.work.is_some() || !w.workspaces.iter().any(|w| w.id == owner) {
+    if w.github.work.is_some() || !w.known_owner(owner) {
         store.update(cx, |s,cx| s.notify_user("Project access is unavailable. Check GitHub access and try again.", true, cx));
         return false;
     }
     Store::dispatch(store, Action::Workbench(crate::workbench::WorkbenchAction::SelectWorkspace(owner.to_string())), cx);
     store.read(cx).state.workbench.active_workspace == owner
+}
+
+/// Check a row again at activation. Selecting its owner can discard the
+/// current board filters and editor state, so resolve drafts before switching.
+pub(super) fn prepare_code(
+    store: &Entity<Store>,
+    owner: &str,
+    target: Option<&CodeLocation>,
+    cx: &mut App,
+) -> bool {
+    let Some(view) = current(cx) else { return false };
+    let state = &store.read(cx).state;
+    if state.access.locked() || state.stealth || state.focus_active() { return false; }
+    let w = &state.workbench;
+    let destination = (owner == w.active_workspace).then_some(Page::Code);
+    if view.read(cx).has_unsaved_edits(destination, cx) {
+        store.update(cx, |s,cx| s.notify_user("Save or discard your edits before opening Code.", false, cx));
+        return false;
+    }
+    if !w.known_owner(owner) || target.is_some_and(|location| !location.available(w, owner)) {
+        store.update(cx, |s,cx| s.notify_user("This session changed. Reopen its project or ticket.", true, cx));
+        return false;
+    }
+    select_owner(store, owner, cx) &&
+        target.is_none_or(|location| location.available(&store.read(cx).state.workbench, owner))
+}
+
+/// Reopen the exact session without launching a terminal or falling back to a new plan.
+pub(super) fn open_session(store: &Entity<Store>, owner: &str, location: &CodeLocation, cx: &mut App) {
+    use crate::workbench::{WorkbenchAction, code::{CodeAction, ProjectSession}};
+    if !prepare_code(store, owner, Some(location), cx) { return; }
+    let action = match location {
+        CodeLocation::Folder(id) => CodeAction::ProjectSession(ProjectSession::Open(id.clone())),
+        CodeLocation::Session(id) => {
+            let Some(session) = store.read(cx).state.workbench.code.session(id) else { return };
+            CodeAction::Choose(session.ticket_id.clone())
+        }
+        CodeLocation::Plan(ticket) => CodeAction::Choose(ticket.clone()),
+        CodeLocation::Overview => return,
+    };
+    Store::dispatch(store, Action::Workbench(WorkbenchAction::Code(action)), cx);
 }
 
 fn execute(command: Command, window: &mut Window, cx: &mut App) {
@@ -238,23 +280,12 @@ fn execute(command: Command, window: &mut Window, cx: &mut App) {
     if store.read(cx).state.access.locked() { return; }
     match command {
         Command::Full => window.toggle_fullscreen(),
-        Command::Session(id) => {
-            let Some(owner) = store.read(cx).state.workbench.code.folder(&id).map(|f| f.workspace.clone()) else { return };
-            if !select_owner(&store, &owner, cx) { return; }
-            use crate::workbench::{
-                WorkbenchAction,
-                code::{CodeAction, ProjectSession},
-            };
-            Store::dispatch(
-                &store,
-                Action::Workbench(WorkbenchAction::Code(CodeAction::ProjectSession(ProjectSession::Open(id)))),
-                cx,
-            );
-        }
+        Command::Session(owner, location) => open_session(&store, &owner, &location, cx),
         Command::Project(project, repository) => {
             let Some(owner) = store.read(cx).state.workbench.all_projects.iter()
-                .find(|p| p.id == project).map(|p| p.workspace.clone()) else { return };
-            if !select_owner(&store, &owner, cx) { return; }
+                .find(|p| p.id == project && p.repositories.iter().any(|r| r.id == repository && r.path.is_some()))
+                .map(|p| p.workspace.clone()) else { return };
+            if !prepare_code(&store, &owner, None, cx) { return; }
             use crate::workbench::{WorkbenchAction, code::CodeAction};
             Store::dispatch(
                 &store,
@@ -573,17 +604,20 @@ fn palette(window: &mut Window, cx: &mut App) {
                         commands.push((format!("Open in Code · {label}"), Command::Project(p.id.clone(), r.id.clone())));
                     }
                 }
-                for f in state
-                    .workbench
-                    .code
-                    .folders
-                    .iter()
-                {
-                    if let Some(p) = state.workbench.all_projects.iter().find(|p| p.id == f.project && p.workspace == f.workspace) {
-                        let name = state.workbench.project_label(p);
+                let w = &state.workbench;
+                for f in w.code.folders.iter().filter(|f| w.known_owner(&f.workspace)) {
+                    if let Some(p) = f.linked_project(&w.all_projects) {
+                        let name = w.project_label(p);
                         let repo = p.repositories.iter().find(|r| p.repositories.len() > 1 && r.id == f.repository);
                         let label = repo.map(|r| format!("{} / {}", name, r.name)).unwrap_or(name);
-                        commands.push((format!("Session · {label} · {}", f.name), Command::Session(f.id.clone())));
+                        commands.push((format!("Session · {label} · {}", f.name),
+                            Command::Session(f.workspace.clone(), CodeLocation::Folder(f.id.clone()))));
+                    }
+                }
+                for session in w.code.sessions.iter().filter(|s| !s.closed && w.known_owner(&s.workspace)) {
+                    if let Some(ticket) = w.session_ticket(session) {
+                        commands.push((format!("Session · #{} {}", ticket.number, ticket.title),
+                            Command::Session(session.workspace.clone(), CodeLocation::Session(session.id.clone()))));
                     }
                 }
             }

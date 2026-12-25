@@ -37,7 +37,7 @@ impl ProjectFolder {
 }
 
 impl CodeState {
-    pub(super) fn preferred_folder(&self, workspace: &str, project: &str, repository: &str) -> Option<&ProjectFolder> {
+    pub(crate) fn preferred_folder(&self, workspace: &str, project: &str, repository: &str) -> Option<&ProjectFolder> {
         let matches = |f: &&ProjectFolder| f.workspace == workspace && f.project == project && f.repository == repository;
         self.folders
             .iter()
@@ -136,7 +136,7 @@ impl Store {
             .folder(id)
             .filter(|f| f.workspace == state.active_workspace)
             .cloned()
-            .ok_or("This session is no longer in the current workspace.")?;
+            .ok_or("This session changed. Reopen it from Projects.")?;
         if !matches!(action, ProjectSession::Open(_)) && state.code.project_job.is_some() {
             return Err("Wait for the current session operation to finish.".into());
         }
@@ -202,6 +202,39 @@ mod tests {
             preferred: true,
             isolated: None,
         }
+    }
+
+    #[test]
+    fn same_named_projects_reopen_only_the_registered_checkout() {
+        use super::super::CodeLocation;
+        use crate::workbench::WorkbenchState;
+        use std::sync::Arc;
+        let mut w = WorkbenchState::default();
+        w.active_workspace = "personal".into();
+        w.all_projects = Arc::new(serde_json::from_value(serde_json::json!([
+            {"id":"one","workspace":"personal","name":"Shop",
+             "repositories":[{"id":"repo","name":"api","path":"checkout"}]},
+            {"id":"two","workspace":"org","name":"Shop",
+             "repositories":[{"id":"other","name":"api","path":"second"}]}
+        ])).unwrap());
+        let remote = ProjectFolder {
+            id: "remote".into(), workspace: "org".into(), project: "two".into(),
+            repository: "other".into(), folder: "second".into(), ..base()
+        };
+        w.code.folders = vec![base(), remote];
+        let target = CodeLocation::Folder("remote".into());
+        assert!(target.available(&w, "org"));
+        assert!(!target.available(&w, "personal"));
+        for (project, repository, folder) in [
+            ("one", "repo", "checkout"), ("two", "repo", "second"), ("two", "other", "moved")
+        ] {
+            let f = &mut w.code.folders[1];
+            f.project = project.into();
+            f.repository = repository.into();
+            f.folder = folder.into();
+            assert!(!target.available(&w, "org"));
+        }
+        assert!(w.code.tabs.is_empty() && w.code.direct.is_none());
     }
 
     #[test]

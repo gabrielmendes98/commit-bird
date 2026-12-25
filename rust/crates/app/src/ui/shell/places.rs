@@ -7,7 +7,7 @@ use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
 use crate::ui::kit;
 use crate::ui::workspace::WorkspaceView;
-use crate::workbench::code::Phase;
+use crate::workbench::code::{CodeLocation, Phase};
 use crate::workbench::WorkbenchAction;
 #[cfg(test)]
 use crate::workbench::WorkbenchState;
@@ -58,11 +58,11 @@ pub(super) fn waiting(w: &WorkbenchState, workspace: &str) -> usize {
     w.all_tickets.iter().filter(|t| t.workspace == workspace && t.status == TicketStatus::Todo && !t.approved()).count()
 }
 
-/// A code session that is open in the workspace.
+/// A local ticket session and the original owner needed to reopen it.
 pub struct CodeSession {
     pub id: String,
-    /// The id of its ticket, and the number people know it by.
-    pub ticket: String,
+    pub owner: String,
+    pub location: CodeLocation,
     pub number: u64,
     pub title: String,
     /// A program is open in one of its terminals.
@@ -77,32 +77,35 @@ pub struct CodeSession {
     pub making: bool,
 }
 
-/// The open code sessions of the active workspace, oldest first, and after them the ticket that
-/// is about to be started: while the person is on its page, or its folders are being made.
+/// List open sessions across the profile. Only the current board owns the
+/// unfinished plan at the end of the list.
 pub(super) fn code_sessions(state: &AppState) -> Vec<CodeSession> {
     let (w, code) = (&state.workbench, &state.workbench.code);
-    let workspace = w.active().id;
-    let of_workspace = |ticket: &str| w.all_tickets.iter().find(|t| t.id == ticket && t.workspace == workspace);
     let on_page = code.ticket.as_deref().filter(|_| state.page == Page::Code);
     let planned = code.setup.as_ref().filter(|s| code.session_of(&s.ticket).is_none()).and_then(|s| {
         let (open, making) = (on_page == Some(s.ticket.as_str()), s.phase == Phase::Creating);
-        let t = of_workspace(&s.ticket).filter(|_| open || making)?;
-        Some(CodeSession { id: "planned".into(), ticket: t.id.clone(), number: t.number, title: t.title.clone(), running: false, bell: false, open, planned: true, making })
+        let t = w.all_tickets.iter().find(|t| t.id == s.ticket && t.workspace == w.active_workspace
+            && !t.remote.as_ref().is_some_and(|r| r.hidden)).filter(|_| open || making)?;
+        Some(CodeSession {
+            id: "planned".into(), owner: t.workspace.clone(), location: CodeLocation::Plan(t.id.clone()),
+            number: t.number, title: t.title.clone(), running: false, bell: false, open, planned: true, making,
+        })
     });
     code.sessions
         .iter()
-        .filter(|s| !s.closed)
+        .filter(|s| !s.closed && w.known_owner(&s.workspace))
         .filter_map(|s| {
-            let ticket = of_workspace(&s.ticket_id)?;
+            let ticket = w.session_ticket(s)?;
             let tabs = code.tabs_of(&s.id);
             Some(CodeSession {
                 id: s.id.clone(),
-                ticket: ticket.id.clone(),
+                owner: s.workspace.clone(),
+                location: CodeLocation::Session(s.id.clone()),
                 number: ticket.number,
                 title: ticket.title.clone(),
                 running: tabs.iter().any(|t| t.program),
                 bell: tabs.iter().any(|t| t.bell),
-                open: on_page == Some(ticket.id.as_str()),
+                open: s.workspace == w.active_workspace && on_page == Some(ticket.id.as_str()),
                 planned: false,
                 making: false,
             })
@@ -158,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn code_sessions_are_the_open_ones_of_this_workspace() {
+    fn code_sessions_follow_the_original_ticket_across_board_changes() {
         use crate::workbench::code::{Tab, TabKind};
         let mut state = crate::shots::shot("S20").0;
         assert!(code_sessions(&state).is_empty());
@@ -197,7 +200,25 @@ mod tests {
         state.workbench.code.setup.as_mut().unwrap().phase = Phase::Creating;
         assert_eq!(last(&state), Some((tickets[1].number, true, false)));
         state.page = Page::Code;
-        // The sessions of another workspace are in its own sidebar.
+        // Changing boards makes the unfinished plan unavailable, but the two
+        // saved rows keep their owner and never select a terminal by themselves.
+        let owner = state.workbench.active_workspace.clone();
+        assert!(state.workbench.tab_available(&state.workbench.code.tabs[0]));
+        state.workbench.active_workspace = "personal".into();
+        assert!(!state.workbench.tab_available(&state.workbench.code.tabs[0]));
+        let rows = code_sessions(&state);
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row.owner == owner && !row.open && !row.planned));
+        assert!(rows[0].location.available(&state.workbench, &owner));
+        assert!(!rows[0].location.available(&state.workbench, "personal"));
+        assert_eq!(state.workbench.code.tabs.len(), 1);
+        assert!(state.workbench.code.active.is_none());
+        let mut hidden = state.workbench.all_tickets.to_vec();
+        hidden[0].remote.as_mut().unwrap().hidden = true;
+        state.workbench.all_tickets = std::sync::Arc::new(hidden);
+        assert!(!rows[0].location.available(&state.workbench, &owner));
+        assert_eq!(code_sessions(&state).len(), 1);
+        // Reusing a ticket ID under another account cannot expose old work.
         state.workbench.all_tickets = std::sync::Arc::new(tickets.into_iter().map(|t| commit_bird_core::workbench::tickets::Ticket { workspace: "elsewhere".into(), ..t }).collect());
         assert!(code_sessions(&state).is_empty());
     }
