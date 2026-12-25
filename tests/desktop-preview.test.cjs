@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { seedPreview, scanPreview } = require("../scripts/check-windows-preview.cjs");
+const { seedPreview, scanPreview } = require("../scripts/check-desktop-preview.cjs");
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "commit-bird-preview-"));
@@ -30,6 +30,10 @@ test("each preview seeds fresh placeholders in its own packaging process", () =>
     "PGPASSWORD", "RAILWAY_TOKEN",
     "COMMIT_BIRD_CERT_SHA1",
     "COMMIT_BIRD_SIGNING_IDENTITY",
+    "APPLE_APP_SPECIFIC_PASSWORD",
+    "APPLE_API_KEY",
+    "CSC_LINK",
+    "CSC_NAME",
     "CSC_KEY_PASSWORD",
   ]) assert.equal(env[name], marker, name);
 });
@@ -42,7 +46,7 @@ test("a private marker split across binary reads stops packaging without echoing
     const value = Buffer.from(marker, encoding);
     for (const padding of [0, 256 * 1024 + marker.length, 512 * 1024 + 1]) {
       fs.writeFileSync(entry, Buffer.concat([Buffer.alloc(padding), value]));
-      assert.throws(() => scanPreview([root], marker), { message: "Private marker in Windows preview." });
+      assert.throws(() => scanPreview([root], marker), { message: "Private marker in desktop preview." });
     }
   }
   fs.writeFileSync(entry, marker.slice(0, -1));
@@ -52,18 +56,50 @@ test("a private marker split across binary reads stops packaging without echoing
 test("credentials, unexpected links and empty previews fail closed", t => {
   const { folder } = fixture(t);
   const marker = seedPreview({});
-  for (const name of [".env.production", ".env", ".npmrc", "identity.PFX", "private.key", marker]) {
+  for (const name of [".env.production", ".env", ".npmrc", "identity.PFX", "private.key", "AuthKey_SAMPLE.p8", "login.keychain-db", marker]) {
     const file = path.join(folder, name);
     fs.writeFileSync(file, "unrelated");
-    assert.throws(() => scanPreview([folder], marker), { message: "Private configuration in Windows preview." });
+    assert.throws(() => scanPreview([folder], marker), { message: "Private configuration in desktop preview." });
     fs.unlinkSync(file);
   }
+  assert.throws(() => scanPreview([path.join(folder, "private-path")], marker),
+    { message: "Could not inspect desktop preview." });
   const empty = path.join(folder, "empty");
   fs.mkdirSync(empty);
-  assert.throws(() => scanPreview([empty], marker), /Empty Windows preview/);
+  assert.throws(() => scanPreview([empty], marker), /Empty desktop preview/);
   const link = path.join(folder, "linked");
   fs.symlinkSync(empty, link, process.platform === "win32" ? "junction" : "dir");
   assert.throws(() => scanPreview([folder], marker), /Unexpected link/);
+});
+
+test("the Mac preview scans the complete app after temporary signing and before replacement", t => {
+  const { previewOptions } = require("../scripts/package-rust-mac.cjs");
+  assert.deepEqual(previewOptions([]), { temporary: false, verify: false });
+  assert.deepEqual(previewOptions(["--temporary-signing"]), { temporary: true, verify: false });
+  assert.throws(() => previewOptions(["--verify-preview"]), /Usage/);
+  assert.throws(() => previewOptions(["--temporary-signing", "--sign"]), /Usage/);
+  assert.deepEqual(previewOptions(["--temporary-signing", "--verify-preview", "--with-rooms"]),
+    { temporary: true, verify: true });
+  const { root } = fixture(t);
+  const app = path.join(root, "CommitBird.app");
+  const marker = seedPreview({});
+  for (const name of ["MacOS/commit-bird", "Resources/cursor-helper/node",
+    "Helpers/CommitBird Speech.app/Contents/MacOS/SpeechTranscribe", "_CodeSignature/CodeResources"]) {
+    const file = path.join(app, "Contents", name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, marker);
+    assert.throws(() => scanPreview([app], marker), { message: "Private marker in desktop preview." });
+    fs.writeFileSync(file, "clean");
+  }
+  assert.equal(scanPreview([app], marker), 4);
+  const code = fs.readFileSync(path.join(__dirname, "../scripts/package-rust-mac.cjs"), "utf8");
+  let offset = -1;
+  for (const step of ["verify ? seedPreview(process.env)", "'build', '--locked'", "stageCursorHelper(cursor)",
+    "'--verify', '--deep', '--strict', staged", "scanPreview([staged], marker)", "publish(staged, output,"]) {
+    const index = code.indexOf(step, offset + 1);
+    assert.ok(index > offset, step);
+    offset = index;
+  }
 });
 
 test("the payload scan covers each NSIS file source before compression", () => {

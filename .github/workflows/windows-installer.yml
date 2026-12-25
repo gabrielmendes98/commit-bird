@@ -9,6 +9,7 @@ on:
       - 'tests/windows-profile-fixture.ps1'
       - 'scripts/stage-cursor-helper.cjs'
       - 'scripts/check-cursor-store.cjs'
+      - 'scripts/check-desktop-preview.cjs'
       - 'scripts/helper-inventory.cjs'
       - 'scripts/check-build.cjs'
       - 'scripts/cursor-bridge.cjs'

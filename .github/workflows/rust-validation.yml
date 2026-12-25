@@ -121,7 +121,7 @@ jobs:
           test -d "$sdk/Contents/Developer"
           echo "DEVELOPER_DIR=$sdk/Contents/Developer" >> "$GITHUB_ENV"
       - id: package
-        run: npm run package:rust:mac:local
+        run: npm run package:rust:mac:local -- --verify-preview
       - name: Verify preview bundle and included helper
         run: |
           app='rust/target/release/mac/CommitBird.app'

@@ -6,7 +6,7 @@ const path = require("node:path");
 const { getMakeNsisPath } = require("app-builder-lib/out/toolsets/windows.js");
 const { checkSigning, sign } = require("./sign-windows.cjs");
 const { stageCursorHelper } = require("./stage-cursor-helper.cjs");
-const { seedPreview, scanPreview } = require("./check-windows-preview.cjs");
+const { seedPreview, scanPreview } = require("./check-desktop-preview.cjs");
 
 async function main() {
   const args = process.argv.slice(2);

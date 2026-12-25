@@ -2,6 +2,7 @@
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { seedPreview, scanPreview } = require('./check-desktop-preview.cjs');
 const { stageCursorHelper } = require('./stage-cursor-helper.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -93,11 +94,20 @@ function signCursorHelper(folder, identity) {
   }
 }
 
+function previewOptions(args) {
+  const temporary = args.includes('--temporary-signing');
+  const verify = args.includes('--verify-preview');
+  if ((verify && !temporary) || args.some(arg => !['--temporary-signing', '--with-rooms', '--verify-preview'].includes(arg))) {
+    throw new Error('Usage: node scripts/package-rust-mac.cjs [--temporary-signing [--verify-preview]] [--with-rooms]');
+  }
+  return { temporary, verify };
+}
+
 function main() {
   if (process.platform !== 'darwin') throw new Error('Build the macOS app on macOS.');
   const args = process.argv.slice(2);
-  if (args.some(arg => !['--temporary-signing', '--with-rooms'].includes(arg))) throw new Error('Usage: node scripts/package-rust-mac.cjs [--temporary-signing] [--with-rooms]');
-  const temporary = args.includes('--temporary-signing');
+  const { temporary, verify } = previewOptions(args);
+  const marker = verify ? seedPreview(process.env) : null;
   const identities = temporary ? '' : execFileSync('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' });
   const plan = signingPlan(identities, process.env.COMMIT_BIRD_SIGNING_IDENTITY?.trim() || process.env.CSC_NAME?.trim(), temporary);
   const env = { ...process.env, MACOSX_DEPLOYMENT_TARGET: '13.0', COMMIT_BIRD_HELPER_SIGNING_IDENTITY: plan.identity };
@@ -142,6 +152,7 @@ function main() {
     execFileSync('/usr/bin/plutil', ['-lint', path.join(contents, 'Info.plist')], { stdio: 'inherit' });
     execFileSync('/usr/bin/codesign', ['--force', '--sign', plan.identity, staged], { stdio: 'inherit' });
     execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged], { stdio: 'inherit' });
+    if (marker) console.log('Verified Mac preview', scanPreview([staged], marker), 'files');
     const output = path.join(outputDir, 'CommitBird.app');
     publish(staged, output, `${scratch}.previous.app`);
     console.log(temporary ? 'Ad-hoc signed local preview' : 'Signed macOS app', output);
@@ -150,7 +161,7 @@ function main() {
   }
 }
 
-module.exports = { appPlist, signingPlan, prepareIcon };
+module.exports = { previewOptions, appPlist, signingPlan, prepareIcon };
 if (require.main === module) {
   try { main(); }
   catch (error) { console.error(error.message); process.exitCode = 1; }

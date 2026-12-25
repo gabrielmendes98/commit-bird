@@ -1,5 +1,5 @@
-// Unsigned CI previews only. Seed the packaging process with fake values,
-// then inspect the actual inputs before NSIS compresses them.
+// For disposable CI previews only. Inspect the complete Mac app and the
+// Windows installer inputs before compression, then the finished setup.
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
@@ -9,6 +9,7 @@ const names = [
   "AGENT_API_KEY", "STT_PROVIDER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
   "GROQ_API_KEY", "CURSOR_API_KEY", "CODEX_API_KEY", "GH_TOKEN", "GITHUB_TOKEN",
   "COMMIT_BIRD_CERT_SHA1", "COMMIT_BIRD_SIGNING_IDENTITY", "CSC_KEY_PASSWORD",
+  "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_API_KEY", "CSC_LINK", "CSC_NAME",
   "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "RAILWAY_TOKEN",
 ];
 
@@ -28,15 +29,15 @@ function scanPreview(inputs, marker) {
 
   function visit(file) {
     const name = path.basename(file);
-    if (name.includes(marker) || /^(?:\.env(?:\..*)?|\.git|\.npmrc|\.netrc|credentials\.json|id_rsa|id_ed25519|.*\.(?:key|p12|pfx))$/i.test(name)) {
-      throw new Error("Private configuration in Windows preview.");
+    if (name.includes(marker) || /^(?:\.env(?:\..*)?|\.git|\.npmrc|\.netrc|credentials\.json|id_rsa|id_ed25519|.*\.(?:key|p8|p12|pfx|keychain-db))$/i.test(name)) {
+      throw new Error("Private configuration in desktop preview.");
     }
     const info = fs.lstatSync(file);
     if (info.isDirectory()) {
       for (const entry of fs.readdirSync(file)) visit(path.join(file, entry));
       return;
     }
-    if (!info.isFile()) throw new Error("Unexpected link or special file in Windows preview.");
+    if (!info.isFile()) throw new Error("Unexpected link or special file in desktop preview.");
     const fd = fs.openSync(file, "r");
     try {
       let retained = 0;
@@ -44,7 +45,7 @@ function scanPreview(inputs, marker) {
         const read = fs.readSync(fd, buffer, retained, buffer.length - retained, null);
         if (!read) break;
         const block = buffer.subarray(0, retained + read);
-        if (needles.some(needle => block.includes(needle))) throw new Error("Private marker in Windows preview.");
+        if (needles.some(needle => block.includes(needle))) throw new Error("Private marker in desktop preview.");
         retained = Math.min(overlap, block.length);
         block.copy(buffer, 0, block.length - retained);
       }
@@ -54,8 +55,14 @@ function scanPreview(inputs, marker) {
     }
   }
 
-  for (const file of inputs) visit(file);
-  if (!files) throw new Error("Empty Windows preview.");
+  try {
+    for (const file of inputs) visit(file);
+  } catch (error) {
+    // Filesystem errors can include a private path in their message.
+    if (error.code) throw new Error("Could not inspect desktop preview.");
+    throw error;
+  }
+  if (!files) throw new Error("Empty desktop preview.");
   return files;
 }
 
