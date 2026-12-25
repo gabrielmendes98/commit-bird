@@ -43,7 +43,7 @@ The structural tests in `platform/src/gh/mod.rs` hold this: `a_pull_request_is_o
 `Gh::read_pull(account, &PullRead, etag, cancel)` goes through the one GET. `PullRead` is `OfBranch`, `One`, `Files`, `Reviews`, `CheckRuns` or `Status`; the parsers are in `core`.
 
 - `pulls_of_branch`: the branch and the repository are compared again, so a fork with a branch of the same name does not count. First an open one, else the newest. An older merged one does not hide a later one that was closed.
-- A create without an answer (`GhError::write_unknown()`): read `OfBranch` first. If the pull request is there, it worked; do not send it again. For a review, `already_posted` compares the commit and the text.
+- A create without an answer (`GhError::write_unknown()`): read `OfBranch` first. If the pull request is there, it worked; do not send it again. For a review, the app filters to comments by the selected account before `already_posted` compares commit and text. The search includes reviews beyond the first 300 shown in the UI. When the GitHub page limit leaves the search incomplete and no match is found, posting stops.
 - `parse_checks` puts check runs and statuses together. "Passed" is only said when all of them were read and all passed. A word that is not known counts as failed.
 - Addresses are built from the checked repository and the number. `html_url` is never used.
 
@@ -83,6 +83,12 @@ Limits: 4 MiB, 1 000 files, 5 000 lines in a file, 50 000 in all, 2 000 characte
 Each review gets a [private working directory](../crates/core/src/capture_temp/review.rs) under the current profile’s `review-runs`. The desktop holds an exclusive lock beside it until the CLI exits. After a crash, reopening that profile or starting the next review cleans up the prompt and patches in an inactive, marked run. Active reviews, unrelated files and older folders without a marker are left alone. The Codex last message has a separate temporary file with its own lock. A saved review remains in `reviews`.
 
 The reviewer is told that the ticket and the diffs are data, but that is a request to a model and not a guarantee. A diff can still talk it into "ready". So a verdict moves nothing and posts nothing by itself.
+
+### Posting a review
+
+At confirmation the app holds the ticket claim and rereads the session. It checks the original project account, session ID, repository ID, branch and pull request number. The account needs current repository access. The pull request must be open on the reviewed commit and both sides must still belong to the expected repository. The local identity is checked again before sending the comment.
+
+If a reply was lost, the next press checks the original and edited text. A matching comment from another author or a matching approval does not count as delivery. The app sends only a comment and never approves the pull request.
 
 ## The app side
 

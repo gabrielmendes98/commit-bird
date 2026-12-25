@@ -278,7 +278,7 @@ pub(super) fn dialog(view: &Entity<PullsView>, state: &AppState, window: &mut Wi
             .child(kit::avatar(d.account.clone(), 24.).github())
             .child(div().flex_none().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(d.account.clone()))
             .child(div().flex_1().cut().child(place));
-        let text = kit::text_area(&p.post, 280.).label("Comment").help("Exactly this text is posted. Change it as you like.").error(error).disabled(d.sending).in_dialog().probe("postText");
+        let text = kit::text_area(&p.post, 280.).label("Comment").help("Anyone with access to the repository can read this comment. Review the text before posting.").error(error).disabled(d.sending).in_dialog().probe("postText");
         let focus = p.post.read(cx).focus_handle(cx);
         kit::dialog(format!("Post to pull request #{number}"))
             .sentence("It is a comment for everyone who can see the pull request. It never approves it.")

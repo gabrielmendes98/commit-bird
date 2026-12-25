@@ -635,12 +635,19 @@ def main():
         do("review-post api", lambda s: s["pulls"]["post"])
         cmd("post-text An empty name is accepted.\\nSeen in login1.txt.")
         s = wait(lambda s: s["pulls"]["post"]["text"]["hash"] == text_hash("An empty name is accepted.\nSeen in login1.txt."))
+        def same_comment_from_bob(state):
+            pull = next(p for p in state["repos"]["acme/api"]["pulls"] if p["number"] == number)
+            pull.setdefault("reviews", []).append({
+                "id": 7500, "user": {"login": "bob"}, "state": "COMMENTED", "commit_id": pull["head_sha"],
+                "body": "An empty name is accepted.\nSeen in login1.txt.",
+            })
+        github(same_comment_from_bob)
         fault("POST", f"repos/acme/api/pulls/{number}/reviews", "after", "unreachable")
         s = do("post-confirm", lambda s: "post" in s["pulls"]["errors"])
         ok_if("without an answer it says that it may be there", lambda s: "it may be on the pull request" in s["pulls"]["errors"]["post"] and s["pulls"]["post"], s)
         s = do("post-confirm", lambda s: not s["pulls"]["post"])
         posts = [c for c in calls(n) if c["method"] == "POST"]
-        check("it was sent once, as a comment, with exactly the text of the dialog", len(posts) == 1 and posts[0]["body"]["event"] == "COMMENT" and posts[0]["body"]["body"] == "An empty name is accepted.\nSeen in login1.txt.", posts)
+        check("another account's identical review still allows one comment from alice", len(posts) == 1 and posts[0]["account"] == "alice" and posts[0]["body"]["event"] == "COMMENT" and posts[0]["body"]["body"] == "An empty name is accepted.\nSeen in login1.txt.", posts)
         ok_if("the review knows where it was posted", lambda s: s["pulls"]["reviews"][0]["posted"] == [["acme/api", number]], s)
         s = do("review-post api", lambda s: "post" in s["pulls"]["errors"])
         ok_if("it is not posted a second time", lambda s: "already" in s["pulls"]["errors"]["post"] and not s["pulls"]["post"], s)

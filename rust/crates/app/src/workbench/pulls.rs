@@ -558,6 +558,7 @@ pub struct ReviewRun {
 /// The dialog "Post to the pull request".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PostDialog {
+    target: CommentTarget,
     pub review: String,
     /// The name in the session, and the pull request it goes to.
     pub repository: String,
@@ -1016,7 +1017,7 @@ fn verify_owner(owners: &WorkspaceStore, owner: Option<&Workspace>, account: &st
             expected.account.as_deref() == Some(account) && owners.matches_saved(expected)
         }
     });
-    if matches { Ok(()) } else { Err("Reconnect the original GitHub account and reopen the draft.".into()) }
+    if matches { Ok(()) } else { Err("Reconnect the original GitHub account and reopen the preview.".into()) }
 }
 
 impl PartJob {
@@ -1627,7 +1628,49 @@ enum Posted {
     WasThere,
 }
 
+/// The review belongs to a particular checkout and owner, even if
+/// another signed-in account sees a repository with the same name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CommentTarget {
+    owner: Workspace,
+    session: String,
+    ticket: String,
+    repository_id: String,
+    branch: String,
+}
+
+impl CommentTarget {
+    fn new(owner: Workspace, session: &CodeSession, tree: &SessionTree) -> Self {
+        Self {
+            owner,
+            session: session.id.clone(),
+            ticket: session.ticket_id.clone(),
+            repository_id: tree.repository_id.clone(),
+            branch: tree.branch.clone(),
+        }
+    }
+
+    fn verify(&self, job: &PostJob) -> Result<(), String> {
+        verify_owner(&job.owners, Some(&self.owner), &job.account)?;
+        let mut sessions = job.sessions.clone();
+        sessions.load().map_err(|_| "Check the saved session before posting the review.")?;
+        let all = sessions.list();
+        let linked = session_of(&all, &self.ticket)
+            .filter(|session| session.id == self.session && session.workspace == self.owner.id)
+            .and_then(|session| session.worktrees.iter().find(|tree| tree.repository_id == self.repository_id))
+            .is_some_and(|tree| {
+                tree.branch == self.branch
+                    && tree.github.as_deref().is_some_and(|repo| same(repo, &job.pull.repository))
+                    && tree.pull.as_ref().is_some_and(|pull| pull.number == job.pull.number && same(&pull.repository, &job.pull.repository))
+            });
+        if linked { Ok(()) } else { Err("The session or pull request changed. Refresh the ticket and reopen the review.".into()) }
+    }
+}
+
 struct PostJob {
+    target: CommentTarget,
+    owners: WorkspaceStore,
+    sessions: SessionStore,
     pull: PullRef,
     commit: String,
     account: String,
@@ -1643,16 +1686,37 @@ fn post_comment(program: &Path, job: &PostJob) -> Result<Posted, StepFail> {
     let (repo, number) = (job.pull.repository.as_str(), job.pull.number);
     let retry = if job.sent.is_empty() { Retry::Again } else { Retry::ReadFirst };
     let unread = |said: String| StepFail { text: format!("Nothing was posted, because the pull request could not be read. {said}"), retry };
+    let _claim = claim(&job.sessions, &job.target.ticket).map_err(StepFail::again)?;
+    job.target.verify(job).map_err(StepFail::again)?;
     let answer = gh.read_pull(&job.account, &PullRead::Reviews { repo, number }, None, &never).map_err(|e| unread(github::error_text(&e)))?;
-    let there = parse_pull_reviews(&answer.json).map_err(unread)?;
-    if job.sent.iter().chain([&job.text]).any(|text| already_posted(&there, &job.commit, text)) {
-        return Ok(Posted::WasThere);
+    // The page has a display limit. A retry must also find a matching
+    // comment farther down the list, and only one by this account counts.
+    let rows = answer.json.as_array().ok_or_else(|| unread("Refresh the pull request and try again.".into()))?;
+    for batch in rows.chunks(commit_bird_core::workbench::pulls::REVIEWS_MAX) {
+        let mut there = parse_pull_reviews(&Value::Array(batch.to_vec())).map_err(unread)?;
+        there.retain(|review| same(&review.author, &job.account) && review.state == ReviewState::Commented);
+        if job.sent.iter().chain([&job.text]).any(|text| already_posted(&there, &job.commit, text)) {
+            return Ok(Posted::WasThere);
+        }
+    }
+    if answer.truncated {
+        return Err(unread("The list of existing reviews is incomplete. Check GitHub before posting.".into()));
+    }
+    let row = github::repository(program, &job.account, repo, &never).map_err(|e| unread(github::error_text(&e)))?;
+    if row.role == RepositoryRole::None || !same(&row.full_name, repo) || row.public.is_none() {
+        return Err(StepFail::again("Check access to the original repository before posting the review."));
     }
     let answer = gh.read_pull(&job.account, &PullRead::One { repo, number }, None, &never).map_err(|e| unread(github::error_text(&e)))?;
     let current = parse_pull(&answer.json, repo, number, Checks::default(), now()).map_err(unread)?;
     if current.pull.head_sha != job.commit {
         return Err(StepFail::again("The pull request has newer commits than the review. Nothing was posted. Review it again."));
     }
+    if current.pull.state != PullState::Open || current.branch != job.target.branch
+        || ["head", "base"].iter().any(|side| answer.json[*side]["repo"]["full_name"].as_str().is_none_or(|name| !same(name, repo)))
+    {
+        return Err(StepFail::again("The pull request closed or its target changed. Refresh it before posting."));
+    }
+    job.target.verify(job).map_err(StepFail::again)?;
     let request = WriteRequest::ReviewPullRequest { repo: repo.to_string(), number, commit: job.commit.clone(), body: job.text.clone() };
     match gh.write(&job.account, &request, &never) {
         Ok(_) => Ok(Posted::Sent),
@@ -2763,9 +2827,9 @@ impl Store {
         let (Some(text), Some(commit)) = (review_comment(&review, repository), review.head_of(repository).map(String::from)) else {
             return self.pull_failed(PullSpot::Post, format!("This review is not about {repository}."), cx);
         };
-        let ticket = self.pull_ticket(&review.ticket_id);
-        let tree = ticket.as_ref().and_then(|t| self.trees_of(t).into_iter().find(|(name, _)| name == repository)).map(|(_, tree)| tree);
-        let Some(pull) = tree.and_then(|t| t.pull) else {
+        let Some(ticket) = self.pull_ticket(&review.ticket_id) else { return };
+        let tree = self.trees_of(&ticket).into_iter().find(|(name, _)| name == repository).map(|(_, tree)| tree);
+        let Some((tree, pull)) = tree.as_ref().and_then(|tree| Some((tree, tree.pull.clone()?))) else {
             return self.pull_failed(PullSpot::Post, format!("{repository} has no pull request yet. Create it first."), cx);
         };
         if pull.head_sha != commit {
@@ -2774,12 +2838,21 @@ impl Store {
         if review.posted.iter().any(|(repo, number)| same(repo, &pull.repository) && *number == pull.number) {
             return self.pull_failed(PullSpot::Post, format!("This review is on pull request #{} already.", pull.number), cx);
         }
-        let readers = self.readers(&ticket.map(|t| t.workspace).unwrap_or_default());
-        let account = readers.workspace.or_else(|| readers.known.get(&pull.repository.to_lowercase()).cloned());
+        let session = session_of(&self.state.workbench.code.sessions, &ticket.id).filter(|session| session.workspace == ticket.workspace);
+        let owner = self.workbench.as_ref().and_then(|w| w.workspaces.get(&ticket.workspace).ok());
+        let (Some(session), Some(owner)) = (session, owner) else {
+            return self.pull_failed(PullSpot::Post, "Reconnect the original project account before posting the review.".into(), cx);
+        };
+        let account = if owner.id == PERSONAL_WORKSPACE {
+            self.readers(&ticket.workspace).known.get(&pull.repository.to_lowercase()).cloned()
+        } else {
+            owner.account.clone()
+        };
+        let target = CommentTarget::new(owner, session, tree);
         let Some(account) = account else {
             return self.pull_failed(PullSpot::Post, "It is not known yet which account can see this pull request. Refresh first.".into(), cx);
         };
-        self.pulls().post = Some(PostDialog { review: review.id, repository: repository.to_string(), pull, commit, account, text, sending: false, sent: Vec::new() });
+        self.pulls().post = Some(PostDialog { target, review: review.id, repository: repository.to_string(), pull, commit, account, text, sending: false, sent: Vec::new() });
         self.pulls_changed(cx);
     }
 
@@ -2792,7 +2865,11 @@ impl Store {
             return self.pull_failed(PullSpot::Post, "The text is too long. Shorten it.".into(), cx);
         }
         let Some(program) = self.pull_program(PullSpot::Post, cx) else { return };
-        let job = PostJob { pull: dialog.pull.clone(), commit: dialog.commit.clone(), account: dialog.account.clone(), text: dialog.text.clone(), sent: dialog.sent.clone() };
+        let Some(w) = self.workbench.as_ref() else { return };
+        let job = PostJob {
+            target: dialog.target.clone(), owners: w.workspaces.clone(), sessions: w.sessions.clone(),
+            pull: dialog.pull.clone(), commit: dialog.commit.clone(), account: dialog.account.clone(), text: dialog.text.clone(), sent: dialog.sent.clone(),
+        };
         let started = self.pull_start(PullWork::Post, move |_| post_comment(&program, &job), move |store, result, cx| store.post_done(&dialog, result, cx), cx);
         if started {
             self.pulls().errors.remove(&PullSpot::Post);
@@ -3239,6 +3316,17 @@ mod tests {
                 self.create(&job).unwrap();
             }
             dialog
+        }
+
+        fn comment_job(&self, text: &str) -> PostJob {
+            let session = self.session();
+            let tree = &session.worktrees[0];
+            let pull = tree.pull.clone().unwrap();
+            PostJob {
+                target: CommentTarget::new(Workspace::personal(), &session, tree),
+                owners: WorkspaceStore::new(self.dir.join("data")), sessions: self.sessions.clone(),
+                commit: pull.head_sha.clone(), pull, account: "alice".into(), text: text.into(), sent: Vec::new(),
+            }
         }
 
         fn progress(&self) -> Progress {
@@ -3893,6 +3981,50 @@ mod tests {
     // ---------- the comment ----------
 
     #[test]
+    fn a_retry_matches_only_this_accounts_comment_and_checks_every_available_page() {
+        let mut world = World::with_work(false);
+        world.create_all();
+        let mut job = world.comment_job("One more case.");
+        let other = json!({"user":{"login":"bob"}, "state":"COMMENTED", "commit_id":job.commit, "body":job.text});
+        let approval = json!({"user":{"login":"alice"}, "state":"APPROVED", "commit_id":job.commit, "body":job.text});
+        world.github(|s| {
+            let mut list = vec![other.clone(); 300];
+            list.push(approval);
+            s["repos"]["acme/api"]["pulls"][0]["reviews"] = json!(list);
+        });
+        let before = world.writes().len();
+        world.fault("POST", "repos/acme/api/pulls/4/reviews", "after", "unreachable");
+        assert_eq!(post_comment(&world.gh, &job).unwrap_err().retry, Retry::ReadFirst);
+        job.sent.push(job.text.clone());
+        job.text = "An edit after the lost answer.".into();
+        assert_eq!(post_comment(&world.gh, &job), Ok(Posted::WasThere));
+        assert_eq!(world.writes().len(), before + 1);
+        world.github(|s| s["repos"]["acme/api"]["pulls"][0]["reviews"] = json!(vec![other; 1001]));
+        let failure = post_comment(&world.gh, &job).unwrap_err();
+        assert!(failure.retry == Retry::ReadFirst && failure.text.contains("incomplete"), "{failure:?}");
+        assert_eq!(world.writes().len(), before + 1);
+    }
+
+    #[test]
+    fn a_comment_is_bound_to_the_saved_session_and_the_original_pull() {
+        let mut world = World::with_work(false);
+        world.create_all();
+        let mut job = world.comment_job("One more case.");
+        let before = world.writes().len();
+        let reads = world.log().len();
+        job.target.owner = Workspace::new(commit_bird_core::workbench::WorkspaceKind::Organization, "Acme", "alice", "acme");
+        assert!(post_comment(&world.gh, &job).unwrap_err().text.contains("original GitHub account"));
+        job.target.owner = Workspace::personal();
+        world.change(|session| session.worktrees[0].pull = None);
+        assert!(post_comment(&world.gh, &job).unwrap_err().text.contains("session or pull request changed"));
+        assert_eq!(world.log().len(), reads);
+        world.change(|session| session.worktrees[0].pull = Some(job.pull.clone()));
+        world.github(|s| s["repos"]["acme/api"]["pulls"][0]["state"] = json!("closed"));
+        assert!(post_comment(&world.gh, &job).unwrap_err().text.contains("closed"));
+        assert_eq!(world.writes().len(), before);
+    }
+
+    #[test]
     fn the_comment_is_exactly_the_text_once_and_never_an_approval() {
         let mut world = World::with_work(false);
         world.create_all();
@@ -3900,7 +4032,9 @@ mod tests {
         let pull = world.session().worktrees[0].pull.clone().unwrap();
         let text = format!("{}\n\nOne more line from me.", review_comment(&review, "api").unwrap());
         world.assert_clean("the comment", &text);
-        let mut job = PostJob { commit: review.head_of("api").unwrap().into(), pull, account: "alice".into(), text: text.clone(), sent: Vec::new() };
+        let mut job = world.comment_job(&text);
+        assert_eq!(job.pull, pull);
+        assert_eq!(job.commit, review.head_of("api").unwrap());
         let reviews = |world: &World| world.log().iter().filter(|c| c["method"] == "POST" && c["path"].as_str().unwrap().ends_with("/reviews")).cloned().collect::<Vec<_>>();
         // It arrived, but the answer did not: the next press finds it, also after an edit.
         world.fault("POST", "repos/acme/api/pulls/4/reviews", "after", "unreachable");
