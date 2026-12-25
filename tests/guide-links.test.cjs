@@ -6,6 +6,12 @@ const { readFileSync } = require("node:fs");
 const { posix, resolve } = require("node:path");
 
 const root = resolve(__dirname, "..");
+
+test("the website reproduces the desktop build commands and app facts", () => {
+  // The site fact checker only reads tracked sources and uses Node built-ins.
+  execFileSync(process.execPath, ["site/scripts/check-facts.mjs"], { cwd: root, encoding: "utf8" });
+});
+
 function prose(source) {
   return source.replace(/^\x60{3}[^\n]*\n[\s\S]*?^\x60{3}\s*$/gm, "")
     .replace(/\x60[^\x60\n]*\x60/g, "");

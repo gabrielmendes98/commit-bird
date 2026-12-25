@@ -1,9 +1,9 @@
 {
-    "windows": ["cd rust", "cargo run -p commit-bird --release"],
+    "windows": ["cd rust", "cargo run --locked -p commit-bird --release"],
     "mac": [
         "npm ci",
         "npm run build:rust:mac:helpers",
         "cd rust",
-        "MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p commit-bird"
+        "MACOSX_DEPLOYMENT_TARGET=13.0 cargo run --locked -p commit-bird"
     ]
 }
