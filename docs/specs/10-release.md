@@ -41,6 +41,17 @@ After launch, record the first separately authorized live purchase, activation a
 
 [Rust validation](../../.github/workflows/rust-validation.yml) · [Installer workflow](../../.github/workflows/windows-installer.yml) · [Regression runner](../../rust/e2e/run_regression.py) · [Readiness baseline](../rust-app-readiness.md)
 
+## Pull request checks
+
+| Changes | Expected checks |
+| --- | --- |
+| Desktop Rust workspace, native helpers, packaging scripts or root dependencies | Rust desktop validation on Windows and macOS, plus a Mac preview |
+| Windows installer scripts, packaging dependencies, shared native inputs or installer workflow | Build an unsigned preview and install it on a clean runner. Pull request runs cannot select the signed release path. |
+| Service, migrations, authentication pages or their locked dependencies | Service tests, PostgreSQL upgrade and recovery, and headless browser sign-in and reset |
+| Site, app facts, guide links, scripts, root tests or workflow files | Root tests, site formatting, download fixtures, fact checks, build, type checking and built-page browser checks |
+
+The [workflow coverage test](../../tests/workflow-coverage.test.cjs) exercises each positive filter with a single path and verifies action pins, read-only permissions, checkout credential removal and the installer preview gate. Run `npm test` at the root. Actual repository protection rules and one-change pull request evidence remain separate checks. A release still needs the signed candidate and device evidence above.
+
 ## Evidence
 
 [Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.

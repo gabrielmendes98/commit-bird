@@ -1,7 +1,20 @@
 name: Windows installer
 
-# Opt in by pushing the integrated commit to the verification branch. No release is published.
+# Pull requests always exercise an unsigned disposable preview. No release is published.
 on:
+  pull_request:
+    paths:
+      - 'scripts/commit-bird.nsi'
+      - 'scripts/*windows*'
+      - 'scripts/stage-cursor-helper.cjs'
+      - 'scripts/cursor-bridge.cjs'
+      - 'rust/Cargo.toml'
+      - 'rust/Cargo.lock'
+      - 'rust/crates/app/Cargo.toml'
+      - 'native/**'
+      - 'brand/**'
+      - 'package*.json'
+      - '.github/workflows/windows-installer.yml'
   push:
     branches: [codex/verify-windows]
   workflow_dispatch:
@@ -11,7 +24,7 @@ permissions:
 
 jobs:
   preview:
-    if: vars.COMMIT_BIRD_CERT_SHA1 == ''
+    if: github.event_name == 'pull_request' || vars.COMMIT_BIRD_CERT_SHA1 == ''
     runs-on: windows-2025
     timeout-minutes: 75
     steps:
@@ -47,11 +60,11 @@ jobs:
     if: >-
       always() && !cancelled() &&
       (needs.preview.result == 'success' ||
-       (needs.preview.result == 'skipped' && vars.COMMIT_BIRD_CERT_SHA1 != ''))
+       (github.event_name != 'pull_request' && needs.preview.result == 'skipped' && vars.COMMIT_BIRD_CERT_SHA1 != ''))
     runs-on: windows-2025
     timeout-minutes: 10
     env:
-      COMMIT_BIRD_CERT_SHA1: ${{ vars.COMMIT_BIRD_CERT_SHA1 }}
+      COMMIT_BIRD_CERT_SHA1: ${{ github.event_name != 'pull_request' && vars.COMMIT_BIRD_CERT_SHA1 || '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

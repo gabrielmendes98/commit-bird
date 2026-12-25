@@ -6,8 +6,11 @@ on:
       - 'rust/**'
       - 'native/**'
       - 'scripts/**'
+      - 'tests/**'
+      - 'brand/**'
       - 'package*.json'
       - '.github/workflows/rust-validation.yml'
+      - '.github/workflows/windows-installer.yml'
   workflow_dispatch:
     inputs:
       windows_desktop:
