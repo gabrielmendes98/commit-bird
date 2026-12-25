@@ -8,7 +8,16 @@ use commit_bird_term::{Cancel, Cli, HeadlessRun, Run, Task};
 use serde_json::{Value, json};
 
 /// Every form the app uses, and one in the wrong case (the same name on Windows).
-const OWN: [&str; 7] = [
+const OWN: &[&str] = &[
+    "BIRD_SUPABASE_SECRET_KEY",
+    "BIRD_SPEECH_KEY",
+    "BIRD_DATABASE_URL",
+    "COMMIT_BIRD_CERT_SHA1",
+    "CSC_KEY_PASSWORD",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_WEBHOOK_SECRET",
+    "RAILWAY_TOKEN",
+    "PGPASSWORD",
     "AGENT_API_KEY",
     "AGENT_MODEL",
     "STT_PROVIDER_API_KEY",
@@ -27,7 +36,7 @@ fn check(start: &Value, what: &str) {
     for own in OWN {
         assert!(!names.contains(&own.to_uppercase()), "{what}: {own} is there");
     }
-    for begin in ["COMMIT_BIRD_", "AGENT_", "STT_"] {
+    for begin in ["BIRD_", "COMMIT_BIRD_", "AGENT_", "STT_"] {
         assert!(!names.iter().any(|name| name.starts_with(begin)), "{what}: {begin}");
     }
     for shared in SHARED {
@@ -53,6 +62,8 @@ fn the_variables_of_the_app_reach_neither_shell_nor_cli_nor_review() {
         let mut start = clean(&shell, &folder);
         // Nor when the caller hands one over by mistake.
         start.env.push(("AGENT_API_KEY".into(), "by mistake".into()));
+        start.env.push(("BIRD_SPEECH_KEY".into(), "by mistake".into()));
+        start.env.push(("CSC_KEY_PASSWORD".into(), "by mistake".into()));
         start.env.push(("FAKE_OF_THE_CALLER".into(), "arrives".into()));
         start.run = Some(Run { cli: cli.program.clone(), kind: Cli::ClaudeCode, task: Task::Open });
         let open = Open::start(start);

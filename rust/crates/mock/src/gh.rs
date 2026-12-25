@@ -144,6 +144,8 @@ fn log_call(args: &[String], token_account: Option<&str>, refused: bool, extra: 
         "token_account": token_account,
         "github_token_set": std::env::var_os("GITHUB_TOKEN").is_some(),
         "gh_debug_set": std::env::var_os("GH_DEBUG").is_some(),
+        // Record only the presence of the test marker, never a name or value.
+        "private_marker": std::env::vars_os().any(|(_, value)| value == "cb-synthetic-gh-private-marker"),
         "prompt_disabled": std::env::var("GH_PROMPT_DISABLED").ok(),
         "no_update_notifier": std::env::var("GH_NO_UPDATE_NOTIFIER").ok(),
         "no_color": std::env::var("NO_COLOR").ok(),

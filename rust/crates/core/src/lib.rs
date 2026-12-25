@@ -4,6 +4,7 @@ pub mod types;
 pub use types::*;
 
 pub mod capture_temp;
+pub mod child_env;
 pub mod config;
 pub mod context;
 pub mod history;

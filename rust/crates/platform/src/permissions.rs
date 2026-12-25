@@ -231,7 +231,9 @@ mod imp {
         let helper = commit_bird_core::paths::native_helper("speech-transcribe").ok()?;
         let directory = tempfile::tempdir().ok()?;
         let output = directory.path().join("status.json");
-        let mut child = Command::new(helper).arg(if request { "--request-permission" } else { "--permission-status" }).arg(&output)
+        let mut child = Command::new(helper)
+            .env_clear().envs(commit_bird_core::child_env::native_environment())
+            .arg(if request { "--request-permission" } else { "--permission-status" }).arg(&output)
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
         let started = Instant::now();
         loop {

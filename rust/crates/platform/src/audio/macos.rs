@@ -157,6 +157,7 @@ fn parse_inventory(bytes: &[u8]) -> Result<Inventory, String> {
 
 pub(super) fn inventory() -> Result<Inventory, String> {
     let child = Command::new(native_helper("audio-capture")?)
+        .env_clear().envs(commit_bird_core::child_env::native_environment())
         .arg("--inventory")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -249,6 +250,7 @@ pub(super) fn start_cancellable(
         sample_format: "i16".into(),
     };
     let mut command = Command::new(helper);
+    command.env_clear().envs(commit_bird_core::child_env::native_environment());
     command.arg("--frames").env(
         "AUDIO_SOURCE",
         match kind {

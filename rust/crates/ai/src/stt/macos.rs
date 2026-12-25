@@ -39,6 +39,7 @@ impl MacosTranscriber {
     /// Query installed assets without requesting permission or starting the watcher.
     pub async fn model_status(&self) -> Option<String> {
         let mut cmd = Command::new(&self.executable);
+        cmd.env_clear().envs(commit_bird_core::child_env::native_environment());
         cmd.args(["--model-status", "--locale", &self.locale])
             .kill_on_drop(true)
             .stdin(Stdio::null())
@@ -128,6 +129,7 @@ struct Watcher {
 impl Watcher {
     fn start(executable: &Path, locale: &str) -> Result<Self, String> {
         let mut child = Command::new(executable)
+            .env_clear().envs(commit_bird_core::child_env::native_environment())
             .args(["--watch", "--locale", locale])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

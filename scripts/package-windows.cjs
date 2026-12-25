@@ -1,18 +1,20 @@
 // Run on Windows from a checkout with the root npm dependencies installed.
 // An optional checkout path lets the site preview the matching desktop build.
 const { execFileSync } = require("node:child_process");
-const { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } = require("node:fs");
+const { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } = require("node:fs");
 const path = require("node:path");
 const { getMakeNsisPath } = require("app-builder-lib/out/toolsets/windows.js");
 const { checkSigning, sign } = require("./sign-windows.cjs");
 const { stageCursorHelper } = require("./stage-cursor-helper.cjs");
+const { seedPreview, scanPreview } = require("./check-windows-preview.cjs");
 
 async function main() {
   const args = process.argv.slice(2);
   const signed = args.includes("--sign");
-  const paths = args.filter((arg) => arg !== "--sign");
-  if (paths.length > 1 || paths[0]?.startsWith("-")) {
-    throw new Error("Usage: node scripts/package-windows.cjs [checkout] [--sign]");
+  const verify = args.includes("--verify-preview");
+  const paths = args.filter((arg) => arg !== "--sign" && arg !== "--verify-preview");
+  if ((signed && verify) || paths.length > 1 || paths[0]?.startsWith("-")) {
+    throw new Error("Usage: node scripts/package-windows.cjs [checkout] [--sign | --verify-preview]");
   }
   const checkout = path.resolve(paths[0] || path.join(__dirname, ".."));
   const cwd = path.join(checkout, "rust");
@@ -29,6 +31,9 @@ async function main() {
   );
   const { version } = metadata.packages.find((pkg) => pkg.name === "commit-bird");
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Expected a numeric Windows version.");
+  // Resolve the toolset before replacing authentication variables with synthetic values.
+  const previewCompiler = verify ? await getMakeNsisPath("1.2.1") : null;
+  const marker = verify ? seedPreview(process.env) : null;
   execFileSync(
     "cargo",
     ["build", "--locked", "--release", "-p", "commit-bird", "--bin", "commit-bird"],
@@ -38,7 +43,7 @@ async function main() {
     },
   );
   // electron-builder resolves and verifies its pinned NSIS toolset in the user cache.
-  const compiler = await getMakeNsisPath("1.2.1");
+  const compiler = previewCompiler ?? await getMakeNsisPath("1.2.1");
   const nsis = path.join(path.dirname(compiler.path), "windows");
   const release = path.join(metadata.target_directory, "release");
   const folder = signed ? path.join(release, "signed") : release;
@@ -50,6 +55,10 @@ async function main() {
   const cursor = mkdtempSync(path.join(folder, "commit-bird-cursor-"));
   try {
     stageCursorHelper(cursor);
+    if (marker) {
+      const count = scanPreview([app, icon, cursor], marker);
+      console.log("Verified Windows preview inputs", count, "files");
+    }
     // Never sign Cargo's cached artifact or expose a half-signed installer.
     if (signed) {
       copyFileSync(app, staged);
@@ -75,7 +84,11 @@ async function main() {
       { stdio: "inherit", env: { ...process.env, NSISDIR: nsis } },
     );
     if (signed) sign(setup);
+    if (marker) scanPreview([setup], marker);
     renameSync(setup, output);
+    if (marker && process.env.GITHUB_OUTPUT) {
+      appendFileSync(process.env.GITHUB_OUTPUT, "version=" + version + "\n");
+    }
     console.log(signed ? "Signed Windows installer" : "Unsigned Windows installer", output);
   } finally {
     if (signed) rmSync(staged, { force: true });

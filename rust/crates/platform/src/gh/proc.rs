@@ -262,6 +262,9 @@ pub(super) fn run(
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .env("NO_COLOR", "1");
+    for (name, _) in std::env::vars_os().filter(|(name, _)| commit_bird_core::child_env::private_for_git(name)) {
+        process.env_remove(name);
+    }
     for name in REMOVED_ENV {
         process.env_remove(name);
     }

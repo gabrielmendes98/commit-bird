@@ -280,6 +280,9 @@ const GH_ENV: [&str; 8] = [
 ];
 
 fn is_removed(name: &OsStr) -> bool {
+    if commit_bird_core::child_env::private_for_git(name) {
+        return true;
+    }
     let name = name.to_string_lossy().to_uppercase();
     name.starts_with("GIT_") && !KEPT_GIT_ENV.contains(&name.as_str())
 }
@@ -382,10 +385,14 @@ pub(super) fn run(call: &Call, cancel: &Cancel) -> Result<Output, RunError> {
     if command.is_read() {
         process.env("GIT_OPTIONAL_LOCKS", "0");
     }
-    if let (true, Some(sign_in)) = (command.is_remote(), call.sign_in) {
+    // Local commands and hooks need no GitHub login. A remote without an
+    // explicit app account can still use the person's own Git configuration.
+    if !command.is_remote() || call.sign_in.is_some() {
         for name in GH_ENV {
             process.env_remove(name);
         }
+    }
+    if let (true, Some(sign_in)) = (command.is_remote(), call.sign_in) {
         process.env("GH_TOKEN", sign_in.token).env("GH_PROMPT_DISABLED", "1").env("GH_NO_UPDATE_NOTIFIER", "1").env(HELPER_PROGRAM, sign_in.gh);
         process.args(HELPER);
     }
@@ -836,6 +843,9 @@ mod tests {
 
     #[test]
     fn the_environment_of_another_git_does_not_reach_ours() {
+        for name in ["BIRD_DATABASE_URL", "COMMIT_BIRD_GH", "OPENAI_API_KEY", "STT_PROVIDER_API_KEY", "AGENT_API_KEY", "CSC_KEY_PASSWORD"] {
+            assert!(is_removed(OsStr::new(name)), "{name}");
+        }
         for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_TRACE", "GIT_TRACE_CURL", "GIT_CURL_VERBOSE", "GIT_NAMESPACE", "git_dir", "GIT_ASKPASS"] {
             assert!(is_removed(OsStr::new(name)), "{name}");
         }
@@ -924,10 +934,46 @@ mod tests {
     /// The token is in the environment of a fetch or a push, and of nothing else.
     #[test]
     fn the_token_reaches_only_calls_to_the_remote() {
+        // Seed only this test's process. Parallel tests keep their own environment.
+        const SEED: &str = "CB_TEST_GIT_PRIVATE_SETTINGS";
+        if std::env::var_os(SEED).is_none() {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                child.creation_flags(CREATE_NO_WINDOW);
+            }
+            for key in [
+                "GH_TOKEN", "GITHUB_TOKEN", "COMMIT_BIRD_GH", "BIRD_DATABASE_URL", "AGENT_API_KEY",
+                "STT_PROVIDER_API_KEY", "OPENAI_API_KEY", "PGPASSWORD", "CSC_KEY_PASSWORD", "RAILWAY_TOKEN",
+            ] {
+                child.env(key, "synthetic");
+            }
+            let output = child
+                .args(["--exact", "git::proc::tests::the_token_reaches_only_calls_to_the_remote", "--test-threads=1"])
+                .env(SEED, "1")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+            return;
+        }
         let lab = Lab::new();
         let work = lab.cloned("api", "main");
         let log = lab.root.join("seen");
-        let seen = |text: &str| format!("echo \"{text} token=${{GH_TOKEN:-none}} gh=${{COMMIT_BIRD_GH:+set}}\" >> '{}'", log.to_string_lossy().replace('\\', "/"));
+        // Record only which synthetic login was selected. Even when this fails,
+        // no actual inherited credential value should end up on disk.
+        let seen = |text: &str| format!(
+            r#"case "$GH_TOKEN" in
+  "") login=none ;;
+  gho_chosen) login=chosen ;;
+  *) login=unexpected ;;
+esac
+if [ -n "${{BIRD_DATABASE_URL}}${{AGENT_API_KEY}}${{STT_PROVIDER_API_KEY}}${{GITHUB_TOKEN}}" ] ||
+   [ -n "${{OPENAI_API_KEY}}${{PGPASSWORD}}${{CSC_KEY_PASSWORD}}${{RAILWAY_TOKEN}}" ]; then exit 1; fi
+echo "{text} token=$login gh=${{COMMIT_BIRD_GH:+set}}" >> '{}'"#,
+            log.to_string_lossy().replace('\\', "/")
+        );
         lab.hook(&work, "post-checkout", &seen("add"));
         lab.hook(&work, "pre-push", &seen("push"));
         let base = lab.run(&work, &["rev-parse", "HEAD"]);
@@ -941,7 +987,7 @@ mod tests {
         };
         assert!(call(Command::WorktreeAdd { branch: branch.clone(), path: Folder::new(&tree).unwrap(), base: commit(&base) }, &work).success);
         assert!(call(Command::Push { branch }, &tree).success);
-        assert_eq!(std::fs::read_to_string(&log).unwrap(), "add token=none gh=\npush token=gho_chosen gh=set\n");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "add token=none gh=\npush token=chosen gh=set\n");
     }
 
     #[test]

@@ -34,6 +34,8 @@ The [Windows installer workflow](../.github/workflows/windows-installer.yml) run
 - With the repository variable `COMMIT_BIRD_CERT_SHA1`, it downloads the matching signed candidate from the project's GitHub release for the Rust version. The runner must be able to read that asset. It uploads the test report on success. Use a release candidate accessible to the runner or test locally on a clean VM before making the stable release public.
 - Without the variable, it builds an unsigned preview on one runner and tests on a second, fresh runner. The unsigned artifact is retained for one day. This checks packaging and leaves the official download unchanged.
 
+Pull requests always use the unsigned path. The preview workflow runs `node scripts/package-windows.cjs --verify-preview`. This replaces sensitive variables with a random test marker in the packager, scans the app, icon and helper tree before compression, and checks the setup file before upload. Only the exact installer version from Cargo is eligible for upload. The guard rejects private configuration files, links and literal marker matches. Run the same command on a clean Windows checkout to reproduce a failed check. Preview verification and signing are separate modes.
+
 ## Connect the public release
 
 Publish the exact tested installer in the project's [GitHub Releases](https://github.com/gabrielmendes98/commit-bird/releases) under a stable tag such as `v0.1.0`. Protect published assets from replacement. Keep the version, tag and filename consistent. Confirm permission to use [OpenAI's marks](https://openai.com/brand/) in promotional materials before publishing the page.

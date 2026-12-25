@@ -71,6 +71,52 @@ fn version_and_the_environment_of_every_call() {
 }
 
 #[test]
+fn unrelated_credentials_never_reach_github_commands() {
+    // Seed an isolated copy of this test. Never change another test's process environment.
+    const CHILD: &str = "CB_TEST_ISOLATED_GH_ENV";
+    if std::env::var_os(CHILD).is_none() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            child.creation_flags(commit_bird_platform::gh::CREATE_NO_WINDOW);
+        }
+        for key in [
+            "BIRD_DATABASE_URL", "BIRD_SUPABASE_SECRET_KEY", "BIRD_SPEECH_KEY", "AGENT_API_KEY",
+            "STT_PROVIDER_API_KEY", "COMMIT_BIRD_SIGNING_IDENTITY", "COMMIT_BIRD_CERT_SHA1", "CSC_KEY_PASSWORD",
+            "PGPASSWORD", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "STRIPE_SECRET_KEY",
+            "STRIPE_WEBHOOK_SECRET", "RAILWAY_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "GH_DEBUG",
+        ] {
+            child.env(key, "cb-synthetic-gh-private-marker");
+        }
+        let result = child
+            .args(["--exact", "unrelated_credentials_never_reach_github_commands", "--test-threads=1"])
+            .env(CHILD, "1")
+            .env_remove("FAKE_GH_LOG")
+            .env_remove("FAKE_GH_SCENARIO")
+            .env_remove("FAKE_GH_STATE")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stdout));
+        assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+        return;
+    }
+    assert_eq!(std::env::var("BIRD_SPEECH_KEY").unwrap(), "cb-synthetic-gh-private-marker");
+    let fake = Fake::standard();
+    fake.gh.version(&Cancel::new()).unwrap();
+    fake.gh.accounts(&Cancel::new()).unwrap();
+    for login in ["alice", "bob"] {
+        assert_eq!(fake.get(login, "user").unwrap().json["login"], login);
+    }
+    let log = fake.log();
+    assert!(log.len() >= 6);
+    for call in &log {
+        assert_eq!(call["private_marker"], false);
+        assert_eq!(call["token_set"], args_of(call)[0] == "api");
+    }
+}
+
+#[test]
 fn a_missing_program_is_not_installed() {
     let gh = Gh::new(PathBuf::from("Z:\\no\\such\\gh.exe"));
     let error = gh.version(&Cancel::new()).unwrap_err();

@@ -3,10 +3,6 @@
 
 use std::ffi::{OsStr, OsString};
 
-/// How the names of the app's own variables begin. The keys of the person for other programs
-/// (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GH_TOKEN` and the like) are theirs and stay.
-const OWN: [&str; 4] = ["BIRD_", "COMMIT_BIRD_", "AGENT_", "STT_"];
-
 /// Variables of the terminal or CLI this app was started from. They describe that one.
 const OF_ANOTHER_TERMINAL: [&str; 9] = [
     "TERM_PROGRAM",
@@ -23,11 +19,13 @@ const OF_ANOTHER_TERMINAL: [&str; 9] = [
 /// Whether a shell, a CLI or a review may have a variable of this name. Windows does not
 /// tell upper from lower case in names, so this does not either there.
 pub(crate) fn is_shared(name: &OsStr) -> bool {
+    if commit_bird_core::child_env::private_setting(name) {
+        return false;
+    }
     // A name that is no Unicode is compared as far as it can be read.
     let name = name.to_string_lossy();
     let same = |a: &str, b: &str| if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b };
-    let own = OWN.iter().any(|start| name.get(..start.len()).is_some_and(|begin| same(begin, start)));
-    !own && !OF_ANOTHER_TERMINAL.iter().any(|other| same(&name, other))
+    !OF_ANOTHER_TERMINAL.iter().any(|other| same(&name, other))
 }
 
 /// The names in the environment of this process that must not be passed on.

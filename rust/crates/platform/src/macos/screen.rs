@@ -59,6 +59,7 @@ fn capture(mode: &str) -> Result<Option<Vec<u8>>, String> {
         .map_err(|_| "Could not create a private screenshot folder. Check temporary folder access.")?;
     let path = capture.path();
     let result = Command::new("/usr/sbin/screencapture")
+        .env_clear().envs(commit_bird_core::child_env::native_environment())
         .args(["-x", "-t", "png", mode])
         .arg(path)
         .output()
