@@ -6,7 +6,15 @@
 
 On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797219280) passed. The separate Apple silicon packaging job timed out in the hosted runner queue twice and the [macOS 15 attempt](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801723497) also had no runner. The [Intel Mac package and launch](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801726742) and [unsigned Windows installer](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797222732) passed. [Local results](account-evidence.md) include the hidden Windows desktop suites. The previews do not establish production signing, notarization or physical-device support.
 
+### Terminal startup and frame timing · 25 December 2026
+
+[Windows on c26d25c](https://github.com/gabrielmendes98/commit-bird/actions/runs/51849859539/job/160299888147) passed 1,079 Rust tests with two opt-in skips and 38 archive checks. Direct session recovery failed before the change in `0fb1e8c`. The terminal reached 48.13 fps with 152 gaps over 25 ms. With terminal redraws paused, the clock reached 50.09 Hz with 40 such gaps in 3.01 seconds. Both samples stayed active. Keep the target above 50 fps.
+
+The blank Git Bash prompt also missed the first-input assertion on that runner. The failure log lacked cursor and focus details. The [terminal test](../../rust/e2e/hidden_desktop_terminal.py) now checks for the cursor after a one-space prompt and sends the three keys once. Failures report counts and flags without terminal text. Eight isolated Windows pseudoconsole trials preserved the letters, including three after the prompt and resize. Eight fixture checks covered prompt readiness, focus, missing or repeated input and log redaction. The hosted desktop case still needs a repeat.
+
 ### Session recovery and archive redraw · 25 December 2026
+
+The [Apple silicon package on 0fb1e8c](https://github.com/gabrielmendes98/commit-bird/actions/runs/51854469065/job/160314740094) passed all 44 launch checks, including Back. The Windows test job was cancelled. Check the later Windows run separately.
 
 The direct Code scenario failed after an abrupt restart on [Windows 00475e4](https://github.com/gabrielmendes98/commit-bird/actions/runs/51846781185/job/160290058376) and [Windows 81e462f](https://github.com/gabrielmendes98/commit-bird/actions/runs/51848042316/job/160294099332). A project switch could save tabs that were later closed without updating the saved layout. Tab removal now updates the file immediately. Two isolated Windows checks covered restoring an older layout, ignoring a moved checkout and closing three tabs with a save and restore between removals. The [direct scenario](../../rust/e2e/hidden_desktop_direct.py) now checks the file after each close and checks for unexpected tabs immediately after restart. Both runs passed 38 archive checks. Their terminal measurements were 59.64 and 49.38 fps respectively. Both precede the additional measurement in 2dd6d14.
 

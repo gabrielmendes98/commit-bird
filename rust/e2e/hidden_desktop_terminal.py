@@ -191,10 +191,13 @@ def main():
     def rows(n=0, s=None):
         return [r.rstrip() for r in grid(n, s)["rows"]]
 
-    def see(name, pred, timeout=6, n=0):
+    def see(name, pred, timeout=6, n=0, diagnostic=None):
         s = wait(lambda s: pred(grid(n, s)), timeout)
         g = grid(n, s)
-        check(name, pred(g), {k: g[k] for k in g if k != "rows"} | {"rows": [r for r in rows(n, s) if r][-6:], "events": s["trial"]["events"][-4:]})
+        passed = pred(g)
+        if not passed and diagnostic:
+            name += f" ({diagnostic(g)})"
+        check(name, passed, {k: g[k] for k in g if k != "rows"} | {"rows": [r for r in rows(n, s) if r][-6:], "events": s["trial"]["events"][-4:]})
         return g
 
     def shows(text):
@@ -444,8 +447,16 @@ def main():
         see("one that printed nothing yet says that it starts, and has the size of the slot", lambda g: g["waits"] and not any(r.strip() for r in g["rows"]) and (g["columns"], len(g["rows"])) == fits)
         click(w / 2 + x, hh / 2 + y)
         see("a press on the words gives the terminal the keyboard", lambda g: g["awake"] and g["waits"])
+        # A visible grid can precede Bash reading input. PS1 is a single space, so
+        # the cursor moves one column while the startup message remains visible.
+        def input_status(g):
+            # Keep the profile and terminal contents out of the shared CI log.
+            return (f"awake={g['awake']}, waiting={g['waits']}, characters={len(g['rows'][0].strip())}, "
+                    f"row={g['cursor'][0]}, column={g['cursor'][1]}, pending_frame={g['generation'] != g['drawn']}")
+
+        see("the blank prompt is ready for typing", lambda g: g["awake"] and g["waits"] and g["cursor"] == [0, 1], diagnostic=input_status)
         type_text("abc")
-        see("the first letters end the words, and no key was lost", lambda g: not g["waits"] and g["rows"][0].strip() == "abc")
+        see("the first letters end the words, and no key was lost", lambda g: not g["waits"] and g["rows"][0].strip() == "abc", diagnostic=input_status)
         key(0x55, CTRL)
         key(0x4C, CTRL)
         see("a screen that is empty again later does not bring them back", lambda g: not any(r.strip() for r in g["rows"]) and not g["waits"])
