@@ -220,7 +220,7 @@ fn explicit_selection_aliases_and_key_validation_share_one_configuration_resolve
     let error = read_transcription_config(&env(&[("STT_PROVIDER", "typo")])).unwrap_err();
     assert_eq!(
         error,
-        "Unknown STT_PROVIDER \"typo\". Choose auto, macos, openai, or groq."
+        "Unknown STT_PROVIDER \"typo\". Choose auto, macos, openai, groq, or included."
     );
 }
 
@@ -322,4 +322,12 @@ fn dotenv_files_load_in_order_without_overriding_existing_keys() {
             .iter()
             .all(|path| path.ends_with(".env"))
     );
+}
+#[test]
+fn included_uses_no_local_key_or_direct_provider_fallback() {
+    let settings = env(&[("STT_PROVIDER", "included"), ("STT_PROVIDER_API_KEY","personal-marker")]);
+    let cfg = read_transcription_config(&settings).unwrap();
+    assert_eq!(cfg.provider, SttProvider::Included);
+    assert!(cfg.api_key.is_empty() && cfg.model.is_empty() && cfg.url.is_empty());
+    assert!(missing_transcription_keys(&env(&[("STT_PROVIDER","included")])).unwrap().is_empty());
 }

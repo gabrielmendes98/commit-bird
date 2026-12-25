@@ -1109,6 +1109,7 @@ dependencies = [
  "commit-bird-platform",
  "commit-bird-rooms",
  "commit-bird-term",
+ "futures-util",
  "global-hotkey",
  "gpui-kit",
  "image",
@@ -1122,6 +1123,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "uuid",
  "windows 0.62.2",
 ]
 

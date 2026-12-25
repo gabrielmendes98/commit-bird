@@ -51,13 +51,11 @@ The [language list](../../rust/crates/core/src/settings.rs) contains English, Br
 
 ### Included transcription · APP-03
 
-The [new billing requirements](04-billing.md#plans) landed in `0fad757` during verification. The original tests cover customers using their own providers. The repository has no authenticated service for included transcription or account session for a verified Plus or Pro subscriber. An existing OpenAI-compatible mock cannot establish eligibility or prove included usage.
+The [free beta service and desktop flow](account-evidence.md) now support account-based transcription. Repeat the following on Windows and both Mac architectures against a configured deployment.
 
-The service and accounts teams own [API-05 and API-07](02-backend.md), [AUTH-02](03-accounts.md) and [PAY-04 and PAY-05](04-billing.md). Once the authenticated transcription request and allowance contract exists, desktop QA should repeat the following on Windows and both Mac architectures.
-
-1. Start with an empty profile, no provider credentials or CLI, and no installed speech model. Sign into each paid test plan. Confirm that included transcription is offered and that the app explains where audio goes before the first transfer.
+1. Start with an empty profile, no provider credentials or CLI, and no installed speech model. Sign into a free test account. Confirm that included transcription is offered and that the app explains where audio goes before the first transfer.
 2. Record a known sample over the included service. End and reopen it, compare the transcript and confirm one usage charge against the correct account.
-3. Repeat with an expired session, unavailable network, exhausted allowance and revoked subscription. Check the recovery action, the absence of automatic personal charges and that switching accounts cannot reuse the previous allowance.
+3. Repeat with an expired session, unavailable network, exhausted allowance and revoked session. Check the recovery action, the absence of automatic personal charges and that switching accounts cannot reuse the previous allowance.
 4. Repeat with a personal provider. Require an explicit selection before transmitting data. A paid plan must never silently start sending audio to a saved personal key.
 
 ## Standard package

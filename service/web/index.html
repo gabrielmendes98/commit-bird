@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Commit Bird · Account</title>
+    <link rel="stylesheet" href="/auth.css" />
+    <script src="/auth.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <div class="brand"><span>◆</span> Commit Bird</div>
+      <h1>Sign in to your desktop</h1>
+      <p>
+        Use your Commit Bird account for included transcription. Your meeting
+        history stays on this device.
+      </p>
+      <form method="post">
+        <label
+          >Email<input
+            name="email"
+            type="email"
+            required
+            autocomplete="email"
+            maxlength="254"
+        /></label>
+        <label id="pass"
+          >Password<input
+            name="password"
+            type="password"
+            required
+            autocomplete="current-password"
+            maxlength="256"
+        /></label>
+        <label id="otp" hidden
+          >Email code<input
+            name="otp"
+            autocomplete="one-time-code"
+            inputmode="numeric"
+            maxlength="12"
+        /></label>
+        <button id="go">Sign in</button>
+      </form>
+      <p role="status" aria-live="polite"></p>
+      <nav>
+        <button data-mode="signup">Create account</button
+        ><button data-mode="recover">Forgot password?</button>
+        <button data-mode="resend" hidden>Send a new code</button
+        ><button data-mode="login" hidden>Back to sign in</button>
+      </nav>
+    </main>
+  </body>
+</html>

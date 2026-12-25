@@ -21,6 +21,7 @@ use crate::{shortcuts, win};
 
 #[derive(Clone, Debug)]
 pub enum Action {
+    Account(crate::account::Command),
     // Session (`toggleCapture`, `stopListening`, `endPausedSession`).
     Capture,
     StartInterview,
@@ -287,6 +288,7 @@ impl Store {
 
     /// Rebuild the state that mirrors services (`appState()`).
     pub fn refresh_from_services(&mut self) {
+        self.sync_account();
         let Some(s) = self.services.as_ref() else { return };
         let public = commit_bird_core::settings::public_settings(&s.env);
         self.state.settings = public.values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
@@ -400,6 +402,7 @@ impl Store {
         }
         let has_services = self.services.is_some();
         match action {
+            Action::Account(command) => self.account_action(command, cx),
             Action::SetScreenContext(on) => self.state.use_screen_context = on,
             Action::SetMeetingLayout(layout) => self.set_layout(layout, |s| &mut s.meeting_layout, cx),
             Action::SetOverlayLayout(layout) => self.set_layout(layout, |s| &mut s.overlay_layout, cx),
@@ -794,6 +797,7 @@ impl Store {
         let marks = Arc::unwrap_or_clone(std::mem::take(&mut self.state.heard_at));
         self.state.heard_at = crate::model::heard_marks(marks, &before, &self.state.transcript, commit_bird_core::history::now_ms()).into();
         self.checkpoint_transcript();
+        self.sync_account();
     }
 
     /// For the off-screen checks, where nobody speaks.
@@ -2255,6 +2259,7 @@ mod tests {
     fn services(dir: std::path::PathBuf) -> crate::services::Services {
         use commit_bird_core as core;
         crate::services::Services {
+            account: Default::default(),
             runtime: tokio::runtime::Builder::new_current_thread().build().unwrap(),
             env: Default::default(),
             history: core::history::MeetingHistory::new(dir.join("meetings")),

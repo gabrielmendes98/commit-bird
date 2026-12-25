@@ -8,6 +8,8 @@ It also carries meeting decisions into development work: draft tickets on a loca
 
 See the [desktop guide](rust/README.md) for features, mock-server instructions, voice rooms and workbench workflows. The [test guide](rust/TESTING.md) and [release checklist](docs/rust-app-readiness.md) cover automated and hardware checks.
 
+See [accounts and included transcription](docs/specs/account-evidence.md) for the free beta and [the API guide](service/README.md) to run the service locally.
+
 Use the [technical launch plan](docs/specs/README.md) to pick an engineering task, check its dependencies and record test results. The [production checklist](TODO.md) tracks the wider launch.
 
 ## Requirements

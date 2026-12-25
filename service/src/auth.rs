@@ -1,0 +1,239 @@
+use super::*;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub struct Identity {
+    action: String,
+    email: String,
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    otp: String,
+    challenge: String,
+}
+impl Service {
+    async fn identity_call(&self, path: &str, data: Value, auth: Option<&str>) -> Result<Value> {
+        let url = format!("{}/auth/v1/{path}", self.cfg.issuer);
+        let mut req = self
+            .http
+            .request(
+                if auth.is_some() {
+                    reqwest::Method::PUT
+                } else {
+                    reqwest::Method::POST
+                },
+                url,
+            )
+            .header("apikey", &self.cfg.public)
+            .json(&data);
+        if let Some(access) = auth {
+            req = req.bearer_auth(access);
+        }
+        let res = req.send().await.map_err(|_| DOWN)?;
+        if res.status().is_server_error() {
+            return Err(DOWN);
+        }
+        if res.status() == 429 {
+            return Err(Failure(StatusCode::TOO_MANY_REQUESTS, "retry_later"));
+        }
+        if !res.status().is_success() {
+            return Err(Failure(
+                StatusCode::UNAUTHORIZED,
+                "check_details_or_request_new_code",
+            ));
+        }
+        res.json().await.map_err(|_| DOWN)
+    }
+}
+
+pub async fn identity(
+    State(s): State<App>,
+    h: HeaderMap,
+    Json(i): Json<Identity>,
+) -> Result<Json<Value>> {
+    if h.get("origin").and_then(|v| v.to_str().ok()) != Some(&s.cfg.origin) {
+        return Err(BAD);
+    }
+    let email = i.email.trim().to_lowercase();
+    if !email.contains('@')
+        || email.len() > 254
+        || i.password.len() > 512
+        || i.otp.len() > 12
+        || B64.decode(&i.challenge).ok().is_none_or(|v| v.len() != 32)
+    {
+        return Err(BAD);
+    }
+    s.limit(&format!("email:{email}"), 10).await?;
+    let credentials = json!({"email":email,"password":i.password});
+    let user = match i.action.as_str() {
+        "signup" | "recover" | "resend" => {
+            let (path, params) = match i.action.as_str() {
+                "signup" if i.password.len() >= 8 => ("signup", credentials),
+                "recover" => ("recover", json!({"email":email})),
+                "resend" => ("resend", json!({"type":"signup","email":email})),
+                _ => return Err(BAD),
+            };
+            match s.identity_call(path, params, None).await {
+                Ok(_) | Err(Failure(StatusCode::UNAUTHORIZED, _)) => {
+                    return Ok(Json(json!({"sent":true})));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        "reset" if i.password.len() >= 8 => {
+            let verified = s
+                .identity_call(
+                    "verify",
+                    json!({"type":"recovery","email":email,"token":i.otp}),
+                    None,
+                )
+                .await?;
+            let token = verified["access_token"].as_str().ok_or(AUTH)?;
+            let updated = s
+                .identity_call("user", json!({"password":i.password}), Some(token))
+                .await?;
+            let id = Uuid::parse_str(updated["id"].as_str().ok_or(AUTH)?).map_err(|_| AUTH)?;
+            let mut tx = s.db.begin().await?;
+            sqlx::query("DELETE FROM bird.sessions WHERE account_id=$1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM bird.grants WHERE account_id=$1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            updated
+        }
+        "confirm" => s
+            .identity_call(
+                "verify",
+                json!({"email":email,"token":i.otp,"type":"signup"}),
+                None,
+            )
+            .await?["user"]
+            .take(),
+        "login" => s
+            .identity_call("token?grant_type=password", credentials, None)
+            .await?["user"]
+            .take(),
+        _ => return Err(BAD),
+    };
+    if !user["email_confirmed_at"].is_string()
+        || user["email"]
+            .as_str()
+            .is_none_or(|v| !v.eq_ignore_ascii_case(&email))
+    {
+        return Err(AUTH);
+    }
+    let id = Uuid::parse_str(user["id"].as_str().ok_or(AUTH)?).map_err(|_| AUTH)?;
+    let code = random()?;
+    let mut tx = s.db.begin().await?;
+    sqlx::query("INSERT INTO bird.accounts(id,email) VALUES ($1,$2) ON CONFLICT(id) DO UPDATE SET email=excluded.email")
+        .bind(id).bind(email).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO bird.access(account_id,billing_owner) VALUES($1,$1) ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO bird.grants(digest,challenge,account_id) VALUES ($1,$2,$3)")
+        .bind(hash(&code))
+        .bind(i.challenge)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({"code":code})))
+}
+
+#[derive(Deserialize)]
+pub struct Exchange {
+    code: String,
+    verifier: String,
+}
+pub async fn exchange(State(s): State<App>, Json(body): Json<Exchange>) -> Result<Json<Value>> {
+    if body.code.len() != 43 || body.verifier.len() != 43 {
+        return Err(AUTH);
+    }
+    let mut tx = s.db.begin().await?;
+    let id:Uuid=sqlx::query_scalar("DELETE FROM bird.grants WHERE digest=$1 AND challenge=$2 AND expires>now() RETURNING account_id")
+        .bind(hash(&body.code)).bind(B64.encode(hash(&body.verifier))).fetch_optional(&mut *tx).await?.ok_or(AUTH)?;
+    let access = random()?;
+    let refresh = random()?;
+    let exp: DateTime<Utc> = sqlx::query_scalar(
+        "INSERT INTO bird.sessions(token,refresh,account_id) VALUES($1,$2,$3) RETURNING expires",
+    )
+    .bind(hash(&access))
+    .bind(hash(&refresh))
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(
+        json!({"id":id,"token":access,"refresh":refresh,"expiresAt":exp}),
+    ))
+}
+#[derive(Deserialize)]
+pub struct Refresh {
+    refresh: String,
+}
+pub async fn refresh(State(s): State<App>, Json(body): Json<Refresh>) -> Result<Json<Value>> {
+    let token = random()?;
+    let refresh = random()?;
+    let (id,expires):(Uuid,DateTime<Utc>)=sqlx::query_as("UPDATE bird.sessions SET token=$1,refresh=$2,expires=least(valid_until,now()+interval '15 minutes') WHERE refresh=$3 AND valid_until>now() RETURNING account_id,expires")
+        .bind(hash(&token)).bind(hash(&refresh)).bind(hash(&body.refresh)).fetch_optional(&s.db).await?.ok_or(AUTH)?;
+    Ok(Json(
+        json!({"id":id,"token":token,"refresh":refresh,"expiresAt":expires}),
+    ))
+}
+pub async fn logout(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
+    sqlx::query("DELETE FROM bird.sessions WHERE token=$1")
+        .bind(bearer(&h)?)
+        .execute(&s.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+pub async fn delete(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
+    if h.get("x-confirm-delete")
+        .is_none_or(|v| v != "delete-my-account")
+    {
+        return Err(BAD);
+    }
+    let credential = bearer(&h)?;
+    let mut tx = s.db.begin().await?;
+    let (id,paid):(Uuid,bool)=sqlx::query_as("SELECT a.id, x.subscription_ref IS NOT NULL FROM bird.sessions s JOIN bird.accounts a ON s.account_id=a.id JOIN bird.access x ON x.account_id=a.id WHERE token=$1 AND expires>now() FOR UPDATE OF a,x")
+        .bind(&credential).fetch_optional(&mut *tx).await?.ok_or(AUTH)?;
+    if paid {
+        return Err(Failure(StatusCode::CONFLICT, "manage_subscription_first"));
+    }
+    sqlx::query("UPDATE bird.accounts SET deleting=true WHERE id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM bird.sessions WHERE account_id=$1 AND token<>$2")
+        .bind(id)
+        .bind(credential)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM bird.grants WHERE account_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let res = s
+        .http
+        .delete(format!("{}/auth/v1/admin/users/{id}", s.cfg.issuer))
+        .header("apikey", &s.cfg.admin)
+        .send()
+        .await
+        .map_err(|_| DOWN)?;
+    if !res.status().is_success() && res.status() != 404 {
+        return Err(DOWN);
+    }
+    sqlx::query("DELETE FROM bird.accounts WHERE id=$1")
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

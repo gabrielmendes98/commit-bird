@@ -1,0 +1,89 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #faf9f6;
+  color: #222226;
+  font:
+    16px/1.55 system-ui,
+    sans-serif;
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+}
+main {
+  background: white;
+  border: 1px solid #e3e0d8;
+  border-radius: 20px;
+  padding: clamp(20px, 6vw, 42px);
+  width: min(94vw, 450px);
+}
+.brand {
+  font-size: 20px;
+  font-weight: 760;
+  letter-spacing: -0.5px;
+}
+.brand span {
+  color: #bb8410;
+}
+h1 {
+  font-size: 26px;
+  letter-spacing: -0.9px;
+  margin: 1em 0 0.25em;
+}
+p {
+  margin: 0.25em 0 1.2em;
+  color: #595858;
+}
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+input,
+#go {
+  display: block;
+  border-radius: 9px;
+  border: 1px solid #cbc7be;
+  font: inherit;
+  padding: 12px;
+  width: 100%;
+  margin: 0.4em 0 1.2em;
+}
+input {
+  font-size: 16px;
+  font-weight: 400;
+}
+button {
+  cursor: pointer;
+  border: 0;
+  background: none;
+  color: #624600;
+  font: inherit;
+  font-weight: 600;
+  padding: 6px 0;
+}
+#go {
+  background: #ffc947;
+  color: #211c13;
+  font-weight: 650;
+  border-color: #eab643;
+}
+nav {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+}
+button:disabled {
+  opacity: 0.6;
+}
+[hidden] {
+  display: none !important;
+}
+:focus-visible {
+  outline: 3px solid #7860bc;
+  outline-offset: 3px;
+}

@@ -213,7 +213,7 @@ pub fn validate_settings_for(input: &Value, platform: Platform) -> Result<Env, S
     if !["openai", "cursor", "codex"].contains(&value("AGENT_PROVIDER")) {
         return Err("Choose a supported agent provider.".into());
     }
-    if !["auto", "macos", "openai", "groq"].contains(&value("STT_PROVIDER")) {
+    if !["auto", "macos", "openai", "groq", "included"].contains(&value("STT_PROVIDER")) {
         return Err("Choose a supported transcription provider.".into());
     }
     for key in ["MEETING_AUDIO_LANGUAGE", "OUTPUT_LANGUAGE"] {

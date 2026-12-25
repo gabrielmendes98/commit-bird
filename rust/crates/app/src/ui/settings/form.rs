@@ -132,6 +132,7 @@ impl WorkspaceView {
             agent_key: fields::new_input("", key_prompt(state.has_agent_key), true, window, cx),
             stt_provider: fields::new_select(
                 vec![
+                    Opt::new("included", "Commit Bird · Included"),
                     Opt::new("macos", "On-device · macOS 26+"),
                     Opt::new("openai", "OpenAI · Cloud"),
                     Opt::new("groq", "Groq · Cloud"),

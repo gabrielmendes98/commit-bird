@@ -1,0 +1,258 @@
+"""Exercise the compiled API against an EMPTY disposable PostgreSQL database and loopback fixtures."""
+import base64
+import concurrent.futures as futures
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+accounts = {}
+uploads = []
+used = set()
+denied = threading.Event()
+blocked = threading.Event()
+unblock = threading.Event()
+delete_failed = False
+
+
+class Provider(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, value, code=200):
+        data = json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        data = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/audio/transcriptions":
+            assert self.headers["Authorization"] == "Bearer speech-marker"
+            assert b"expected-marker" in data and b"user@" not in data and b"private-" not in data
+            uploads.append(len(data))
+            if denied.is_set():
+                return self.reply({"error": "provider-marker"}, 503)
+            if blocked.is_set():
+                unblock.wait(8)
+            return self.reply({"text": "local sample"})
+        assert self.headers["apikey"] == "public-marker"
+        form = json.loads(data)
+        email = form["email"]
+        if self.path.endswith(("/signup", "/recover", "/resend")):
+            return self.reply({})
+        if self.path.endswith("/verify"):
+            if form["token"] != "123456" or (email, form["type"]) in used:
+                return self.reply({}, 403)
+            used.add((email, form["type"]))
+        elif form.get("password") != "password-marker":
+            return self.reply({}, 400)
+        user = accounts.setdefault(email, {"id": str(uuid.uuid4()), "email": email, "email_confirmed_at": "verified"})
+        self.reply({"user": user, "access_token": email})
+
+    def do_PUT(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.reply(accounts[self.headers["Authorization"].removeprefix("Bearer ")])
+
+    def do_DELETE(self):
+        assert self.headers["apikey"] == "admin-marker"
+        self.reply({}, 503 if delete_failed else 200)
+
+
+def port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def request(path, data=None, token=None, expect=200, headers=None, method=None):
+    h = {"Origin": origin, "Content-Type": "application/json"}
+    if token:
+        h["Authorization"] = "Bearer " + token
+    h.update(headers or {})
+    if data is not None and not isinstance(data, bytes):
+        data = json.dumps(data).encode()
+    req = urllib.request.Request(origin + path, data, h, method=method)
+    try:
+        result = urllib.request.urlopen(req, timeout=10)
+    except urllib.error.HTTPError as e:
+        result = e
+    with result:
+        raw = result.read()
+        assert result.status == expect, (path, result.status, expect, raw[:80])
+        assert b"marker" not in raw
+        if expect == 429:
+            assert result.headers["Retry-After"] == "60"
+        if raw and raw.startswith(b"{"):
+            return json.loads(raw)
+        return raw
+
+
+def grant(email, action="login", expect=200, otp="123456"):
+    verifier = secrets.token_urlsafe(32)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    reply = request("/v1/identity", {"email": email, "password": "password-marker", "action": action, "otp": otp,
+                                     "challenge": challenge, "future": True}, expect=expect)
+    return {"code": reply.get("code"), "verifier": verifier}
+
+
+def audio(token, rid, expect=200, data=None):
+    return request("/v1/transcriptions", wav if data is None else data, token, expect,
+                   {"Content-Type": "audio/wav", "Idempotency-Key": rid, "X-Audio-Language": "pt"})
+
+
+def check_database():
+    import psycopg
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        # Only the disposable database provided to this harness is changed.
+        db.execute("ALTER TABLE bird.environment RENAME TO unavailable_environment")
+        try:
+            request("/health", expect=204)
+            request("/ready", expect=503)
+        finally:
+            db.execute("ALTER TABLE bird.unavailable_environment RENAME TO environment")
+        request("/ready", expect=204)
+        auth = grant("expired@fixture.test")
+        db.execute("UPDATE bird.grants SET expires = now() - interval '1 hour'")
+        request("/v1/exchange", auth, expect=401)
+        session = request("/v1/exchange",grant("expired@fixture.test"))
+        other = request("/v1/exchange",grant("owner@fixture.test"))
+        uid = session["id"]
+        db.execute("UPDATE bird.access SET billing_owner=%s WHERE account_id=%s", (other["id"],uid))
+        request("/v1/portal", {"id":other["id"]}, session["token"], 403)
+        db.execute("UPDATE bird.sessions SET expires = now() - interval '1 hour' WHERE account_id=%s", (uid,))
+        request("/v1/session", token=session["token"], expect=401)
+        session = request("/v1/refresh", {"refresh": session["refresh"]})
+        request("/v1/session",token=session["token"])
+        # Both auth credentials are opaque. Only their digests reach PostgreSQL.
+        token, refresh = db.execute("SELECT token,refresh FROM bird.sessions WHERE account_id=%s",(uid,)).fetchone()
+        assert token == hashlib.sha256(session["token"].encode()).digest()
+        assert refresh == hashlib.sha256(session["refresh"].encode()).digest()
+        db.execute("UPDATE bird.sessions SET valid_until=now()-interval '1 hour',expires=now()-interval '1 hour' WHERE account_id=%s",(uid,))
+        request("/v1/refresh", {"refresh": session["refresh"]},expect=401)
+    print("PASS unavailable schema, readiness, billing owner denial, expiring grants and sessions",flush=True)
+
+
+def check():
+    global delete_failed
+    request("/ready", expect=204)
+    assert b"Commit Bird" in request("/authorize")
+    request("/v1/session", expect=401)
+    request("/v1/session", expect=426, headers={"X-Commit-Bird-Version":"19"})
+    request("/v1/identity", {}, expect=422)
+    grant("user@a.test", "signup")
+    grant("user@a.test", "resend")
+    grant("user@a.test", "confirm", 401, "0")
+    auth = grant("user@a.test", "confirm")
+    grant("user@a.test", "confirm", 401)
+    request("/v1/exchange", dict(auth,verifier="x"*43), expect=401)
+    a = request("/v1/exchange", auth)
+    request("/v1/exchange", auth, expect=401)
+    b = request("/v1/exchange", grant("user@b.test"))
+    assert a["id"] != b["id"]
+    at = a["token"]
+    assert request("/v1/session?account=" + b["id"], token=at)["access"]["id"] == a["id"]
+    request("/v1/checkout", {}, at, 409)
+    request("/v1/portal", {}, at, 409)
+    print("PASS identity, PKCE, replay, account boundaries and disabled billing", flush=True)
+    updated = request("/v1/refresh", {"refresh": a["refresh"]})
+    request("/v1/refresh", {"refresh": a["refresh"]}, expect=401)
+    request("/v1/session", token=at, expect=401)
+    at = updated["token"]
+    rid = str(uuid.uuid4())
+    audio(at, rid, 400, b"not audio")
+    denied.set()
+    audio(at, rid, 503)
+    denied.clear()
+    assert audio(at,rid)["access"]["remainingSeconds"] == 1
+    audio(at, rid, 409)
+    blocked.set()
+    with futures.ThreadPoolExecutor(2) as pool:
+        calls = [pool.submit(audio, at, str(uuid.uuid4())) for _ in range(1)]
+        for _ in range(100):
+            if len(uploads) == 3:
+                break
+            time.sleep(.02)
+        assert len(uploads) == 3
+        audio(at, str(uuid.uuid4()), 403)
+        unblock.set()
+        assert calls[0].result()["text"] == "local sample"
+    assert len(uploads)==3
+    assert request("/v1/session",token=b["token"])["access"]["remainingSeconds"]==2
+    print("PASS validation, refunds, simultaneous requests, duplicate and quota isolation", flush=True)
+    grant("user@a.test","recover")
+    fresh=request("/v1/exchange",grant("user@a.test","reset"))
+    request("/v1/session", token=at, expect=401)
+    request("/v1/logout", {},fresh["token"],204)
+    request("/v1/refresh",{"refresh":fresh["refresh"]},expect=401)
+    request("/v1/account",token=b["token"],method="DELETE",expect=400)
+    headers={"X-Confirm-Delete":"delete-my-account"}
+    delete_failed=True
+    request("/v1/account",token=b["token"],method="DELETE",headers=headers,expect=503)
+    request("/v1/session",token=b["token"],expect=401)
+    delete_failed=False
+    request("/v1/account",token=b["token"],method="DELETE",headers=headers,expect=204)
+    request("/v1/refresh",{"refresh":b["refresh"]},expect=401)
+    one = request("/v1/exchange",grant("user@c.test"))
+    two = request("/v1/exchange",grant("user@d.test"))
+    for _ in range(12):
+        request("/v1/session",token=one["token"])
+    request("/v1/session",token=one["token"],expect=429)
+    request("/v1/session",token=two["token"])
+    print("PASS refresh, logout, reset, deletion retry and per-account throttling", flush=True)
+
+
+if __name__ == "__main__":
+    binary = str(Path(sys.argv[1]).resolve())
+    samples = b"expected-marker".ljust(32000,b"\0")
+    wav = struct.pack("<4sI8sIHHIIHH4sI",b"RIFF",36+len(samples),b"WAVEfmt ",16,1,1,16000,32000,2,16,b"data",len(samples))+samples
+    api_port = port()
+    origin = "http://127.0.0.1:"+str(api_port)
+    with ThreadingHTTPServer(("127.0.0.1",0),Provider) as server:
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        env = dict(os.environ,PORT=str(api_port),BIRD_ENV="local",BIRD_PROVIDER="fixture",
+                   BIRD_ORIGIN=origin,BIRD_DATABASE_URL=os.environ["TEST_DATABASE_URL"],
+                   BIRD_SUPABASE_URL="http://127.0.0.1:"+str(server.server_port),
+                   BIRD_SUPABASE_PUBLISHABLE_KEY="public-marker",BIRD_SUPABASE_SECRET_KEY="admin-marker",
+                   BIRD_INCLUDED_SECONDS="2", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE="12")
+        p = subprocess.Popen([binary],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+        try:
+            for _ in range(100):
+                if p.poll() is not None:
+                    raise RuntimeError(p.stdout.read().decode())
+                try:
+                    request("/health",expect=204)
+                    break
+                except urllib.error.URLError:
+                    time.sleep(.1)
+            check()
+            if os.getenv("CB_DB_FAULTS"):
+                check_database()
+            if os.getenv("CB_BROWSER_CONTRACT"):
+                subprocess.run(["node", str(Path(__file__).with_name("browser.cjs"))],
+                               env=dict(os.environ, BIRD_ORIGIN=origin), check=True,timeout=65)
+            if os.getenv("CB_DESKTOP_CONTRACT"):
+                subprocess.run(["cargo", "test", "--locked", "-p", "commit-bird",
+                                "account::client::tests::desktop_session", "--", "--ignored", "--exact"],
+                               env=dict(os.environ, COMMIT_BIRD_TEST_API=origin, COMMIT_BIRD_DATA_DIR="test-profile"),
+                               cwd=Path(__file__).resolve().parents[2]/"rust",check=True)
+            assert subprocess.run([binary],env=dict(env,BIRD_ORIGIN="http://127.0.0.1:11111"),
+                                  timeout=10, capture_output=True).returncode == 4
+            print("PASS database environment mismatch rejected",flush=True)
+        finally:
+            p.terminate()
+            logs = p.communicate(timeout=10)[0]
+            assert b"marker" not in logs and b"user@" not in logs
+            server.shutdown()

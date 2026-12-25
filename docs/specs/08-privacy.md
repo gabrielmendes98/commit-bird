@@ -28,4 +28,6 @@ Use synthetic content and disposable accounts. Attach a sanitized inventory, mar
 
 ## Evidence
 
+[Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
+
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

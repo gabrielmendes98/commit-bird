@@ -8,7 +8,7 @@ For implementation and verification, use the [technical launch plan](docs/specs/
 
 - [x] Integrate `landing-page` into `main`. GitHub reports zero commits ahead and 236 behind at `main` commit `4fde18c`. The production site work belongs in the existing `site/` directory. [Branch comparison](https://github.com/gabrielmendes98/commit-bird/compare/main...landing-page)
 - Both platforms have a native Rust/GPUI implementation. Windows has an NSIS packager, signing scripts and a clean-install test. macOS has a bundle packager and Swift helpers. GitHub Actions already tests the desktop and builds a macOS preview. [Desktop guide](README.md) · [Desktop workflow](.github/workflows/rust-validation.yml) · [Installer workflow](.github/workflows/windows-installer.yml)
-- The shipped design uses local profiles, user-supplied provider credentials and optional CLI sign-ins. The repository still needs a product account, billing service and paid-access model. The site currently falls back to a Windows source ZIP and offers macOS build instructions. [Desktop architecture](rust/docs/ARCHITECTURE.md) · [Site download links](site/src/lib/links.ts)
+- The shipped design uses local profiles, user-supplied provider credentials and optional CLI sign-ins. The [free beta implementation](docs/specs/account-evidence.md) adds product accounts and included speech. Hosted verification, billing and paid access remain open. The site currently falls back to a Windows source ZIP and offers macOS build instructions. [Desktop architecture](rust/docs/ARCHITECTURE.md) · [Site download links](site/src/lib/links.ts)
 
 ## Decide what the first paid release promises
 

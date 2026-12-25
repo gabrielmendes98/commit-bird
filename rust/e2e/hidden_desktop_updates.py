@@ -72,7 +72,11 @@ def exercise(a, feed):
     click("listeningSetup")
     check("automatic selection with no key requires an explicit provider", shown("speechProvider") and "transcriptionKey" not in a.probes())
     click("speechProvider")
-    click("selectOption0")  # Windows offers OpenAI first. Local speech is unavailable.
+    click("selectOption0")  # Included speech must never ask for a personal key.
+    check("included speech offers account sign-in without a key field",
+          shown("accountSignIn") and "transcriptionKey" not in a.probes())
+    click("speechProvider")
+    click("selectOption1")  # Windows lists OpenAI after included speech.
     click("transcriptionKey")
     a.type("mock")
     click("saveSettings")

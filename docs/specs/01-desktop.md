@@ -40,4 +40,6 @@ These are candidate configurations. See the [observed results](desktop-evidence.
 
 ## Evidence
 
+[Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
+
 See the [desktop test report and issue map](desktop-evidence.md) and [release and rollback procedure](../desktop-updates.md). Open rows still have an evidence gap.

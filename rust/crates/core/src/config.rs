@@ -170,6 +170,7 @@ pub fn missing_agent_keys(env: &Env) -> Result<Vec<String>, String> {
 /// `SttProvider`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SttProvider {
+    Included,
     OpenAi,
     Groq,
     Macos,
@@ -178,6 +179,7 @@ pub enum SttProvider {
 impl SttProvider {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Included => "included",
             Self::OpenAi => "openai",
             Self::Groq => "groq",
             Self::Macos => "macos",
@@ -243,11 +245,12 @@ pub fn pick_transcription_provider(env: &Env) -> Result<SttProvider, String> {
     match explicit.as_str() {
         "macos" | "speech" | "local" => Ok(SttProvider::Macos),
         "openai" => Ok(SttProvider::OpenAi),
+        "included" => Ok(SttProvider::Included),
         "groq" => Ok(SttProvider::Groq),
         "auto" if trimmed(env, "STT_PROVIDER_API_KEY").is_some() => Ok(SttProvider::OpenAi),
         "auto" => Ok(SttProvider::Macos),
         _ => Err(format!(
-            "Unknown STT_PROVIDER \"{explicit}\". Choose auto, macos, openai, or groq."
+            "Unknown STT_PROVIDER \"{explicit}\". Choose auto, macos, openai, groq, or included."
         )),
     }
 }
@@ -259,7 +262,7 @@ pub fn read_transcription_config(env: &Env) -> Result<TranscriptionConfig, Strin
         .unwrap_or_default()
         .to_string();
     let (model, base) = match provider {
-        SttProvider::Macos => {
+        SttProvider::Macos | SttProvider::Included => {
             return Ok(TranscriptionConfig {
                 provider,
                 mode: TranscriptionMode::Live,
@@ -284,7 +287,7 @@ pub fn read_transcription_config(env: &Env) -> Result<TranscriptionConfig, Strin
 pub fn missing_transcription_keys(env: &Env) -> Result<Vec<String>, String> {
     let config = read_transcription_config(env)?;
     Ok(
-        if config.provider == SttProvider::Macos || !config.api_key.is_empty() {
+        if matches!(config.provider, SttProvider::Macos | SttProvider::Included) || !config.api_key.is_empty() {
             Vec::new()
         } else {
             vec!["STT_PROVIDER_API_KEY".into()]

@@ -512,7 +512,7 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
     } else if open {
         ("Listening paused", "Resume or end this meeting from the sidebar.")
     } else if !state.transcription_ready() {
-        ("Set up listening", if state.local_transcription() || state.setting("STT_PROVIDER") == "macos" { state.speech.hint() } else { "Choose a speech provider and add a transcription key. Then return here to start listening." })
+        ("Set up listening", if state.setting("STT_PROVIDER") == "included" { "Sign in or check your remaining time in Settings → Transcription." } else if state.local_transcription() || state.setting("STT_PROVIDER") == "macos" { state.speech.hint() } else { "Choose a speech provider and add a transcription key. Then return here to start listening." })
     } else if !state.listen_problem.is_empty() {
         ("Check your audio", "Choose an audio source and try listening again.")
     } else if !state.live {

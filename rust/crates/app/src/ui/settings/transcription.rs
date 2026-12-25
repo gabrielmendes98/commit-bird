@@ -22,6 +22,18 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
         .child(kit::button("check-permissions", "Check").raised().probe("checkPermissions").on_click(view.act(Action::CheckPermissions)));
     let says = state.permission_status.clone().unwrap_or_else(|| "Whether this app may use the microphone, system audio and screen capture.".into());
     div()
+        .child(crate::ui::account::panel(&state.account, |cmd| {
+            let store = view.store.clone();
+            let dirty = view.settings_changed(state, cx);
+            Box::new(move |_, _, cx| {
+                use crate::account::Command;
+                if dirty && matches!(cmd, Command::Open(_) | Command::SignOut | Command::Delete) {
+                    store.update(cx, |s, cx| s.notify_user("Save or reset your settings before changing profiles.", true, cx));
+                } else {
+                    crate::controller::Store::dispatch(&store, Action::Account(cmd), cx);
+                }
+            })
+        }))
         .child(
             super::fields()
                 .child(kit::select(&f.stt_provider).label("Speech provider").probe("speechProvider"))
@@ -29,7 +41,7 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
                     d.child(super::field(super::key::key_field(&f.stt_key, "Transcription API key", state.has_stt_key, "transcriptionKey"), super::key_help(state.has_stt_key)))
                 }),
         )
-        .when(!cloud, |d| d.child(kit::help(state.speech.hint()).mb(px(10.))))
+        .when(!cloud && selected!="included", |d| d.child(kit::help(state.speech.hint()).mb(px(10.))))
         .when(cloud, |d| d.child(kit::help("When listening, the selected cloud provider receives meeting audio. Device checks stay local.").mb(px(10.))))
         .when(!crate::readiness::mic_supported(), |d| d.child(kit::help(crate::readiness::MIC_LIMIT).mb(px(10.))))
         .child(super::rows().child(kit::settings_row("Audio source", "What Commit Bird hears.").control(kit::select(&f.audio_source)).width(super::CONTROL))

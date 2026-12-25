@@ -8,7 +8,7 @@ See the [Stripe Connect specification](stripe-connect.md) for seller onboarding,
 
 ## Plans
 
-**Launch proposal pending D4 review.** Offer Commit Bird’s built-in app features and meeting transcription free for now, without requiring a paid Commit Bird plan or a coding subscription. Decide transcription limits and funding before publishing an allowance. Other hosted AI usage remains outside the free offer.
+**Free beta.** Offer Commit Bird’s built-in app features and meeting transcription free for now, without requiring a paid Commit Bird plan or a coding subscription. Decide transcription limits and funding before publishing an allowance. Other hosted AI usage remains outside the free offer.
 
 **Code changes require a personal subscription on every plan.** Before an agent generates or applies a patch, edits files, commits changes or creates a code-changing pull request, require the user’s own active Claude subscription through Claude Code or eligible ChatGPT subscription through Codex. Run the task through that subscription. A standalone API key, an installed CLI or a paid Commit Bird plan alone is insufficient. Apply the same rule to delegated and background tasks.
 
@@ -58,6 +58,8 @@ Record the expected transition, test event ID, observed access and time to conve
 [Account contract](02-backend.md) · [Desktop identity](03-accounts.md) · [Settings](../../rust/crates/app/src/ui/settings/) · [Stripe webhook guidance](https://docs.stripe.com/billing/subscriptions/webhooks) · [Customer portal](https://docs.stripe.com/customer-management)
 
 ## Evidence
+
+[Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
 
 [Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
 

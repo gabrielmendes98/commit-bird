@@ -84,6 +84,7 @@ pub(super) struct Onboarding {
     recap: bool,
     codex: Option<bool>,
     assistant: Option<bool>, // true for Codex
+    included: bool,
     groq: bool,
     on_device: bool,
     source: AudioSource,
@@ -97,7 +98,7 @@ impl Onboarding {
         let (view, progress) = path.as_ref().map_or((Off, Progress::default()), |dir| initial(dir, state));
         let mut o = Self {
             view, progress, path, from_sample: None, answer: false, recap: false, codex: None,
-            assistant: None, groq: false, on_device: false, source: AudioSource::System, key: key_field(window, cx),
+            assistant: None, included:false, groq: false, on_device: false, source: AudioSource::System, key: key_field(window, cx),
             error: String::new(),
         };
         o.sync(state);
@@ -107,6 +108,7 @@ impl Onboarding {
 
     fn sync(&mut self, state: &AppState) {
         self.assistant = state.agent_ready.then(|| state.setting("AGENT_PROVIDER") == "codex");
+        self.included = state.setting("STT_PROVIDER") == "included";
         self.on_device = state.local_transcription();
         self.groq = state.setting("STT_PROVIDER") == "groq";
         self.source = if crate::readiness::mic_supported() { state.audio_source() } else { AudioSource::System };
@@ -144,14 +146,14 @@ impl Onboarding {
             Assistant => assistant_ready(state, self.codex),
             Transcription => state.transcription_ready(),
             Audio => self.progress.audio.as_deref() == Some(state.setting("AUDIO_SOURCE").as_str()),
-            Finish => STEPS.iter().all(|s| self.ready(state, *s)),
+            Finish => STEPS.iter().all(|s| (*s == Assistant && state.setting("STT_PROVIDER") == "included" && state.account.signed_in) || self.ready(state, *s)),
         }
     }
 
     fn kept_key(&self, s: &AppState, step: Step) -> bool {
         match step {
             Assistant => s.has_agent_key && s.setting("AGENT_PROVIDER") == "openai",
-            Transcription => !self.on_device && !s.local_transcription() && self.ready(s, step) && (s.setting("STT_PROVIDER") == "groq") == self.groq,
+            Transcription => !self.included && s.setting("STT_PROVIDER") != "included" && !self.on_device && !s.local_transcription() && self.ready(s, step) && (s.setting("STT_PROVIDER") == "groq") == self.groq,
             _ => false,
         }
     }
@@ -180,6 +182,10 @@ impl Onboarding {
                     values.insert("AGENT_MODEL".into(), model.into());
                 }
                 values.insert("AGENT_PROVIDER".into(), provider.into());
+            }
+            Transcription if self.included => {
+                if !s.account.signed_in {return Err("Sign in to Commit Bird first.".into())}
+                values.insert("STT_PROVIDER".into(),"included".into());
             }
             Transcription if self.on_device && !s.speech.can_start() => return Err(s.speech.hint().into()),
             Transcription if self.on_device => {
@@ -230,6 +236,7 @@ fn detect(cx: &mut Context<WorkspaceView>) {
 
 #[derive(Clone, Copy)]
 enum Event {
+    Included, Manage(crate::account::Command), SkipAssistant,
     Start, TrySample, Recap, Ask(bool), Later, Overview, Edit(Step), Next, Back,
     ChooseCodex(bool), ChooseGroq(bool), OnDevice, Source(AudioSource), Test, Detect, Finish,
 }
@@ -249,7 +256,8 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
     }
     match event {
         Event::Source(source) if source == v.onboarding.source => return Ok(()),
-        Event::ChooseGroq(groq) if !v.onboarding.on_device && groq == v.onboarding.groq => return Ok(()),
+        Event::Manage(cmd) => {Store::dispatch(&v.store,Action::Account(cmd),cx);return Ok(())}
+        Event::ChooseGroq(groq) if !v.onboarding.included && !v.onboarding.on_device && groq == v.onboarding.groq => return Ok(()),
         Event::ChooseCodex(codex) if codex == v.onboarding.codex_selected() => {
             v.onboarding.assistant = Some(codex);
             return Ok(());
@@ -306,8 +314,11 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
             };
         }
         Event::ChooseCodex(codex) => { o.assistant = Some(codex); }
-        Event::ChooseGroq(groq) => { o.on_device = false; o.groq = groq; }
-        Event::OnDevice => { o.on_device = true; }
+        Event::Manage(_) => unreachable!(),
+        Event::SkipAssistant => { o.view=Guided(Transcription); }
+        Event::Included => { o.included=true; o.on_device=false; }
+        Event::ChooseGroq(groq) => { o.included=false; o.on_device = false; o.groq = groq; }
+        Event::OnDevice => { o.included=false; o.on_device = true; }
         Event::Source(source) => { o.source = source; }
         Event::Test => return Ok(()),
         Event::Detect => { o.codex = None; detect(cx); return Ok(()); }
@@ -340,6 +351,7 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
             o.view = match o.view {
                 Guided(Assistant) => Guided(Transcription),
                 Guided(Transcription) => Guided(Audio),
+                Guided(Audio) if !o.ready(&v.store.read(cx).state, Finish) => List,
                 Guided(Audio) => Guided(Finish),
                 _ => List,
             };

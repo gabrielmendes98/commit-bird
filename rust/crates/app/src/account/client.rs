@@ -1,0 +1,396 @@
+//! Only the refresh credential and account identifier cross restarts, via the native vault.
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use chrono::{DateTime, Utc};
+use commit_bird_core::SecretStore;
+use ring::{
+    digest,
+    rand::{SecureRandom, SystemRandom},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, RwLock},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::Mutex,
+};
+use uuid::Uuid;
+
+const OFFLINE: &str =
+    "Cannot reach Commit Bird. Check your connection and retry. Your local files are unchanged.";
+const SIGN_IN: &str = "Sign in again from Settings → Transcription.";
+const VAULT: &str = "Unlock your system credential store and retry.";
+const INVALID: &str = "Unexpected account response. Update Commit Bird and retry.";
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Access {
+    pub id: Uuid,
+    pub email: String,
+    pub plan: String,
+    pub state: String,
+    pub remaining_seconds: u64,
+    pub included_seconds: u64,
+    pub resets_at: DateTime<Utc>,
+    pub speech_provider: String,
+}
+impl Access {
+    pub fn label(&self) -> String {
+        format!(
+            "{} · {} · {}m {}s left of {} min · Resets {} UTC",
+            self.email,
+            self.plan,
+            self.remaining_seconds / 60,
+            self.remaining_seconds % 60,
+            self.included_seconds / 60,
+            self.resets_at.format("%b %d")
+        )
+    }
+}
+#[derive(Deserialize)]
+pub struct Session {
+    pub access: Access,
+}
+#[derive(Deserialize)]
+pub struct Login {
+    pub id: Uuid,
+    refresh: String,
+    pub token: String,
+    #[serde(rename = "expiresAt")]
+    expires: DateTime<Utc>,
+}
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    id: Uuid,
+    refresh: String,
+}
+
+pub struct Client {
+    pub http: reqwest::Client,
+    pub base: String,
+    vault: Arc<dyn SecretStore>,
+    root: PathBuf,
+    key: String,
+    current: Mutex<Option<Login>>,
+    pub signed_in: bool,
+    pub access: RwLock<Option<Access>>,
+}
+struct Scoped {
+    vault: Arc<dyn SecretStore>,
+    prefix: String,
+}
+impl SecretStore for Scoped {
+    fn get(&self, k: &str) -> Result<Option<String>, String> {
+        self.vault.get(&format!("{}-{k}", self.prefix))
+    }
+    fn set(&self, k: &str, v: &str) -> Result<(), String> {
+        self.vault.set(&format!("{}-{k}", self.prefix), v)
+    }
+    fn delete(&self, k: &str) -> Result<(), String> {
+        self.vault.delete(&format!("{}-{k}", self.prefix))
+    }
+}
+fn tag(raw: &str) -> String {
+    B64.encode(digest::digest(&digest::SHA256, raw.as_bytes()).as_ref())
+}
+fn random() -> Result<String, String> {
+    let mut raw = [0; 32];
+    SystemRandom::new()
+        .fill(&mut raw)
+        .map_err(|_| "Unable to start sign-in.")?;
+    Ok(B64.encode(raw))
+}
+fn api_origin() -> Result<String, String> {
+    let mut base = option_env!("COMMIT_BIRD_API_ORIGIN")
+        .unwrap_or("https://api.commitbird.com")
+        .to_string();
+    let testing = cfg!(debug_assertions) && std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some();
+    if testing && let Ok(url) = std::env::var("COMMIT_BIRD_TEST_API") {
+        base = url;
+    }
+    let url = reqwest::Url::parse(&base).map_err(|_| INVALID)?;
+    if url.origin().ascii_serialization() != base
+        || !(url.scheme() == "https"
+            || testing && url.scheme() == "http" && url.host_str() == Some("127.0.0.1"))
+    {
+        return Err(INVALID.into());
+    }
+    Ok(base)
+}
+
+pub struct Profile {
+    pub client: Arc<Client>,
+    pub secrets: Arc<dyn SecretStore>,
+    pub dir: PathBuf,
+}
+fn owner(root: &Path) -> Result<Option<String>, String> {
+    let path = root.join("account-binding.json");
+    match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice::<String>(&bytes)
+            .map(Some)
+            .map_err(|_| "The local account link is damaged. Restore the profile backup.".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("The local account link is unavailable.".into()),
+    }
+}
+pub fn open(root: PathBuf, vault: Arc<dyn SecretStore>) -> Result<Profile, String> {
+    let base = api_origin()?;
+    let key = format!("SESSION-{}", tag(&base));
+    let saved = vault
+        .get(&key)
+        .map_err(|_| VAULT)?
+        .map(|s| serde_json::from_str::<Saved>(&s).map_err(|_| VAULT))
+        .transpose()?;
+    let binding = owner(&root)?;
+    let name = saved.as_ref().map(|s| tag(&format!("{base}/{}", s.id)));
+    let (dir, secrets): (PathBuf, Arc<dyn SecretStore>) = if name == binding {
+        (root.clone(), vault.clone())
+    } else {
+        let prefix = name.unwrap_or_else(|| "local".into());
+        (
+            root.join("profiles").join(&prefix),
+            Arc::new(Scoped {
+                vault: vault.clone(),
+                prefix,
+            }),
+        )
+    };
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(46))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| OFFLINE)?;
+    let signed_in = saved.is_some();
+    let current = Mutex::new(saved.map(|s| Login {
+        id: s.id,
+        refresh: s.refresh,
+        token: String::new(),
+        expires: Utc::now(),
+    }));
+    Ok(Profile {
+        client: Arc::new(Client {
+            http,
+            base,
+            vault,
+            root,
+            key,
+            current,
+            signed_in,
+            access: Default::default(),
+        }),
+        dir,
+        secrets,
+    })
+}
+
+pub async fn response<T: serde::de::DeserializeOwned>(
+    req: reqwest::RequestBuilder,
+) -> Result<T, String> {
+    let res = req
+        .header("x-commit-bird-version", "1")
+        .send()
+        .await
+        .map_err(|_| OFFLINE)?;
+    match res.status().as_u16(){
+        200=>res.json().await.map_err(|_|INVALID.into()),
+        401=>Err(SIGN_IN.into()),
+        403=>Err("No included transcription time remains for this segment. Check your reset date or choose your own provider in Settings.".into()),
+        409=>Err("That audio segment was already submitted.".into()),
+        426=>Err("Update Commit Bird before signing in again.".into()),
+        429=>Err("Too many requests. Wait a minute, then retry.".into()),
+        _=>Err(OFFLINE.into()),
+    }
+}
+
+impl Client {
+    pub fn can_link(&self, id: Uuid) -> bool {
+        matches!(owner(&self.root), Ok(None))
+            && !self
+                .root
+                .join("profiles")
+                .join(tag(&format!("{}/{}", self.base, id)))
+                .exists()
+    }
+    fn persist(&self, login: &Login) -> Result<(), String> {
+        let data = serde_json::to_string(&Saved {
+            id: login.id,
+            refresh: login.refresh.clone(),
+        })
+        .map_err(|_| INVALID)?;
+        self.vault
+            .set(&self.key, &data)
+            .map_err(|_| VAULT.to_owned())
+    }
+    pub fn activate(&self, login: &Login, link: bool) -> Result<(), String> {
+        if link {
+            if !self.can_link(login.id) {
+                return Err(
+                    "This profile can no longer be linked. Choose a separate profile.".into(),
+                );
+            }
+            // Fail closed if the process dies between the durable ownership marker and vault write.
+            let path = self.root.join("account-binding.json");
+            commit_bird_core::history::write_private_json(
+                &path,
+                &tag(&format!("{}/{}", self.base, login.id)),
+            )?;
+            if let Err(reason) = self.persist(login) {
+                let _ = std::fs::remove_file(path);
+                return Err(reason);
+            }
+            return Ok(());
+        }
+        self.persist(login)
+    }
+    pub async fn token(&self) -> Result<(Uuid, String), String> {
+        // A single rotation for simultaneous uploads, access queries and revocation.
+        let mut lock = self.current.lock().await;
+        let login = lock.as_mut().ok_or(SIGN_IN)?;
+        if login.expires.timestamp() <= Utc::now().timestamp() + 60 {
+            let next: Login = response(
+                self.http
+                    .post(format!("{}/v1/refresh", self.base))
+                    .json(&serde_json::json!({"refresh":login.refresh})),
+            )
+            .await?;
+            if next.id != login.id {
+                return Err(INVALID.into());
+            }
+            *login = next;
+            self.persist(login)?;
+        }
+        Ok((login.id, login.token.clone()))
+    }
+    pub async fn read_access(&self, id: Uuid, token: &str) -> Result<Access, String> {
+        let session: Session = response(
+            self.http
+                .get(format!("{}/v1/session", self.base))
+                .bearer_auth(token),
+        )
+        .await?;
+        if session.access.id != id {
+            return Err(INVALID.into());
+        }
+        Ok(session.access)
+    }
+    pub async fn update(&self) -> Result<Access, String> {
+        let (id, token) = self.token().await?;
+        let access = self.read_access(id, &token).await?;
+        *self.access.write().unwrap() = Some(access.clone());
+        Ok(access)
+    }
+    pub async fn end(&self, delete: bool) -> Result<(), String> {
+        let credentials = self.token().await;
+        if delete {
+            let (_, token) = credentials?;
+            let res = self
+                .http
+                .delete(format!("{}/v1/account", self.base))
+                .bearer_auth(token)
+                .header("x-confirm-delete", "delete-my-account")
+                .send()
+                .await
+                .map_err(|_| "Deletion incomplete. Reconnect and retry.")?;
+            match res.status().as_u16() {
+                204 => {}
+                409 => return Err("Manage your subscription before deleting this account.".into()),
+                _ => return Err("Deletion incomplete. Retry or contact support.".into()),
+            }
+        } else if let Ok((_, token)) = credentials {
+            let _ = self
+                .http
+                .post(format!("{}/v1/logout", self.base))
+                .bearer_auth(token)
+                .timeout(Duration::from_secs(6))
+                .send()
+                .await;
+        }
+        let mut lock = self.current.lock().await;
+        self.vault.delete(&self.key).map_err(|_| VAULT)?;
+        *lock = None;
+        *self.access.write().unwrap() = None;
+        Ok(())
+    }
+}
+
+pub struct Attempt {
+    listener: TcpListener,
+    verifier: String,
+    state: String,
+}
+impl Attempt {
+    pub fn start(client: &Client) -> Result<(Self, String), String> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")
+            .map_err(|_| "Cannot open the sign-in callback.")?;
+        listener.set_nonblocking(true).map_err(|_| INVALID)?;
+        let port = listener.local_addr().map_err(|_| INVALID)?.port();
+        let verifier = random()?;
+        let state = random()?;
+        let url = format!(
+            "{}/authorize?port={port}&state={state}&challenge={}",
+            client.base,
+            tag(&verifier)
+        );
+        Ok((
+            Self {
+                listener: TcpListener::from_std(listener).map_err(|_| INVALID)?,
+                verifier,
+                state,
+            },
+            url,
+        ))
+    }
+    async fn callback(&self, mut stream: TcpStream) -> Option<String> {
+        let mut buf = [0u8; 4096];
+        let mut offset = 0;
+        while offset < buf.len() {
+            let n = stream.read(&mut buf[offset..]).await.ok()?;
+            if n == 0 {
+                return None;
+            }
+            offset += n;
+            if buf[..offset].windows(4).any(|v| v == b"\r\n\r\n") {
+                break;
+            }
+        }
+        let raw = std::str::from_utf8(&buf[..offset]).ok()?;
+        let path = raw
+            .lines()
+            .next()?
+            .strip_prefix("GET /callback?")?
+            .strip_suffix(" HTTP/1.1")?;
+        let code = parse_callback(path, &self.state)?;
+        let _=stream.write_all(b"HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nReturn to Commit Bird to choose your profile. You can close this tab.").await;
+        Some(code)
+    }
+    pub async fn finish(self, client: &Client) -> Result<(Login, Access), String> {
+        loop {
+            let (stream, _) = self.listener.accept().await.map_err(|_| INVALID)?;
+            let Ok(Some(code)) =
+                tokio::time::timeout(Duration::from_secs(2), self.callback(stream)).await
+            else {
+                continue;
+            };
+            let login: Login = response(
+                client
+                    .http
+                    .post(format!("{}/v1/exchange", client.base))
+                    .json(&serde_json::json!({"code":code,"verifier":self.verifier})),
+            )
+            .await?;
+            let access = client.read_access(login.id, &login.token).await?;
+            return Ok((login, access));
+        }
+    }
+}
+fn parse_callback(path: &str, state: &str) -> Option<String> {
+    let (code, returned) = path.strip_prefix("code=")?.split_once("&state=")?;
+    (returned == state && code.len() == 43 && B64.decode(code).ok()?.len() == 32)
+        .then(|| code.to_owned())
+}
+
+#[cfg(test)]
+mod tests;

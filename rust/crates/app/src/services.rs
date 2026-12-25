@@ -17,6 +17,7 @@ use commit_bird_platform::hotkeys::Hotkeys;
 use tokio_util::sync::CancellationToken;
 
 pub struct Services {
+    pub account: crate::account::Work,
     pub runtime: tokio::runtime::Runtime,
     pub env: Env,
     pub data_dir: PathBuf,
@@ -55,10 +56,17 @@ pub fn build_provider(env: &Env) -> Result<Arc<dyn AgentProvider>, String> {
 }
 
 impl Services {
-    pub fn new(secrets: Arc<dyn SecretStore>, data_dir: PathBuf) -> Self {
+    pub fn new(secrets: Arc<dyn SecretStore>, data_dir: PathBuf, isolated: bool) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(4).build().expect("tokio runtime");
         let mut env: Env = std::env::vars().collect();
         config::load_dotenv(&config::dotenv_candidates(), &mut env);
+        // An isolated profile must never inherit local provider credentials, even
+        // when a developer started the app from a directory containing .env.
+        if isolated {
+            for name in commit_bird_core::settings::SECRET_KEYS {
+                env.remove(*name);
+            }
+        }
         let mut startup_error = String::new();
         let mut modes = MeetingModes::new(data_dir.join("meeting-modes.json"));
         if modes.load().is_err() {
@@ -69,6 +77,7 @@ impl Services {
             startup_error = "Saved settings could not be loaded. Review and save your settings again.".into();
         }
         Self {
+            account: Default::default(),
             runtime,
             env,
             history: MeetingHistory::new(data_dir.join("meetings")),
@@ -120,6 +129,10 @@ impl Services {
         let cfg = config::read_transcription_config(&self.env)?;
         let language = self.env.get("MEETING_AUDIO_LANGUAGE").map(String::as_str).unwrap_or("en-US");
         match cfg.provider {
+            config::SttProvider::Included => {
+                let client = self.account.client.as_ref().filter(|c| c.signed_in).ok_or("Sign in to Commit Bird in Settings → Transcription.")?;
+                Ok(Arc::new(crate::account::Speech { account: client.clone(), language: language.to_string() }))
+            }
             #[cfg(target_os = "macos")]
             config::SttProvider::Macos => Ok(Arc::new(commit_bird_ai::stt::MacosTranscriber::new(language)?)),
             #[cfg(not(target_os = "macos"))]
@@ -137,6 +150,9 @@ impl Services {
     pub fn configuration_error(&self) -> String {
         if !self.startup_error.is_empty() {
             return self.startup_error.clone();
+        }
+        if self.env.get("STT_PROVIDER").is_some_and(|v| v=="included") {
+            return if self.account.client.as_ref().is_some_and(|c| c.signed_in) { String::new() } else { "Sign in to Commit Bird in Settings → Transcription.".into() };
         }
         match config::missing_keys(&self.env) {
             Err(e) => e,

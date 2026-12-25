@@ -1,6 +1,7 @@
 //! Commit Bird desktop application. Rust and GPUI with native platform services.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod agents;
 mod assets;
 mod access;
@@ -134,7 +135,17 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
         profile::show_error(reason, cx);
         return;
     }
-    let services = services::Services::new(secrets, data_dir);
+    let Ok(profile) = account::client::open(data_dir.clone(), secrets) else {
+        profile::show_error("Cannot safely open this profile. Unlock your credential store and check the local account link.", cx);
+        return;
+    };
+    if let Err(reason) = profile::check(&profile.dir) {
+        profile::show_error(reason, cx);
+        return;
+    }
+    let isolated = profile.dir != data_dir;
+    let mut services = services::Services::new(profile.secrets, profile.dir, isolated);
+    services.account.client = Some(profile.client);
     let network = std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none().then(|| services.runtime.handle().clone());
     avatars::init(&services.data_dir, network, cx);
     let mut store_value = Store::with_services(initial_state(), services);
@@ -179,6 +190,7 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
             s.notify_user(error, true, cx);
         }
         s.refresh_from_services();
+        if s.state.account.signed_in { s.account_action(account::Command::Refresh, cx); }
         s.inspect_speech(cx);
         s.read_recent_meetings();
         s.check_device_access(cx);

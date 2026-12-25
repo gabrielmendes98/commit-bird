@@ -1,0 +1,72 @@
+# Commit Bird API
+
+Rust and Axum serve the browser sign-in page and desktop API. PostgreSQL stores account access and monthly usage. Supabase Auth manages email and password verification. Set one upstream speech provider per deployment. The desktop's personal Codex and Claude Code checks remain independent. No code or coding prompts are routed through this service.
+
+## Local run
+
+1. Use a loopback PostgreSQL database dedicated to development and a separate Supabase development project. Create a role with ownership of this database and no privileges on other databases. Use an empty database on first run.
+2. Set the [example environment variables](.env.example) in the API process. The service reads process variables. A file alone has no effect. Never put server configuration in a desktop or site environment file. Use Supabase's publishable and secret keys, a server speech key and the canonical public origin without a trailing slash. For local HTTP use `http://127.0.0.1:8787`.
+3. Enable email confirmation in Supabase Auth. Configure the confirmation and recovery templates to send the one-time code using [the Token template variable](https://supabase.com/docs/guides/auth/auth-email-templates). Configure a separate sender, expiry, allowed origins and mail limits for each environment. The browser accepts codes up to 12 digits. Recovery changes the password and invalidates existing Commit Bird sessions.
+4. In `service/` run `cargo run --locked`. Check `GET /health` and `GET /ready`. Each returns 204 on success. Readiness also queries the bound database. Database failures return 503. Run one migration job at a time and use the direct or session-mode database endpoint for migrations.
+5. For a local desktop development build, set `COMMIT_BIRD_DATA_DIR` to a temporary profile and `COMMIT_BIRD_TEST_API` to the loopback API origin. That profile has an in-memory vault for tests. Use a normal profile and compile with `COMMIT_BIRD_API_ORIGIN` set to an HTTPS staging origin for native vault and restart testing. The compiled default is `https://api.commitbird.com`.
+
+For offline verification run the contract tests below. They require no external signup, real audio, credentials, or paid requests.
+
+## Staging and production
+
+Use distinct Supabase projects, Postgres databases, SMTP accounts, API hostnames, speech credentials and Railway environments. The deployment files are [Dockerfile](Dockerfile) and [railway.toml](railway.toml). Configure Railway's service root to be `/service` and the config file to be `/service/railway.toml`. Use Railway's assigned port and HTTPS edge. Restrict direct backend access. Configure the environment values from the example through Railway secrets. Set `BIRD_ENV` to `staging` or `production`. Set the origin to the exact HTTPS domain used to load the browser page. Require `sslmode=verify-full` in the Postgres URL. Supply the trusted CA via the database configuration if the provider requires a private CA.
+
+On startup the service binds the database to its environment, issuer and origin. Existing mismatches stop startup. A domain move requires a reviewed database change after backup. Check the public certificates, the origin header and forwarding behavior in staging. Only set `BIRD_TRUST_PROXY=1` behind a trusted edge that writes the rightmost forwarded IP and does not expose a direct route. Without that setting the peer IP supplies the network limit.
+
+Select `groq` for [Groq speech to text](https://console.groq.com/docs/speech-to-text) or `openai` for the alternate configuration. No silent provider switching. Set a funded `BIRD_INCLUDED_SECONDS` per account per UTC calendar month before launch. The example value is solely for development. Set spend alerts at the provider and network rate limits at the edge. Configure log retention and redact request query strings, headers and bodies before exposing a deployment. No remote environment is created by the repository tests.
+
+## Version 1 contract
+
+Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions receive 426 with `update_desktop`. Extra optional JSON fields are ignored. Session operations use `Authorization: Bearer <access>`. The account derives from the session. Client-supplied account IDs cannot select another user.
+
+| Operation | Request and result |
+| --- | --- |
+| Browser authorization | Desktop binds an ephemeral IPv4 loopback port, generates a random state and a 32-byte verifier, and opens `GET /authorize?port=…&state=…&challenge=…`. The challenge uses PKCE S256. |
+| Identity | The same-origin page posts `action`, `email`, `challenge` and the applicable `password` or `otp` to `/v1/identity`. Actions are `signup`, `resend`, `confirm`, `login`, `recover` and `reset`. Supabase receives these over HTTPS. The application issues its own grant after verifying the returned user. Passwords and Supabase tokens never enter the application database. |
+| Callback and session | The browser returns a single-use code and state to the initiating loopback port. The desktop checks state, times out after five minutes and posts `{"code":"…","verifier":"…"}` to `/v1/exchange`. The database atomically consumes the matching grant within 90 seconds. The result includes `id`, `token`, `refresh` and `expiresAt`. |
+| Refresh and sign-out | `POST /v1/refresh` with `{"refresh":"…"}` rotates both credentials. The access window is 15 minutes, bounded by the original 30-day session. `POST /v1/logout` revokes that device. Offline sign-out removes the local credential. A disconnected server session expires on its existing schedule. |
+| Access | `GET /v1/session` or `/v1/access` returns version, expiry, logout path and access. Example below. |
+| Speech | `POST /v1/transcriptions` with `Content-Type: audio/wav`, UUID `Idempotency-Key` and two-letter `X-Audio-Language`. Send a canonical 16 kHz mono 16-bit PCM WAV of at most 60 seconds. Returns `{"text":"…","access":{…}}`. |
+| Deletion | `DELETE /v1/account` with `X-Confirm-Delete: delete-my-account` disables the account, revokes other sessions, deletes the Supabase identity and removes the application record and dependent rows. A failed provider call leaves data disabled and permits retry. An active subscription reference returns 409. Export local work first. |
+| Billing | Authenticated owner requests to `POST /v1/checkout` and `POST /v1/portal` return 409 with `billing_not_enabled`. Other owners receive 403. No purchase, payment event or redirect is created during the free beta. |
+
+```json
+{
+  "version": 1,
+  "expiresAt": "2027-01-15T10:15:00Z",
+  "signOut": "/v1/logout",
+  "access": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "email": "example@example.test",
+    "plan": "free",
+    "state": "active",
+    "billingOwner": true,
+    "coding": "personal_subscription",
+    "speechProvider": "groq",
+    "includedSeconds": 3600,
+    "remainingSeconds": 3510,
+    "resetsAt": "2027-02-01T00:00:00Z",
+    "refreshAfterSeconds": 60
+  }
+}
+```
+
+A failed request returns a status and a short error code such as `{"error":"allowance_exhausted"}`. Invalid sessions give 401, quota gives 403, a repeated completed chunk gives 409, rate limits give 429 with a retry interval, and provider failure gives 503. Failed speech requests release the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
+
+## Verification and recovery
+
+In `service/` run `cargo fmt --check`, `cargo test --locked`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo build --locked`. For the next test set `TEST_DATABASE_URL` to an empty disposable database on loopback. The test binds it to temporary addresses, so allocate a new database each run.
+
+```text
+python -B tests/contract.py target/debug/commit-bird-api
+python -B tests/restore.py
+```
+
+Append `.exe` on Windows. Setting `CB_DESKTOP_CONTRACT=1` also exercises the Rust desktop client on Windows or macOS with a simulated vault. Setting `CB_BROWSER_CONTRACT=1` runs the headless browser check with a locally installed Chrome and Playwright Core. The restore test uses psycopg 3 and standard PGHOST, PGPORT, PGUSER and PGPASSWORD variables with database creation rights on loopback. It creates and drops its own disposable databases.
+
+For a hosted recovery drill, take an encrypted backup, restore it into a separate isolated environment with outbound delivery disabled, compare owner links, account counts, access rows, usage and event counts and measure the recovery interval. Invalidate sessions and grants before permitting access to a restored system. Review the environment binding before a controlled cutover. Retention, backup expiry and a live restore require hosting-owner approval and evidence.

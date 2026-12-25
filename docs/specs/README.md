@@ -4,6 +4,8 @@
 
 Use the [launch checklist](../../TODO.md) for product decisions and launch sign-off. These specs cover 128 technical acceptance checks across 18 areas. The [Commit Bird identity](18-brand.md#identity) applies to the desktop app, company website and releases.
 
+See [free beta accounts and transcription](account-evidence.md) for implementation, local tests and the checks that need connected services.
+
 ## Work tracker
 
 Open the relevant spec to claim a task and record its evidence. The counts below describe scope. An unchecked item may already have working code and still need a test on the release build.
@@ -53,9 +55,9 @@ Record the decision, owner and date or link a decision record in the last column
 | ID | Input needed | Affected work | Decision record |
 | --- | --- | --- | --- |
 | D1 | [Desktop matrix](desktop-evidence.md). Windows x64 and native Mac candidates, explicit cloud choice and capability checks. Standard builds exclude rooms and unattended agents. | APP, MEET, WORK, DIST, WEB | Scope set, hardware gates pending |
-| D2 | Hosting, database, identity provider, regions and environment owners | API provisioning and AUTH integration | Open |
-| D3 | When sign-in is required, how local profiles are associated and how switching users works | AUTH, SEC, WEB | Open |
-| D4 | Billing owner, plan identifiers, prices, billing intervals, Plus and Pro allowances, trial rules, offline grace, cancellation and post-plan access | API, PAY, AUTH, WEB | [Personal subscription required for code changes](04-billing.md#plans). Free app and transcription proposal under review. |
+| D2 | Hosting, database, identity provider, regions and environment owners | API provisioning and AUTH integration | Axum, Supabase Auth and PostgreSQL, Railway deployment configuration. Environment owners and regions pending. |
+| D3 | When sign-in is required, how local profiles are associated and how switching users works | AUTH, SEC, WEB | Sign-in is optional for local work and required for included speech. [Profile association](account-evidence.md) is explicit. |
+| D4 | Billing owner, plan identifiers, prices, billing intervals, Plus and Pro allowances, trial rules, offline grace, cancellation and post-plan access | API, PAY, AUTH, WEB | [Personal subscription required for code changes](04-billing.md#plans). Free app and transcription during beta. Funding and allowance pending. |
 | D5 | [Manual updates and recovery](../desktop-updates.md). Release maintainer owns the signed catalog. The current policy covers profile format 1. Review it before any incompatible [workspace migration](13-workspace-removal.md). Restore the previous verified app with its matching profile for rollback. | APP, DIST, OPS, FLAT | Policy set, signing identities pending |
 | D6 | Retention, deletion, recovery copies, diagnostic consent and approved support access | SEC, AUTH, API, OPS | Open |
 | D7 | Performance budgets, service alert thresholds, incident owner, beta exit criteria and accepted exceptions | MEET, OPS and release sign-off | Open |

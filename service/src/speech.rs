@@ -1,0 +1,130 @@
+use super::*;
+use axum::body::Bytes;
+use reqwest::multipart::{Form, Part};
+
+fn duration(wav: &[u8]) -> Result<i32> {
+    // Only the desktop mixer's canonical mono, 16 kHz 16-bit PCM layout.
+    if wav.len() < 46
+        || wav.len() > 1_920_044
+        || !wav.len().is_multiple_of(2)
+        || &wav[..4] != b"RIFF"
+        || wav[4..8] != ((wav.len() - 8) as u32).to_le_bytes()
+        || &wav[8..36] != b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0"
+        || &wav[36..40] != b"data"
+        || wav[40..44] != ((wav.len() - 44) as u32).to_le_bytes()
+    {
+        return Err(BAD);
+    }
+    Ok((wav.len() - 44).div_ceil(32_000) as i32)
+}
+impl Service {
+    async fn upload(&self, wav: Bytes, lang: &str) -> Result<String> {
+        let form = Form::new()
+            .part(
+                "file",
+                Part::bytes(wav.to_vec())
+                    .file_name("segment.wav")
+                    .mime_str("audio/wav")
+                    .map_err(|_| BAD)?,
+            )
+            .text("language", lang.to_owned())
+            .text(
+                "model",
+                if self.cfg.provider == "openai" {
+                    "gpt-4o-mini-transcribe"
+                } else {
+                    "whisper-large-v3-turbo"
+                },
+            );
+        let mut res = self
+            .http
+            .post(&self.cfg.endpoint)
+            .bearer_auth(&self.cfg.key)
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|_| DOWN)?;
+        if !res.status().is_success() {
+            return Err(DOWN);
+        }
+        let mut buf = Vec::new();
+        while let Some(chunk) = res.chunk().await.map_err(|_| DOWN)? {
+            if buf.len() + chunk.len() > 128 * 1024 {
+                return Err(DOWN);
+            }
+            buf.extend_from_slice(&chunk);
+        }
+        let value: Value = serde_json::from_slice(&buf).map_err(|_| DOWN)?;
+        value["text"].as_str().map(str::to_string).ok_or(DOWN)
+    }
+}
+pub async fn transcribe(State(s): State<App>, h: HeaderMap, wav: Bytes) -> Result<Json<Value>> {
+    let (id, _) = s.identify(&h).await?;
+    let rid = h
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<Uuid>().ok())
+        .ok_or(BAD)?;
+    let lang = h
+        .get("x-audio-language")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("en");
+    if !matches!(
+        lang,
+        "en" | "pt" | "es" | "fr" | "de" | "it" | "ja" | "ko" | "zh"
+    ) || h.get("content-type").is_none_or(|v| v != "audio/wav")
+    {
+        return Err(BAD);
+    }
+    let seconds = duration(&wav)?;
+    // Serialize reservations per account, then release all locks before upstream I/O.
+    let mut tx = s.db.begin().await?;
+    sqlx::query("SELECT 1 FROM bird.accounts JOIN bird.access ON account_id=id WHERE id=$1 AND NOT deleting AND state='active' FOR UPDATE")
+        .bind(id).fetch_optional(&mut *tx).await?.ok_or(AUTH)?;
+    let (used,inflight,duplicate):(i64,i64,bool)=sqlx::query_as(
+        "SELECT COALESCE(sum(seconds),0)::bigint,count(*) FILTER(WHERE NOT complete),COALESCE(bool_or(request_id=$2),false) FROM bird.chunks
+        WHERE account_id=$1 AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date AND (complete OR created>now()-interval '2 minutes')")
+        .bind(id).bind(rid).fetch_one(&mut *tx).await?;
+    if duplicate {
+        return Err(Failure(StatusCode::CONFLICT, "already_submitted"));
+    }
+    if used + i64::from(seconds) > s.cfg.seconds {
+        return Err(Failure(StatusCode::FORBIDDEN, "allowance_exhausted"));
+    }
+    if inflight >= 2 {
+        return Err(Failure(StatusCode::TOO_MANY_REQUESTS, "retry_later"));
+    }
+    let reserved=sqlx::query("INSERT INTO bird.chunks(account_id,request_id,seconds,period) VALUES($1,$2,$3,date_trunc('month',now() AT TIME ZONE 'UTC')::date) ON CONFLICT DO NOTHING")
+        .bind(id).bind(rid).bind(seconds).execute(&mut *tx).await?;
+    if reserved.rows_affected() != 1 {
+        return Err(Failure(StatusCode::CONFLICT, "already_submitted"));
+    }
+    tx.commit().await?;
+    let result = s.upload(wav, lang).await;
+    let sql = if result.is_ok() {
+        "UPDATE bird.chunks SET complete=true WHERE account_id=$1 AND request_id=$2"
+    } else {
+        "DELETE FROM bird.chunks WHERE account_id=$1 AND request_id=$2"
+    };
+    let n = sqlx::query(sql)
+        .bind(id)
+        .bind(rid)
+        .execute(&s.db)
+        .await?
+        .rows_affected();
+    let text = result?;
+    if n != 1 {
+        return Err(AUTH);
+    }
+    let access = s.access(id).await?;
+    Ok(Json(json!({"text":text,"access":access})))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn duration_rejects_fake_sizes() {
+        assert!(duration(&[]).is_err());
+        assert!(duration(&[0; 65536]).is_err());
+    }
+}

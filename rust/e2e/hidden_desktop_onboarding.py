@@ -26,6 +26,13 @@ def exercise(a):
     click("sampleRecap")
     check("recap shows a draft without a real meeting", shown("sampleDraft") and not os.listdir(a.path("meetings")))
     click("setupStart")
+    click("setupSkipAssistant")
+    click("sttIncluded")
+    check("included speech is offered without a personal API key or coding subscription",
+          shown("accountSignIn") and "setupSpeechKey" not in a.probes() and not a.state()["hasAgentKey"])
+    click("setupNext")
+    check("an unsigned profile cannot start included speech", shown("setupError") and not a.state()["hasSttKey"])
+    click("setupBack")
     click("setupOpenAI")
     click("setupNext")
     check("a missing assistant key blocks the next step", shown("setupError"))

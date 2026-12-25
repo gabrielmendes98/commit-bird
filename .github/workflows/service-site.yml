@@ -1,0 +1,64 @@
+name: Service and website
+on:
+  pull_request:
+    paths:
+      - 'service/**'
+      - 'site/**'
+      - 'rust/crates/app/src/account*'
+      - 'rust/crates/app/src/account/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'package*.json'
+      - '.github/workflows/service-site.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      db:
+        image: postgres:17
+        ports: ['5432:5432']
+        env:
+          POSTGRES_PASSWORD: local-fixture
+          POSTGRES_DB: contract
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    defaults:
+      run:
+        working-directory: service
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - run: cargo fmt --check
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo build --locked
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/pg-test"
+          "$RUNNER_TEMP/pg-test/bin/pip" install "psycopg[binary]==3.3.11"
+          "$RUNNER_TEMP/pg-test/bin/python" tests/contract.py target/debug/commit-bird-api
+          "$RUNNER_TEMP/pg-test/bin/python" tests/restore.py
+        env:
+          CB_DB_FAULTS: "1"
+          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/contract
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: local-fixture
+  website:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - run: npm ci && npm run test:downloads && npm run build
+        working-directory: site

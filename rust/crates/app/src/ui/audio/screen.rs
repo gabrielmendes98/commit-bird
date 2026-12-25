@@ -412,6 +412,8 @@ pub(in crate::ui) fn prep(v: &WorkspaceView, s: &AppState, window: &Window, cx: 
         "Set up in Settings"
     } else if s.local_transcription() {
         "On-device"
+    } else if s.setting("STT_PROVIDER") == "included" {
+        "Commit Bird"
     } else if s.setting("STT_PROVIDER") == "groq" {
         "Groq"
     } else {

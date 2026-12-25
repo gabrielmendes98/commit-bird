@@ -1,3 +1,4 @@
+mod account;
 pub mod audio;
 pub mod companion;
 pub mod board;

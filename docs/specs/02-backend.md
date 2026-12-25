@@ -6,7 +6,7 @@
 
 Profiles, meeting history and provider choices are local today. Account identity, billing and access checks need no meeting content. Follow the [billing spec](04-billing.md#plans) for transcription eligibility. Never use shared backend credentials for code changes.
 
-Start with the account and access contract. Hosting, database, identity provider and region remain open in D2. AUTH and PAY can use test doubles while that decision is pending.
+The [service](../../service/README.md) implements the account and access contract with Axum, PostgreSQL and Supabase Auth. Railway deployment configuration is included. Environment owners and regions remain open in D2.
 
 ## Acceptance criteria
 
@@ -29,12 +29,14 @@ Use two accounts with distinct billing owners and synthetic local meetings. Exer
 | Checkout | Allowed plan, repeatable request identifier and hosted redirect |
 | Billing management | Short-lived redirect restricted to the billing owner |
 
-These are proposed response requirements. Select route names, transport details and libraries during API design.
+The [versioned contract](../../service/README.md) defines the free beta endpoints. Checkout and billing management return a disabled response until paid plans launch.
 
 ## Implementation references
 
 [Current architecture](../../rust/docs/ARCHITECTURE.md) · [Local history](../../rust/crates/core/src/history.rs) · [Accounts](03-accounts.md) · [Billing](04-billing.md)
 
 ## Evidence
+
+[Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

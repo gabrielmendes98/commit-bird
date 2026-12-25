@@ -1,0 +1,266 @@
+mod auth;
+mod config;
+mod speech;
+
+use axum::{
+    Json, Router,
+    extract::{ConnectInfo, DefaultBodyLimit, Request, State},
+    http::{HeaderMap, StatusCode},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
+    routing::{get, post},
+};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use chrono::{DateTime, Utc};
+use config::Config;
+use ring::{
+    digest,
+    rand::{SecureRandom, SystemRandom},
+};
+use serde_json::{Value, json};
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
+use uuid::Uuid;
+
+type App = Arc<Service>;
+struct Service {
+    cfg: Config,
+    db: PgPool,
+    http: reqwest::Client,
+}
+type Result<T> = std::result::Result<T, Failure>;
+struct Failure(StatusCode, &'static str);
+const BAD: Failure = Failure(StatusCode::BAD_REQUEST, "invalid_request");
+const AUTH: Failure = Failure(StatusCode::UNAUTHORIZED, "sign_in_again");
+const DOWN: Failure = Failure(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable");
+
+impl From<sqlx::Error> for Failure {
+    fn from(_: sqlx::Error) -> Self {
+        DOWN
+    }
+}
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        let mut response = (self.0, Json(json!({"error":self.1}))).into_response();
+        if self.0 == StatusCode::TOO_MANY_REQUESTS {
+            response
+                .headers_mut()
+                .insert("retry-after", "60".parse().unwrap());
+        }
+        response
+    }
+}
+fn random() -> Result<String> {
+    let mut buf = [0u8; 32];
+    SystemRandom::new().fill(&mut buf).map_err(|_| DOWN)?;
+    Ok(B64.encode(buf))
+}
+fn hash(input: &str) -> Vec<u8> {
+    digest::digest(&digest::SHA256, input.as_bytes())
+        .as_ref()
+        .to_vec()
+}
+fn bearer(headers: &HeaderMap) -> Result<Vec<u8>> {
+    headers
+        .get("authorization")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .filter(|t| t.len() == 43)
+        .map(hash)
+        .ok_or(AUTH)
+}
+impl Service {
+    async fn limit(&self, scope: &str, max: i32) -> Result<()> {
+        let count:i32=sqlx::query_scalar("INSERT INTO bird.rates AS r VALUES ($1,1,now()+interval '1 minute')
+            ON CONFLICT(scope) DO UPDATE SET count=CASE WHEN r.expires<=now() THEN 1 ELSE r.count+1 END,
+            expires=CASE WHEN r.expires<=now() THEN excluded.expires ELSE r.expires END RETURNING count")
+            .bind(hash(scope)).fetch_one(&self.db).await?;
+        if count > max {
+            return Err(Failure(StatusCode::TOO_MANY_REQUESTS, "retry_later"));
+        }
+        Ok(())
+    }
+    async fn identify(&self, h: &HeaderMap) -> Result<(Uuid, DateTime<Utc>)> {
+        let row:(Uuid,DateTime<Utc>)=sqlx::query_as("SELECT account_id,expires FROM bird.sessions JOIN bird.accounts a ON a.id=account_id WHERE token=$1 AND expires>now() AND NOT deleting")
+            .bind(bearer(h)?).fetch_optional(&self.db).await?.ok_or(AUTH)?;
+        self.limit(&format!("user:{}", row.0), self.cfg.requests)
+            .await?;
+        Ok(row)
+    }
+    async fn access(&self, id: Uuid) -> Result<Value> {
+        let (email,plan,status,owner,used,reset):(String,String,String,bool,i64,DateTime<Utc>)=sqlx::query_as(
+            "SELECT email,plan,state,billing_owner=id,
+            COALESCE((SELECT sum(seconds) FROM bird.chunks WHERE account_id=id AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date AND (complete OR created>now()-interval '2 minutes')),0)::bigint,
+            (date_trunc('month', now() AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC'
+            FROM bird.accounts JOIN bird.access ON account_id=id WHERE id=$1 AND NOT deleting")
+            .bind(id).fetch_optional(&self.db).await?.ok_or(AUTH)?;
+        Ok(
+            json!({"id":id,"email":email,"plan":plan,"state":status,"billingOwner":owner,
+            "coding":"personal_subscription","speechProvider":self.cfg.provider,"includedSeconds":self.cfg.seconds,
+            "remainingSeconds":(self.cfg.seconds-used).max(0),"resetsAt":reset,"refreshAfterSeconds":60}),
+        )
+    }
+}
+
+async fn ready(State(s): State<App>) -> Result<StatusCode> {
+    sqlx::query("SELECT 1 FROM bird.environment WHERE singleton")
+        .fetch_one(&s.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn session(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    let (id, exp) = s.identify(&h).await?;
+    Ok(Json(
+        json!({"version":1,"expiresAt":exp,"access":s.access(id).await?,"signOut":"/v1/logout"}),
+    ))
+}
+async fn billing(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
+    let (id, _) = s.identify(&h).await?;
+    if s.access(id).await?["billingOwner"] != true {
+        return Err(Failure(StatusCode::FORBIDDEN, "owner_only"));
+    }
+    Err(Failure(StatusCode::CONFLICT, "billing_not_enabled"))
+}
+async fn guard(State(s): State<App>, req: Request, next: Next) -> Result<Response> {
+    let path = req.uri().path();
+    if path.starts_with("/v1/")
+        && req
+            .headers()
+            .get("x-commit-bird-version")
+            .is_some_and(|v| v != "1")
+    {
+        return Err(Failure(StatusCode::UPGRADE_REQUIRED, "update_desktop"));
+    }
+    if matches!(
+        path,
+        "/v1/identity" | "/v1/exchange" | "/v1/refresh" | "/v1/transcriptions"
+    ) {
+        let peer = req
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|a| a.0.ip())
+            .unwrap_or(IpAddr::from([127, 0, 0, 1]));
+        let ip = if s.cfg.proxy {
+            req.headers()
+                .get("x-forwarded-for")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.rsplit(',').next()?.trim().parse::<IpAddr>().ok())
+                .unwrap_or(peer)
+        } else {
+            peer
+        };
+        let cap = if path == "/v1/identity" { 20 } else { 240 };
+        s.limit(&format!("{ip}:{path}"), cap).await?;
+    }
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    headers.insert("cache-control", "no-store".parse().unwrap());
+    headers.insert("referrer-policy", "no-referrer".parse().unwrap());
+    headers.insert("x-content-type-options", "nosniff".parse().unwrap());
+    headers.insert("content-security-policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'".parse().unwrap());
+    Ok(res)
+}
+fn routes(s: App) -> Router {
+    Router::new()
+        .route("/health", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/ready", get(ready))
+        .route(
+            "/authorize",
+            get(|| async { Html(include_str!("../web/index.html")) }),
+        )
+        .route(
+            "/auth.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../web/auth.js"),
+                )
+            }),
+        )
+        .route(
+            "/auth.css",
+            get(|| async {
+                (
+                    [("content-type", "text/css")],
+                    include_str!("../web/auth.css"),
+                )
+            }),
+        )
+        .route("/v1/identity", post(auth::identity))
+        .route("/v1/exchange", post(auth::exchange))
+        .route("/v1/refresh", post(auth::refresh))
+        .route("/v1/session", get(session))
+        .route("/v1/access", get(session))
+        .route("/v1/logout", post(auth::logout))
+        .route("/v1/account", axum::routing::delete(auth::delete))
+        .route("/v1/checkout", post(billing))
+        .route("/v1/portal", post(billing))
+        .route(
+            "/v1/transcriptions",
+            post(speech::transcribe).layer(DefaultBodyLimit::max(1_920_044)),
+        )
+        .fallback(|| async { Failure(StatusCode::NOT_FOUND, "unknown_route") })
+        .layer(DefaultBodyLimit::max(8192))
+        .layer(middleware::from_fn_with_state(s.clone(), guard))
+        .layer(tower_http::timeout::TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(55),
+        ))
+        .with_state(s)
+}
+
+#[tokio::main]
+async fn main() {
+    let Ok((cfg, database, bind)) = Config::load() else {
+        eprintln!("Invalid API configuration. See service/README.md.");
+        std::process::exit(2)
+    };
+    let Ok(db) = PgPoolOptions::new()
+        .max_connections(12)
+        .acquire_timeout(Duration::from_secs(3))
+        .connect(&database)
+        .await
+    else {
+        eprintln!("Database unavailable.");
+        std::process::exit(3)
+    };
+    if config::migrate(&db, &cfg).await.is_err() {
+        eprintln!("Database migration or environment check failed.");
+        std::process::exit(4)
+    }
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(35))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("HTTP client");
+    let listener = tokio::net::TcpListener::bind(bind)
+        .await
+        .expect("API port unavailable");
+    let state = Arc::new(Service { cfg, db, http });
+    let pool = state.db.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(300));
+        loop {
+            tick.tick().await;
+            for sql in [
+                "DELETE FROM bird.grants WHERE expires<now()",
+                "DELETE FROM bird.sessions WHERE valid_until<now()",
+                "DELETE FROM bird.rates WHERE expires<now()",
+                "DELETE FROM bird.chunks WHERE (NOT complete AND created<now()-interval '2 minutes') OR period<date_trunc('month',now() AT TIME ZONE 'UTC')::date",
+            ] {
+                let _ = sqlx::query(sql).execute(&pool).await;
+            }
+        }
+    });
+    println!("Commit Bird API ready");
+    axum::serve(
+        listener,
+        routes(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .expect("service stopped");
+}

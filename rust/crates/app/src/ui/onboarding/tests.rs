@@ -78,3 +78,18 @@ fn cursor_provider_is_recognized_as_ready_and_labelled_in_onboarding() {
     assert!(assistant_ready(&state, Some(true)));
     assert_eq!(screen::details(&state, Assistant), "Codex CLI");
 }
+
+#[test]
+fn included_speech_requires_only_its_own_signed_in_allowance() {
+    let mut state = fresh();
+    state.settings.insert("STT_PROVIDER".into(), "included".into());
+    state.has_stt_key = true;
+    assert!(!state.transcription_ready());
+    state.has_stt_key = false;
+    state.account.signed_in = true;
+    assert!(!state.transcription_ready());
+    state.account.active = true;
+    assert!(state.transcription_ready());
+    assert!(!state.local_transcription());
+    assert_eq!(screen::details(&state, Transcription), "Commit Bird");
+}
