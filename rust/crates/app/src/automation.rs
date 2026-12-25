@@ -624,7 +624,7 @@ fn shared_json(w: &WorkbenchState) -> serde_json::Value {
         "copied": s.copied,
         "error": w.github.errors.get(&crate::github::Spot::Board),
         "publish": s.publish.as_ref().map(|d| serde_json::json!({
-            "repo": d.repo, "account": d.account, "project": d.project, "tickets": d.ids.iter().filter_map(number).collect::<Vec<_>>(),
+            "repo": d.repo, "account": d.account, "project": d.project, "tickets": d.drafts.iter().map(|draft| draft.number).collect::<Vec<_>>(),
             "check": d.check.as_ref().map(|c| format!("{c:?}")), "excerpt": d.excerpt.iter().filter_map(number).collect::<Vec<_>>(), "understood": d.understood,
         })),
         "tickets": w.all_tickets.iter().filter(|t| t.is_shared()).map(|t| {

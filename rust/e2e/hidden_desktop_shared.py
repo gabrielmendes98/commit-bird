@@ -345,6 +345,25 @@ def main():
         ok_if("nothing was written or read just by opening the Board", lambda s: gh_log() == [], s)
         check("no marker text is in the fake's state or log", scan(marks) == [], scan(marks))
 
+        # A check from the panel is never enough to send tickets after a change.
+        before = len(gh_log())
+        do("publish 1,1", lambda s: "selected drafts changed" in notice(s))
+        check("the same draft cannot be published twice in one batch",
+              not state()["shared"]["publish"] and not writes(before))
+        s = do("publish 1,2", lambda s: s["shared"]["publish"]["check"] == "Private"
+               and "publishBody0" in s["probes"])
+        ok_if("the panel shows the issue text before sending",
+              lambda s: "publishBody0" in s["probes"] and not s["shared"]["publish"]["excerpt"], s)
+        data = read_state()
+        data["repos"][BOARD]["private"] = False
+        write_state(data)
+        s = do("publish-confirm", lambda s: not s["shared"]["publish"] and "visibility" in notice(s))
+        ok_if("a private board that became public gets no labels or issues",
+              lambda s: "visibility" in notice(s) and not writes(before) and len(drafts(s)) == 9, s)
+        data = read_state()
+        data["repos"][BOARD]["private"] = True
+        write_state(data)
+
         # ---- Publish: confirm panel that names the destination, the account, the count
         before = len(gh_log())
         s = do("publish 1,2", lambda s: s["shared"]["publish"] and s["shared"]["publish"]["check"], 10)
@@ -388,6 +407,16 @@ def main():
         ok_if("moving an unapproved ticket is refused here, before GitHub", lambda s: "Approve the ticket" in notice(s) and tickets(s)[one]["status"] == "TODO", s)
         n = len(gh_log())
         do(f"approve {one}")
+        data = read_state()
+        data["repos"][BOARD]["permissions"]["bob"] = "read"
+        write_state(data)
+        s = do(f"move-ticket {one} IN PROGRESS", lambda s: "triage access" in notice(s))
+        ok_if("a previous write role cannot authorize a move after demotion",
+              lambda s: "triage access" in notice(s) and tickets(s)[one]["status"] == "TODO"
+              and not writes(n), s)
+        data = read_state()
+        data["repos"][BOARD]["permissions"]["bob"] = "write"
+        write_state(data)
         s = do(f"move-ticket {one} IN PROGRESS", lambda s: tickets(s)[one]["status"] == "IN PROGRESS", 15)
         ok_if("bob starts it: column, owner bob, and the branch warning (ticket-1-speed-up exists in acme/api, ticket-12 is another ticket)", lambda s: tickets(s)[one]["owner"] == "bob" and "The branch ticket-1-speed-up already exists in acme/api." in notice(s) and "ticket-12" not in notice(s), s)
         issue = issue_of(BOARD, 1)
@@ -518,6 +547,13 @@ def main():
         s = do("publish-confirm")
         ok_if("public refuses without the tick, nothing written", lambda s: "is public" in notice(s) and len(writes(n)) == 0 and s["shared"]["publish"], s)
         do("publish-understood on")
+        s = do("publish-excerpt 5", lambda s: s["shared"]["publish"]["excerpt"] == [5])
+        ok_if("adding speech to a public issue resets consent",
+              lambda s: not s["shared"]["publish"]["understood"] and not writes(n), s)
+        do("publish-confirm", lambda s: "is public" in notice(s))
+        check("the earlier consent cannot send a changed public issue", not writes(n))
+        do("publish-excerpt 5", lambda s: not s["shared"]["publish"]["excerpt"])
+        do("publish-understood on")
         do("publish-confirm", lambda s: not s["shared"]["publish"] and 5 in tickets(s), 15)
         check("with the tick it is published, to acme/open only", [i["title"] for i in read_state()["repos"]["acme/open"]["issues"]] == ["Public refused"], read_state()["repos"]["acme/open"]["issues"])
         do("board-repository acme/secret")
@@ -552,9 +588,30 @@ def main():
         posts = [c for c in writes(n) if c["args"][-1] == f"repos/{BOARD}/issues"]
         ok_if("the failure is shown and the issue exists on GitHub", lambda s: "may have reached GitHub" in notice(s) and len(read_state()["repos"][BOARD]["issues"]) == count + 1 and 7 not in tickets(s), s)
         check("it was sent once: nothing retried by itself", len(posts) == 1, posts)
+        # Push the issue beyond the normal three pages. A partial result must
+        # not be mistaken for proof that the earlier POST failed.
+        data = read_state()
+        filler = [dict(number=2000 + i, title="Other", body="", state="open",
+                       labels=["commit-bird"], updated_at="2099-01-01T00:00:00Z")
+                  for i in range(1000)]
+        data["repos"][BOARD]["issues"].extend(filler)
+        write_state(data)
+        retry = len(gh_log())
+        do("publish 7", lambda s: s["shared"]["publish"] and s["shared"]["publish"]["check"])
+        s = do("publish-confirm", lambda s: "incomplete issue list" in notice(s), 20)
+        ok_if("an incomplete search cannot create a second issue",
+              lambda s: "incomplete issue list" in notice(s) and 7 not in tickets(s) and not writes(retry), s)
+        data = read_state()
+        data["repos"][BOARD]["issues"] = data["repos"][BOARD]["issues"][:count + 1] + filler[:305]
+        write_state(data)
         do("publish 7", lambda s: s["shared"]["publish"] and s["shared"]["publish"]["check"])
         s = do("publish-confirm", lambda s: 7 in tickets(s), 15)
-        ok_if("the person tries again: the issue is linked, not made twice", lambda s: len(read_state()["repos"][BOARD]["issues"]) == count + 1 and "already there" in notice(s), s)
+        ok_if("the retry links the issue on page four without another write",
+              lambda s: 7 in tickets(s) and "already there" in notice(s) and not writes(retry)
+              and len(read_state()["repos"][BOARD]["issues"]) == count + 306, s)
+        data = read_state()
+        data["repos"][BOARD]["issues"] = data["repos"][BOARD]["issues"][:count + 1]
+        write_state(data)
 
         # ---- access removed hides the cache
         stop()

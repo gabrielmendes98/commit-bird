@@ -211,6 +211,17 @@ pub struct IssueContent {
     pub labels: Vec<String>,
 }
 
+impl IssueContent {
+    /// The exact visible Markdown, including neutralization and any truncation.
+    /// The synchronization marker is appended after the last newline.
+    pub fn visible_body(&self) -> &str {
+        match self.body.rsplit_once('\n') {
+            Some((text, marker)) if marker.starts_with(MARKER_START) && marker.ends_with(MARKER_END) => text,
+            _ => &self.body,
+        }
+    }
+}
+
 /// The issue for `ticket`. `Err` only when the ticket is too large to share.
 pub fn to_issue(ticket: &Ticket, options: &IssueOptions) -> Result<IssueContent, String> {
     let repositories: Vec<MarkerRepository> = options
@@ -582,6 +593,7 @@ mod tests {
         t.suggested_owner = Some("Priya @acme/all <!-- x -->".into());
         let issue = to_issue(&t, &options()).unwrap();
         let (readable, marker) = issue.body.split_at(issue.body.find(MARKER_START).unwrap());
+        assert_eq!(issue.visible_body(), readable.strip_suffix('\n').unwrap());
         assert!(readable.contains("**Suggested owner:** Priya ") && !readable.contains("@acme/all") && !readable.contains("<!--"), "{readable}");
         assert!(!marker.contains("Priya") && !marker.contains("wner"), "{marker}");
         // The marker is the same with and without it, so every version reads the issue.
@@ -603,6 +615,9 @@ mod tests {
         assert!(issue.body.contains("acme/api") && issue.body.contains("Platform") && issue.body.contains(MARKER_START));
         let with = to_issue(&t, &IssueOptions { include_excerpt: true, ..options() }).unwrap();
         assert!(with.body.contains("EXCERPT-MARKER"));
+        assert!(with.visible_body().contains("EXCERPT-MARKER"));
+        assert!(!with.visible_body().contains(MARKER_START));
+        assert!(!issue.visible_body().contains("EXCERPT-MARKER"));
         // The excerpt is never in the marker, so it is not read back either.
         let marker_part = &with.body[with.body.find(MARKER_START).unwrap()..];
         assert!(!marker_part.contains("EXCERPT-MARKER"));

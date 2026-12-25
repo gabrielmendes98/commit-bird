@@ -590,15 +590,12 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.page = Page::Board;
             s.workbench = shared_board(false);
             s.workbench.shared.selected = ["t3".to_string(), "t5".to_string()].into();
-            s.workbench.shared.publish = Some(PublishDialog {
-                ids: vec!["t3".into(), "t5".into()],
-                repo: "acme-tools/checkout-board".into(),
-                account: "alice".into(),
-                project: "Checkout".into(),
-                check: Some(BoardCheck::Private),
-                excerpt: ["t3".to_string()].into(),
-                understood: false,
-            });
+            let w = &s.workbench;
+            let drafts: Vec<_> = w.tickets.iter().filter(|t| w.shared.selected.contains(&t.id)).cloned().collect();
+            let mut dialog = PublishDialog::new(w.active(), w.project("p1").unwrap(), &drafts).unwrap();
+            dialog.check = Some(BoardCheck::Private);
+            dialog.excerpt.insert("t3".into());
+            s.workbench.shared.publish = Some(dialog);
             ShotWindow::Workspace
         }
         "S33" | "S34" | "S35" => {
@@ -1477,7 +1474,8 @@ mod tests {
         assert_eq!(open_ticket_for("S32"), Some("t3"));
         let publish = state("S31").workbench;
         let dialog = publish.shared.publish.clone().unwrap();
-        assert!(dialog.ids.iter().all(|id| publish.tickets.iter().any(|t| &t.id == id && !t.is_shared() && t.project_id.as_deref() == Some("p1"))));
+        assert_eq!(dialog.drafts.len(), 2);
+        assert!(dialog.drafts.iter().all(|d| publish.tickets.iter().any(|t| t.id == d.id && !t.is_shared() && t.project_id.as_deref() == Some("p1"))));
         // People: an owner with a form, the confirm panel, and a member who cannot invite.
         use crate::people as p;
         let owner = state("S33").workbench.people;

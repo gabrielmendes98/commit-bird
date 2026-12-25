@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use commit_bird_core::workbench::sharing::{
-    IssueContent, IssueOptions, BOARD_LABEL, Merge, ParsedIssue, field_diffs, from_issue, is_open_for, labels_after, labels_to_create, merge, to_issue,
+    IssueContent, BOARD_LABEL, Merge, ParsedIssue, field_diffs, from_issue, is_open_for, labels_after, labels_to_create, merge,
 };
 use commit_bird_core::workbench::sessions::is_session_branch;
 use commit_bird_core::workbench::{IgnoredIssues, NewShared, Project, RepoPurpose, Synced, Ticket, TicketRepository, TicketStatus, TicketStore};
@@ -33,20 +33,8 @@ fn same(a: &str, b: &str) -> bool {
 
 // ---------- what the pages show ----------
 
-/// The confirm panel of Publish.
-#[derive(Clone, Debug)]
-pub struct PublishDialog {
-    pub ids: Vec<String>,
-    pub repo: String,
-    pub account: String,
-    pub project: String,
-    /// `None` while the repository is being read.
-    pub check: Option<BoardCheck>,
-    /// Tickets whose meeting excerpt goes along (default none).
-    pub excerpt: BTreeSet<String>,
-    /// "I understand that everyone can see these tickets", for this repository.
-    pub understood: bool,
-}
+mod preview;
+pub use preview::PublishDialog;
 
 #[derive(Clone, Debug, Default)]
 pub struct SharedState {
@@ -102,12 +90,16 @@ pub enum BoardRead {
 
 /// The issues of the board that carry our label, newest change first, up to the pages limit.
 pub fn read_board(program: &std::path::Path, account: &str, repo: &str, etag: Option<&str>, cancel: &Cancel) -> Result<BoardRead, GhError> {
+    board_page_set(&gh(program), account, repo, etag, cancel)
+}
+
+fn board_page_set(g: &Gh, account: &str, repo: &str, etag: Option<&str>, cancel: &Cancel) -> Result<BoardRead, GhError> {
     let query = [("state", "all"), ("labels", BOARD_LABEL), ("per_page", "100"), ("sort", "updated"), ("direction", "desc")];
-    let response = gh(program).get_if(account, &format!("repos/{repo}/issues"), &query, etag, cancel)?;
+    let response = g.get_if(account, &format!("repos/{repo}/issues"), &query, etag, cancel)?;
     if response.status == 304 {
         return Ok(BoardRead::NotModified);
     }
-    Ok(BoardRead::Issues { issues: response.json.as_array().cloned().unwrap_or_default(), etag: response.etag, truncated: response.truncated })
+    Ok(BoardRead::Issues { issues: response.json.as_array().cloned().ok_or(GhError::Unreadable)?, etag: response.etag, truncated: response.truncated })
 }
 
 /// What a read of each board gave.
@@ -150,21 +142,43 @@ pub fn ticket_branches(refs: &Value, number: u64) -> Vec<String> {
         .collect()
 }
 
-/// A write that failed. `unknown`: GitHub gave no answer, so it may have happened.
+/// A failed read cannot have created an issue. Only a dispatched write
+/// without a reliable response needs reconciliation.
 #[derive(Debug)]
-pub struct WriteFail {
-    pub error: GhError,
-    pub unknown: bool,
+pub enum WriteFail {
+    Check(GhError),
+    Changed(&'static str),
+    Sent(GhError),
 }
 
-impl From<GhError> for WriteFail {
-    fn from(error: GhError) -> Self {
-        Self { unknown: error.write_unknown() && !matches!(error, GhError::Cancelled), error }
+struct BoardAccount {
+    owners: WorkspaceStore,
+    owner: Workspace,
+}
+
+impl BoardAccount {
+    fn login(&self) -> Result<&str, WriteFail> {
+        self.owner.account.as_deref().filter(|_| self.owners.matches_saved(&self.owner))
+            .ok_or(WriteFail::Changed("The saved GitHub account changed or is unavailable. Reopen the app and review the account."))
+    }
+
+    /// Both edits and moves replace issue labels. Check access on the original
+    /// repository just before sending instead of relying on a cached role.
+    fn verify_update(&self, program: &std::path::Path, repo: &str, cancel: &Cancel) -> Result<(), WriteFail> {
+        let row = github::repository(program, self.login()?, repo, cancel)?;
+        if !same(repo, &row.full_name) || !commit_bird_core::workbench::allowed(row.role).move_ticket {
+            return Err(WriteFail::Changed("Review your GitHub account and board access. Updating issue labels requires triage access or higher."));
+        }
+        self.login().map(|_| ())
     }
 }
 
+impl From<GhError> for WriteFail {
+    fn from(error: GhError) -> Self { Self::Check(error) }
+}
+
 fn send(g: &Gh, account: &str, request: &WriteRequest, cancel: &Cancel) -> Result<Value, WriteFail> {
-    g.write(account, request, cancel).map(|r| r.json).map_err(WriteFail::from)
+    g.write(account, request, cancel).map(|r| r.json).map_err(WriteFail::Sent)
 }
 
 fn owner_of(json: &Value) -> Option<String> {
@@ -194,23 +208,52 @@ pub struct PublishResult {
 
 /// Makes the labels the board lacks, then one issue per item. Before anything is made the
 /// board is read: an issue that already carries the ticket's id is linked, never repeated.
-pub fn publish(program: &std::path::Path, account: &str, repo: &str, items: Vec<PublishItem>, cancel: &Cancel) -> Result<PublishResult, WriteFail> {
-    let g = gh(program);
-    let existing: Vec<ParsedIssue> = match read_board(program, account, repo, None, cancel)? {
-        BoardRead::Issues { issues, .. } => issues.iter().filter_map(from_issue).collect(),
-        BoardRead::NotModified => Vec::new(),
+pub fn publish(program: &std::path::Path, owners: &WorkspaceStore, dialog: &PublishDialog, items: Vec<PublishItem>, cancel: &Cancel) -> Result<PublishResult, WriteFail> {
+    let (account, repo) = (dialog.account.as_str(), dialog.repo.as_str());
+    let identity = || owners.matches_saved(&dialog.workspace).then_some(())
+        .ok_or(WriteFail::Changed("The saved GitHub account changed or is unavailable. Reopen the app and review the account."));
+    let verify = || {
+        identity()?;
+        let row = github::repository(program, account, repo, cancel)?;
+        if !dialog.permits(&row) {
+            return Err(WriteFail::Changed("The board, its visibility or your access changed. Review the destination again."));
+        }
+        identity()
     };
-    let have: Vec<String> = g
-        .get(account, &format!("repos/{repo}/labels"), &[("per_page", "100")], cancel)?
-        .json
+    identity()?;
+    // The board view stops at three pages. Use the CLI client's full page
+    // budget for reconciliation. An incomplete search cannot prove absence.
+    let g = Gh::new(program.to_path_buf());
+    let BoardRead::Issues { issues, truncated, .. } = board_page_set(&g, account, repo, None, cancel)? else {
+        return Err(GhError::Unreadable.into());
+    };
+    let wanted: BTreeSet<_> = items.iter().map(|item| item.ticket.as_str()).collect();
+    let mut existing = BTreeMap::new();
+    for parsed in issues.iter().filter_map(from_issue) {
+        if wanted.contains(parsed.uid.as_str()) && existing.insert(parsed.uid.clone(), parsed).is_some() {
+            return Err(WriteFail::Changed("Multiple issues reference the same draft. Review the board before publishing."));
+        }
+    }
+    let needed = existing.len() < items.len();
+    if truncated && needed {
+        return Err(WriteFail::Changed("GitHub returned an incomplete issue list. Check the board for existing issues before retrying."));
+    }
+    let labels = g.get(account, &format!("repos/{repo}/labels"), &[("per_page", "100")], cancel)?;
+    let have: Vec<String> = labels.json
         .as_array()
-        .into_iter()
-        .flatten()
+        .ok_or(GhError::Unreadable)?
+        .iter()
         .filter_map(|l| l.get("name").and_then(Value::as_str).map(str::to_lowercase))
         .collect();
-    let needed = items.iter().any(|i| !existing.iter().any(|p| p.uid == i.ticket));
+    // The panel's first visibility check may be stale. Do this even when the
+    // only remaining work is to link an issue after a lost response.
+    verify()?;
     for (name, color, description) in labels_to_create() {
         if needed && !have.contains(&name.to_lowercase()) {
+            if labels.truncated {
+                return Err(WriteFail::Changed("GitHub returned an incomplete label list. Review the board labels before retrying."));
+            }
+            identity()?;
             let label = LabelFields { name: name.into(), color: color.into(), description: description.into() };
             send(&g, account, &WriteRequest::CreateLabel { repo: repo.into(), label }, cancel)?;
         }
@@ -218,12 +261,14 @@ pub fn publish(program: &std::path::Path, account: &str, repo: &str, items: Vec<
     let mut result = PublishResult::default();
     let total = items.len();
     for item in items {
-        if let Some(found) = existing.iter().find(|p| p.uid == item.ticket) {
+        if let Some(found) = existing.get(&item.ticket) {
             result.done.push(Published { ticket: item.ticket, number: found.number, updated_at: found.updated_at.clone(), owner: found.owner.clone(), base: Some(found.synced.clone()) });
             continue;
         }
         let fields = IssueFields { title: Some(item.content.title.clone()), body: Some(item.content.body.clone()), labels: Some(item.content.labels.clone()), ..Default::default() };
-        match send(&g, account, &WriteRequest::CreateIssue { repo: repo.into(), fields }, cancel) {
+        // Recheck before each payload, preserving any earlier successes if
+        // visibility or account access changes partway through the batch.
+        match verify().and_then(|()| send(&g, account, &WriteRequest::CreateIssue { repo: repo.into(), fields }, cancel)) {
             Ok(json) => match json.get("number").and_then(Value::as_u64) {
                 Some(number) => result.done.push(Published {
                     ticket: item.ticket,
@@ -233,7 +278,7 @@ pub fn publish(program: &std::path::Path, account: &str, repo: &str, items: Vec<
                     base: None,
                 }),
                 None => {
-                    result.failed = Some((item.ticket, WriteFail { error: GhError::Unreadable, unknown: true }));
+                    result.failed = Some((item.ticket, WriteFail::Sent(GhError::Unreadable)));
                     break;
                 }
             },
@@ -274,7 +319,8 @@ pub enum MoveOutcome {
 
 /// Re-reads the issue, applies the column (labels, state and, for IN PROGRESS, the assignee),
 /// then for a start re-reads again: if someone else won the race this gives way.
-pub fn move_issue(program: &std::path::Path, account: &str, req: &MoveRequest, cancel: &Cancel) -> Result<MoveOutcome, WriteFail> {
+fn move_issue(program: &std::path::Path, writer: &BoardAccount, req: &MoveRequest, cancel: &Cancel) -> Result<MoveOutcome, WriteFail> {
+    let account = writer.login()?;
     let g = gh(program);
     let read = |cancel: &Cancel| -> Result<Option<ParsedIssue>, GhError> {
         match read_issue(&g, account, &req.repo, req.number, cancel) {
@@ -307,16 +353,17 @@ pub fn move_issue(program: &std::path::Path, account: &str, req: &MoveRequest, c
     if req.mode != MoveMode::Plain {
         fields.assignees = Some(vec![account.to_string()]);
     }
+    writer.verify_update(program, &req.repo, cancel)?;
     let json = send(&g, account, &WriteRequest::UpdateIssue { repo: req.repo.clone(), number: req.number, fields }, cancel)?;
     let mut parsed = from_issue(&json);
     let mut lost_to = None;
     if req.mode != MoveMode::Plain {
-        parsed = read(cancel)?;
+        parsed = read(cancel).map_err(WriteFail::Sent)?;
         if let Some(owner) = parsed.as_ref().and_then(|p| p.owner.clone()).filter(|o| !same(o, account)) {
             lost_to = Some(owner);
         }
     }
-    let parsed = parsed.ok_or(WriteFail { error: GhError::Unreadable, unknown: false })?;
+    let parsed = parsed.ok_or(WriteFail::Sent(GhError::Unreadable))?;
     Ok(MoveOutcome::Moved { parsed: Box::new(parsed), warnings, lost_to })
 }
 
@@ -336,7 +383,8 @@ pub enum SaveOutcome {
 }
 
 /// Writes the ticket to its issue, unless the issue changed since the last state in step.
-pub fn save_issue(program: &std::path::Path, account: &str, req: &SaveRequest, cancel: &Cancel) -> Result<SaveOutcome, WriteFail> {
+fn save_issue(program: &std::path::Path, writer: &BoardAccount, req: &SaveRequest, cancel: &Cancel) -> Result<SaveOutcome, WriteFail> {
+    let account = writer.login()?;
     let g = gh(program);
     let current = match read_issue(&g, account, &req.repo, req.number, cancel) {
         Ok(json) => from_issue(&json),
@@ -356,8 +404,9 @@ pub fn save_issue(program: &std::path::Path, account: &str, req: &SaveRequest, c
     if is_open_for(req.status) != current.open {
         fields.state = Some(if is_open_for(req.status) { IssueState::Open } else { IssueState::Closed });
     }
+    writer.verify_update(program, &req.repo, cancel)?;
     let json = send(&g, account, &WriteRequest::UpdateIssue { repo: req.repo.clone(), number: req.number, fields }, cancel)?;
-    let parsed = from_issue(&json).ok_or(WriteFail { error: GhError::Unreadable, unknown: false })?;
+    let parsed = from_issue(&json).ok_or(WriteFail::Sent(GhError::Unreadable))?;
     Ok(SaveOutcome::Saved(Box::new(parsed)))
 }
 
@@ -560,15 +609,7 @@ impl WorkbenchServices {
     /// the project name. `excerpt` only when the person ticked it.
     pub(super) fn issue_for(&self, ticket: &Ticket, excerpt: bool) -> Result<IssueContent, String> {
         let project = ticket.project_id.as_deref().and_then(|id| self.projects.get(id).ok());
-        let repositories = ticket
-            .repositories
-            .iter()
-            .filter_map(|r| {
-                let repo = project.as_ref()?.repositories.iter().find(|p| p.id == r.repository_id)?;
-                Some((repo.github.clone()?, r.purpose))
-            })
-            .collect::<Vec<(String, RepoPurpose)>>();
-        to_issue(ticket, &IssueOptions { repositories, project: project.map(|p| p.name).unwrap_or_default(), include_excerpt: excerpt })
+        preview::issue_content(ticket, project.as_ref(), excerpt)
     }
 }
 
@@ -599,12 +640,14 @@ impl WorkbenchAction {
 }
 
 fn describe_failure(what: &str, fail: &WriteFail) -> String {
-    if fail.unknown {
-        let said = crate::github::unanswered_text(&fail.error);
-        format!("{what} did not get an answer, so it may have reached GitHub. {said} Refresh reads the board before anything is made again.")
-    } else {
-        let said = crate::github::error_text(&fail.error);
-        format!("{what} did not happen. {said}")
+    match fail {
+        WriteFail::Changed(message) => format!("{what} stopped. {message}"),
+        WriteFail::Check(error) => format!("{what} stopped before sending. {}", crate::github::error_text(error)),
+        WriteFail::Sent(error) if error.write_unknown() && !matches!(error, GhError::Cancelled) => {
+            let said = crate::github::unanswered_text(error);
+            format!("{what} did not get an answer, so it may have reached GitHub. {said} Refresh reads the board before anything is made again.")
+        }
+        WriteFail::Sent(error) => format!("{what} did not happen. {}", crate::github::error_text(error)),
     }
 }
 
@@ -626,10 +669,8 @@ impl Store {
             }
             WorkbenchAction::OpenPublish { ids } => self.open_publish(ids, cx),
             WorkbenchAction::PublishToggleExcerpt(id) => {
-                if let Some(d) = self.state.workbench.shared.publish.as_mut()
-                    && !d.excerpt.remove(&id)
-                {
-                    d.excerpt.insert(id);
+                if let Some(d) = self.state.workbench.shared.publish.as_mut() {
+                    d.toggle(id);
                 }
                 cx.emit(StoreEvent::WorkbenchChanged);
                 cx.notify();
@@ -693,8 +734,10 @@ impl Store {
         self.state.workbench.all_tickets.iter().find(|t| t.id == id).cloned()
     }
 
-    fn account_of(&self, workspace: &str) -> Option<String> {
-        self.state.workbench.workspace(workspace).account
+    fn board_account(&self, ticket: &Ticket) -> Option<BoardAccount> {
+        let owner = self.state.workbench.active();
+        if owner.id != ticket.workspace || owner.account.is_none() { return None; }
+        Some(BoardAccount { owner, owners: self.workbench.as_ref()?.workspaces.clone() })
     }
 
     /// The boards (lower-case `owner/name`, as typed) of the projects of the active workspace.
@@ -833,15 +876,22 @@ impl Store {
         let Some(repo) = project.board_repository.clone() else {
             return self.workbench_message(Message::error(format!("The project {} has no board repository. Set one in Projects, under Board repository.", one_line(&project.name))), cx);
         };
-        let dialog = PublishDialog { ids: tickets.iter().map(|t| t.id.clone()).collect(), repo: repo.clone(), account: account.clone(), project: one_line(&project.name), check: None, excerpt: BTreeSet::new(), understood: false };
-        let (asked, opened) = (repo.clone(), repo.clone());
+        if tickets.len() != ids.len() {
+            return self.workbench_message(Message::error("The selected drafts changed. Review the tickets again."), cx);
+        }
+        let dialog = match PublishDialog::new(workspace, &project, &tickets) {
+            Ok(d) => d,
+            Err(error) => return self.workbench_message(Message::error(error), cx),
+        };
+        let asked = repo;
+        let opened = dialog.drafts.clone();
         let started = self.gh_start(
             Work::Check,
             github::Spot::Board,
             move |program, cancel| github::repository(program, &account, &asked, cancel),
             move |store, row, _| {
-                if let Some(d) = store.state.workbench.shared.publish.as_mut().filter(|d| d.repo == opened) {
-                    d.check = Some(check_of(&row));
+                if let Some(d) = store.state.workbench.shared.publish.as_mut().filter(|d| Arc::ptr_eq(&d.drafts, &opened)) {
+                    d.check = Some(d.target(&row));
                 }
             },
             cx,
@@ -867,25 +917,22 @@ impl Store {
             _ => {}
         }
         let Some(w) = self.workbench.as_ref() else { return };
-        let mut items = Vec::new();
-        for id in &dialog.ids {
-            let Some(ticket) = self.state.workbench.tickets.iter().find(|t| &t.id == id).filter(|t| !t.is_shared()) else { continue };
-            match w.issue_for(ticket, dialog.excerpt.contains(id)) {
-                Ok(content) => items.push(PublishItem { ticket: id.clone(), content }),
-                Err(e) => return self.workbench_message(Message::error(format!("Ticket #{}: {e}", ticket.number)), cx),
+        let state = &self.state.workbench;
+        let items = match w.projects.get(&dialog.project_id)
+            .and_then(|project| dialog.items(&state.active(), &project, &state.tickets)) {
+            Ok(items) => items,
+            Err(error) => {
+                self.state.workbench.shared.publish = None;
+                return self.workbench_message(Message::error(error), cx);
             }
-        }
-        if items.is_empty() {
-            self.state.workbench.shared.publish = None;
-            return self.workbench_message(Message::error("These tickets are already shared."), cx);
-        }
-        let (account, repo) = (dialog.account.clone(), dialog.repo.clone());
-        let done_repo = repo.clone();
+        };
+        let owners = w.workspaces.clone();
+        let done_repo = dialog.repo.clone();
         let started = self.gh_start_with(
             false,
             Work::Write,
             github::Spot::Board,
-            move |program, cancel| Ok(publish(program, &account, &repo, items, cancel)),
+            move |program, cancel| Ok(publish(program, &owners, &dialog, items, cancel)),
             move |store, result, cx| store.publish_done(&done_repo, result, cx),
             cx,
         );
@@ -926,8 +973,11 @@ impl Store {
 
     fn save_shared(&mut self, id: String, cx: &mut Context<Self>) {
         let (Some(ticket), Some(w)) = (self.ticket(&id), self.workbench.as_ref()) else { return };
-        let (Some(remote), Some(account)) = (ticket.remote.clone(), self.account_of(&ticket.workspace)) else {
+        let Some(remote) = ticket.remote.clone() else {
             return self.workbench_message(Message::error("This ticket is only on this PC."), cx);
+        };
+        let Some(writer) = self.board_account(&ticket) else {
+            return self.workbench_message(Message::error("Reopen the original GitHub board before changing this issue."), cx);
         };
         if remote.theirs.is_some() {
             return self.workbench_message(Message::error("Resolve the conflict first: keep yours or take theirs."), cx);
@@ -944,7 +994,7 @@ impl Store {
             false,
             Work::Write,
             github::Spot::Board,
-            move |program, cancel| Ok(save_issue(program, &account, &request, cancel)),
+            move |program, cancel| Ok(save_issue(program, &writer, &request, cancel)),
             move |store, result, cx| store.save_done(&id, result, cx),
             cx,
         );
@@ -979,8 +1029,11 @@ impl Store {
     /// Moves a shared ticket: GitHub first, then this PC. A move to IN PROGRESS takes the ticket.
     fn move_shared(&mut self, id: String, status: TicketStatus, mode: MoveMode, cx: &mut Context<Self>) {
         let Some(ticket) = self.ticket(&id) else { return };
-        let (Some(remote), Some(account)) = (ticket.remote.clone(), self.account_of(&ticket.workspace)) else {
+        let Some(remote) = ticket.remote.clone() else {
             return self.workbench_message(Message::error("This ticket is only on this PC."), cx);
+        };
+        let Some(writer) = self.board_account(&ticket) else {
+            return self.workbench_message(Message::error("Reopen the original GitHub board before changing this issue."), cx);
         };
         if ticket.status == status && mode == MoveMode::Plain {
             return;
@@ -1005,18 +1058,17 @@ impl Store {
             .filter_map(|r| r.github.clone())
             .collect();
         let request = MoveRequest { repo: remote.repository.clone(), number: remote.number, target: status, mode, branch_repos };
-        let account_job = account.clone();
         self.gh_start_with(
             false,
             Work::Write,
             github::Spot::Board,
-            move |program, cancel| Ok(move_issue(program, &account_job, &request, cancel)),
-            move |store, result, cx| store.move_done(&id, status, &account, result, cx),
+            move |program, cancel| Ok(move_issue(program, &writer, &request, cancel)),
+            move |store, result, cx| store.move_done(&id, status, result, cx),
             cx,
         );
     }
 
-    fn move_done(&mut self, id: &str, status: TicketStatus, account: &str, result: Result<MoveOutcome, WriteFail>, cx: &mut Context<Self>) {
+    fn move_done(&mut self, id: &str, status: TicketStatus, result: Result<MoveOutcome, WriteFail>, cx: &mut Context<Self>) {
         let ticket = self.ticket(id);
         let (Some(w), Some(ticket)) = (self.workbench.as_mut(), ticket) else { return };
         self.state.workbench.shared.assigned_to.remove(id);
@@ -1038,7 +1090,6 @@ impl Store {
             }
             Ok(MoveOutcome::Moved { parsed, warnings, lost_to: None }) => match w.tickets.after_move(id, status, &parsed.updated_at, parsed.owner.clone()) {
                 Ok(_) => {
-                    let _ = account;
                     let tail = if warnings.is_empty() { String::new() } else { format!(" {}", warnings.join(" ")) };
                     if warnings.is_empty() { Message::info(format!("Moved to {}.", status.label())) } else { Message::error(format!("Moved to {}.{tail}", status.label())) }
                 }

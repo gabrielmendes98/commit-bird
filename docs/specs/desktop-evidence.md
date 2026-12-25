@@ -8,6 +8,8 @@ On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes9
 
 ### Windows archive and appearance · 25 December 2026
 
+The [Intel Mac tests on 00475e4](https://github.com/gabrielmendes98/commit-bird/actions/runs/51846781185/job/160290058016) passed 1,071 Rust tests with two opt-in skips. Both [Apple Silicon jobs on 81e462f](https://github.com/gabrielmendes98/commit-bird/actions/runs/51848042316) expired in the hosted queue. The runner annotations cited capacity. Verification of Back from an archive detail is still pending on Apple Silicon.
+
 The [Windows run on e296da2](https://github.com/gabrielmendes98/commit-bird/actions/runs/51844391997/job/160282341452) passed 1,067 Rust tests with two opt-in skips and 1,987 of 1,988 desktop checks, including all 32 permission checks. The terminal missed its target at 45.79 fps with 178 intervals over 25 ms and no inactive frames. The [Intel Mac test job on ce0d2e3](https://github.com/gabrielmendes98/commit-bird/actions/runs/51843150549/job/160278354991) passed 1,066 Rust tests with two opt-in skips. The [Intel preview on 00475e4](https://github.com/gabrielmendes98/commit-bird/actions/runs/51846781185/job/160290058286) passed 44 launch checks.
 
 The [stage test](../../rust/e2e/hidden_desktop_stage.py) now measures the paused window's callback rate separately from idle and active rendering. This helps distinguish slow frame delivery from slow drawing. On Windows, all desktop targets compiled, the three isolated [sampler tests](../../rust/crates/app/src/ui/code/trial/frames.rs) passed and simulated reports distinguished both sample types and rejected seven invalid measurements. The active ten-second threshold is unchanged. A Windows desktop run with the extra measurement is pending.
