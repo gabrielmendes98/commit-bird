@@ -28,6 +28,7 @@ binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (
 if not binary.is_file():
     raise SystemExit("Build commit-bird-api before running the recovery drill.")
 admin = psycopg.connect(dbname="postgres", autocommit=True)
+print("PostgreSQL server_version_num", admin.info.server_version, "psycopg", psycopg.__version__)
 
 def counts(db):
     return [db.execute("SELECT count(*) FROM bird." + table).fetchone()[0] for table in tables]

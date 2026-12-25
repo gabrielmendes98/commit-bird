@@ -45,7 +45,7 @@ test("each shipping input triggers the relevant checks even when changed alone",
   };
   for (const [name, files] of Object.entries(matrix)) {
     const rules = paths(definitions.get(name));
-    for (const file of files.concat(".github/workflows/" + name + ".yml")) {
+    for (const file of files.concat(".github/workflows/" + name + ".yml", "scripts/check-build.cjs")) {
       assert(rules.some(rule => rule.test(file)), name + " misses " + file);
     }
   }
@@ -69,4 +69,21 @@ test("untrusted builds use pinned actions and do not retain the checkout credent
   const installer = definitions.get("windows-installer");
   assert.match(installer, /if: github.event_name == 'pull_request' \|\| vars.COMMIT_BIRD_CERT_SHA1 == ''/);
   assert.match(installer, /COMMIT_BIRD_CERT_SHA1: .*github.event_name != 'pull_request' && vars.COMMIT_BIRD_CERT_SHA1 \|\| ''/);
+});
+
+test("each CI job records tool versions and checks tracked files even after failure", () => {
+  const expected = {
+    "rust-validation": ["desktop", "mac-package"],
+    "service-site": ["api", "website"],
+    "windows-installer": ["windows-package", "windows-install"],
+  };
+  for (const [name, workflow] of definitions) {
+    const jobs = workflow.split("\njobs:\n")[1].split(/^  [\w-]+:\n/gm).slice(1);
+    assert.equal(jobs.length, expected[name].length);
+    for (const [index, job] of jobs.entries()) {
+      const target = expected[name][index];
+      const path = target === "api" ? "../scripts" : "scripts";
+      assert.ok(job.includes('if: "!cancelled()"\n        run: node ' + path + "/check-build.cjs " + target + "\n"), target);
+    }
+  }
 });

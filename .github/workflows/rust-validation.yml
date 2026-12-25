@@ -82,6 +82,9 @@ jobs:
         run: |
           cargo build --workspace --locked
           python e2e/run_regression.py target/debug target/regression-ci
+      - name: Record tool versions and verify tracked files
+        if: "!cancelled()"
+        run: node scripts/check-build.cjs desktop
 
   mac-package:
     runs-on: ${{ inputs.macos_15_package && 'macos-15' || inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
@@ -143,3 +146,6 @@ jobs:
         if: "!cancelled() && steps.package.outcome == 'success' && github.event_name == 'workflow_dispatch'"
         timeout-minutes: 5
         run: python3 rust/e2e/macos_desktop.py 'rust/target/release/mac/CommitBird.app' --run
+      - name: Record tool versions and verify tracked files
+        if: "!cancelled()"
+        run: node scripts/check-build.cjs mac-package

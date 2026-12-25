@@ -12,6 +12,7 @@ async function main() {
     headless: true,
     args: ["--disable-gpu", "--disable-background-networking"],
   });
+  console.log("Chrome", browser.version());
   const callbacks = [];
   const loop = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");

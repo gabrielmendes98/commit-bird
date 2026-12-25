@@ -26,6 +26,8 @@ Compare a fresh checkout against the supported platform matrix. Record commands,
 
 ## Evidence
 
+**DOC-04 · Build reports.** Each CI job runs the [checkout check](../../scripts/check-build.cjs) after its tests or packaging steps. The JSON line records the source commit, platform, architecture, OS release and tool versions. Git must report no staged or unstaged changes to tracked files. Untracked outputs stay untouched. The browser and database tests report their own runtime versions. Check the surrounding job log for the exact commands and exit status, including any failure before the report. The [fixture tests](../../tests/check-build.test.cjs) cover edits, deletions and untracked files. A complete release rehearsal still needs each platform and package built from the same source.
+
 The [guide index](../../README.md#find-a-guide) links installation, meetings, accounts, billing, support, contributor tests and release checks. The [guide link test](../../tests/guide-links.test.cjs) checks local paths against Git and looks up Markdown headings, including links in the desktop and website guides. The [troubleshooting guide](../troubleshooting.md) documents recovery and local report export. DOC-05 still needs an independent walkthrough of actual installations and live services.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

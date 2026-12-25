@@ -50,6 +50,8 @@ After launch, record the first separately authorized live purchase, activation a
 | Service, migrations, authentication pages or their locked dependencies | Service tests, PostgreSQL upgrade and recovery, and headless browser sign-in and reset |
 | Site, app facts, guide links, scripts, root tests or workflow files | Root tests, site formatting, download fixtures, fact checks, build, type checking and built-page browser checks |
 
+The [checkout check](../../scripts/check-build.cjs) records the revision and tool versions in each job log. It fails the job if tracked files changed or if the checkout differs from the workflow revision. For a local check from a clean checkout, run `node scripts/check-build.cjs desktop` from the repository root. The other targets are `api`, `website`, `windows-package`, `windows-install` and `mac-package`.
+
 The [workflow coverage test](../../tests/workflow-coverage.test.cjs) exercises each positive filter with a single path and verifies action pins, read-only permissions, checkout credential removal and the installer preview gate. Run `npm test` at the root. Actual repository protection rules and one-change pull request evidence remain separate checks. A release still needs the signed candidate and device evidence above.
 
 ## Evidence

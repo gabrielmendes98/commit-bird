@@ -8,6 +8,7 @@ on:
       - 'scripts/*windows*'
       - 'scripts/stage-cursor-helper.cjs'
       - 'scripts/helper-inventory.cjs'
+      - 'scripts/check-build.cjs'
       - 'scripts/cursor-bridge.cjs'
       - 'rust/Cargo.toml'
       - 'rust/Cargo.lock'
@@ -49,6 +50,9 @@ jobs:
           $folder | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - run: npm.cmd ci
       - run: node scripts/package-windows.cjs
+      - name: Record tool versions and verify tracked files
+        if: "!cancelled()"
+        run: node scripts/check-build.cjs windows-package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unsigned-preview
@@ -92,6 +96,9 @@ jobs:
           } else {
             ./scripts/test-windows-installer.ps1 -Installer $installers[0].FullName -UnsignedPreview
           }
+      - name: Record tool versions and verify tracked files
+        if: "!cancelled()"
+        run: node scripts/check-build.cjs windows-install
       - if: env.COMMIT_BIRD_CERT_SHA1 != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

@@ -44,6 +44,7 @@ try {
         headless: true,
         args: ["--disable-gpu", "--disable-background-networking"],
     });
+    console.log("Chrome", browser.version());
     for (const scenario of [
         { width: 320, js: false },
         // CSS viewport and pixel density of a 1280 x 820 window at 400% zoom.
