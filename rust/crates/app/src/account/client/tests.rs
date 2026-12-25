@@ -236,3 +236,118 @@ async fn desktop_session() {
     client.end(false).await.unwrap();
     assert!(!boot().client.signed_in);
 }
+
+async fn local_session(root: &Path, vault: Arc<Lockable>) -> (Arc<Client>, TcpListener, Uuid) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    vault.unlock();
+    let mut client = open(root.to_owned(), vault).unwrap().client;
+    let setup = Arc::get_mut(&mut client).unwrap();
+    setup.base = format!("http://{}", listener.local_addr().unwrap());
+    setup.http = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let mut saved = login();
+    let id = saved.id;
+    saved.expires = Utc::now() + chrono::Duration::minutes(10);
+    setup.persist(&saved).unwrap();
+    *setup.current.get_mut() = Some(saved);
+    setup.signed_in = true;
+    (client, listener, id)
+}
+
+async fn receive(listener: &TcpListener, expected: &str) -> TcpStream {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut prefix = vec![0; expected.len()];
+        socket.read_exact(&mut prefix).await.unwrap();
+        assert_eq!(prefix, expected.as_bytes());
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            assert!(request.len() < 8192);
+            request.push(socket.read_u8().await.unwrap());
+        }
+        let headers = String::from_utf8(request).unwrap().to_lowercase();
+        if let Some(len) = headers
+            .lines()
+            .find_map(|l| l.strip_prefix("content-length: "))
+        {
+            let mut data = vec![0; len.parse().unwrap()];
+            socket.read_exact(&mut data).await.unwrap();
+        }
+        socket
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn late_usage_reply_cannot_restore_access_after_logout() {
+    let root = tempfile::tempdir().unwrap();
+    let vault = Arc::new(Lockable::default());
+    let (client, listener, id) = local_session(root.path(), vault.clone()).await;
+    let service = async {
+        let mut delayed = receive(&listener, "GET /v1/session ").await;
+        let logout = async {
+            let mut socket = receive(&listener, "POST /v1/logout ").await;
+            socket
+                .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+        };
+        let (result, ()) = tokio::join!(client.end(false), logout);
+        result.unwrap();
+        let body = serde_json::json!({"access":{
+            "id":id, "email":"test@example.test", "plan":"free", "state":"active",
+            "remainingSeconds":10, "includedSeconds":30, "speechProvider":"fixture",
+            "resetsAt":Utc::now()
+        }})
+        .to_string();
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        delayed.write_all(response.as_bytes()).await.unwrap();
+    };
+    let (reply, ()) = tokio::join!(client.update(), service);
+    assert_eq!(reply.err().as_deref(), Some(SIGN_IN));
+    assert!(client.access.read().unwrap().is_none());
+    assert!(vault.get(&client.key).unwrap().is_none());
+    assert_eq!(client.token().await.unwrap_err(), SIGN_IN);
+}
+
+#[tokio::test]
+async fn offline_refresh_and_revocation_allow_retrying_locked_vault_cleanup() {
+    let root = tempfile::tempdir().unwrap();
+    let vault = Arc::new(Lockable::default());
+    let (client, listener, _) = local_session(root.path(), vault.clone()).await;
+    client.current.lock().await.as_mut().unwrap().expires = Utc::now();
+    let service = async {
+        drop(receive(&listener, "POST /v1/refresh ").await);
+        for _ in 0..2 {
+            let mut socket = receive(&listener, "POST /v1/refresh ").await;
+            socket
+                .write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+                )
+                .await
+                .unwrap();
+        }
+    };
+    let user = async {
+        assert_eq!(client.update().await.err().as_deref(), Some(OFFLINE));
+        assert!(vault.get(&client.key).unwrap().is_some());
+        assert_eq!(client.update().await.err().as_deref(), Some(SIGN_IN));
+        vault.lock();
+        let message = client.end(false).await.unwrap_err();
+        assert!(message.contains("Sign out and restart"));
+        assert!(!message.contains("marker"));
+        assert!(client.current.lock().await.is_none());
+        vault.unlock();
+        assert!(vault.get(&client.key).unwrap().is_some());
+        client.end(false).await.unwrap();
+        assert!(vault.get(&client.key).unwrap().is_none());
+    };
+    tokio::join!(user, service);
+}

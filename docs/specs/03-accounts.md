@@ -28,6 +28,8 @@ Run the same sequence on both operating systems with an empty profile, an existi
 
 ## Evidence
 
+**AUTH-04 · Windows development build.** Eight [desktop account tests](../../rust/crates/app/src/account/client/tests.rs) passed, including dropped connections, revocation, a late reply after sign-out and locked credential cleanup. The opt-in desktop session check runs with the [API contract](../../service/tests/contract.py) to verify simultaneous refresh and included speech. [Sign-in recovery](../troubleshooting.md#i-cant-sign-in-or-the-code-expired) covers reconnection and expired credentials. Repeat with the hosted service and native stores on both platforms.
+
 [Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

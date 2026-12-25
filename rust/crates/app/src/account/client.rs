@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 const OFFLINE: &str =
     "Cannot reach Commit Bird. Check your connection and retry. Your local files are unchanged.";
-const SIGN_IN: &str = "Sign in again from Settings → Transcription.";
+const SIGN_IN: &str = "Sign in again in Settings → Transcription. If your account is still listed, choose Sign out and restart first.";
 const VAULT: &str = "Unlock your system credential store and retry.";
 const INVALID: &str = "Unexpected account response. Update Commit Bird and retry.";
 
@@ -252,7 +252,10 @@ impl Client {
     pub async fn token(&self) -> Result<(Uuid, String), String> {
         // A single rotation for simultaneous uploads, access queries and revocation.
         let mut lock = self.current.lock().await;
-        let login = lock.as_mut().ok_or(SIGN_IN)?;
+        self.token_locked(lock.as_mut()).await
+    }
+    async fn token_locked(&self, login: Option<&mut Login>) -> Result<(Uuid, String), String> {
+        let login = login.ok_or(SIGN_IN)?;
         if login.expires.timestamp() <= Utc::now().timestamp() + 60 {
             let next: Login = response(
                 self.http
@@ -284,17 +287,34 @@ impl Client {
         }
         Ok(session.access)
     }
+    // A response may have been in transit during sign-out. Check the login
+    // under the same lock as revocation before publishing usage or speech.
+    pub(super) async fn accept_access(&self, access: &Access) -> Result<(), String> {
+        let lock = self.current.lock().await;
+        let login = lock.as_ref().ok_or(SIGN_IN)?;
+        if access.id != login.id {
+            return Err(INVALID.into());
+        }
+        *self.access.write().unwrap() = Some(access.clone());
+        Ok(())
+    }
     pub async fn update(&self) -> Result<Access, String> {
         let result = async {
             let (id, token) = self.token().await?;
-            self.read_access(id, &token).await
+            let access = self.read_access(id, &token).await?;
+            self.accept_access(&access).await?;
+            Ok(access)
         }
         .await;
-        *self.access.write().unwrap() = result.as_ref().ok().cloned();
+        if result.is_err() {
+            *self.access.write().unwrap() = None;
+        }
         result
     }
     pub async fn end(&self, delete: bool) -> Result<(), String> {
-        let credentials = self.token().await;
+        // Keep a concurrent refresh from replacing the token sent to logout.
+        let mut lock = self.current.lock().await;
+        let credentials = self.token_locked(lock.as_mut()).await;
         if delete {
             let (_, token) = credentials?;
             let res = self
@@ -319,11 +339,11 @@ impl Client {
                 .send()
                 .await;
         }
-        let mut lock = self.current.lock().await;
-        self.vault.delete(&self.key).map_err(|_| VAULT)?;
         *lock = None;
         *self.access.write().unwrap() = None;
-        Ok(())
+        self.vault.delete(&self.key).map_err(|_| {
+            "Unlock your credential store and choose Sign out and restart again to remove the saved login.".into()
+        })
     }
 }
 

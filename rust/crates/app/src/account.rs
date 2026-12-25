@@ -81,12 +81,11 @@ impl commit_bird_ai::live::Transcribe for Speech {
             tokio::select! {
                 _=cancel.cancelled()=>Err("Stopped.".into()),
                 result=async{
-                    let (id,token)=client.token().await?;
+                    let (_,token)=client.token().await?;
                     let result:Transcript=client::response(client.http.post(format!("{}/v1/transcriptions",client.base))
                         .bearer_auth(token).header("content-type","audio/wav").header("x-audio-language",language)
                         .header("idempotency-key",uuid::Uuid::new_v4().to_string()).body(wav)).await?;
-                    if result.access.id!=id{return Err("Check the signed-in account.".into())}
-                    *client.access.write().unwrap()=Some(result.access);
+                    client.accept_access(&result.access).await?;
                     Ok(result.text)
                 }=>result
             }
