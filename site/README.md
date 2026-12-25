@@ -16,7 +16,7 @@ npm run build      # writes dist/
 npm run preview    # serves dist/ on http://localhost:5181
 ```
 
-After building, run `npm run test:browser` with Chrome installed for a headless check of the published HTML, keyboard flow, browser history and download panels at phone and desktop widths. The test blocks external requests.
+After building, run `npm run test:browser` with Chrome installed. The headless test follows the download links with Tab and Enter, checks their accessible names and focus outlines, and verifies browser history and retry links. It covers phone and desktop widths, a page without JavaScript and a 320 × 205 CSS pixel viewport that simulates 400% zoom. External requests are blocked.
 
 Other scripts include `npm run typecheck`, `npm run format:check`, `npm run check-facts` and `npm run test:downloads`.
 

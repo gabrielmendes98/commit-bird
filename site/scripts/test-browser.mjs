@@ -9,6 +9,34 @@ const server = await preview({
     preview: { host: "127.0.0.1", port: 0, open: false },
 });
 const base = "http://127.0.0.1:" + server.httpServer.address().port;
+// Reach actions from the current tab order. Calling focus() would also work
+// on a link accidentally removed from keyboard navigation.
+async function tabTo(page, target) {
+    const namedLinks = page.getByRole("link", { name: /\S/ });
+    assert.equal(await target.and(namedLinks).count(), 1, "Accessible link name on " + target);
+    for (let step = 0; step < 24; step++) {
+        await page.keyboard.press("Tab");
+        const focus = await target.evaluate((element) => {
+            if (element !== document.activeElement) return null;
+            const box = element.getBoundingClientRect();
+            const style = getComputedStyle(element);
+            return {
+                ring: element.matches(":focus-visible") && parseFloat(style.outlineWidth) > 0,
+                visible:
+                    box.left >= -1 &&
+                    box.right <= innerWidth + 1 &&
+                    box.top >= -1 &&
+                    box.bottom <= innerHeight + 1,
+            };
+        });
+        if (focus) {
+            assert.deepEqual(focus, { ring: true, visible: true }, "Keyboard focus on " + target);
+            return;
+        }
+    }
+    assert.fail("Unreachable by Tab: " + target);
+}
+
 let browser;
 try {
     browser = await chromium.launch({
@@ -18,11 +46,14 @@ try {
     });
     for (const scenario of [
         { width: 320, js: false },
+        // CSS viewport and pixel density of a 1280 x 820 window at 400% zoom.
+        { width: 320, height: 205, scale: 4, js: true },
         { width: 375, js: true },
         { width: 1440, js: true },
     ]) {
         const page = await browser.newPage({
-            viewport: { width: scenario.width, height: 820 },
+            viewport: { width: scenario.width, height: scenario.height ?? 820 },
+            deviceScaleFactor: scenario.scale ?? 1,
             reducedMotion: "reduce",
             javaScriptEnabled: scenario.js,
         });
@@ -49,7 +80,7 @@ try {
         const dest = await cta.getAttribute("href");
         if (!scenario.js) assert.equal(dest, "#platforms");
         assert.ok(["#platforms", "#download", "#mac-setup"].includes(dest));
-        await cta.focus();
+        await tabTo(page, cta);
         await page.keyboard.press("Enter");
         await page.waitForURL(base + "/" + dest);
         const check = async (selector) => {
@@ -83,23 +114,33 @@ try {
         await page.goto(base + "/#platforms");
         await check("#platforms");
         const mac = page.locator('#platforms a[href="#mac-setup"]');
-        await mac.focus();
+        await tabTo(page, mac);
         await page.keyboard.press("Enter");
         await check("#mac-setup");
         await page.goBack();
         await check("#platforms");
         await page.goto(base + "/#download");
         await check(".dl-direct");
-        await page.locator('.dl-direct a[href="#install"]').click();
+        const guide = page.locator('.dl-direct a[href="#install"]');
+        await tabTo(page, guide);
+        await page.keyboard.press("Enter");
         await check("#install");
-        const retry = await page.locator("#install a[download]").getAttribute("href");
+        const retryLink = page.locator("#install a[download]");
+        await tabTo(page, retryLink);
+        const retry = await retryLink.getAttribute("href");
         assert.equal(retry, await page.locator(".dl-direct a[download]").getAttribute("href"));
+        await page.goBack();
+        await check(".dl-direct");
+        await guide.click();
+        await check("#install");
         assert.deepEqual(errors, []);
         await page.close();
         console.log(
             "PASS platform choice, keyboard, history, reduced motion and retry at " +
                 scenario.width +
-                "px, scripts " +
+                "x" +
+                (scenario.height ?? 820) +
+                " CSS px, scripts " +
                 scenario.js,
         );
     }
