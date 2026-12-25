@@ -162,10 +162,10 @@ pub(super) fn dialog(view: &Entity<PullsView>, state: &AppState, window: &mut Wi
         let shared = app.workbench.all_tickets.iter().find(|t| t.id == d.ticket).is_some_and(|t| t.is_shared());
         // While it reads, the button that will be there keeps the place of the one beside it.
         let reads = d.checking && d.parts.is_empty();
-        let press = if reads { Press::Create("Create pull request".into()) } else { press(&d.parts.iter().map(|part| (&part.step, part.pull.is_some())).collect::<Vec<_>>()) };
+        let press = if reads { Press::Create("Create pull request".into()) } else { press(&d.parts.iter().map(|part| (&part.step, part.updating().is_some())).collect::<Vec<_>>()) };
         let to = store.clone();
         let dialog = kit::dialog(format!("Create pull request for ticket #{}", d.number))
-            .sentence("Each repository gets its branch pushed and one draft. A person marks it as ready on GitHub.")
+            .sentence("Push the reviewed commits to each branch. Open pull requests receive the commits. Other branches get a new draft.")
             .width(640.)
             .body(body(&store, d, f, shared, s.errors.get(&PullSpot::Create).cloned()).min_h(room))
             .cancel(if matches!(press, Press::Create(_)) && !d.running { "Cancel" } else { "Close" })
@@ -282,7 +282,7 @@ fn repository(store: &Entity<Store>, d: &CreateDialog, part: &CreatePart, shown:
             .child(div().flex_1().min_w_0().child(kit::labelled("From branch", from)))
             .child(div().flex_none().w(px(180.)).child(kit::text_field(&shown.base).label("Into").disabled(locked).probe(format!("createBase-{name}"))))
     });
-    let text = shown.filter(|_| edits && part.pull.is_none()).map(|shown| kit::text_area(&shown.body, height_of(&part.body)).label("Text").in_dialog().disabled(d.running).probe(format!("createBody-{name}")));
+    let text = shown.filter(|_| edits && part.updating().is_none()).map(|shown| kit::text_area(&shown.body, height_of(&part.body)).label("Text").in_dialog().disabled(d.running).probe(format!("createBody-{name}")));
     let warnings = (!part.warnings.is_empty()).then(|| {
         let (store, repository) = (store.clone(), name.clone());
         let read = kit::checkbox(SharedString::from(format!("understood-{name}")), part.understood, "I have read this")

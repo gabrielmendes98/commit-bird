@@ -26,7 +26,7 @@ use commit_bird_core::workbench::reviews::{ReviewDiff, cli_id, cli_label, parse_
 use commit_bird_core::workbench::sessions::{Claim, CodeSession, SessionTree, text_hash};
 use commit_bird_core::workbench::{ChangeRepository, Progress, PullOptions, PullPlace, PullRef, PullState, RepoPurpose, Review, RepositoryRole, allowed, ticket_progress};
 use commit_bird_platform::gh::{Gh, GhError, PullRead, Response, WriteRequest};
-use commit_bird_platform::git::{Changes, Git, GitError, GitHubAccess, push_reviewed_tree, tree_work};
+use commit_bird_platform::git::{Changes, Git, GitError, GitHubAccess, GitHubOrigin, push_reviewed_tree, tree_work};
 use serde_json::{Value, json};
 
 use super::*;
@@ -231,6 +231,7 @@ pub struct CreatePart {
     pub step: CreateStep,
     /// The local target and commit that produced this preview.
     tree: SessionTree,
+    origin: Option<GitHubOrigin>,
     head: String,
     board: Option<String>,
     /// Closed pull requests of this branch that the person was told about.
@@ -275,6 +276,12 @@ pub enum CreateOption {
 }
 
 impl CreatePart {
+    /// An update only pushes commits. Replacing a closed PR creates a new
+    /// draft, so its title, body and action must be visible in the preview.
+    pub fn updating(&self) -> Option<u64> {
+        self.pull.as_ref().filter(|pull| pull.state == PullState::Open).map(|pull| pull.number)
+    }
+
     /// Writes the body again unless the person changed it, and the warnings.
     fn refresh(&mut self, ticket: &Ticket) {
         if !self.edited {
@@ -316,7 +323,7 @@ impl CreateDialog {
         for mut part in read.parts {
             let before = old.iter().find(|p| p.repository_id == part.repository_id);
             if let Some(before) = before {
-                if same_account && part.tree == before.tree && part.head == before.head && part.place == before.place && part.board == before.board {
+                if same_account && part.tree == before.tree && part.origin == before.origin && part.head == before.head && part.place == before.place && part.board == before.board {
                     part.pushed = before.pushed.clone();
                     part.understood = part.base == before.base && before.understood;
                 }
@@ -878,6 +885,7 @@ fn check_create(program: &Path, git: &Git, job: &CheckJob, cancel: &Cancel) -> C
             repository: name.clone(),
             repository_id: tree.repository_id.clone(),
             tree: (*tree).clone(),
+            origin: None,
             head: String::new(),
             board: job.board.clone(),
             place: PullPlace { repository: tree.github.clone().unwrap_or_default(), public: None, board_public },
@@ -965,6 +973,11 @@ fn check_part(gh: &Gh, git: &Git, tree: &SessionTree, account: Option<&str>, row
     {
         return Err(format!("Check GitHub write access to {} for {} and try again.", part.place.repository, account.unwrap_or("this account")));
     }
+    let origin = git.github_origin(tree, cancel).map_err(|e| git_message(&e, tree))?;
+    if origin.push_uses_ssh() {
+        part.notes.push("Git uses your SSH key for the push. The selected GitHub account creates the draft.".into());
+    }
+    part.origin = Some(origin);
     part.head = work.head;
     part.checked = true;
     Ok(())
@@ -978,11 +991,13 @@ struct PartJob {
     ticket: String,
     session: String,
     tree: SessionTree,
+    origin: Option<GitHubOrigin>,
     head: String,
     place: PullPlace,
     board: Option<String>,
     owner: Option<Workspace>,
     owners: WorkspaceStore,
+    updating: Option<u64>,
     account: String,
     title: String,
     body: String,
@@ -1010,11 +1025,13 @@ impl PartJob {
             ticket: dialog.ticket.clone(),
             session: dialog.session.clone(),
             tree: part.tree.clone(),
+            origin: part.origin,
             head: part.head.clone(),
             place: part.place.clone(),
             board: part.board.clone().filter(|_| part.options.include_board_reference),
             owner: dialog.owner.clone(),
             owners: owners.clone(),
+            updating: part.updating(),
             account: dialog.account.clone(),
             title: dialog.title.clone(),
             body: part.body.clone(),
@@ -1030,6 +1047,21 @@ impl PartJob {
 
     fn verify_owner(&self) -> Result<(), StepFail> {
         verify_owner(&self.owners, self.owner.as_ref(), &self.account).map_err(|text| self.stopped(text))
+    }
+
+    fn check_branch(&self, gh: &Gh, cancel: &Cancel) -> Result<(), StepFail> {
+        let repo = &self.place.repository;
+        let branch = &self.tree.branch;
+        let answer = gh.read_pull(&self.account, &PullRead::OfBranch { repo, branch }, None, cancel)
+            .map_err(|error| self.stopped(github::error_text(&error)))?;
+        let pulls = pulls_of_branch(&answer.json, repo, branch, now()).map_err(|error| self.stopped(error))?;
+        let mut open = pulls.iter().filter(|pull| pull.state == PullState::Open);
+        if answer.truncated || open.next().map(|pull| pull.number) != self.updating || open.next().is_some()
+            || pulls.iter().any(|pull| pull.state == PullState::Merged || (pull.state == PullState::Closed && !self.closed.contains(&pull.number)))
+        {
+            return Err(self.stopped("The pull requests on this branch changed. Reopen the draft to review them before pushing."));
+        }
+        Ok(())
     }
 
     /// Ask GitHub again before each write. An earlier discovery or push
@@ -1098,11 +1130,14 @@ fn push_part(program: &Path, git: &Git, sessions: &mut SessionStore, job: &PartJ
     let never = Cancel::new();
     let gh = Gh::new(program.to_path_buf());
     let retry = if job.read_first { Retry::ReadFirst } else { Retry::Again };
+    let origin = job.origin.ok_or_else(|| job.stopped("Check the GitHub destination and reopen the draft."))?;
     job.verify_access(program, &never)?;
+    job.check_branch(&gh, &never)?;
     let token = gh.token(&job.account, &never).map_err(|e| StepFail { text: format!("The branch was not pushed. {}", github::error_text(&e)), retry })?;
     let access = GitHubAccess { gh: gh.program().to_path_buf(), token };
     if job.read_first {
-        match git.fetch(&tree.path, &tree.branch, Some(&access), &never) {
+        origin.recheck(git, &tree, &never).map_err(|error| job.stopped(git_message(&error, &tree)))?;
+        match git.fetch(&tree.path, &tree.branch, origin.fetch_access(&access), &never) {
             Ok(()) => {
                 let (there, here) = (git.origin_branch(&tree.path, &tree.branch, &never), git.local_branch(&tree.path, &tree.branch, &never));
                 if let (Ok(Some(there)), Ok(Some(here))) = (there, here)
@@ -1116,7 +1151,7 @@ fn push_part(program: &Path, git: &Git, sessions: &mut SessionStore, job: &PartJ
         }
     }
     job.verify_owner()?;
-    push_reviewed_tree(git, &tree, &job.head, &access, &never).map_err(|error| {
+    push_reviewed_tree(git, &tree, &job.head, origin, &access, &never).map_err(|error| {
         let said = git_message(&error, &tree);
         if error.push_unknown() {
             StepFail::read_first(format!("The push got no answer, so the branch may be on GitHub. {said} The next try looks there first."))
@@ -1149,7 +1184,15 @@ fn create_part(program: &Path, sessions: &mut SessionStore, job: &PartJob) -> Re
     };
     let answer = gh.read_pull(&job.account, &PullRead::OfBranch { repo: &repository, branch: &tree.branch }, None, &never).map_err(|e| unread(github::error_text(&e)))?;
     let found = pulls_of_branch(&answer.json, &repository, &tree.branch, now()).map_err(unread)?;
+    if answer.truncated || found.iter().filter(|pull| pull.state == PullState::Open).count() > 1 {
+        return Err(job.stopped("The branch was pushed. Check its pull requests on GitHub before trying again."));
+    }
     let there = found.into_iter().find(|p| p.state != PullState::Closed || !job.closed.contains(&p.number));
+    if let Some(number) = job.updating
+        && there.as_ref().is_none_or(|pull| pull.number != number)
+    {
+        return Err(job.stopped("The branch was pushed but its pull request changed. Reopen the preview before creating another draft."));
+    }
     let (pull, found) = match there {
         Some(pull) => (pull, true),
         None => {
@@ -3364,7 +3407,7 @@ mod tests {
         // The dialog says it, and then a press makes a new one.
         let dialog = world.dialog();
         let part = dialog.part("api").unwrap();
-        assert!(part.step == CreateStep::Ready && part.notes.iter().any(|n| n.contains("was closed without a merge")), "{part:?}");
+        assert!(part.step == CreateStep::Ready && part.updating().is_none() && part.notes.iter().any(|n| n.contains("was closed without a merge")), "{part:?}");
         let made = world.create(&world.job(&dialog, "api", false)).unwrap();
         assert_eq!((made.found, made.pull.state, world.pulls("api")), (false, PullState::Open, 2));
         // New commits after the draft: the press pushes them and finds the same pull request.
@@ -3376,6 +3419,13 @@ mod tests {
         let commit = world.push(&job).unwrap();
         let made = world.create(&job).unwrap();
         assert!(made.found && made.pull.head_sha == commit && world.pulls("web") == 1);
+        assert_eq!(part.updating(), Some(made.pull.number));
+        // An update must never turn into a new draft with an unseen body.
+        world.github(|s| s["repos"]["acme/web"]["pulls"] = json!([]));
+        let before = world.writes().len();
+        assert!(world.push(&job).unwrap_err().text.contains("before pushing"));
+        assert!(world.create(&job).unwrap_err().text.contains("another draft"));
+        assert_eq!(world.writes().len(), before);
     }
 
     #[test]
@@ -3403,6 +3453,29 @@ mod tests {
         let job = PartJob { closed: Vec::new(), ..world.job(&world.dialog(), "api", false) };
         world.change(|s| s.closed = true);
         assert!(world.push(&job).unwrap_err().text.contains("is closed") && world.create(&job).unwrap_err().text.contains("is closed"));
+        assert!(world.writes().is_empty());
+    }
+
+    #[test]
+    fn changed_or_multiple_git_destinations_never_get_the_branch() {
+        let mut world = World::with_work(false);
+        let dialog = world.dialog();
+        let job = world.job(&dialog, "api", false);
+        let path = world.folder("api");
+        let first = world.dir.join("api.git");
+        let other = world.dir.join("web.git");
+        world.run(&path, &["remote", "set-url", "--push", "origin", other.to_str().unwrap()]);
+        assert!(world.push(&job).unwrap_err().text.contains("URLs for origin"));
+        world.run(&path, &["remote", "set-url", "--push", "origin", first.to_str().unwrap()]);
+        world.run(&path, &["remote", "set-url", "--add", "--push", "origin", other.to_str().unwrap()]);
+        assert!(world.push(&job).unwrap_err().text.contains("URLs for origin"));
+        assert!(!world.dialog().part("api").unwrap().checked);
+        world.run(&path, &["config", "--unset-all", "remote.origin.pushurl"]);
+        world.run(&path, &["remote", "set-url", "origin", other.to_str().unwrap()]);
+        assert_eq!(world.push(&world.job(&dialog, "api", true)).unwrap_err().retry, Retry::ReadFirst);
+        for bare in [first, other] {
+            assert!(world.run(&bare, &["branch", "--list", BRANCH]).is_empty());
+        }
         assert!(world.writes().is_empty());
     }
 

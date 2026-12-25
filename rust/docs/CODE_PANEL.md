@@ -116,6 +116,8 @@ git rev-list --count <commit>..<commit>
 git log -z --format=... --no-color --no-decorate --no-show-signature --encoding=UTF-8 --max-count=<n> <commit>..<commit> --
 git diff --numstat -z <diff options> <commit>..<commit>|HEAD --
 git diff --patch --unified=3 <diff options> <commit>..<commit>|HEAD --
+git remote get-url --all origin
+git remote get-url --push --all origin
 git push --porcelain --no-follow-tags --recurse-submodules=no origin <full commit ID>:refs/heads/<ticket branch>
 ```
 
@@ -127,7 +129,9 @@ Every call has no window and no stdin, a timeout (60 seconds for reads, 3 minute
 
 ### Signing in
 
-SSH remotes use the person's own key. For https on github.com, give `GitHubAccess { gh, token }`. The call then has
+The draft checks Git’s effective fetch and push destinations when showing the preview and before contacting the remote. Each must resolve to one URL for the reviewed repository. An additional push URL, an embedded HTTPS login or a different repository stops the push. The check leaves Git configuration unchanged. Only isolated tests recognize the local bare repositories of the fixtures.
+
+SSH remotes use the person's own key. The preview explains this when the push uses SSH. For https on github.com, give `GitHubAccess { gh, token }`. The call then has
 
 ```
 -c credential.https://github.com.helper=

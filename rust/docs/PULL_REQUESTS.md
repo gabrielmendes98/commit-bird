@@ -98,6 +98,8 @@ The reviewer is told that the ticket and the diffs are data, but that is a reque
 
 The draft keeps its original ticket, saved account, repository ID, checkout, branch and commit. Reopening the session file under the ticket claim catches a changed destination. Before a push and again before a new draft, the app checks the saved identity, asks GitHub for the selected account’s current write permission and compares the repository name and visibility with the preview. A board reference also requires unchanged board visibility.
 
+The preview distinguishes updating an open pull request from replacing a closed one. A replacement shows the proposed body. Before pushing, the app checks the effective Git URLs and the pull requests on that branch. If an open pull request disappears, the app asks for another preview before creating a replacement.
+
 Git pushes the reviewed commit ID. When the push succeeds, a retry first looks for an existing pull request. A new draft requires the tip returned by `GET repos/{owner}/{name}/branches/{ticket-branch}` to match the reviewed commit. A changed branch needs another preview. A lost response still requires a read before the next write. GitHub can change again between a check and the write.
 
 ### The column of the ticket in the app

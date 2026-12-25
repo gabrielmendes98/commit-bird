@@ -14,6 +14,8 @@
 //!   user and password of an address.
 
 mod error;
+mod origin;
+pub use origin::GitHubOrigin;
 mod parse;
 mod parallel;
 pub use parallel::{ParallelTree, ParallelReview};

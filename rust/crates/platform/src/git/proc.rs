@@ -44,6 +44,8 @@ pub(super) enum Command {
     Resolve { name: Name },
     /// `rev-parse --verify --quiet --symbolic-full-name refs/remotes/origin/HEAD`
     OriginHead,
+    /// Read the effective URLs, including URL rewrites, without connecting.
+    OriginUrls { push: bool },
     /// `merge-base <a> <b>`
     MergeBase { a: Commit, b: Commit },
     /// `rev-list --count <from>..<to>`
@@ -137,6 +139,11 @@ impl Command {
                 add(&[if *ignored { "--ignored=traditional" } else { "--ignored=no" }]);
             }
             Self::Resolve { name } => add(&["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", name.text())]),
+            Self::OriginUrls { push } => {
+                add(&["remote", "get-url"]);
+                if *push { add(&["--push"]); }
+                add(&["--all", "origin"]);
+            }
             Self::OriginHead => add(&["rev-parse", "--verify", "--quiet", "--symbolic-full-name", "refs/remotes/origin/HEAD"]),
             Self::MergeBase { a, b } => add(&["merge-base", a.as_str(), b.as_str()]),
             // Without the `--` git looks for a file with the name `a..b` in the folder. In a long
@@ -734,6 +741,8 @@ mod tests {
             Command::Resolve { name: Name::Local(Branch::new("main").unwrap()) },
             Command::Resolve { name: Name::Origin(Branch::new("main").unwrap()) },
             Command::OriginHead,
+            Command::OriginUrls { push: false },
+            Command::OriginUrls { push: true },
             Command::MergeBase { a: commit(A), b: commit(B) },
             Command::Count { from: commit(A), to: commit(B) },
             Command::Log { from: commit(A), to: commit(B), max: 50 },
@@ -748,7 +757,7 @@ mod tests {
                 Command::ProjectAdd { .. } | Command::ProbeAdd { .. } | Command::ProbeMerge { .. } | Command::ProbeAbort |
                 Command::Conflicts | Command::FastForward { .. } | Command::Retire { .. } => {}
                 Command::Version | Command::WorktreeList | Command::WorktreeAdd { .. } | Command::WorktreeRemove { .. } | Command::Fetch { .. } => {}
-                Command::Status { .. } | Command::Resolve { .. } | Command::OriginHead | Command::MergeBase { .. } | Command::Count { .. } => {}
+                Command::Status { .. } | Command::Resolve { .. } | Command::OriginHead | Command::OriginUrls { .. } | Command::MergeBase { .. } | Command::Count { .. } => {}
                 Command::Log { .. } | Command::Numstat { .. } | Command::Patch { .. } | Command::Push { .. } => {}
             }
         }
@@ -783,6 +792,8 @@ mod tests {
             format!("{read} rev-parse --verify --quiet refs/heads/main^{{commit}}"),
             format!("{read} rev-parse --verify --quiet refs/remotes/origin/main^{{commit}}"),
             format!("{read} rev-parse --verify --quiet --symbolic-full-name refs/remotes/origin/HEAD"),
+            format!("{read} remote get-url --all origin"),
+            format!("{read} remote get-url --push --all origin"),
             format!("{read} merge-base {A} {B}"),
             format!("{read} rev-list --count {A}..{B} --"),
             format!("{read} log -z --format=%H%x00%an%x00%at%x00%s --no-color --no-decorate --no-show-signature --encoding=UTF-8 --max-count=50 {A}..{B} --"),
@@ -818,12 +829,13 @@ mod tests {
                 None
             })
             .collect();
-        let allowed = ["worktree", "merge", "update-ref", "fetch", "status", "rev-parse", "merge-base", "rev-list", "log", "diff", "push"];
+        let allowed = ["worktree", "merge", "update-ref", "fetch", "status", "rev-parse", "merge-base", "rev-list", "log", "diff", "push", "remote"];
         assert!(verbs.iter().all(|verb| allowed.contains(&verb.as_str())), "{verbs:?}");
         for command in every() {
             for arg in text(command.args()) {
                 for bad in ["--force", "-f", "-B", "-D", "-d", "--no-verify", "--mirror", "--all", "--delete", "--prune", "--tags", "--set-upstream", "-u", "--hard", "--detach", "--follow-tags"] {
                     if arg == "--detach" && matches!(command, Command::ProbeAdd { .. }) { continue; }
+                    if arg == "--all" && matches!(command, Command::OriginUrls { .. }) { continue; }
                     if arg == "-d" && matches!(command, Command::Retire { .. }) { continue; }
                     assert_ne!(arg, bad);
                 }
@@ -836,7 +848,9 @@ mod tests {
         assert!(matches!(remote.as_slice(), [Command::Fetch { .. }, Command::Push { .. }]));
         let code = include_str!("proc.rs").split("#[cfg(test)]").next().unwrap();
         assert_eq!((code.matches("process::Command::new(").count(), code.matches(".spawn()").count()), (1, 1));
-        for word in ["\"checkout\"", "\"switch\"", "\"reset\"", "\"clean\"", "\"stash\"", "\"commit\"", "\"rebase\"", "\"branch\"", "\"config\"", "\"gc\"", "\"prune\"", "\"pull\"", "\"restore\"", "\"rm\"", "\"tag\"", "\"symbolic-ref\"", "\"remote\"", "--force", "--no-verify"] {
+        assert_eq!(code.matches("\"remote\"").count(), 1);
+        assert_eq!(code.matches("[\"remote\", \"get-url\"]").count(), 1);
+        for word in ["\"checkout\"", "\"switch\"", "\"reset\"", "\"clean\"", "\"stash\"", "\"commit\"", "\"rebase\"", "\"branch\"", "\"config\"", "\"gc\"", "\"prune\"", "\"pull\"", "\"restore\"", "\"rm\"", "\"tag\"", "\"symbolic-ref\"", "--force", "--no-verify"] {
             assert!(!code.contains(word), "proc.rs spells {word}");
         }
     }

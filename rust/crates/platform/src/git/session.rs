@@ -314,8 +314,9 @@ pub fn push_tree(git: &Git, tree: &SessionTree, access: Option<&GitHubAccess>, c
 }
 
 /// A draft authorizes only the commit that was shown in its preview.
-pub fn push_reviewed_tree(git: &Git, tree: &SessionTree, expected: &str, access: &GitHubAccess, cancel: &Cancel) -> Result<String, GitError> {
-    push_checked(git, tree, Some(expected), Some(access), cancel)
+pub fn push_reviewed_tree(git: &Git, tree: &SessionTree, expected: &str, origin: super::GitHubOrigin, access: &GitHubAccess, cancel: &Cancel) -> Result<String, GitError> {
+    origin.recheck(git, tree, cancel)?;
+    push_checked(git, tree, Some(expected), origin.push_access(access), cancel)
 }
 
 fn push_checked(git: &Git, tree: &SessionTree, expected: Option<&str>, access: Option<&GitHubAccess>, cancel: &Cancel) -> Result<String, GitError> {
