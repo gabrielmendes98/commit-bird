@@ -23,11 +23,13 @@ What somebody said is a paragraph `Name: what was said` in the transcript. Names
 
 ## Project selection and recovery
 
-Choose a project on **Meeting** before listening, or choose **No tickets**. The account shown in **Save to** stays with that capture through pause, resume and changes to the board you are viewing. During capture you can change the ticket destination within the same account. Imports keep the account selected when the import begins. Rooms keep their own destination. Meetings stay on this PC.
+Choose a project on **Meeting** before listening, or choose **No tickets**. The account selected at the start stays with that capture through pause, resume and changes to the board you are viewing. During capture you can change the ticket destination within the same account. Imports keep the account selected when the import begins. Rooms keep their own destination. Meetings stay on this PC.
 
 If **End** cannot record the original account, the session stays open. Fix the storage problem and retry **End**.
 
 **End and quit** saves the transcript and records unfinished work locally. When you reopen the app, **Saved meetings** shows progress. An interrupted recap resumes first. Drafts use the project selected when the meeting ended, even if another board is now open. Existing notes and tickets take precedence. A provider failure or a change of AI provider requires **Retry** or **Retry tickets** in the saved meeting. A deliberate stop cancels automatic drafting.
+
+If a required device permission is revoked, recording stops. Restore access and resume recording explicitly. Open **Saved meetings** to retry interrupted notes and draft tickets separately. Restoring permissions or reopening the app leaves those requests paused. Completed notes and existing tickets stay in place. A provider might already have received a request before the interruption.
 
 Each unfinished meeting has a small `meeting-recovery/<meeting-id>.json` file with the provider name, project ID and processing states. It is removed after completion or meeting deletion. Existing meetings without a record stay untouched.
 

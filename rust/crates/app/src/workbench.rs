@@ -1275,12 +1275,17 @@ impl Store {
             // Nothing was searched in this run: the saved folders are searched first (files
             // only, on a background thread), so a clone there is tied at once.
             WorkbenchAction::AddGithub { project, rows, found } if found.is_empty() && !self.state.workbench.repo_folders.is_empty() => {
+                let Some(access) = self.device_action() else { return };
                 let Some(w) = self.workbench.as_ref() else { return };
                 let folders = self.state.workbench.repo_folders.clone();
                 let search = w.runtime().spawn_blocking(move || discover(&folders, DISCOVER_DEPTH));
                 cx.spawn(async move |this, cx| {
                     let found = search.await.unwrap_or_default();
-                    let _ = this.update(cx, |store, cx| store.run_change(WorkbenchAction::AddGithub { project, rows, found }, cx));
+                    let _ = this.update(cx, |store, cx| {
+                        if !access.is_cancelled() {
+                            store.run_change(WorkbenchAction::AddGithub { project, rows, found }, cx);
+                        }
+                    });
                 })
                 .detach();
             }
@@ -1374,6 +1379,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     }
 
     fn run_tickets(&mut self, job: TicketJob, cx: &mut Context<Self>) {
+        let Some(access) = self.device_action() else { return };
         let Some(w) = self.workbench.as_mut() else { return };
         let TicketJob { meeting, project, input, provider, cancel } = job;
         let token = cancel.clone();
@@ -1382,6 +1388,8 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         cx.spawn(async move |this, cx| {
             let result = running.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
+                // An explicit retry may already own the current job.
+                if access.is_cancelled() { return; }
                 let Some(w) = store.workbench.as_mut() else { return };
                 let state = &store.state.workbench;
                 let auto = state.working.as_ref().is_some_and(|a| a.auto);
@@ -1628,10 +1636,12 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         if self.state.stealth {
             return self.notify_user("Turn off stealth mode before choosing folders.", true, cx);
         }
+        let Some(access) = self.device_action() else { return };
         let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Search this folder".into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(folders))) = rx.await {
                 let _ = this.update(cx, |store, cx| {
+                    if access.is_cancelled() || store.state.stealth { return; }
                     store.workbench_action(WorkbenchAction::AddFolders(folders), cx);
                     store.find_repositories(cx);
                 });
@@ -1645,12 +1655,16 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         if self.state.stealth {
             return self.notify_user("Turn off stealth mode before choosing folders.", true, cx);
         }
+        let Some(access) = self.device_action() else { return };
         let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Use this folder".into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(folders))) = rx.await
                 && let Some(folder) = folders.into_iter().next()
             {
-                let _ = this.update(cx, |store, cx| store.workbench_action(WorkbenchAction::SetRepositoryFolder { project, repository, folder }, cx));
+                let _ = this.update(cx, |store, cx| {
+                    if access.is_cancelled() || store.state.stealth { return; }
+                    store.workbench_action(WorkbenchAction::SetRepositoryFolder { project, repository, folder }, cx);
+                });
             }
         })
         .detach();
@@ -1658,6 +1672,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
 
     /// Searches the saved folders on a background thread.
     fn find_repositories(&mut self, cx: &mut Context<Self>) {
+        let Some(access) = self.device_action() else { return };
         let state = &mut self.state.workbench;
         if state.finding || state.repo_folders.is_empty() {
             return;
@@ -1670,6 +1685,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         cx.spawn(async move |this, cx| {
             let found = search.await;
             let _ = this.update(cx, |store, cx| {
+                if access.is_cancelled() { return; }
                 store.state.workbench.finding = false;
                 match found {
                     Ok(found) => store.state.workbench.found = Some(Arc::new(found)),

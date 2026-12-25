@@ -16,6 +16,7 @@ struct Recorder {
     requests: Mutex<Vec<AgentRequest>>,
     fail: bool,
     final_reply: Option<String>,
+    cancel_on: Option<usize>,
 }
 
 impl AgentProvider for Recorder {
@@ -23,11 +24,14 @@ impl AgentProvider for Recorder {
         &'a self,
         request: &'a AgentRequest,
         _on_text: &'a mut (dyn FnMut(&str) + Send),
-        _cancel: CancellationToken,
+        cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let mut requests = self.requests.lock().unwrap();
             requests.push(request.clone());
+            if self.cancel_on == Some(requests.len()) {
+                cancel.cancel();
+            }
             if self.fail {
                 return Err("offline".into());
             }
@@ -38,6 +42,21 @@ impl AgentProvider for Recorder {
             }
             Ok(format!("## Notes {}\n- \"A\"", requests.len()))
         })
+    }
+}
+
+#[tokio::test]
+async fn revoked_access_stops_later_sections_and_discards_late_recap_results() {
+    let meeting = recorded(&"a".repeat(NOTES_SECTION_UNITS + 1));
+    // Before dispatch, first section, second section, then final combination.
+    for count in 0..=3 {
+        let provider = Recorder { cancel_on: Some(count), ..Recorder::default() };
+        let cancel = CancellationToken::new();
+        if count == 0 { cancel.cancel(); }
+        let result = crate::notes::meeting_recap_with_cancel(&provider, &meeting, "English", cancel.clone()).await;
+        assert!(cancel.is_cancelled());
+        assert_eq!(result.err().as_deref(), Some(crate::openai::ABORTED_MESSAGE));
+        assert_eq!(provider.requests.lock().unwrap().len(), count);
     }
 }
 

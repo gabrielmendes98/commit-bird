@@ -13,6 +13,8 @@ from hidden_app import HiddenApp, check, run
 
 def exercise(a):
     marker = Path(a.auto, "deny-microphone")
+    source = Path(a.work, "Blocked.txt")
+    source.write_text("Synthetic transcript that must not be imported.", encoding="utf8")
     a.env.update(COMMIT_BIRD_TEST_AUDIO="synthetic", COMMIT_BIRD_TEST_ACCESS="deny-only")
 
     def expect(label, pred):
@@ -44,11 +46,12 @@ def exercise(a):
         page = a.state()["page"]
         consumed = commands("page history", "find-meeting", "history-back", "history-forward",
                             "page settings", "page code", "start-interview", "capture",
-                            "chat synthetic question", "toggle-overlay", "background", "companion")
+                            "chat synthetic question", "toggle-overlay", "background", "companion",
+                            "import-transcript " + str(source), "hold-meeting blocked sample")
         return expect("blocked routes stay on permission setup", lambda s:
                       consumed(s) and blocked(s) and s["page"] == page and s["workspaceShown"]
                       and not s["listening"] and not s["overlayVisible"] and not s["overlayShown"]
-                      and not s["chatActive"] and not s.get("companion")
+                      and not s["chatActive"] and not s.get("companion") and not s["meetings"]
                       and s["navigation"] == {"back": False, "forward": False})
 
     # A clean profile cannot start its sample until all OS grants are in place.

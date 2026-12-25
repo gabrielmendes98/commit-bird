@@ -61,6 +61,7 @@ impl Store {
     }
 
     pub(super) fn write_recap(&mut self, meeting: Meeting, cx: &mut Context<Self>) {
+        let Some(access) = self.device_action() else { return };
         let Some(s) = self.services.as_mut() else { return };
         let Ok(provider) = s.provider() else {
             self.failed_notes.insert(meeting.id.clone());
@@ -70,13 +71,15 @@ impl Store {
         let language = s.output_language();
         let id = meeting.id.clone();
         self.pending_auto_notes.insert(id.clone());
+        let cancel = access.child_token();
         let job = s.runtime.spawn(async move {
-            commit_bird_ai::notes::meeting_recap(provider.as_ref(), &meeting, &language)
+            commit_bird_ai::notes::meeting_recap_with_cancel(provider.as_ref(), &meeting, &language, cancel)
                 .await.map(|recap| (meeting, recap))
         });
         cx.spawn(async move |this, cx| {
             let notes = job.await;
             let _ = this.update(cx, |store, cx| {
+                if access.is_cancelled() { return; }
                 if store.pending_auto_notes.remove(&id) {
                     match notes {
                         Ok(Ok((meeting, recap))) if !recap.notes.trim().is_empty() => store.apply_recap(&meeting, &recap, cx),
@@ -120,10 +123,13 @@ impl Store {
         if self.state.stealth {
             return self.notify_user("Turn off stealth mode before importing a transcript.", true, cx);
         }
+        let Some(access) = self.device_action() else { return };
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Import a transcript".into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(path))) = rx.await.map(|chosen| chosen.map(|paths| paths.and_then(|p| p.into_iter().next()))) {
-                let _ = this.update(cx, |store, cx| store.import_transcript(path, cx));
+                let _ = this.update(cx, |store, cx| {
+                    if !access.is_cancelled() { store.import_transcript(path, cx); }
+                });
             }
         })
         .detach();
@@ -131,19 +137,24 @@ impl Store {
 
     /// Reads the file in the background, saves it as a meeting and shows it.
     pub(crate) fn import_transcript(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(access) = self.device_action() else { return };
+        if self.state.stealth { return; }
         let Some(s) = self.services.as_ref() else { return self.notify_user("This action is not available in preview mode.", true, cx) };
         let workspace = self.state.workbench.listening_destination().id;
         let reading = s.runtime.spawn_blocking(move || read_transcript(&path, now_ms()));
         cx.spawn(async move |this, cx| {
             let read = reading.await.unwrap_or_else(|_| Err("The file could not be read.".into()));
-            let _ = this.update(cx, |store, cx| match read.and_then(|file| store.save_import(file, workspace, cx)) {
-                Ok(m) => {
-                    store.workbench_message(Message::info(format!("{} was imported.", quoted(&m.title))), cx);
-                    if store.state.page == crate::model::Page::History {
-                        cx.emit(StoreEvent::MeetingOpened { times: Some((m.started_at, m.ended_at)), id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
+            let _ = this.update(cx, |store, cx| {
+                if access.is_cancelled() || store.state.stealth { return; }
+                match read.and_then(|file| store.save_import(file, workspace, cx)) {
+                    Ok(m) => {
+                        store.workbench_message(Message::info(format!("{} was imported.", quoted(&m.title))), cx);
+                        if store.state.page == crate::model::Page::History {
+                            cx.emit(StoreEvent::MeetingOpened { times: Some((m.started_at, m.ended_at)), id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
+                        }
                     }
+                    Err(e) => store.workbench_message(Message::error(format!("The transcript could not be imported. {e}")), cx),
                 }
-                Err(e) => store.workbench_message(Message::error(format!("The transcript could not be imported. {e}")), cx),
             });
         })
         .detach();

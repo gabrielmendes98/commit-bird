@@ -99,6 +99,10 @@ impl Store {
         } else if result.locked() && !previous.locked() {
             self.set_overlay_visible(false, cx);
             self.suspend_capture(cx);
+            // Each document worker checks its unique queue ID before commit.
+            self.state.context_reading.clear();
+            self.state.workbench.finding = false;
+            self.interrupt_meeting_work(cx);
             self.cancel_github();
             cx.defer(crate::tray::dismiss);
             if !self.state.stealth {

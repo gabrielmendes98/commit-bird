@@ -58,4 +58,8 @@ The locked Windows desktop test target compiled. Four isolated Rust tests passed
 
 The [Windows denial scenario](../../rust/e2e/hidden_desktop_permissions.py) covers first launch, existing settings, deferred and completed onboarding, blocked routes, revocation, cancelling quit, retaining words and an explicit resume. It uses synthetic audio and can only withdraw a Windows grant. Running this scenario and verifying the actual OS behavior are separate checks. Both remain open.
 
+**PERM-05 and PERM-07 · 25 December 2026 · Work in flight.** Revocation cancels pending [recap requests](../../rust/crates/ai/src/notes.rs), stops new sections and follow-up ticket drafts, and invalidates earlier file pickers, document imports and repository searches. A late result cannot replace a manual retry. [Meeting progress](../../rust/crates/app/src/meetings/recovery.rs) preserves completed steps and the chosen project. Restoring access or restarting the app leaves interrupted steps waiting for user action. A request that already reached a provider cannot be recalled.
+
+On Windows, 120 AI library tests passed, including denial before the first call, during each transcript section and during combination. Four isolated access tests, a controller cancellation test with a minimal store and four recovery tests passed. Desktop test targets compiled. The [recovery scenario](../../rust/e2e/hidden_desktop_recovery.py) holds mock replies through revocation, restores access and relaunches before retrying notes and tickets separately. Native execution of this scenario, real permission prompts and file-picker checks remain open.
+
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

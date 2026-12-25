@@ -135,6 +135,7 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState) -> Div {
 }
 
 fn choose_folder(view: WeakEntity<WorkspaceView>, cx: &mut App) {
+    let Some(access) = view.upgrade().and_then(|v| v.read(cx).store.read(cx).device_action()) else { return };
     let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Use this folder".into()) });
     let Some(window) = cx.active_window() else { return };
     cx.spawn(async move |cx| {
@@ -142,6 +143,7 @@ fn choose_folder(view: WeakEntity<WorkspaceView>, cx: &mut App) {
         let Some(folder) = chosen.first().map(|f| f.display().to_string()) else { return };
         let _ = window.update(cx, |_, window, cx| {
             view.update(cx, |v, cx| {
+                if access.is_cancelled() { return; }
                 v.settings.code.folder.update(cx, |i, cx| i.set_value(folder, window, cx));
                 cx.notify();
             })

@@ -73,11 +73,13 @@ pub(super) fn section(view: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div 
 
 /// Folders chosen here are saved with the page.
 fn choose_folders(entity: &Entity<WorkspaceView>, cx: &mut App) {
+    let Some(access) = entity.read(cx).store.read(cx).device_action() else { return };
     let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Search this folder".into()) });
     let view = entity.downgrade();
     cx.spawn(async move |cx| {
         if let Ok(Ok(Some(chosen))) = rx.await {
             let _ = view.update(cx, |v, cx| {
+                if access.is_cancelled() { return; }
                 let folders = &mut v.settings.workbench.folders;
                 for folder in chosen {
                     if !folders.contains(&folder) {

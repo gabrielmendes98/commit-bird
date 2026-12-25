@@ -59,12 +59,18 @@ impl Work {
         }
         if self.provider != provider {
             // A new provider should never receive an old meeting on launch.
-            if self.notes == Pending {
-                self.notes = Failed;
-            }
-            if self.tickets == Pending {
-                self.tickets = Failed;
-            }
+            self.require_retry();
+        }
+    }
+
+    /// Keep completed steps and the original destination. A restored grant
+    /// alone must never restart the interrupted provider requests.
+    fn require_retry(&mut self) {
+        if self.notes == Pending {
+            self.notes = Failed;
+        }
+        if self.tickets == Pending {
+            self.tickets = Failed;
         }
     }
 
@@ -121,6 +127,9 @@ impl Store {
         id: &str,
         project: Option<String>,
     ) -> Result<(), String> {
+        if self.state.access.locked() {
+            return self.remember_interrupted(id, project);
+        }
         let work = Work::new(project, self.state.setting("AGENT_PROVIDER"));
         self.recovery.insert(id.to_owned(), work);
         self.persist_work(id)
@@ -128,10 +137,25 @@ impl Store {
 
     pub(super) fn remember_interrupted(&mut self, id: &str, project: Option<String>) -> Result<(), String> {
         let mut work = Work::new(project, self.state.setting("AGENT_PROVIDER"));
-        work.notes = Failed;
-        if work.project.is_some() { work.tickets = Failed; }
+        work.require_retry();
         self.recovery.insert(id.to_owned(), work);
         self.persist_work(id)
+    }
+
+    pub(crate) fn interrupt_meeting_work(&mut self, cx: &mut Context<Self>) {
+        self.stop_ticket_requests();
+        self.failed_notes.extend(self.pending_auto_notes.drain());
+        if let Some(id) = self.rewriting_notes.take() {
+            self.failed_notes.insert(id);
+            self.state.busy = false;
+        }
+        let pending: Vec<_> = self.recovery.iter()
+            .filter(|(_, work)| work.notes == Pending || work.tickets == Pending)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in pending {
+            self.update_work(&id, Work::require_retry, cx);
+        }
     }
 
     fn persist_work(&mut self, id: &str) -> Result<(), String> {
@@ -328,6 +352,29 @@ mod tests {
             .save(root, &new_id())
             .unwrap();
         assert_eq!(Work::load(root).unwrap(), BTreeMap::from([(id, work)]));
+    }
+
+    #[test]
+    fn restoring_access_or_restarting_does_not_send_interrupted_steps() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = new_id();
+        for (notes, tickets, expected) in [
+            (Pending, Pending, (Failed, Failed)),
+            (Done, Pending, (Done, Failed)),
+            (Pending, Done, (Failed, Done)),
+            (Failed, Pending, (Failed, Failed)),
+        ] {
+            let id = new_id();
+            let mut work = Work::new(Some(project.clone()), "openai".into());
+            (work.notes, work.tickets) = (notes, tickets);
+            work.require_retry();
+            work.save(temp.path(), &id).unwrap();
+            let mut saved = Work::load(temp.path()).unwrap().remove(&id).unwrap();
+            saved.reconcile(notes == Done, tickets == Done, "openai");
+            saved.require_retry();
+            assert_eq!((saved.notes, saved.tickets), expected);
+            assert_eq!(saved.project.as_ref(), Some(&project));
+        }
     }
 
     #[test]

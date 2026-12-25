@@ -835,6 +835,7 @@ impl Store {
 
     /// For the off-screen checks, where nobody speaks.
     pub fn heard(&mut self, segment: &str, cx: &mut Context<Self>) {
+        if self.state.access.locked() { return; }
         self.update_transcript(segment);
         cx.notify();
     }
@@ -1104,6 +1105,13 @@ impl Store {
         .detach();
     }
 
+    /// A native picker can outlive a denial and a subsequent grant. Only the
+    /// action that obtained this token may use its result. A routine recheck
+    /// that confirms access leaves it valid.
+    pub(crate) fn device_action(&self) -> Option<CancellationToken> {
+        (!self.state.access.locked()).then(|| self.capture_access.child_token())
+    }
+
     fn invalidate_capture_access(&mut self) {
         std::mem::take(&mut self.capture_access).cancel();
         self.pending_quiet = None;
@@ -1284,7 +1292,7 @@ impl Store {
 
     /// For the off-screen checks: a meeting where this was said, without opening a sound device.
     pub(crate) fn hold_meeting(&mut self, words: &str, cx: &mut Context<Self>) {
-        if self.services.is_some() && !self.state.session_open() && !self.state.busy {
+        if !self.state.access.locked() && self.services.is_some() && !self.state.session_open() && !self.state.busy {
             self.begin_session();
             self.state.transcript = words.into();
             self.archive_session(false, cx);
@@ -2039,6 +2047,7 @@ impl Store {
     }
 
     fn generate_notes(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(access) = self.device_action() else { return };
         if let Err(e) = self.assert_agent_ready() {
             return self.notify_user(e, true, cx);
         }
@@ -2058,13 +2067,15 @@ impl Store {
             self.retry_recap(&id, cx);
         }
         self.rewriting_notes = Some(id.clone());
+        let cancel = access.child_token();
         let job = self.svc().runtime.spawn(async move {
-            commit_bird_ai::notes::meeting_recap(provider.as_ref(), &meeting, &language)
+            commit_bird_ai::notes::meeting_recap_with_cancel(provider.as_ref(), &meeting, &language, cancel)
                 .await.map(|recap| (meeting, recap))
         });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |s, cx| {
+                if access.is_cancelled() { return; }
                 s.state.busy = false;
                 s.rewriting_notes = None;
                 match result {
@@ -2169,10 +2180,13 @@ impl Store {
         if self.state.stealth {
             return self.notify_user("Turn off stealth mode before importing documents.", true, cx);
         }
+        let Some(access) = self.device_action() else { return };
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Add to context library".into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
-                let _ = this.update(cx, |s, cx| s.add_files(&paths, cx));
+                let _ = this.update(cx, |s, cx| {
+                    if !access.is_cancelled() { s.add_files(&paths, cx); }
+                });
             }
         })
         .detach();
@@ -2257,6 +2271,8 @@ mod tests {
         let mut store = Store::new(crate::shots::base_state());
         let turn = store.quiet.activity();
         store.pending_quiet = Some(turn);
+        let picker = store.device_action().unwrap();
+        let recap = store.device_action().unwrap();
         let capture = store.capture_access.clone();
         let answer = capture.child_token();
         let region = capture.child_token();
@@ -2264,6 +2280,12 @@ mod tests {
         assert!(!capture.is_cancelled() && !region.is_cancelled());
         store.invalidate_capture_access();
         assert!(capture.is_cancelled() && region.is_cancelled());
+        assert!(picker.is_cancelled() && recap.is_cancelled());
+        store.state.access = crate::access::Gate::Checking;
+        assert!(store.device_action().is_none());
+        store.state.access = crate::access::Gate::Ready;
+        assert!(!store.device_action().unwrap().is_cancelled());
+        assert!(picker.is_cancelled() && recap.is_cancelled());
         assert!(store.pending_quiet.is_none() && !store.quiet.is_current(turn));
         assert!(!store.capture_access.is_cancelled());
     }

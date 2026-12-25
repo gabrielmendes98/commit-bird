@@ -61,6 +61,19 @@ pub async fn meeting_recap<P>(
 where
     P: AgentProvider + ?Sized,
 {
+    meeting_recap_with_cancel(provider, meeting, language, CancellationToken::new()).await
+}
+
+/// A single cancellation covers every section and the final combining request.
+pub async fn meeting_recap_with_cancel<P>(
+    provider: &P,
+    meeting: &Meeting,
+    language: &str,
+    cancel: CancellationToken,
+) -> Result<Recap, String>
+where
+    P: AgentProvider + ?Sized,
+{
     if meeting.transcript.trim().is_empty() {
         return Ok(Recap { title: None, notes: String::new() });
     }
@@ -69,6 +82,7 @@ where
         &meeting.transcript,
         language,
         meeting.has_timestamp_title(),
+        cancel,
     )
     .await
     .map(Recap::parse)
@@ -80,7 +94,7 @@ pub async fn meeting_notes<P>(provider: &P, transcript: &str, language: &str) ->
 where
     P: AgentProvider + ?Sized,
 {
-    generate(provider, transcript, language, false).await
+    generate(provider, transcript, language, false, CancellationToken::new()).await
 }
 
 async fn generate<P>(
@@ -88,6 +102,7 @@ async fn generate<P>(
     transcript: &str,
     language: &str,
     name_meeting: bool,
+    cancel: CancellationToken,
 ) -> Result<String, String>
 where
     P: AgentProvider + ?Sized,
@@ -107,7 +122,7 @@ where
             text: Some(text),
             images: Vec::new(),
         };
-        notes.push(provider.answer(&request, &mut |_| {}, CancellationToken::new()).await?);
+        notes.push(ask(provider, &request, &cancel).await?);
     }
     if notes.len() <= 1 {
         return Ok(notes.pop().unwrap_or_default());
@@ -125,5 +140,21 @@ where
         text: Some(text),
         images: Vec::new(),
     };
-    provider.answer(&request, &mut |_| {}, CancellationToken::new()).await
+    ask(provider, &request, &cancel).await
+}
+
+async fn ask<P: AgentProvider + ?Sized>(
+    provider: &P,
+    request: &AgentRequest,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    if cancel.is_cancelled() {
+        return Err(crate::openai::ABORTED_MESSAGE.into());
+    }
+    let answer = provider.answer(request, &mut |_| {}, cancel.clone()).await;
+    // Some tools can still finish a request already sent when access changed.
+    if cancel.is_cancelled() {
+        return Err(crate::openai::ABORTED_MESSAGE.into());
+    }
+    answer
 }

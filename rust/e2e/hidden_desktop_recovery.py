@@ -19,6 +19,7 @@ from hidden_app import HiddenApp, check, run
 def exercise(a):
     notes, drafts, reject = (threading.Event() for _ in range(3))
     notes.set()
+    answered = threading.Event()
     calls = []
 
     class Gate(BaseHTTPRequestHandler):
@@ -48,6 +49,7 @@ def exercise(a):
                 pass  # The app exited with a request in flight.
             finally:
                 conn.close()
+                answered.set()
 
     def step(command, pred):
         a.cmd(command)
@@ -66,7 +68,7 @@ def exercise(a):
     history = Path(a.path("meetings"))
     jobs = Path(a.path("meeting-recovery"))
     words = "Sam will review the release checklist for next week and share the results by Wednesday. " * 9
-    a.env["COMMIT_BIRD_TEST_AUDIO"] = "synthetic"
+    a.env.update(COMMIT_BIRD_TEST_AUDIO="synthetic", COMMIT_BIRD_TEST_ACCESS="deny-only")
     with ThreadingHTTPServer(("127.0.0.1", 0), Gate) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         a.env["COMMIT_BIRD_OPENAI_BASE_URL"] = f"http://127.0.0.1:{server.server_port}/v1"
@@ -157,7 +159,8 @@ def exercise(a):
             a.kill()
             marker.write_bytes(pending)  # Simulate exit between the last draft write and cleanup.
             before = len(calls)
-            state = a.start()
+            a.start()
+            state = a.wait(lambda s: s["deviceAccess"]["started"] and not marker.exists())
             check("existing tickets clear stale progress without a second request",
                   not marker.exists() and len(calls) == before and state["allTicketCount"] == 3)
             a.page("meeting")
@@ -237,6 +240,73 @@ def exercise(a):
             a.page("history")
             check("a second restart cannot duplicate or automatically send the call",
                   len(list(history.glob("*.json"))) == count and len(calls) == before)
+            # Interrupt both stages at a known point. Late replies must not
+            # publish notes or create tickets after access returns.
+            denial = Path(a.auto, "deny-microphone")
+
+            def revoke():
+                denial.touch(exist_ok=False)
+                return step("refresh-device-access", lambda s:
+                            s["deviceAccess"]["locked"] and "retryAccess" in s["probes"]
+                            and not s["workbenchWorking"])
+
+            def restore(release):
+                denial.unlink()
+                click("retryAccess")
+                ready = a.wait(lambda s: not s["deviceAccess"]["locked"] and "permissionSetup" not in s["probes"])
+                check("access returns without a waiting provider job", not ready["deviceAccess"]["locked"]
+                      and not ready["workbenchWorking"])
+                release.set()
+                check("the delayed mock reply was released", answered.wait(10))
+
+            a.page("meeting")
+            step("workspace acme", lambda s: s["activeWorkspace"] == org)
+            step("auto-tickets Checklist", lambda s: s["autoTickets"] == "Checklist")
+            old = set(history.glob("*.json"))
+            before = len(calls)
+            answered.clear()
+            notes.clear()
+            step("hold-meeting " + words, lambda s: len(calls) > before)
+            interrupted, = set(history.glob("*.json")) - old
+            progress = jobs / interrupted.name
+            pinned = read(progress)["project"]
+            revoke()
+            check("denial keeps both interrupted stages for explicit retry",
+                  read(progress)["notes"] == read(progress)["tickets"] == "failed" and pinned)
+            restore(notes)
+            a.kill()
+            a.start()
+            a.page("history")
+            check("a late answer and a relaunch cannot send or publish anything else",
+                  not read(interrupted)["notes"] and calls[before:] == ["notes"]
+                  and read(progress)["project"] == pinned)
+            step("notes-first-meeting", lambda s: bool(read(interrupted)["notes"]) and not s["busy"])
+            check("retrying notes alone does not send the draft request",
+                  calls[before:] == ["notes", "notes"] and read(progress)["tickets"] == "failed")
+            click("meeting0")
+            a.reveal("retryDrafts")
+            drafts.clear()
+            answered.clear()
+            click("retryDrafts")
+            a.wait(lambda s: s["workbenchWorking"] and len(calls) == before + 3)
+            check("the draft request reached the mock", calls[before:] == ["notes", "notes", "tickets"])
+            stopped = revoke()
+            check("denial preserves the completed notes and original project",
+                  stopped["allTicketCount"] == 6 and read(progress)["project"] == pinned
+                  and read(progress)["notes"] == "done" and read(progress)["tickets"] == "failed")
+            restore(drafts)
+            a.kill()
+            a.start()
+            a.page("history")
+            click("meeting0")
+            a.reveal("retryDrafts")
+            check("only the explicit retry can create tickets", len(calls) == before + 3
+                  and a.state()["allTicketCount"] == 6)
+            click("retryDrafts")
+            state = a.wait(lambda s: s["allTicketCount"] == 9 and not s["workbenchWorking"], 14)
+            check("retry completes the original job exactly once",
+                  state["allTicketCount"] == 9 and not progress.exists()
+                  and calls[before:] == ["notes", "notes", "tickets", "tickets"])
         finally:
             notes.set()
             drafts.set()

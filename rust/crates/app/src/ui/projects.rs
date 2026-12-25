@@ -329,12 +329,13 @@ fn source_tabs(view: &Entity<WorkspaceView>, active: Origin, creating: bool) -> 
 fn browse(view: Entity<WorkspaceView>, cx: &mut App) {
     let Some(window) = cx.active_window() else { return };
     let token = view.read(cx).projects.picker;
+    let Some(access) = view.read(cx).store.read(cx).device_action() else { return };
     let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Use this folder".into()) });
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(paths))) = rx.await else { return };
         let Some(path) = paths.first() else { return };
         let _ = window.update(cx, |_, window, cx| view.update(cx, |v, cx| {
-            if v.projects.picker != token || v.projects.naming != Some(Naming::From(Origin::Folder)) { return; }
+            if access.is_cancelled() || v.projects.picker != token || v.projects.naming != Some(Naming::From(Origin::Folder)) { return; }
             v.projects.folder.update(cx, |i, cx| i.set_value(path.display().to_string(), window, cx));
             cx.notify();
         }));
