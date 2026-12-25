@@ -42,7 +42,7 @@ impl Service {
                 "check_details_or_request_new_code",
             ));
         }
-        res.json().await.map_err(|_| DOWN)
+        provider_json(res).await
     }
 }
 

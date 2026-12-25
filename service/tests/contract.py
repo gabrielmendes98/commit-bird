@@ -21,6 +21,8 @@ import uuid
 accounts = {}
 passwords = {}
 uploads = []
+identity_calls = []
+oversized_reply = threading.Event()
 used = set()
 denied = threading.Event()
 blocked = threading.Event()
@@ -52,8 +54,13 @@ class Provider(BaseHTTPRequestHandler):
                 unblock.wait(8)
             if denied.is_set():
                 return self.reply({"error": "provider-marker"}, 503)
+            if oversized_reply.is_set():
+                return self.reply({"text": "private-marker" * 11000})
             return self.reply({"text": "local sample"})
         assert self.headers["apikey"] == "public-marker"
+        identity_calls.append(self.path)
+        if oversized_reply.is_set():
+            return self.reply({"user": {}, "private": "private-marker" * 11000})
         form = json.loads(data)
         email = form["email"]
         if self.path.endswith(("/signup", "/recover", "/resend")):
@@ -101,7 +108,12 @@ def request(path, data=None, token=None, expect=200, headers=None, method=None):
         result = e
     with result:
         raw = result.read()
-        assert result.status == expect, (path, result.status, expect, raw[:80])
+        assert result.status == expect, (path, result.status, expect)
+        if expect >= 400:
+            assert result.headers.get_content_type() == "application/json"
+            assert set(json.loads(raw)) == {"error"}
+        if expect == 405:
+            assert "POST" in result.headers.get("Allow", "")
         assert b"marker" not in raw
         assert result.headers["Cache-Control"] == "no-store"
         assert result.headers["Referrer-Policy"] == "no-referrer"
@@ -111,6 +123,7 @@ def request(path, data=None, token=None, expect=200, headers=None, method=None):
             assert json.loads(raw) == {"error":"temporarily_unavailable"}
         if expect == 429:
             assert result.headers["Retry-After"] == "60"
+            assert json.loads(raw) == {"error":"retry_later"}
         if raw and raw.startswith(b"{"):
             return json.loads(raw)
         return raw
@@ -284,6 +297,69 @@ def check_database():
         request("/v1/refresh", {"refresh": session["refresh"]},expect=401)
         request("/v1/access", token=session["token"], expect=401)
     print("PASS unavailable schema, readiness, billing owner denial, expiring grants and sessions",flush=True)
+
+
+def check_limits_and_errors():
+    import psycopg
+    advance_rate_window()
+    hits = len(identity_calls)
+    invalid = {"error":"invalid_request"}
+    assert request("/v1/identity", b'{"private-marker":', expect=400) == invalid
+    assert request("/v1/exchange", {"code": {"private-marker": True}}, expect=422) == invalid
+    assert request("/v1/refresh", {"refresh": [1,2,3]}, expect=422) == invalid
+    assert request("/v1/identity", b"private-marker", headers={"Content-Type": "text/plain"},
+                   expect=415) == {"error":"unsupported_media_type"}
+    assert request("/v1/identity", {"password":"private-marker"*700},
+                   expect=413) == {"error":"request_too_large"}
+    assert request("/v1/identity", expect=405) == {"error":"method_not_allowed"}
+    assert request("/v1/no-route", expect=404) == {"error":"unknown_route"}
+    assert request("/v1/session", headers={"X-Commit-Bird-Version":"2"},
+                   expect=426) == {"error":"update_desktop"}
+    assert len(identity_calls) == hits
+
+    oversized_reply.set()
+    try:
+        grant("oversize@fixture.test", expect=503)
+    finally:
+        oversized_reply.clear()
+    device = request("/v1/exchange", grant("oversize@fixture.test"))
+    token = device["token"]
+    rid = str(uuid.uuid4())
+    oversized_reply.set()
+    try:
+        audio(token, rid, 503)
+    finally:
+        oversized_reply.clear()
+    legacy = request("/v1/session", token=token)
+    explicit = request("/v1/access", token=token, headers={"X-Commit-Bird-Version":"1"})
+    assert legacy == explicit and explicit["version"] == 1
+    assert explicit["access"]["remainingSeconds"] == 2
+    assert audio(token, rid)["access"]["remainingSeconds"] == 1
+    print("PASS redacted request errors, bounded provider replies and v1 compatibility", flush=True)
+
+    advance_rate_window()
+    hits = len(identity_calls)
+    for _ in range(10):
+        grant("limited@fixture.test", "resend")
+    grant("  LIMITED@fixture.test  ", "recover", 429)
+    other = request("/v1/exchange", grant("independent@fixture.test"))
+    request("/v1/session", token=other["token"])
+    for i in range(8):
+        grant(f"other-{i}@fixture.test", "resend")
+    assert len(identity_calls) == hits + 19
+    for i in range(3):
+        request("/v1/identity", {"action":"recover","email":"new@fixture.test",
+                "challenge":secrets.token_urlsafe(32)}, headers={"X-Forwarded-For":f"192.0.2.{i+1}"},
+                expect=429)
+    assert len(identity_calls) == hits + 19
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as db:
+        for key, cap in (("email:limited@fixture.test", 10), ("127.0.0.1:/v1/identity", 20)):
+            assert db.execute("SELECT count FROM bird.rates WHERE scope=%s",
+                              (hashlib.sha256(key.encode()).digest(),)).fetchone() == (cap,)
+    advance_rate_window()
+    grant("limited@fixture.test", "recover")
+    assert len(identity_calls) == hits + 20
+    print("PASS email and network burst limits, independent login, retry and recovery", flush=True)
 
 
 def check_speech_revocation():
@@ -613,6 +689,7 @@ if __name__ == "__main__":
             check()
             if os.getenv("CB_DB_FAULTS"):
                 check_database()
+                check_limits_and_errors()
                 check_speech_revocation()
                 check_interrupted_uploads()
             if os.getenv("CB_BROWSER_CONTRACT"):

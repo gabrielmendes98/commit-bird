@@ -36,7 +36,7 @@ impl Service {
                     "whisper-large-v3-turbo"
                 },
             );
-        let mut res = self
+        let res = self
             .http
             .post(&self.cfg.endpoint)
             .bearer_auth(&self.cfg.key)
@@ -47,14 +47,7 @@ impl Service {
         if !res.status().is_success() {
             return Err(DOWN);
         }
-        let mut buf = Vec::new();
-        while let Some(chunk) = res.chunk().await.map_err(|_| DOWN)? {
-            if buf.len() + chunk.len() > 128 * 1024 {
-                return Err(DOWN);
-            }
-            buf.extend_from_slice(&chunk);
-        }
-        let value: Value = serde_json::from_slice(&buf).map_err(|_| DOWN)?;
+        let value = provider_json(res).await?;
         value["text"].as_str().map(str::to_string).ok_or(DOWN)
     }
 }

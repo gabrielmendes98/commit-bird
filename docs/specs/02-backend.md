@@ -43,6 +43,8 @@ The [versioned contract](../../service/README.md) defines the free beta endpoint
 
 **API-05 · Free beta checks.** The [contract test](../../service/tests/contract.py) rejects missing and invalid credentials on session, access, checkout, portal and speech routes. Denials leave rate counters unchanged and send no audio upstream. A non-owner cannot open checkout or billing management using another account’s ID. The paid checkout and portal success paths remain disabled.
 
+**API-06 and API-07 · Local v1 checks.** The [contract harness](../../service/tests/contract.py) exercised email, source IP and account limits, a second account, retry after expiry and oversized provider responses. Explicit and implicit v1 returned matching access. Unsupported versions, malformed requests and wrong methods returned the [documented error codes](../../service/README.md#errors-and-limits) without input details. Hosted client compatibility and repeated purchase checks remain open.
+
 [Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

@@ -70,7 +70,33 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 }
 ```
 
-A failed request returns a status and a short error code such as `{"error":"allowance_exhausted"}`. Invalid sessions give 401, quota gives 403, a repeated completed chunk gives 409, rate limits give 429 with a retry interval, and provider failure gives 503. An upstream speech failure releases the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
+A client can request the same access object with the following headers. The server accepts an omitted version for existing v1 clients.
+
+```http
+GET /v1/access HTTP/1.1
+X-Commit-Bird-Version: 1
+Authorization: Bearer <access>
+```
+
+### Errors and limits
+
+A rejected request returns a status and a short JSON error. For example, an unsupported client receives HTTP 426 and `{"error":"update_desktop"}`. Request values, JSON parser details and provider responses stay out of the error body.
+
+| Status | Example error codes | Client action |
+| --- | --- | --- |
+| 400, 422 | `invalid_request` | Check the JSON fields, origin or audio format. |
+| 401 | `sign_in_again`, `check_details_or_request_new_code` | Start a new sign-in or request a fresh code. |
+| 403 | `owner_only`, `allowance_exhausted` | Check billing ownership or the UTC reset time. |
+| 404, 405 | `unknown_route`, `method_not_allowed` | Check the endpoint and HTTP method. |
+| 408, 503 | `request_timeout`, `temporarily_unavailable` | Check connectivity and reuse the same ID for an interrupted segment. |
+| 409 | `already_submitted`, `billing_not_enabled`, `manage_subscription_first` | Avoid resubmitting completed work. Resolve any ownership or subscription issue before deletion. |
+| 413, 415 | `request_too_large`, `unsupported_media_type` | Keep JSON at or below 8 KiB and use `application/json`. Speech uses `audio/wav` with a 1,920,044 byte maximum. |
+| 426 | `update_desktop` | Update the app before retrying. |
+| 429 | `retry_later` | Observe the `Retry-After: 60` header. |
+
+Each one-minute window allows 10 identity attempts per normalized email address and 20 per source IP. Exchange, refresh and authenticated speech each have an independent limit of 240 per IP. Usage checks, uploads and eligible billing requests also share the configured per-account limit. The service caps JSON read from either provider at 128 KiB.
+
+An upstream speech failure releases the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
 
 ## Interrupted transcription and retries
 

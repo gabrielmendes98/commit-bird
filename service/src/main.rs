@@ -34,6 +34,7 @@ struct Service {
     http: reqwest::Client,
 }
 type Result<T> = std::result::Result<T, Failure>;
+#[derive(Clone, Copy)]
 struct Failure(StatusCode, &'static str);
 const BAD: Failure = Failure(StatusCode::BAD_REQUEST, "invalid_request");
 const AUTH: Failure = Failure(StatusCode::UNAUTHORIZED, "sign_in_again");
@@ -47,6 +48,7 @@ impl From<sqlx::Error> for Failure {
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         let mut response = (self.0, Json(json!({"error":self.1}))).into_response();
+        response.extensions_mut().insert(self);
         if self.0 == StatusCode::TOO_MANY_REQUESTS {
             response
                 .headers_mut()
@@ -55,6 +57,18 @@ impl IntoResponse for Failure {
         response
     }
 }
+async fn provider_json(mut response: reqwest::Response) -> Result<Value> {
+    const LIMIT: usize = 128 * 1024;
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| DOWN)? {
+        if chunk.len() > LIMIT - body.len() {
+            return Err(DOWN);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).map_err(|_| DOWN)
+}
+
 fn random() -> Result<String> {
     let mut buf = [0u8; 32];
     SystemRandom::new().fill(&mut buf).map_err(|_| DOWN)?;
@@ -84,11 +98,19 @@ struct VerifiedSession {
 
 impl Service {
     async fn limit(&self, scope: &str, max: i32) -> Result<()> {
-        let count:i32=sqlx::query_scalar("INSERT INTO bird.rates AS r VALUES ($1,1,now()+interval '1 minute')
-            ON CONFLICT(scope) DO UPDATE SET count=CASE WHEN r.expires<=now() THEN 1 ELSE r.count+1 END,
-            expires=CASE WHEN r.expires<=now() THEN excluded.expires ELSE r.expires END RETURNING count")
-            .bind(hash(scope)).fetch_one(&self.db).await?;
-        if count > max {
+        let accepted = sqlx::query(
+            "INSERT INTO bird.rates AS r VALUES ($1,1,now()+interval '1 minute')
+             ON CONFLICT(scope) DO UPDATE
+             SET count=CASE WHEN r.expires<=now() THEN 1 ELSE r.count+1 END,
+                 expires=CASE WHEN r.expires<=now() THEN excluded.expires ELSE r.expires END
+             WHERE r.expires<=now() OR r.count<$2",
+        )
+        .bind(hash(scope))
+        .bind(max)
+        .execute(&self.db)
+        .await?
+        .rows_affected();
+        if accepted == 0 {
             return Err(Failure(StatusCode::TOO_MANY_REQUESTS, "retry_later"));
         }
         Ok(())
@@ -196,6 +218,26 @@ async fn guard(State(s): State<App>, mut req: Request, next: Next) -> Result<Res
 }
 
 async fn response_headers(mut res: Response) -> Response {
+    // Extractor errors can include field names, input values and parser details.
+    // Only responses built by Failure carry a reviewed public error code.
+    let status = res.status();
+    if (status.is_client_error() || status.is_server_error())
+        && res.extensions().get::<Failure>().is_none()
+    {
+        let code = match status {
+            StatusCode::METHOD_NOT_ALLOWED => "method_not_allowed",
+            StatusCode::PAYLOAD_TOO_LARGE => "request_too_large",
+            StatusCode::UNSUPPORTED_MEDIA_TYPE => "unsupported_media_type",
+            StatusCode::REQUEST_TIMEOUT => "request_timeout",
+            _ if status.is_server_error() => "temporarily_unavailable",
+            _ => "invalid_request",
+        };
+        let mut safe = Failure(status, code).into_response();
+        if let Some(allow) = res.headers_mut().remove("allow") {
+            safe.headers_mut().insert("allow", allow);
+        }
+        res = safe;
+    }
     let headers = res.headers_mut();
     headers.insert("cache-control", "no-store".parse().unwrap());
     headers.insert("referrer-policy", "no-referrer".parse().unwrap());
