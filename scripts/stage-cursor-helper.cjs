@@ -16,6 +16,14 @@ function findPackage(name, from) {
   return null;
 }
 
+function includeDependencyFile(name, relative) {
+  const parts = relative.split(path.sep);
+  // node-gyp ships a sample TLS key and certificates for its own test server.
+  // Keep the runtime and license intact and leave the test suite out of both bundles.
+  if (name === 'node-gyp' && parts[0] === 'test') return false;
+  return !parts.includes('node_modules');
+}
+
 function stageCursorHelper(destination) {
   const copied = new Set();
   const targetModules = path.join(destination, 'node_modules');
@@ -33,7 +41,7 @@ function stageCursorHelper(destination) {
     const manifest = JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8'));
     fs.cpSync(source, path.join(targetModules, relative), {
       recursive: true,
-      filter: file => !path.relative(source, file).split(path.sep).includes('node_modules'),
+      filter: file => includeDependencyFile(manifest.name, path.relative(source, file)),
     });
     for (const dependency of Object.keys(manifest.dependencies || {})) {
       copyPackage(dependency, source, !Object.hasOwn(manifest.optionalDependencies || {}, dependency));
@@ -54,8 +62,10 @@ function stageCursorHelper(destination) {
   fs.copyFileSync(license, path.join(destination, 'NODE-LICENSE.txt'));
   fs.copyFileSync(path.join(root, 'scripts/cursor-bridge.cjs'), path.join(destination, 'bridge.cjs'));
   require('./helper-inventory.cjs').writeInventory(destination);
-  // Check SDK loading without making a request or having credentials.
-  execFileSync(node, ['-e', 'const s = require("@cursor/sdk"); if (typeof s.Agent.create !== "function" || !s.JsonlLocalAgentStore) process.exit(1)'], { cwd: destination, stdio: 'inherit' });
+  // Verify the packaged SDK can persist only the records handled by desktop cleanup.
+  execFileSync(node, [path.join(__dirname, 'check-cursor-store.cjs'), path.resolve(destination)], {
+    cwd: destination, stdio: 'inherit', windowsHide: true,
+  });
 }
 
-module.exports = { stageCursorHelper };
+module.exports = { stageCursorHelper, includeDependencyFile };

@@ -1,4 +1,4 @@
-//! Speech, screen capture and Codex meeting helpers need files. Give each operation
+//! Speech, screen capture and assistant helpers need files. Give each operation
 //! a private directory and a lock released by the OS even after a hard exit.
 //! Only an unlocked marker matching the directory ID and file type permits cleanup.
 use std::fs::{self, File, OpenOptions};
@@ -12,6 +12,9 @@ const ANSWER: &str = "answer.txt";
 const LEASE: &str = ".commit-bird-capture-v1";
 const CLIP: &str = "chunk.wav";
 const IMAGE: &str = "capture.png";
+const CURSOR: &str = "cursor";
+// The bridge checks this layout against the SDK before passing it a request.
+const CURSOR_FILES: [&str; 4] = ["agents.ndjson", "checkpoints.ndjson", "run_events.ndjson", "runs.ndjson"];
 
 pub struct TemporaryCapture {
     path: PathBuf,
@@ -95,6 +98,37 @@ fn remove_meeting_files(folder: &Path, count: usize) -> io::Result<()> {
     result
 }
 
+fn real_directory(path: &Path) -> io::Result<bool> {
+    match path.symlink_metadata() {
+        Ok(info) if plain(&info) && info.is_dir() => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        _ => Err(io::ErrorKind::PermissionDenied.into()),
+    }
+}
+
+fn remove_cursor_files(folder: &Path) -> io::Result<()> {
+    if !real_directory(folder)? {
+        return Ok(());
+    }
+    let state = folder.join("state");
+    if real_directory(&state)? {
+        let mut result = Ok(());
+        for name in CURSOR_FILES {
+            result = result.and(remove_private_file(&state.join(name)));
+        }
+        result?;
+        let _ = fs::remove_dir(state);
+    }
+    // Only an empty SDK working directory can be removed. Never follow links
+    // or recurse into other files that the process might have created.
+    let workspace = folder.join("workspace");
+    if real_directory(&workspace)? {
+        let _ = fs::remove_dir(workspace);
+    }
+    let _ = fs::remove_dir(folder);
+    Ok(())
+}
+
 fn create_file(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -110,6 +144,17 @@ impl TemporaryCapture {
     /// Reserve a private path. Interactive cancellation may produce no file.
     pub fn screenshot() -> io::Result<Self> {
         Self::reserve(&std::env::temp_dir(), IMAGE)
+    }
+
+    /// An empty SDK workspace inside a private, independently locked parent.
+    pub fn cursor() -> io::Result<Self> {
+        Self::cursor_in(&std::env::temp_dir())
+    }
+
+    fn cursor_in(parent: &Path) -> io::Result<Self> {
+        let pending = Self::reserve(parent, CURSOR)?;
+        fs::create_dir(pending.path())?;
+        Ok(pending)
     }
 
     pub fn audio(wav: &[u8]) -> io::Result<Self> {
@@ -173,7 +218,7 @@ impl TemporaryCapture {
             }
             (ANSWER, Some(count))
         } else {
-            let name = [CLIP, IMAGE].into_iter().find(|name| tag == format!("{id}/{name}"))?;
+            let name = [CLIP, IMAGE, CURSOR].into_iter().find(|name| tag == format!("{id}/{name}"))?;
             (name, None)
         };
         Some(Self { path: folder.join(name), lease: Some(lease), images })
@@ -186,7 +231,8 @@ impl Drop for TemporaryCapture {
         if !folder.symlink_metadata().is_ok_and(|info| plain(&info) && info.is_dir()) {
             return;
         }
-        let main = remove_private_file(&self.path);
+        let main =
+            if self.path.ends_with(CURSOR) { remove_cursor_files(&self.path) } else { remove_private_file(&self.path) };
         let other = self.images.map(|count| remove_meeting_files(folder, count));
         if main.is_err() || other.is_some_and(|result| result.is_err()) {
             // Keep the ownership marker so the next launch can retry.
@@ -243,6 +289,71 @@ mod tests {
         assert_eq!(fs::read(saved).unwrap(), b"keep");
     }
 
+    fn seed_cursor(parent: &Path) -> TemporaryCapture {
+        let scratch = TemporaryCapture::cursor_in(parent).unwrap();
+        let state = scratch.path().join("state");
+        fs::create_dir(&state).unwrap();
+        fs::create_dir(scratch.path().join("workspace")).unwrap();
+        for name in CURSOR_FILES {
+            fs::write(state.join(name), b"synthetic-attachment").unwrap();
+        }
+        scratch
+    }
+
+    #[test]
+    fn cursor_cleanup_preserves_active_state_and_unrelated_files() {
+        let root = tempfile::tempdir().unwrap();
+        let scratch = seed_cursor(root.path());
+        let folder = scratch.path().to_owned();
+        let saved = folder.join("workspace/saved.png");
+        let other = folder.join("state/recovery.ndjson");
+        fs::write(&saved, b"saved").unwrap();
+        fs::write(&other, b"recovery").unwrap();
+        cleanup(root.path());
+        for name in CURSOR_FILES {
+            assert_eq!(fs::read(folder.join("state").join(name)).unwrap(), b"synthetic-attachment");
+        }
+        drop(scratch);
+        cleanup(root.path());
+        for name in CURSOR_FILES {
+            assert!(!folder.join("state").join(name).exists());
+        }
+        assert_eq!(fs::read(saved).unwrap(), b"saved");
+        assert_eq!(fs::read(other).unwrap(), b"recovery");
+    }
+
+    #[test]
+    fn cursor_cleanup_retries_inaccessible_records_on_the_next_pass() {
+        let root = tempfile::tempdir().unwrap();
+        let scratch = seed_cursor(root.path());
+        let folder = scratch.path().to_owned();
+        let blocked = folder.join("state/checkpoints.ndjson");
+        fs::remove_file(&blocked).unwrap();
+        fs::create_dir(&blocked).unwrap();
+        drop(scratch);
+        assert!(blocked.is_dir());
+        assert!(folder.parent().unwrap().join(LEASE).exists());
+        assert!(!folder.join("state/agents.ndjson").exists());
+        fs::remove_dir(&blocked).unwrap();
+        fs::write(&blocked, b"synthetic-checkpoints").unwrap();
+        cleanup(root.path());
+        assert!(!folder.parent().unwrap().exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cursor_cleanup_never_traverses_a_link_to_other_state() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let scratch = TemporaryCapture::cursor_in(root.path()).unwrap();
+        let keep = outside.path().join(CURSOR_FILES[0]);
+        fs::write(&keep, b"preserved").unwrap();
+        std::os::unix::fs::symlink(outside.path(), scratch.path().join("state")).unwrap();
+        drop(scratch);
+        cleanup(root.path());
+        assert_eq!(fs::read(keep).unwrap(), b"preserved");
+    }
+
     #[test]
     fn restart_removes_orphans_but_keeps_the_current_recording() {
         const CHILD: &str = "COMMIT_BIRD_TEST_ABANDONED_CAPTURES";
@@ -254,6 +365,7 @@ mod tests {
             let meeting =
                 MeetingFiles::new_in(Path::new(&folder), &[b"synthetic-image".to_vec(), b"second".to_vec()]).unwrap();
             fs::write(meeting.answer(), b"synthetic-answer").unwrap();
+            let _cursor = seed_cursor(Path::new(&folder));
             std::process::exit(0);
         }
         let root = tempfile::tempdir().unwrap();
@@ -274,7 +386,10 @@ mod tests {
             .unwrap();
         assert!(result.status.success());
         let orphans: Vec<_> = fs::read_dir(root.path()).unwrap().map(|e| e.unwrap().path()).collect();
-        assert_eq!(orphans.len(), 3);
+        assert_eq!(orphans.len(), 4);
+        assert!(orphans.iter().any(|p| CURSOR_FILES.iter().all(|name| {
+            fs::read(p.join(CURSOR).join("state").join(name)).is_ok_and(|bytes| bytes == b"synthetic-attachment")
+        })));
         assert!(orphans.iter().any(|p| fs::read(p.join(ANSWER)).is_ok_and(|bytes| bytes == b"synthetic-answer")
             && fs::read(p.join("image-1.png")).is_ok_and(|bytes| bytes == b"synthetic-image")
             && fs::read(p.join("image-2.png")).is_ok_and(|bytes| bytes == b"second")));

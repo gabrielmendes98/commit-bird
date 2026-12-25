@@ -104,16 +104,9 @@ impl CursorProvider {
             return Err(ABORTED_MESSAGE.into());
         }
         let bridge = Bridge::find()?;
-        // Parent-owned scratch survives normal cancellation only until the child
-        // exits. TempDir also cleans up after a forced shutdown of the SDK process.
-        let mut scratch_builder = tempfile::Builder::new();
-        scratch_builder.prefix("commit-bird-cursor-");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            scratch_builder.permissions(std::fs::Permissions::from_mode(0o700));
-        }
-        let scratch = scratch_builder.tempdir()
+        // Keep the lease until the SDK exits. A later launch can recover the
+        // four private store files if the desktop itself terminates first.
+        let scratch = commit_bird_core::capture_temp::TemporaryCapture::cursor()
             .map_err(|_| "Could not create a private Cursor workspace.")?;
         let mut command = Command::new(&bridge.node);
         command
@@ -227,6 +220,20 @@ async fn exchange(
     responses(output, on_text).await
 }
 
+// SDK output can contain the prompt or private diagnostics. The bridge emits
+// a fixed set of instructions, and other error details stay out of the app.
+fn bridge_error(text: &str) -> &'static str {
+    const INVALID: &str = "Invalid Cursor request.";
+    const INSTALL: &str = "The Cursor SDK could not be loaded. Reinstall the Cursor helper.";
+    const FAILED: &str = "The Cursor agent failed. Check your Cursor API key, model and connection.";
+    match text {
+        INVALID => INVALID,
+        INSTALL => INSTALL,
+        ABORTED_MESSAGE => ABORTED_MESSAGE,
+        _ => FAILED,
+    }
+}
+
 async fn responses(
     output: impl AsyncRead + Unpin,
     on_text: &mut (dyn FnMut(&str) + Send),
@@ -243,7 +250,7 @@ async fn responses(
         match serde_json::from_str::<Event>(data).map_err(|_| "Invalid Cursor response.")? {
             Event::Text { text } => on_text(&text),
             Event::Done { text } => return Ok(text),
-            Event::Error { text } => return Err(text),
+            Event::Error { text } => return Err(bridge_error(&text).into()),
         }
     }
     Err("The Cursor helper ended before returning a response.".into())
@@ -301,11 +308,19 @@ mod tests {
 
     #[tokio::test]
     async fn cursor_protocol_reports_helper_errors_and_incomplete_output() {
-        let frames = b"COMMIT_BIRD_CURSOR {\"type\":\"error\",\"text\":\"Failed\"}\n";
+        let frames = b"COMMIT_BIRD_CURSOR {\"type\":\"error\",\"text\":\"Failed: synthetic-private-input\"}\n";
         assert_eq!(
             responses(&frames[..], &mut |_| {}).await.unwrap_err(),
-            "Failed"
+            "The Cursor agent failed. Check your Cursor API key, model and connection."
         );
+        for known in [
+            ABORTED_MESSAGE,
+            "Invalid Cursor request.",
+            "The Cursor SDK could not be loaded. Reinstall the Cursor helper.",
+        ] {
+            assert_eq!(bridge_error(known), known);
+            assert!(include_str!("../../../../scripts/cursor-bridge.cjs").contains(known));
+        }
         let frames = b"COMMIT_BIRD_CURSOR invalid\n";
         assert_eq!(
             responses(&frames[..], &mut |_| {}).await.unwrap_err(),

@@ -5,6 +5,20 @@ const path = require("node:path");
 const os = require("node:os");
 const { inventory, writeInventory, verifyInventory } = require("../scripts/helper-inventory.cjs");
 
+const { includeDependencyFile } = require("../scripts/stage-cursor-helper.cjs");
+
+test("the helper excludes the node-gyp test server and retains runtime files and notices", () => {
+  for (const file of ["server.key", "server.crt", "ca.crt", "ca-bundle.crt"]) {
+    assert.equal(includeDependencyFile("node-gyp", path.join("test", "fixtures", file)), false);
+  }
+  assert.equal(includeDependencyFile("node-gyp", "test"), false);
+  for (const file of ["", "package.json", "LICENSE", path.join("lib", "node-gyp.js")]) {
+    assert.equal(includeDependencyFile("node-gyp", file), true);
+  }
+  assert.equal(includeDependencyFile("other", path.join("test", "index.js")), true);
+  assert.equal(includeDependencyFile("other", path.join("node_modules", "nested")), false);
+});
+
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "helper-inventory-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

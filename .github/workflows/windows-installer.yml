@@ -8,6 +8,7 @@ on:
       - 'scripts/*windows*'
       - 'tests/windows-profile-fixture.ps1'
       - 'scripts/stage-cursor-helper.cjs'
+      - 'scripts/check-cursor-store.cjs'
       - 'scripts/helper-inventory.cjs'
       - 'scripts/check-build.cjs'
       - 'scripts/cursor-bridge.cjs'

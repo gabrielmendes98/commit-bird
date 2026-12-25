@@ -39,7 +39,7 @@ test("each shipping input triggers the relevant checks even when changed alone",
     ],
     "windows-installer": [
       "scripts/package-windows.cjs", "scripts/test-windows-installer.ps1", "scripts/commit-bird.nsi",
-      "scripts/check-windows-preview.cjs", "scripts/windows-profile-fixture.ps1", "tests/windows-profile-fixture.ps1",
+      "scripts/check-cursor-store.cjs", "scripts/check-windows-preview.cjs", "scripts/windows-profile-fixture.ps1", "tests/windows-profile-fixture.ps1",
       "scripts/sign-windows.cjs", "scripts/stage-cursor-helper.cjs", "scripts/helper-inventory.cjs", "package-lock.json",
       "rust/Cargo.toml", "rust/Cargo.lock", "rust/crates/app/Cargo.toml",
     ],

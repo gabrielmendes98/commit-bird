@@ -14,13 +14,34 @@ function mergeText(full, piece) {
   return piece.startsWith(full) ? piece : full + piece;
 }
 
+// The Rust owner can remove these four files even after a desktop crash.
+// Stop before sending anything if a new SDK changes the on-disk layout.
+function checkStoreLayout(sdk) {
+  const expected = ['agents.ndjson', 'checkpoints.ndjson', 'run_events.ndjson', 'runs.ndjson'];
+  const files = Object.values(sdk.JSONL_LOCAL_AGENT_STORE_FILES ?? {}).sort();
+  if (files.length !== expected.length || files.some((file, index) => file !== expected[index])) {
+    throw new Error('Unsupported Cursor store layout.');
+  }
+}
+
+async function parentWorkspace(scratch) {
+  const folder = await fs.realpath(scratch);
+  const parent = path.dirname(folder);
+  const capture = /^commit-bird-capture-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+  if (path.basename(folder) !== 'cursor' || path.dirname(parent) !== await fs.realpath(os.tmpdir()) ||
+      !capture.test(path.basename(parent))) throw new Error('Invalid Cursor workspace.');
+  // The parent holds the file lock. Inspect directory entries only.
+  const entries = await fs.readdir(parent, { withFileTypes: true });
+  if (!entries.some(entry => entry.name === '.commit-bird-capture-v1' && entry.isFile()) ||
+      (await fs.readdir(folder)).length) throw new Error('Invalid Cursor workspace.');
+  return folder;
+}
+
 async function answer(request, sdk, onText, signal) {
   signal.throwIfAborted();
+  checkStoreLayout(sdk);
   const owned = !request.scratchDir;
-  const folder = owned ? await fs.mkdtemp(path.join(os.tmpdir(), 'commit-bird-cursor-')) : await fs.realpath(request.scratchDir);
-  if (!owned && (path.dirname(folder) !== await fs.realpath(os.tmpdir()) || !path.basename(folder).startsWith('commit-bird-cursor-') || (await fs.readdir(folder)).length)) {
-    throw new Error('Invalid Cursor workspace.');
-  }
+  const folder = owned ? await fs.mkdtemp(path.join(os.tmpdir(), 'commit-bird-cursor-')) : await parentWorkspace(request.scratchDir);
   let agent;
   let stop;
   try {
@@ -115,7 +136,7 @@ async function main() {
   }
 }
 
-module.exports = { answer, mergeText };
+module.exports = { answer, mergeText, checkStoreLayout };
 if (require.main === module) {
   // A pipe is asynchronous in Node. Flush all queued protocol frames before
   // exiting, even if the SDK started background timers.
