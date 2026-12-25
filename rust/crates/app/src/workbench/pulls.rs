@@ -350,14 +350,22 @@ impl CreateDialog {
         }
     }
 
-    /// The repositories a press on Create sends, or why it cannot.
-    fn ready(&self) -> Result<Vec<String>, String> {
+    fn check_account(&self) -> Result<(), String> {
         if self.checking {
             return Err("Wait until the repositories have been read.".into());
         }
-        if self.account.is_empty() {
-            return Err(self.problem.clone().unwrap_or_else(|| "Choose a GitHub account first.".into()));
+        if let Some(problem) = &self.problem {
+            return Err(problem.clone());
         }
+        if self.account.is_empty() {
+            return Err("Choose a GitHub account first.".into());
+        }
+        Ok(())
+    }
+
+    /// The repositories a press on Create sends, or why it cannot.
+    fn ready(&self) -> Result<Vec<String>, String> {
+        self.check_account()?;
         let ready: Vec<&CreatePart> = self.parts.iter().filter(|p| p.step == CreateStep::Ready).collect();
         if ready.is_empty() {
             return Err("There is nothing to create. Commit the work first, or try again where it failed.".into());
@@ -367,6 +375,7 @@ impl CreateDialog {
     }
 
     fn can_send(&self, part: &CreatePart) -> Result<(), String> {
+        self.check_account()?;
         let name = &part.repository;
         if self.title.trim().is_empty() {
             return Err("Write a title first.".into());
@@ -815,8 +824,9 @@ fn choose_account(program: &Path, job: &CheckJob, repositories: &[String], cance
         return Ok((account.clone(), vec![account.clone()], rows_of(program, account, repositories, cancel)?));
     }
     let usable = usable_accounts(&Gh::new(program.to_path_buf()), cancel)?;
-    if let Some(wanted) = job.wanted.as_ref().filter(|w| usable.contains(w)) {
-        return Ok((wanted.clone(), usable.clone(), rows_of(program, wanted, repositories, cancel)?));
+    if let Some(wanted) = &job.wanted {
+        let account = usable.iter().find(|login| same(login, wanted)).ok_or(GhError::Expired)?;
+        return Ok((account.clone(), usable.clone(), rows_of(program, account, repositories, cancel)?));
     }
     let mut first = None;
     for account in &usable {
@@ -3314,6 +3324,15 @@ mod tests {
         let chosen = check_create(&world.gh, &world.git, &CheckJob { wanted: Some("alice".into()), ..world.check_job() }, &Cancel::new());
         assert_eq!(chosen.account, "alice");
         assert!(chosen.parts[1].notes.iter().any(|n| n.contains("can only read acme/web")), "{:?}", chosen.parts[1].notes);
+        // A failed refresh must not substitute a usable account or let Retry use old access.
+        let lost = check_create(&world.gh, &world.git, &CheckJob { wanted: Some("vanished".into()), ..world.check_job() }, &Cancel::new());
+        assert!(lost.account.is_empty() && lost.problem.is_some());
+        let mut stale = dialog;
+        stale.apply(&world.ticket, lost);
+        assert_eq!(stale.account, "bob");
+        let problem = stale.problem.clone().unwrap();
+        assert_eq!(stale.ready(), Err(problem.clone()));
+        assert_eq!(stale.can_send(stale.part("api").unwrap()), Err(problem));
         // In a workspace its own account, and no other is tried.
         let before = world.log().len();
         let fixed = check_create(&world.gh, &world.git, &CheckJob { workspace: Some("alice".into()), wanted: Some("bob".into()), ..world.check_job() }, &Cancel::new());

@@ -31,6 +31,8 @@ Run the Rust workspace tests and the Windows regression cases `github`, `people`
 
 ## Evidence
 
+**FLAT-06 · 25 December 2026 · Draft pull requests.** A missing selected GitHub login previously fell back to another account on refresh. The [draft dialog](../../rust/crates/app/src/workbench/pulls.rs) now blocks Create and Retry after a failed account check. Seven isolated tests passed on Windows, including a fake CLI reproduction that failed before the fix. The initial default and an explicit mixed-case login made two repository reads in total. The missing login made none. Desktop test targets compiled. The full dialog regression and live two-account exercise remain open.
+
 **FLAT-06 · 25 December 2026 · Preview fixtures.** Four isolated checks passed for the [board examples](../../rust/crates/app/src/shots.rs) and publication preview. S31 uses two drafts on the same board and includes speech only on the selected ticket. S45 keeps the card linked to the matching board. Desktop Clippy finished with warnings. The checks used the underlying data and did not render the screens.
 
 **FLAT-06 and FLAT-07 · 25 December 2026 · GitHub Issues.** The [publication preview](../../rust/crates/app/src/workbench/shared/preview.rs) keeps the proposed issue text, labels and destination together. A changed batch, stale account, repository redirect or change in visibility stops publication. Changing an excerpt clears public consent. The [board jobs](../../rust/crates/app/src/workbench/shared.rs) recheck label permissions before edits and moves. Retry searches beyond the board view and stops on an ambiguous result or a missing draft in an incomplete search.
