@@ -466,8 +466,21 @@ def main():
             for name in NAMES:
                 commit(n, name, f"login{n}.txt", "fixed\n", "Repair the sign-in form")
 
+        # Simulate the current profile after a hard exit, before any new review.
+        interrupted = os.path.join(data, "review-runs", uuid(808))
+        marker = interrupted + ".review-v1"
+        os.makedirs(os.path.join(interrupted, "diffs"))
+        for path, text in [(marker, uuid(808) + "/review"),
+                           (os.path.join(interrupted, "REVIEW.md"), EXCERPT),
+                           (os.path.join(interrupted, "diffs", "api.patch"), QUESTION)]:
+            with open(path, "x", encoding="utf8") as out:
+                out.write(text)
+
         # ================= reading writes nothing
         s = start(poll_ms="1500")
+        wait(lambda _: not os.path.exists(marker), 10)
+        check("opening the profile reclaims an interrupted review before another run",
+              not os.path.exists(interrupted) and not os.path.exists(marker))
         check("nothing calls gh at start", gh_log() == [], gh_log())
         do("workspace personal", lambda s: s["activeWorkspace"] == "personal")
         s = do("page pulls", lambda s: s["pulls"]["readAt"])
@@ -573,6 +586,15 @@ def main():
         cli_steps(codex, {"answer": "Looks good to me!"})
         s = do("review-start 1", lambda s: "review" in s["pulls"]["errors"], 40)
         ok_if("an answer that is not the agreed JSON is an error, not a review", lambda s: "was not reviewed" in s["pulls"]["errors"]["review"] and len(s["pulls"]["reviews"]) == 1, s)
+
+        # A failed CLI may echo private inputs. Only its local sign-in advice
+        # belongs in the review page or notification.
+        cli_steps(codex, {"stderr": "Not signed in. " + " ".join(MARKS)}, {"exit": 1})
+        s = do("review-start 1", lambda s: "Sign in" in s["pulls"]["errors"].get("review", ""), 40)
+        shown = s["pulls"]["errors"].get("review", "") + notice(s)
+        check("a sign-in failure protects the ticket and CLI details",
+              "Sign in to the reviewing CLI" in shown and not any(m in shown for m in MARKS)
+              and len(s["pulls"]["reviews"]) == 1)
 
         # ---- cancel, with a child that the CLI started
         cli_steps(codex, {"child": "beat.txt"}, {"wait_ms": 60000})

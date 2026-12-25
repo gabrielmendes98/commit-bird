@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ use crate::cli::{Cli, review_args, windows_sandbox};
 use crate::environment;
 #[cfg(windows)]
 use crate::launch::{VARIABLE, is_batch};
-use crate::screen::plain;
+use commit_bird_core::capture_temp::TemporaryCapture;
 #[cfg(windows)]
 use crate::tree;
 
@@ -27,8 +27,6 @@ const END_LIMIT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(10);
 /// The end of the error output that is kept for a message.
 const ERRORS_KEPT: usize = 4 * 1024;
-/// Characters of a message of the CLI.
-const MESSAGE_MAX: usize = 300;
 
 /// Asks a running review to stop. Clones share the flag.
 #[derive(Clone, Debug, Default)]
@@ -50,7 +48,7 @@ impl Cancel {
 
 /// A review by a CLI that cannot change anything: it reads `REVIEW.md` and the folder
 /// `diffs` in `cwd` and answers with text.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct HeadlessRun {
     /// From [`crate::find_cli`].
     pub cli: PathBuf,
@@ -72,8 +70,11 @@ pub enum RunError {
     TimedOut,
     Cancelled,
     TooLarge,
-    /// The CLI said what went wrong. The text is from the CLI: plain, at most 300 characters.
-    Failed { message: String },
+    NoScratch,
+    SignedOut,
+    Incompatible,
+    RateLimited,
+    Failed,
     /// The CLI ended well, but its output is not what its documentation says.
     Unreadable,
 }
@@ -86,8 +87,11 @@ impl std::fmt::Display for RunError {
             Self::TimedOut => "The review took too long and was stopped.",
             Self::Cancelled => "The review was stopped.",
             Self::TooLarge => "The review gave too much output and was stopped.",
-            Self::Failed { message } if message.is_empty() => "The review failed, and the program did not say why.",
-            Self::Failed { message } => return write!(f, "The review failed: {message}"),
+            Self::NoScratch => "Could not create a private file for the review. Check free disk space and try again.",
+            Self::SignedOut => "Sign in to the reviewing CLI and try again.",
+            Self::Incompatible => "Update the reviewing CLI and try again.",
+            Self::RateLimited => "The reviewing CLI reached its usage limit. Try again later.",
+            Self::Failed => "The review failed. Check your CLI connection and try again.",
             Self::Unreadable => "The answer of the program could not be read.",
         })
     }
@@ -108,20 +112,25 @@ impl HeadlessRun {
         if !(self.cli.is_absolute() && self.cli.is_file()) {
             return Err(RunError::NotInstalled);
         }
-        let scratch = Scratch::new("review").ok_or(RunError::Failed { message: "no temporary folder".into() })?;
-        let answer = scratch.0.join("answer.txt");
-        let output = self.execute(&answer, cancel)?;
-        let failed = |message: &str| RunError::Failed { message: plain(message.trim(), MESSAGE_MAX) };
         match self.kind {
-            Cli::ClaudeCode => match claude_answer(&output.stdout) {
-                Some(Ok(_)) if !output.success => Err(failed(&output.errors)),
-                Some(Ok(text)) => Ok(text),
-                Some(Err(message)) => Err(failed(&message)),
-                None if output.success => Err(RunError::Unreadable),
-                None => Err(failed(&output.errors)),
-            },
-            Cli::Codex if !output.success => Err(failed(&output.errors)),
-            Cli::Codex => read_answer(&answer, self.output_limit),
+            Cli::ClaudeCode => {
+                // Claude returns JSON on stdout and never needs an answer file.
+                let output = self.execute(Path::new(""), cancel)?;
+                match claude_answer(&output.stdout) {
+                    Some(Ok(text)) if output.success => Ok(text),
+                    Some(Err(error)) => Err(review_failure(&error)),
+                    None if output.success => Err(RunError::Unreadable),
+                    _ => Err(review_failure(&output.errors)),
+                }
+            }
+            Cli::Codex => {
+                let answer = TemporaryCapture::review_answer().map_err(|_| RunError::NoScratch)?;
+                let output = self.execute(answer.path(), cancel)?;
+                if !output.success {
+                    return Err(review_failure(&output.errors));
+                }
+                read_answer(answer.path(), self.output_limit)
+            }
         }
     }
 
@@ -333,24 +342,19 @@ impl Pipe {
     }
 }
 
-/// A folder of our own for the files of one run, removed afterwards.
-pub(crate) struct Scratch(pub PathBuf);
-
-impl Scratch {
-    pub(crate) fn new(what: &str) -> Option<Self> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-        let name = format!("commit-bird-{what}-{}-{}-{time:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        let path = std::env::temp_dir().join(name);
-        // Fails when it exists, so nobody else can have prepared it.
-        std::fs::create_dir(&path).ok()?;
-        Some(Self(path))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+// Provider errors can quote patches, ticket text, paths and authentication
+// details. Only local recovery instructions may leave the runner.
+fn review_failure(details: &str) -> RunError {
+    let details = details.to_ascii_lowercase();
+    let has = |phrases: &[&str]| phrases.iter().any(|phrase| details.contains(phrase));
+    if has(&["not signed in", "not logged in", "run /login", "codex login", "401 unauthorized", "sign in again"]) {
+        RunError::SignedOut
+    } else if has(&["unknown option", "unknown configuration field", "unexpected argument", "requires a newer version"]) {
+        RunError::Incompatible
+    } else if has(&["rate limit", "usage limit", "429 too many requests"]) {
+        RunError::RateLimited
+    } else {
+        RunError::Failed
     }
 }
 
@@ -410,9 +414,11 @@ mod tests {
 
     #[test]
     fn every_error_is_one_sentence() {
-        let failed = RunError::Failed { message: "Not signed in".into() };
-        assert_eq!(failed.to_string(), "The review failed: Not signed in");
-        for error in [RunError::NotInstalled, RunError::NoFolder, RunError::TimedOut, RunError::Cancelled, RunError::TooLarge, RunError::Unreadable, RunError::Failed { message: String::new() }] {
+        for error in [
+            RunError::NotInstalled, RunError::NoFolder, RunError::TimedOut, RunError::Cancelled, RunError::TooLarge,
+            RunError::Unreadable, RunError::NoScratch, RunError::SignedOut, RunError::Incompatible, RunError::RateLimited,
+            RunError::Failed,
+        ] {
             assert!(error.to_string().ends_with('.'));
         }
     }

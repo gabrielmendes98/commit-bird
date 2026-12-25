@@ -149,7 +149,7 @@ These need an account, a second person or a real device. No automatic check did 
 
 ### Windows regression suite
 
-From the Rust workspace, choose a new output directory for each run. Use a quiet PC for the final four checks.
+From the Rust workspace, choose a new output directory for each run. Use a quiet PC for the timing checks.
 
 ```powershell
 cargo build --workspace --locked
@@ -157,9 +157,9 @@ cargo test --workspace --locked --no-fail-fast
 python e2e/run_regression.py target/debug target/regression-01
 ```
 
-The runner copies binaries and scripts before starting, uses synthetic audio and a separate profile for each script, then runs Workbench, Stage, Home and Speed individually. Append one or more short names to run a subset. For example, `direct people restart` checks project terminals, shortcuts and hard restarts. The separate LiveKit test is documented in [ROOMS.md](docs/ROOMS.md).
+The runner copies binaries and scripts before starting. It uses synthetic audio and a separate profile for each script. Stage runs alone before the parallel groups. Workbench, Home and Speed run individually after the other workers exit. Append one or more short names to run a subset. For example, `direct people restart` checks project terminals, shortcuts and hard restarts. The separate LiveKit test is documented in [ROOMS.md](docs/ROOMS.md).
 
-Stage measures a full ten seconds from the app's monotonic render timestamps. Stage checks that the hidden workspace is active before and after sampling. The stand-in must draw more than 50 frames per second without rebuilding the shell or workspace. The log includes the measured rate. If activation fails, inspect the hidden desktop setup before interpreting the timing result.
+Stage measures a full ten seconds from the app's monotonic render timestamps. Stage checks that the hidden workspace is active before and after sampling. The stand-in must draw more than 50 frames per second without rebuilding the shell or workspace. The log reports the rate and the share of total CPU capacity used by the host and by the app during that interval. The host figure includes the app. CPU samples are diagnostic only. If activation fails, inspect the hidden desktop setup before interpreting the timing result.
 
 For a clean checkout rehearsal, run [Rust desktop validation](../.github/workflows/rust-validation.yml) with `windows_desktop` enabled. It also runs the [locked site build](../site/README.md#run-and-build) on both operating systems. Run the [Windows installer check](../.github/workflows/windows-installer.yml) against the same revision. Compare the commit IDs and tracked file counts in the job reports. Keep preview results separate from production release evidence.
 

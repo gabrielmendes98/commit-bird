@@ -79,20 +79,19 @@ fn codex_answers_with_its_last_message() {
 #[test]
 fn what_goes_wrong_is_said_and_never_an_answer() {
     let root = tempfile::tempdir().unwrap();
-    let failed = |message: &str| Err(RunError::Failed { message: message.into() });
     let long = "x".repeat(2000);
     let login = claude_says("Please run /login", true);
     let cases = [
-        (Cli::ClaudeCode, json!([login]), failed("Please run /login")),
-        (Cli::ClaudeCode, json!([login, {"exit": 1}]), failed("Please run /login")),
-        (Cli::ClaudeCode, json!([claude_says("half an answer", false), {"error": "died"}, {"exit": 2}]), failed("died")),
-        (Cli::ClaudeCode, json!([{"error": "error: unknown option\u{1b}\r\n"}, {"exit": 1}]), failed("error: unknown option")),
-        (Cli::ClaudeCode, json!([{"error": long}, {"exit": 1}]), failed(&"x".repeat(300))),
+        (Cli::ClaudeCode, json!([login]), Err(RunError::SignedOut)),
+        (Cli::ClaudeCode, json!([login, {"exit": 1}]), Err(RunError::SignedOut)),
+        (Cli::ClaudeCode, json!([claude_says("half an answer", false), {"error": "died"}, {"exit": 2}]), Err(RunError::Failed)),
+        (Cli::ClaudeCode, json!([{"error": "error: unknown option\u{1b}\r\n"}, {"exit": 1}]), Err(RunError::Incompatible)),
+        (Cli::ClaudeCode, json!([{"error": long}, {"exit": 1}]), Err(RunError::Failed)),
         (Cli::ClaudeCode, json!([{"print": "just text"}]), Err(RunError::Unreadable)),
         (Cli::ClaudeCode, json!([]), Err(RunError::Unreadable)),
         (Cli::Codex, json!([{"print": "text without the file"}]), Err(RunError::Unreadable)),
         (Cli::Codex, json!([{"answer": " \n"}]), Err(RunError::Unreadable)),
-        (Cli::Codex, json!([{"answer": "done"}, {"error": "Not signed in"}, {"exit": 1}]), failed("Not signed in")),
+        (Cli::Codex, json!([{"answer": "done"}, {"error": "Not signed in"}, {"exit": 1}]), Err(RunError::SignedOut)),
     ];
     for (number, (kind, steps, expected)) in cases.into_iter().enumerate() {
         let probe = Probe::put(&root.path().join(number.to_string()), "cli", steps);
@@ -107,6 +106,27 @@ fn what_goes_wrong_is_said_and_never_an_answer() {
     run.cli = root.path().join("text.exe");
     std::fs::write(&run.cli, "no program").unwrap();
     assert_eq!(run.run(&Cancel::new()), Err(RunError::NotInstalled));
+}
+
+#[test]
+fn review_failures_never_return_private_prompt_or_provider_details() {
+    let root = tempfile::tempdir().unwrap();
+    let secret = "synthetic-ticket-patch path-SAMPLE synthetic-token-SAMPLE";
+    for (i, (kind, steps, expected)) in [
+        (Cli::ClaudeCode, json!([claude_says(secret, true)]), RunError::Failed),
+        (Cli::ClaudeCode, json!([claude_says(&format!("Please run /login {secret}"), true)]), RunError::SignedOut),
+        (Cli::ClaudeCode, json!([{"error":secret}, {"exit":2}]), RunError::Failed),
+        (Cli::Codex, json!([{"error":format!("rate limit {secret}")}, {"exit":1}]), RunError::RateLimited),
+        (Cli::Codex, json!([{"answer":secret}, {"error":secret}, {"exit":1}]), RunError::Failed),
+    ].into_iter().enumerate() {
+        let probe = Probe::put(&root.path().join(i.to_string()), "cli", steps);
+        let error = review(&probe, kind, root.path()).run(&Cancel::new()).unwrap_err();
+        assert_eq!(error, expected);
+        let diagnostic = format!("{error} {error:?}");
+        for word in secret.split_whitespace() {
+            assert!(!diagnostic.contains(word));
+        }
+    }
 }
 
 #[test]

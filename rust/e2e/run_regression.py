@@ -12,8 +12,9 @@ import shutil
 import subprocess
 import sys
 
-# Keep tests that register the same Windows shortcuts together. Time-sensitive
-# checks and newly discovered scripts run alone after the other workers exit.
+# Keep tests that register the same Windows shortcuts together. Run the
+# frame-rate check before any parallel fixtures, then the other timing checks
+# and newly discovered scripts alone after all workers have exited.
 GROUPS = (
     ("pulls",),
     ("people", "github", "projects", "notes"),
@@ -21,7 +22,8 @@ GROUPS = (
     ("direct", "rooms", "agent", "audio", "onboarding", "listener", "recovery"),
     ("shared", "recap", "terminal"),
 )
-TIMED = ("workbench", "stage", "home", "speed")
+FIRST = ("stage",)
+TIMED = ("workbench", "home", "speed")
 
 
 def main():
@@ -75,10 +77,11 @@ def main():
             print(f"{name}  {result.returncode}  {lines[-1] if lines else 'empty log'}", flush=True)
         return failures
 
+    failed = group(FIRST)
     # The agent and restart checks both use F21.
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        failed = [case for batch in pool.map(group, GROUPS) for case in batch]
-    extra = selected.difference(*GROUPS, TIMED)
+        failed += [case for batch in pool.map(group, GROUPS) for case in batch]
+    extra = selected.difference(FIRST, *GROUPS, TIMED)
     failed += group([*sorted(extra), *TIMED])
     if failed:
         print("Failed checks in", out, ", ".join(failed))

@@ -1,7 +1,8 @@
 //! Test automation (only when `COMMIT_BIRD_AUTOMATION=<dir>` is set): reads commands from
 //! `<dir>/commands.txt` and writes the app state to `<dir>/state.json` after each one,
 //! so end-to-end checks can drive every flow against the mock server.
-use std::path::PathBuf;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use commit_bird_core::workbench::{Readiness, TicketEdit, TicketStatus, WorkbenchSettings, WorkspaceKind};
@@ -21,7 +22,10 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
     let Some(dir) = std::env::var_os("COMMIT_BIRD_AUTOMATION").map(PathBuf::from) else { return };
     let _ = std::fs::create_dir_all(&dir);
     let commands = dir.join("commands.txt");
-    let _ = std::fs::write(&commands, "");
+    // Never replay a previous session if the log could not be reset.
+    if std::fs::write(&commands, "").is_err() {
+        return;
+    }
     // How often the store told its windows to draw, to see that terminal output never does.
     let notified = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let count = notified.clone();
@@ -29,19 +33,39 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
     crate::timing::start(&store, cx);
     cx.spawn(async move |cx| {
         let clock = Instant::now();
-        let mut done = 0usize;
+        let mut done = 0u64;
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
-            let text = std::fs::read_to_string(&commands).unwrap_or_default();
-            let lines: Vec<String> = text.lines().map(str::to_string).collect();
-            for line in lines.iter().skip(done) {
-                cx.update(|cx| run(line, &store, cx));
+            // Keep filesystem and JSON encoding work off the render thread.
+            // Await each operation to preserve command and snapshot ordering.
+            let source = commands.clone();
+            if let Ok(text) = cx.background_executor().spawn(async move { pending_commands(&source, done) }).await {
+                for line in text.lines() {
+                    cx.update(|cx| run(line, &store, cx));
+                }
+                done += text.len() as u64;
             }
-            done = lines.len();
-            cx.update(|cx| write_state(&dir, &store, notified.get(), clock, cx));
+            let snapshot = cx.update(|cx| state_snapshot(&store, notified.get(), clock, cx));
+            let path = dir.join("state.json");
+            cx.background_executor().spawn(async move {
+                if let Ok(bytes) = serde_json::to_vec_pretty(&snapshot) {
+                    let _ = commit_bird_core::paths::write_file_atomic(&path, &bytes);
+                }
+            }).await;
         }
     })
     .detach();
+}
+
+/// The drivers append newline-terminated UTF-8 commands. Do not act on a
+/// partial command or reset the offset after a transient sharing violation.
+fn pending_commands(path: &Path, offset: u64) -> io::Result<String> {
+    let mut input = std::fs::File::open(path)?;
+    input.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::new();
+    input.read_to_end(&mut bytes)?;
+    bytes.truncate(bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1));
+    String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
 fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
@@ -730,7 +754,7 @@ fn room_json(w: &WorkbenchState) -> serde_json::Value {
     })
 }
 
-fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, clock: Instant, cx: &App) {
+fn state_snapshot(store: &Entity<Store>, notified: u64, clock: Instant, cx: &App) -> serde_json::Value {
     let s = &store.read(cx).state;
     let windows = cx.global::<AppWindows>();
     let overlay_rect = windows.overlay.as_ref().map(|o| crate::win::client_rect(o.2));
@@ -809,5 +833,31 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cloc
             all.insert("overlayProbes".into(), serde_json::json!(crate::ui::probe::all_overlay()));
         }
     }
-    let _ = std::fs::write(dir.join("state.json"), serde_json::to_string_pretty(&json).unwrap_or_default());
+    json
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pending_commands;
+
+    #[test]
+    fn cursor_consumes_only_complete_commands_once_even_after_a_read_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("commands.txt");
+        let head = "page code\r\n";
+        let next = "search café\ntrial run\n";
+        let all = format!("{head}{next}");
+        // Stop in the middle of a two-byte UTF-8 character.
+        let split = all.find('é').unwrap() + 1;
+        std::fs::write(&file, &all.as_bytes()[..split]).unwrap();
+        let first = pending_commands(&file, 0).unwrap();
+        assert_eq!(first, head);
+        let offset = first.len() as u64;
+        assert!(pending_commands(&file, offset).unwrap().is_empty());
+        std::fs::remove_file(&file).unwrap();
+        assert!(pending_commands(&file, offset).is_err());
+        std::fs::write(&file, &all).unwrap();
+        assert_eq!(pending_commands(&file, offset).unwrap(), next);
+        assert!(pending_commands(&file, all.len() as u64).unwrap().is_empty());
+    }
 }

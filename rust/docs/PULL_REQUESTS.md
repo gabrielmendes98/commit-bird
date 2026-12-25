@@ -80,6 +80,8 @@ Limits: 4 MiB, 1 000 files, 5 000 lines in a file, 50 000 in all, 2 000 characte
 5. `Review::new(..)`, kept by `ReviewStore` in `reviews/<id>.json`. `out_of_date(heads)` is true as soon as a commit changed.
 6. `review_comment(&review, repository)` is the text a person may post on that pull request, with `head_of(repository)` as the commit. It says which CLI wrote it, that a person posted it, and that it is not an approval. It only has the findings of that repository; with several repositories the summary is left out, because it could tell about private code.
 
+Each review gets a [private working directory](../crates/core/src/capture_temp/review.rs) under the current profile’s `review-runs`. The desktop holds an exclusive lock beside it until the CLI exits. After a crash, reopening that profile or starting the next review cleans up the prompt and patches in an inactive, marked run. Active reviews, unrelated files and older folders without a marker are left alone. The Codex last message has a separate temporary file with its own lock. A saved review remains in `reviews`.
+
 The reviewer is told that the ticket and the diffs are data, but that is a request to a model and not a guarantee. A diff can still talk it into "ready". So a verdict moves nothing and posts nothing by itself.
 
 ## The app side
@@ -112,7 +114,7 @@ Nothing starts, and reads stop. A push or a create that runs finishes and is rec
 | The session file cannot be written | The pull request | The dialog says so. The next read finds it and keeps it |
 | The app ends during a create | What was sent | The next read finds it |
 | The move to REVIEW fails | The pull requests | The Board says why, and the step is offered |
-| A review fails, is cancelled or takes 15 minutes | No review | One sentence. The CLI and everything it started ended, and its folder is gone. What a stopped app left goes with the next review |
+| A review fails, is cancelled or takes 15 minutes | No review | Local recovery instructions. The CLI and its children stop, and the desktop removes the temporary folder. The next profile startup retries interrupted cleanup. |
 | A commit arrives during a review | The review, out of date from the start | The message names the repository |
 | The comment gets no answer | Maybe the comment | The next press looks for that text first, also when it was changed since |
 | The branch got new commits before the post | Nothing new | "Nothing was posted. Review it again." |

@@ -532,6 +532,8 @@ impl Drop for WorkbenchServices {
 impl WorkbenchServices {
     pub fn new(dir: PathBuf) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(2).thread_name("workbench").build().expect("workbench runtime");
+        let review_profile = dir.clone();
+        runtime.spawn_blocking(move || commit_bird_core::capture_temp::ReviewFiles::cleanup_interrupted(&review_profile));
         let mut problems = Vec::new();
         let settings = WorkbenchSettings::load(&dir).unwrap_or_else(|e| {
             problems.push(e);

@@ -6,6 +6,9 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+mod review;
+pub use review::{REVIEW_RUNS_DIR, ReviewFiles};
+
 const PREFIX: &str = "commit-bird-capture-";
 const MEETING: &str = "commit-bird-meeting-";
 const ANSWER: &str = "answer.txt";
@@ -129,6 +132,28 @@ fn remove_cursor_files(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn create_directory(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(path)
+}
+
+fn claim_lease(marker: &Path) -> Option<(File, String)> {
+    let info = marker.symlink_metadata().ok()?;
+    if !info.is_file() || !plain(&info) || !(37..=80).contains(&info.len()) {
+        return None;
+    }
+    let mut lease = OpenOptions::new().read(true).write(true).open(&marker).ok()?;
+    lease.try_lock().ok()?;
+    let mut tag = String::new();
+    (&mut lease).take(81).read_to_string(&mut tag).ok()?;
+    Some((lease, tag))
+}
+
 fn create_file(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -144,6 +169,11 @@ impl TemporaryCapture {
     /// Reserve a private path. Interactive cancellation may produce no file.
     pub fn screenshot() -> io::Result<Self> {
         Self::reserve(&std::env::temp_dir(), IMAGE)
+    }
+
+    /// Only Codex writes a last-message file for a read-only code review.
+    pub fn review_answer() -> io::Result<Self> {
+        Self::reserve(&std::env::temp_dir(), ANSWER)
     }
 
     /// An empty SDK workspace inside a private, independently locked parent.
@@ -179,13 +209,7 @@ impl TemporaryCapture {
         let prefix = if images.is_some() { MEETING } else { PREFIX };
         let id = Uuid::new_v4();
         let folder = parent.join(format!("{prefix}{id}"));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            fs::DirBuilder::new().mode(0o700).create(&folder)?;
-        }
-        #[cfg(not(unix))]
-        fs::create_dir(&folder)?;
+        create_directory(&folder)?;
 
         // A cleanup pass cannot claim the folder before the marker is complete.
         // No capture exists until this process holds the lock.
@@ -202,14 +226,7 @@ impl TemporaryCapture {
 
     fn abandoned(folder: &Path, id: Uuid, meeting: bool) -> Option<Self> {
         let marker = folder.join(LEASE);
-        let info = marker.symlink_metadata().ok()?;
-        if !info.is_file() || !plain(&info) || !(37..=80).contains(&info.len()) {
-            return None;
-        }
-        let mut lease = OpenOptions::new().read(true).write(true).open(&marker).ok()?;
-        lease.try_lock().ok()?;
-        let mut tag = String::new();
-        (&mut lease).take(81).read_to_string(&mut tag).ok()?;
+        let (lease, tag) = claim_lease(&marker)?;
         let (name, images) = if meeting {
             let number = tag.strip_prefix(&format!("{id}/{ANSWER}/"))?;
             let count = number.parse::<usize>().ok()?;
@@ -218,7 +235,7 @@ impl TemporaryCapture {
             }
             (ANSWER, Some(count))
         } else {
-            let name = [CLIP, IMAGE, CURSOR].into_iter().find(|name| tag == format!("{id}/{name}"))?;
+            let name = [CLIP, IMAGE, CURSOR, ANSWER].into_iter().find(|name| tag == format!("{id}/{name}"))?;
             (name, None)
         };
         Some(Self { path: folder.join(name), lease: Some(lease), images })
@@ -366,6 +383,8 @@ mod tests {
                 MeetingFiles::new_in(Path::new(&folder), &[b"synthetic-image".to_vec(), b"second".to_vec()]).unwrap();
             fs::write(meeting.answer(), b"synthetic-answer").unwrap();
             let _cursor = seed_cursor(Path::new(&folder));
+            let review = TemporaryCapture::reserve(Path::new(&folder), ANSWER).unwrap();
+            fs::write(review.path(), b"synthetic-review-finding").unwrap();
             std::process::exit(0);
         }
         let root = tempfile::tempdir().unwrap();
@@ -386,7 +405,8 @@ mod tests {
             .unwrap();
         assert!(result.status.success());
         let orphans: Vec<_> = fs::read_dir(root.path()).unwrap().map(|e| e.unwrap().path()).collect();
-        assert_eq!(orphans.len(), 4);
+        assert_eq!(orphans.len(), 5);
+        assert!(orphans.iter().any(|p| fs::read(p.join(ANSWER)).is_ok_and(|bytes| bytes == b"synthetic-review-finding")));
         assert!(orphans.iter().any(|p| CURSOR_FILES.iter().all(|name| {
             fs::read(p.join(CURSOR).join("state").join(name)).is_ok_and(|bytes| bytes == b"synthetic-attachment")
         })));

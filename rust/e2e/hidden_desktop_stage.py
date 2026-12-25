@@ -56,6 +56,31 @@ def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if not ok else ""), flush=True)
 
 
+def cpu_sample(process):
+    """100 ns CPU ticks. System kernel time includes idle time."""
+    idle, kernel, user = (wt.FILETIME() for _ in range(3))
+    born, ended, app_kernel, app_user = (wt.FILETIME() for _ in range(4))
+    if not kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+        return None
+    if not kernel32.GetProcessTimes(wt.HANDLE(process), ctypes.byref(born), ctypes.byref(ended),
+                                    ctypes.byref(app_kernel), ctypes.byref(app_user)):
+        return None
+
+    def ticks(value):
+        return (value.dwHighDateTime << 32) + value.dwLowDateTime
+
+    return ticks(idle), ticks(kernel) + ticks(user), ticks(app_kernel) + ticks(app_user)
+
+
+def cpu_summary(before, after):
+    if before is None or after is None:
+        return "CPU unavailable"
+    idle, total, app_ticks = (end - start for start, end in zip(before, after))
+    if total <= 0 or not 0 <= idle <= total or app_ticks < 0:
+        return "CPU unavailable"
+    return f"host CPU {(total - idle) / total:.1%}, app CPU {app_ticks / total:.1%}"
+
+
 def main():
     shutil.rmtree(work, ignore_errors=True)
     auto, data = (os.path.join(work, n) for n in ("auto", "data"))
@@ -222,7 +247,10 @@ def main():
         ready = settled()
         check("the active window draws the stand-in before sampling",
               ready["trial"]["windowActive"] and ready["renders"]["terminal"] > baseline + 30)
+        # A pair of samples avoids polling or profiling during the timed run.
+        before = cpu_sample(pi.hProcess)
         busy, took = count(SECONDS)
+        load = cpu_summary(before, cpu_sample(pi.hProcess))
         print(f"drawing for {took:.1f} s: {busy} ({busy['terminal'] / took:.1f} a second)", flush=True)
         rate = busy["terminal"] / took
         active = state()["trial"]["windowActive"]
@@ -306,7 +334,7 @@ def main():
         mock_proc.kill()
         user32.CloseDesktop(desktop)
     # The regression runner publishes only failure labels and this summary.
-    print(f"{sum(results)}/{len(results)} checks passed (stand-in {rate:.2f} fps)", flush=True)
+    print(f"{sum(results)}/{len(results)} checks passed (stand-in {rate:.2f} fps, {load})", flush=True)
 
 
 def run_checks():

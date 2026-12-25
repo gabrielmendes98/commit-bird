@@ -39,6 +39,10 @@ The next [Windows test job](https://github.com/gabrielmendes98/commit-bird/actio
 
 The [Windows Server 2025 rehearsal on `7182bb9`](https://github.com/gabrielmendes98/commit-bird/actions/runs/51825515883/job/160222085430) passed **1,895 of 1,895 desktop checks in 29 scenarios**. The stage passed 49/49 at 58.22 fps. All resize tests passed. The job also passed 1,017 Rust tests and 24 Node tests, built the locked website and reported zero tracked changes. The two opt-in Rust checks were the local API fixture and public avatar CDN.
 
+On `cbc5b2e` the [Windows run](https://github.com/gabrielmendes98/commit-bird/actions/runs/51829691926/job/160235394758) passed 1,894 of 1,895 desktop checks. The active stage drew 447 frames in 10.085 seconds (44.32 fps). The shell and workspace rebuild checks passed. The exact cause of the slowdown remains unknown. Stage now runs before parallel fixtures and logs host and app CPU usage. The [automation driver](../../rust/crates/app/src/automation.rs) moves file reads, JSON encoding and snapshot writes off the render thread. The ten-second window and requirement to exceed 50 fps remain unchanged.
+
+On 25 December 2026 the desktop test target passed a locked offline Windows compile check. A standalone test of the command reader verified split UTF-8, transient read failure and delivery exactly once. A local harness check verified the CPU calculations, live process counters, all 29 scenario entries and four subsets. A hosted run must verify desktop performance and interactions together.
+
 The [fresh checkout report](11-maintenance.md#fresh-checkouts-on-25-december-2026) covers the separate preview checks on `67dbf49`. The unsigned Windows installer SHA-256 was `3e01266d8cf48ea18803e0beabeaa3b9974b82d9d3f024f53381766585f4fc7f`. The Apple silicon executable was `8ea40488508e327db355234420a9c83ce2c99860f3a7d102e780f9822085524a`. Its audio and speech helper hashes matched the `f725dcd` preview above.
 
 ## Scope and versions

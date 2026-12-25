@@ -17,13 +17,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use commit_bird_core::capture_temp::ReviewFiles;
 use commit_bird_core::workbench::pulls::{
     Checks, Diff, PULL_BODY_MAX, PULL_TITLE_MAX, PullDetails, PullReview, PullWarning, ReviewState, StatusStep, already_posted, parse_checks, parse_diff, parse_files, parse_pull, parse_pull_reviews, plain_line, pull_text, pulls_of_branch,
     status_step, warnings,
 };
 use commit_bird_core::workbench::reviews::{ReviewDiff, cli_id, cli_label, parse_review, review_comment, review_files, reviewer_for};
 use commit_bird_core::workbench::sessions::{Claim, CodeSession, SessionTree, text_hash};
-use commit_bird_core::workbench::{ChangeRepository, Progress, PullOptions, PullPlace, PullRef, PullState, RepoPurpose, Review, RepositoryRole, allowed, new_id, ticket_progress};
+use commit_bird_core::workbench::{ChangeRepository, Progress, PullOptions, PullPlace, PullRef, PullState, RepoPurpose, Review, RepositoryRole, allowed, ticket_progress};
 use commit_bird_platform::gh::{Gh, GhError, PullRead, Response, WriteRequest};
 use commit_bird_platform::git::{Changes, Git, GitError, GitHubAccess, push_tree, tree_work};
 use serde_json::{Value, json};
@@ -36,8 +37,6 @@ pub const POLL_MS: u64 = 300_000;
 pub const REVIEW_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Output a review may give.
 pub const REVIEW_OUTPUT_MAX: usize = 8 * 1024 * 1024;
-/// The folder for the files of a running review, in the data folder.
-const REVIEW_RUNS_DIR: &str = "review-runs";
 /// Worktrees whose pull request is read in one go, newest session first.
 const TREES_MAX: usize = 60;
 /// How long a step waits for a short write to the same session.
@@ -1324,42 +1323,6 @@ fn find_clis() -> Vec<(&'static str, PathBuf)> {
     CLIS.iter().filter_map(|(id, cli)| Some((*id, commit_bird_term::find_cli(*cli)?))).collect()
 }
 
-/// The folder of one run. It is removed with everything in it when the run ends, however it ends.
-struct RunFolder(PathBuf);
-
-impl RunFolder {
-    /// Folders that an app which was stopped left behind go first: only one review runs.
-    fn new(data: &Path) -> Result<Self, String> {
-        let root = data.join(REVIEW_RUNS_DIR);
-        let _ = std::fs::remove_dir_all(&root);
-        let folder = root.join(new_id());
-        std::fs::create_dir_all(&folder).map_err(|_| "The folder for the review could not be made.".to_string())?;
-        Ok(Self(folder))
-    }
-
-    fn write(&self, files: &[(String, String)]) -> Result<(), String> {
-        for (name, text) in files {
-            let file = name.split('/').fold(self.0.clone(), |path, part| path.join(part));
-            let made = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, text));
-            made.map_err(|_| "The files for the review could not be written.".to_string())?;
-        }
-        Ok(())
-    }
-}
-
-impl Drop for RunFolder {
-    fn drop(&mut self) {
-        // Windows keeps a folder for a moment after the program in it has ended.
-        for _ in 0..40 {
-            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let _ = self.0.parent().map(std::fs::remove_dir);
-    }
-}
-
 struct ReviewInputs {
     ticket: Ticket,
     trees: Vec<SessionTree>,
@@ -1466,12 +1429,12 @@ fn review(program: Option<&Path>, git: &Git, mut readers: Readers, input: &Revie
     let files = review_files(&input.ticket, &diffs)?;
     drop(diffs);
     let answer = {
-        let folder = RunFolder::new(&input.data)?;
-        folder.write(&files.files)?;
+        let folder = ReviewFiles::new(&input.data, &files.files)
+            .map_err(|_| "Could not prepare the private review folder. Check disk space and try again.")?;
         if cancel.is_cancelled() {
             return Err("The review was stopped.".into());
         }
-        let job = ReviewJob { cli: input.reviewer, program: input.cli.clone(), folder: folder.0.clone(), timeout: REVIEW_TIMEOUT, output_max: REVIEW_OUTPUT_MAX };
+        let job = ReviewJob { cli: input.reviewer, program: input.cli.clone(), folder: folder.path().to_owned(), timeout: REVIEW_TIMEOUT, output_max: REVIEW_OUTPUT_MAX };
         run(&job, cancel).map_err(|said| github::bounded(&without_paths(&said)))?
     };
     let parsed = parse_review(&answer, &files.scope).map_err(|said| github::bounded(&said))?;
@@ -2855,6 +2818,8 @@ mod tests {
     //! The workers against the two fakes: bare repositories and worktrees in a temp folder, git
     //! with the settings of that folder, `commit-bird-fake-gh` and `commit-bird-fake-cli`. Nothing here
     //! reaches the network or a real CLI.
+    use commit_bird_core::capture_temp::REVIEW_RUNS_DIR;
+    use commit_bird_core::workbench::new_id;
     use core::prelude::v1::test;
     use std::process::Command;
     use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -3634,10 +3599,16 @@ mod tests {
         world.assert_clean("the error of the review", &said);
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| world.review(&input, &|_, _| panic!("in a test"), &Cancel::new())));
         assert!(panicked.is_err() && world.run_folders() == 0);
-        // What a stopped app left behind goes with the next run.
-        std::fs::create_dir_all(world.dir.join("data").join(REVIEW_RUNS_DIR).join("old/diffs")).unwrap();
+        // Another live review and unmarked data must survive this run.
+        let active = ReviewFiles::new(&input.data, &[("REVIEW.md".into(), "private".into())]).unwrap();
+        let saved = input.data.join(REVIEW_RUNS_DIR).join("old/diffs");
+        std::fs::create_dir_all(&saved).unwrap();
+        std::fs::write(saved.join("keep.patch"), b"saved").unwrap();
         world.review(&input, &|_, _| Ok(ANSWER.into()), &Cancel::new()).unwrap();
-        assert_eq!(world.run_folders(), 0);
+        assert_eq!(std::fs::read(active.path().join("REVIEW.md")).unwrap(), b"private");
+        drop(active);
+        assert_eq!(world.run_folders(), 1);
+        assert_eq!(std::fs::read(saved.join("keep.patch")).unwrap(), b"saved");
     }
 
     #[test]
