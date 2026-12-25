@@ -84,7 +84,7 @@ class Desktop:
         self.data.mkdir(mode=0o700)
         self.settings = initial_settings(stealth_hotkey)
         self.write_json("settings.json", dict(self.settings, shortcutVersion="2"))
-        self.write_json("workbench-settings.json", {"focusHotkey": "", "repoFolders": []})
+        self.write_json("workbench-settings.json", {"focusHotkey": "", "repoFolders": [], "appearance": "auto"})
         self.process = None
         self.last_state = {}
 
@@ -101,11 +101,16 @@ class Desktop:
                 stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
-        return self.wait("GPUI desktop starts", lambda s: s.get("workspaceShown") is True
+        state = self.wait("GPUI desktop starts", lambda s: s.get("workspaceShown") is True
                          and isinstance(s.get("overlayRect"), list) and len(s["overlayRect"]) == 4
                          and s["overlayRect"][2] > 0 and s["overlayRect"][3] > 0
                          and isinstance(s.get("settings"), dict)
                          and (self.auto / "commands.txt").is_file())
+
+        check("Auto applies the system palette at startup",
+              state.get("savedAppearance") == "auto" and state.get("palette") in ("white", "dark")
+              and state["palette"] == state.get("systemPalette"))
+        return state
 
     def state(self):
         try:

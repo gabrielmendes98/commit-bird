@@ -1701,7 +1701,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return Ok(()) };
         w.provider = None;
         let saved = match new {
-            Some(new) => new.save(&w.dir, &s.env).map(|stored| w.settings = stored).map_err(|e| format!("The main settings were saved, the Board and Meeting focus settings were not. {e}")),
+            Some(new) => new.save(&w.dir, &s.env).map(|stored| w.settings = stored).map_err(|e| format!("Main settings saved. Could not save desktop preferences. Check file access and try saving again. {e}")),
             None => Ok(()),
         };
         w.publish(&mut self.state.workbench);

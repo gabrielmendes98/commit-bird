@@ -1,6 +1,6 @@
 # The main window
 
-Choose **Light**, **Dark** or **Auto** under **Settings → Desktop → Theme**. Auto follows the system palette. Selecting a preview changes the draft. **Save settings** applies it and **Reset** discards it. In `workbench-settings.json`, both `white` and `light` select Light. The legacy `original` value, unrecognized values and missing preferences resolve to Dark. Auto stays saved as `auto` across palette changes.
+Choose **Light**, **Dark** or **Auto** under **Settings → Desktop → Theme**. Auto follows the system palette. Selecting a preview changes the draft. **Save settings** applies it and **Reset** discards it. In `workbench-settings.json`, both `white` and `light` select Light. The legacy `original` value, unrecognized values and missing preferences resolve to Dark. Auto stays saved as `auto` across palette changes. It follows the Windows app color mode independently of the taskbar, or the Mac app appearance. If the system value is unavailable, Auto keeps the last known palette or starts in Dark and checks again. If saving the theme fails, fix file access and choose **Save settings** again to retry the same selection.
 
 The [Commit Bird identity guide](../../brand/commit-bird/index.html) contains the source artwork and exports. Use the small drawing for the 18 px title mark and the tray, including their high-density renditions. Permission setup uses the square tile. Interface icons come from Lucide (ISC licence, shipped with gpui-kit) or are drawn in code.
 

@@ -42,15 +42,42 @@ use controller::{Action, Store, StoreEvent};
 use model::Page;
 use windows::AppWindows;
 
-fn system_palette(cx: &App) -> theme::Appearance {
-    match cx.window_appearance() {
-        WindowAppearance::Light | WindowAppearance::VibrantLight => theme::Appearance::White,
-        _ => theme::Appearance::Dark,
+/// Keep the system sample separate from the saved choice, the Settings draft
+/// and the palette currently on screen. Never read the OS from a render pass.
+#[derive(Clone, Copy, Default)]
+struct SystemPalette(theme::Appearance);
+
+impl Global for SystemPalette {}
+
+impl SystemPalette {
+    fn observe(&mut self, light: Option<bool>) {
+        if let Some(light) = light {
+            self.0 = if light { theme::Appearance::White } else { theme::Appearance::Dark };
+        }
+    }
+
+    fn resolve(self, saved: theme::Appearance) -> theme::Appearance {
+        if saved == theme::Appearance::Auto { self.0 } else { saved }
     }
 }
 
-fn apply_theme(choice: theme::Appearance, cx: &mut App) {
-    let choice = if choice == theme::Appearance::Auto { system_palette(cx) } else { choice };
+fn system_palette(cx: &App) -> theme::Appearance {
+    cx.try_global::<SystemPalette>().copied().unwrap_or_default().0
+}
+
+/// Called before creating the first window, after a successful save, and on
+/// appearance or activation events. The slow retry also works with only the tray.
+fn sync_theme(saved: theme::Appearance, cx: &mut App) {
+    let prior = cx.try_global::<SystemPalette>().copied();
+    let mut system = prior.unwrap_or_default();
+    system.observe(commit_bird_platform::appearance::apps_use_light());
+    let changed = prior.is_none_or(|old| old.0 != system.0);
+    if changed { cx.set_global(system); }
+    let choice = system.resolve(saved);
+    if prior.is_some() && choice == theme::appearance() {
+        if changed { cx.refresh_windows(); } // Update the Auto preview under an explicit theme.
+        return;
+    }
     theme::set_appearance(choice);
     Theme::change(if choice == theme::Appearance::White { ThemeMode::Light } else { ThemeMode::Dark }, None, cx);
     let theme = Theme::global_mut(cx);
@@ -72,6 +99,8 @@ fn apply_theme(choice: theme::Appearance, cx: &mut App) {
     if let Some(hwnd) = cx.try_global::<AppWindows>().and_then(|w| w.workspace.as_ref()).map(|w| w.2) {
         win::set_workspace_icons(hwnd, cx);
     }
+    // A settings save may still hold a mutable borrow of the store.
+    if cx.has_global::<tray::TrayState>() { cx.defer(tray::refresh); }
     cx.refresh_windows();
 }
 
@@ -155,7 +184,7 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
     let mut store_value = Store::with_services(initial_state(), services);
     store_value.start_workbench();
     store_value.state.access = access::Gate::Checking;
-    apply_theme(store_value.state.workbench.settings.appearance.unwrap_or_default(), cx);
+    sync_theme(store_value.state.workbench.settings.appearance.unwrap_or_default(), cx);
     store_value.state.overlay_opacity = {
         let p: i32 = store_value.state.setting("OVERLAY_OPACITY").parse().unwrap_or(100);
         if (30..=100).contains(&p) { p as f32 / 100. } else { 1. }
@@ -203,10 +232,16 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
 
     // One loop polls hotkeys, the tray menu and second-instance signals.
     cx.spawn(async move |cx| {
+        let mut palette_check = std::time::Instant::now();
         loop {
             cx.background_executor().timer(Duration::from_millis(30)).await;
             let open_requested = instance.as_ref().is_some_and(|i| i.poll_signals());
             cx.update(|cx| {
+                if palette_check.elapsed() >= Duration::from_secs(5) {
+                    let saved = store.read(cx).state.workbench.settings.appearance.unwrap_or_default();
+                    sync_theme(saved, cx);
+                    palette_check = std::time::Instant::now();
+                }
                 if open_requested {
                     let stealth = store.read(cx).state.stealth;
                     if !stealth {
@@ -287,7 +322,7 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
         _ => theme::Appearance::default(),
     };
     state.workbench.settings.appearance = Some(choice);
-    apply_theme(choice, cx);
+    sync_theme(choice, cx);
     let store = cx.new(|_| Store::new(state));
     let events = store.clone();
     let out = args.out.clone();
@@ -455,8 +490,23 @@ fn view_window_update(view: &Entity<ui::workspace::WorkspaceView>, mode: &str, c
 
 #[cfg(test)]
 mod tests {
-    use super::instance_name;
+    use super::{SystemPalette, instance_name};
     use std::ffi::OsStr;
+
+    #[test]
+    fn auto_retries_failed_reads_without_replacing_explicit_choices() {
+        use crate::theme::Appearance::{Auto, Dark, White};
+        let mut system = SystemPalette::default();
+        for (read, expected) in [
+            (None, Dark), (Some(true), White), (None, White),
+            (Some(false), Dark), (None, Dark), (Some(true), White),
+        ] {
+            system.observe(read);
+            assert_eq!(system.resolve(White), White);
+            assert_eq!(system.resolve(Dark), Dark);
+            assert_eq!(system.resolve(Auto), expected);
+        }
+    }
 
     #[test]
     fn a_test_data_folder_gets_its_own_instance() {

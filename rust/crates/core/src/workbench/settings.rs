@@ -576,6 +576,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn legacy_appearance_survives_an_unrelated_save_and_restart() {
+        use Appearance::{Auto, Dark, White};
+        let dir = tempfile::tempdir().unwrap();
+        for (input, expected) in [
+            (Some("white"), White), (Some("light"), White), (Some("original"), Dark),
+            (Some("dark"), Dark), (Some("auto"), Auto), (Some("future"), Dark), (None, Dark)
+        ] {
+            let mut raw = serde_json::json!({"shell": "cmd", "focusHotkey": ""});
+            if let Some(input) = input { raw["appearance"] = input.into(); }
+            fs::write(dir.path().join(WORKBENCH_SETTINGS_FILE), raw.to_string()).unwrap();
+            let mut prefs = WorkbenchSettings::load(dir.path()).unwrap();
+            assert_eq!(prefs.appearance.unwrap_or_default(), expected);
+            prefs.overlay_layout = OverlayLayout::CueStrip;
+            prefs.save(dir.path(), &Env::new()).unwrap();
+            let reopened = WorkbenchSettings::load(dir.path()).unwrap();
+            assert_eq!(reopened.appearance.unwrap_or_default(), expected);
+            assert_eq!(reopened.shell.as_deref(), Some("cmd"));
+            assert_eq!(reopened.overlay_layout, OverlayLayout::CueStrip);
+        }
+    }
+
     fn settings(hotkey: &str) -> WorkbenchSettings {
         WorkbenchSettings {
             focus_hotkey: hotkey.into(),

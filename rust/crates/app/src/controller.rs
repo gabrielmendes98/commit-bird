@@ -142,7 +142,7 @@ pub enum StoreEvent {
     MoveOverlay(i32, i32),
     ResetOverlay,
     StealthChanged(bool),
-    SettingsSaved,
+    SettingsSaved { retry_appearance: Option<crate::theme::Appearance> },
     /// A key while the shortcut of this setting is recorded.
     ShortcutPressed(&'static str, crate::recorder::Press),
     MeetingOpened { times: Option<(i64, i64)>, id: String, title: String, notes: String, transcript: String },
@@ -1785,24 +1785,27 @@ impl Store {
         if self.state.setting("OVERLAY_DISPLAY") != previous.get("OVERLAY_DISPLAY").cloned().unwrap_or_else(|| "primary".into()) {
             cx.emit(StoreEvent::ResetOverlay);
         }
+        let requested = workbench.as_ref().and_then(|w| w.appearance);
+        let mut retry_appearance = None;
         match self.apply_workbench_settings(workbench) {
             Ok(()) => {
                 let choice = self.state.workbench.settings.appearance.unwrap_or_default();
-                if choice != crate::theme::appearance() {
-                    crate::apply_theme(choice, cx);
-                }
+                crate::sync_theme(choice, cx);
                 if let Some(error) = login_error {
                     self.notify_user(format!("Settings saved. Could not update the login item. {error}"), true, cx);
                 } else {
                     self.notify_user("Settings saved. Commit Bird is ready to use them.", false, cx);
                 }
             }
-            Err(e) => self.notify_user(e, true, cx),
+            Err(e) => {
+                retry_appearance = requested.filter(|choice| *choice != self.state.workbench.settings.appearance.unwrap_or_default());
+                self.notify_user(e, true, cx);
+            }
         }
         // What kept it from listening may be put right now.
         self.state.listen_problem.clear();
         self.inspect_speech(cx);
-        cx.emit(StoreEvent::SettingsSaved);
+        cx.emit(StoreEvent::SettingsSaved { retry_appearance });
     }
 
     /// Registers every shortcut from `env`, returning the original's error on the first

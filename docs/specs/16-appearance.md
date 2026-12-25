@@ -4,7 +4,7 @@
 
 ## Starting point
 
-**Settings → Desktop → Theme** already offers White, Original and Dark. White uses the light palette. Original and Dark use different dark palettes. The app saves one selection in `workbench-settings.json` and defaults to Dark. Replace the three choices with **Light**, **Dark** and **Auto**. Auto follows the operating system’s app appearance.
+The original **Settings → Desktop → Theme** offered White, Original and Dark. The current choices are **Light**, **Dark** and **Auto**. The app saves one selection in `workbench-settings.json` and defaults to Dark. Auto follows the operating system’s app appearance.
 
 Keep the saved preference separate from the palette in use. A system change while Auto is selected should repaint the app without changing the saved choice or creating an unsaved edit.
 
@@ -36,5 +36,9 @@ Run the Rust settings round-trip, palette contrast and terminal redraw tests. Ex
 [Stored preferences](../../rust/crates/core/src/workbench/settings.rs) · [Desktop settings](../../rust/crates/app/src/ui/settings/desktop.rs) · [Theme application](../../rust/crates/app/src/main.rs) · [Palette and contrast tests](../../rust/crates/app/src/theme.rs) · [Image cache](../../rust/crates/app/src/assets.rs) · [Tray](../../rust/crates/app/src/tray.rs) · [Terminal grid](../../rust/crates/app/src/ui/code/grid.rs) · [UI guide](../../rust/docs/UI.md)
 
 ## Evidence
+
+**THEME-01 through THEME-05 · 25 December 2026.** [App initialization and refresh](../../rust/crates/app/src/main.rs) keep the last known OS palette separate from saved and draft preferences. The [platform check](../../rust/crates/platform/src/appearance.rs) uses the Windows app setting and the [Mac appearance bridge](../../rust/crates/platform/src/macos/services.m). The app checks before opening windows, on activation and appearance events, on save, and every five seconds even in the tray. A failed read keeps the previous palette or starts in Dark. A failed preference write keeps the active theme and restores the theme draft for retry.
+
+On Windows, 241 core tests passed including all seven preference inputs across an unrelated save and restart. The isolated resolver test passed both transitions, failed reads and explicit selections. Locked desktop test targets compiled and both Python scripts passed syntax checks. Native results for the [Windows retry scenario](../../rust/e2e/hidden_desktop_appearance.py) and [Mac startup checks](../../rust/e2e/macos_desktop.py) are pending. Live system changes, tray and sleep behavior, keyboard checks, terminal activity and visual review remain open.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

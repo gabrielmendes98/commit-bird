@@ -17,6 +17,12 @@ def main():
         def saved():
             return json.loads(path.read_text(encoding="utf-8")).get("appearance")
 
+        def applied(state, preference):
+            actual = state.get("palette")
+            expected = state.get("systemPalette") if preference == "auto" else preference
+            return (actual in ("white", "dark") and actual == expected
+                    and state.get("savedAppearance") == preference)
+
         def click(key):
             assert a.click(key), (key, sorted(a.probes()))
 
@@ -31,21 +37,34 @@ def main():
             a.start()
             desktop()
             click("themeLight")
-            check("Preview preserves the original preference", saved() is None)
+            check("Preview preserves the original preference and palette", saved() is None and applied(a.state(), "dark"))
             click("historyBack")
             check("Back protects unsaved appearance changes", a.state()["page"] == "Settings" and "saveSettings" in a.probes())
             click("resetSettings")
-            check("Reset discards the preview", saved() is None)
+            check("Reset discards the preview", saved() is None and applied(a.state(), "dark"))
             for button, value in [("themeLight", "white"), ("themeDark", "dark"), ("themeAuto", "auto")]:
                 click(button)
+                if value == "white":
+                    # A Windows reader without delete sharing prevents atomic replacement.
+                    # Release the handle before retrying the same draft.
+                    with path.open("rb"):
+                        click("saveSettings")
+                        state = a.wait(lambda s: "Could not save desktop preferences" in a.notice(s))
+                        check("Failed save offers a retry and keeps Dark active",
+                              "Could not save desktop preferences" in a.notice(state)
+                              and "saveSettings" in state["probes"] and saved() is None
+                              and applied(state, "dark"), a.notice(state))
                 click("saveSettings")
-                a.wait(lambda s: "saveSettings" not in s["probes"])
-                check("Save " + button, saved() == value, saved())
+                state = a.wait(lambda s: "saveSettings" not in s["probes"] and applied(s, value))
+                check("Save and apply " + button,
+                      saved() == value and applied(state, value) and "saveSettings" not in state["probes"],
+                      (saved(), state.get("palette")))
             a.kill()
             a.start()
             desktop()
             click("themeAuto")
-            check("Auto survives restart without dirtying Settings", saved() == "auto" and "saveSettings" not in a.probes())
+            check("Auto survives restart without dirtying Settings",
+                  saved() == "auto" and applied(a.state(), "auto") and "saveSettings" not in a.probes())
         finally:
             a.close()
 

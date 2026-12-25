@@ -835,6 +835,9 @@ fn state_snapshot(store: &Entity<Store>, notified: u64, clock: Instant, cx: &App
     });
     if let (Some(all), serde_json::Value::Object(workbench)) = (json.as_object_mut(), workbench_json(s)) {
         all.extend(workbench);
+        all.insert("palette".into(), serde_json::json!(crate::theme::appearance()));
+        all.insert("systemPalette".into(), serde_json::json!(crate::system_palette(cx)));
+        all.insert("savedAppearance".into(), serde_json::json!(s.workbench.settings.appearance.unwrap_or_default()));
         all.insert("code".into(), code_json(store.read(cx), notified));
         all.insert("recordingShortcut".into(), serde_json::json!(store.read(cx).recording()));
         all.insert("shortcutsOff".into(), serde_json::json!(store.read(cx).shortcuts_off()));

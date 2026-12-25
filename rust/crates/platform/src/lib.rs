@@ -4,6 +4,7 @@
 //! Threading: create, use and drop `hotkeys::Hotkeys` and `tray::Tray` on the GPUI main thread
 //! that pumps OS events. Native window operations on macOS are also main-thread affine.
 //! `audio::start_capture` owns its capture worker; call it from anywhere.
+pub mod appearance;
 pub mod audio;
 pub mod autostart;
 pub mod gh;

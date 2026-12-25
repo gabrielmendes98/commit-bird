@@ -107,7 +107,11 @@ impl WorkspaceView {
                     }
                     this.submit_question(window, cx)
                 }
-                StoreEvent::SettingsSaved => this.reload_settings(window, cx),
+                StoreEvent::SettingsSaved { retry_appearance } => {
+                    // Clear saved credential fields even when the separate preferences file failed.
+                    this.reload_settings(window, cx);
+                    if let Some(choice) = retry_appearance { this.settings.appearance = *choice; }
+                }
                 StoreEvent::ShortcutPressed(key, press) => this.shortcut_pressed(key, press, cx),
                 StoreEvent::WorkbenchChanged => {
                     let state = this.store.read(cx).state.clone();
@@ -256,10 +260,15 @@ impl WorkspaceView {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let desktop = super::desktop::Desktop::load(store.read(cx));
-        subs.push(cx.observe_window_appearance(window, |_, _, cx| cx.notify()));
+        subs.push(cx.observe_window_appearance(window, |v, _, cx| {
+            let saved = v.store.read(cx).state.workbench.settings.appearance.unwrap_or_default();
+            crate::sync_theme(saved, cx);
+        }));
         subs.push(cx.observe_window_bounds(window, |v, w, cx| v.desktop.bounds(w, cx)));
         subs.push(cx.observe_window_activation(window, |v, window, cx| {
             if window.is_window_active() {
+                let saved = v.store.read(cx).state.workbench.settings.appearance.unwrap_or_default();
+                crate::sync_theme(saved, cx);
                 v.store.update(cx, |s,cx| s.check_device_access(cx));
                 cx.notify();
             }
@@ -383,10 +392,6 @@ impl Render for WorkspaceView {
             window.focus(&self.focus, cx);
         }
         let state = self.store.read(cx).state.clone();
-        if state.workbench.settings.appearance == Some(crate::theme::Appearance::Auto)
-            && crate::theme::appearance() != crate::system_palette(cx) {
-            cx.defer(|cx| crate::apply_theme(crate::theme::Appearance::Auto, cx));
-        }
         let opacity = self.desktop.measure(&state, window, cx);
         probe::clear();
         probe::rendered(probe::Part::Workspace);

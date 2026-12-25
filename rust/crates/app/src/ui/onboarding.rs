@@ -342,7 +342,7 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
                 if step == Audio { store.state.meeting_audio = None; }
                 store.state.listen_problem.clear();
                 store.refresh_from_services();
-                cx.emit(StoreEvent::SettingsSaved);
+                cx.emit(StoreEvent::SettingsSaved { retry_appearance: None });
                 cx.notify();
                 Ok::<_, String>(())
             })?;

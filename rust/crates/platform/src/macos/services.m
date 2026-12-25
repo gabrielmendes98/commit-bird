@@ -12,6 +12,17 @@ int32_t commit_bird_macos_major_version(void) {
     }
 }
 
+int32_t commit_bird_macos_apps_use_light(void) {
+    @autoreleasepool {
+        if (![NSThread isMainThread]) return -1;
+        NSAppearanceName name = [NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:
+            @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+        if ([name isEqualToString:NSAppearanceNameAqua]) return 1;
+        if ([name isEqualToString:NSAppearanceNameDarkAqua]) return 0;
+        return -1;
+    }
+}
+
 int32_t commit_bird_macos_microphone_status(void) {
     @autoreleasepool {
         return (int32_t)[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
