@@ -54,6 +54,25 @@ pub(crate) fn progress(kind: Kind, speech: crate::readiness::Speech) -> String {
     }
 }
 
+/// The Windows synthetic-audio harness may withdraw a real grant for
+/// a test. No test input can turn a native denial into a grant.
+fn device_status(kind: Kind) -> Status {
+    let result = status(kind);
+    #[cfg(all(windows, debug_assertions))]
+    if kind == Kind::Microphone
+        && result == Status::Granted
+        && commit_bird_platform::audio::synthetic_inputs()
+        && std::env::var("COMMIT_BIRD_TEST_ACCESS").as_deref() == Ok("deny-only")
+        && let Some(dir) = std::env::var_os("COMMIT_BIRD_AUTOMATION")
+        && std::path::PathBuf::from(dir)
+            .join("deny-microphone")
+            .is_file()
+    {
+        return Status::Denied;
+    }
+    result
+}
+
 fn check(screen: bool, mic: bool, speech: bool, read: impl Fn(Kind) -> Status) -> Gate {
     for kind in required(screen, mic, speech) {
         let result = read(kind);
@@ -80,6 +99,7 @@ impl Store {
         } else if result.locked() && !previous.locked() {
             self.set_overlay_visible(false, cx);
             self.suspend_capture(cx);
+            self.cancel_github();
             cx.defer(crate::tray::dismiss);
             if !self.state.stealth {
                 cx.emit(crate::controller::StoreEvent::WorkspaceRequested);
@@ -122,7 +142,7 @@ impl Store {
             cfg!(target_os = "macos"),
             crate::readiness::mic_supported(),
             false,
-            status,
+            device_status,
         );
         if result.locked() {
             self.permission_epoch += 1;
@@ -150,7 +170,7 @@ impl Store {
                 cfg!(target_os = "macos"),
                 crate::readiness::mic_supported(),
                 speech,
-                status,
+                device_status,
             )
         });
         cx.spawn(async move |this, cx| {

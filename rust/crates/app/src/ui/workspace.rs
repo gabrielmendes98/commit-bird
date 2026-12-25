@@ -70,6 +70,7 @@ impl WorkspaceView {
         let people = PeopleView::new(&state, window, cx);
         let mut subs = vec![
             cx.observe_in(&store, window, |this, _, window, cx| {
+                if !this.store.read(cx).state.access.locked() { this.onboarding.access_ready(cx); }
                 let state = &this.store.read(cx).state;
                 if fields::select_value(&this.mode_select, cx) != state.selected_mode {
                     let selected = state.selected_mode.clone();
@@ -334,6 +335,7 @@ impl WorkspaceView {
 
     /// The same search control is used from every page, including meeting details.
     pub(crate) fn find_meeting(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.store.read(cx).state.access.locked() { return; }
         if self.has_unsaved_edits(Some(Page::History), cx) {
             self.store.update(cx, |s, cx| s.notify_user("Save or discard your edits before searching meetings.", false, cx));
             return;
@@ -407,10 +409,15 @@ impl Render for WorkspaceView {
         let opacity = self.desktop.measure(&state, window, cx);
         probe::clear();
         probe::rendered(probe::Part::Workspace);
+        if kit::restrict_to_quit(state.access.locked(), cx) {
+            window.focus(&self.focus, cx);
+        }
         kit::begin_frame(cx);
         code::begin_frame(cx);
         if state.access.locked() {
-            return super::onboarding::permissions(self, &state, window);
+            code::quit_question(self, &state, window, cx);
+            return super::onboarding::permissions(self, &state, window)
+                .track_focus(&self.focus).child(kit::layers()).into_any_element();
         }
         if !self.onboarding.showing(&state) && !state.stealth && !state.focus_active() {
             use shell::history::{List, Position, Visit};

@@ -51,7 +51,12 @@ pub fn questions(view: &mut WorkspaceView, state: &AppState, window: &mut Window
         let number = c.session(&question.session).map(|s| s.ticket_number).unwrap_or_default();
         kit::dialog_when(true, "code-close-session", window, cx, move |_, _| close_session(&store, number, &question));
     }
-    if let Some(count) = c.quit {
+    quit_question(view, state, window, cx);
+}
+
+/// Also reachable when permissions are missing and other dialogs are hidden.
+pub(crate) fn quit_question(view: &WorkspaceView, state: &AppState, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    if let Some(count) = state.workbench.code.quit {
         let (store, lines) = (view.store.clone(), quit_lines(count, state.session_open()));
         kit::dialog_when(true, "code-quit", window, cx, move |_, _| {
             let (quit, keep) = (store.clone(), store.clone());

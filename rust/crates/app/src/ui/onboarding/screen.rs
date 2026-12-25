@@ -255,7 +255,7 @@ pub(in crate::ui) fn render(v: &WorkspaceView, s: &AppState, window: &Window, cx
     }
 }
 
-pub(in crate::ui) fn permissions(v: &WorkspaceView, s: &AppState, window: &Window) -> AnyElement {
+pub(in crate::ui) fn permissions(v: &WorkspaceView, s: &AppState, window: &Window) -> Div {
     use crate::access::Gate;
     use commit_bird_platform::permissions::{PermissionKind as Kind, PermissionStatus as Status};
     let mut panel = col().w_full().max_w(px(490.)).gap(px(18.))
@@ -305,5 +305,5 @@ pub(in crate::ui) fn permissions(v: &WorkspaceView, s: &AppState, window: &Windo
         .on_click(|_, window, cx| crate::windows::request_close(window, cx)));
     let pane = div().id("permission-setup").relative().child(probe("permissionSetup")).size_full().overflow_y_scroll().bg(t::page())
         .child(col().min_h((window.viewport_size().height - px(36.)).max(px(0.))).p(px(32.)).items_center().justify_center().child(panel));
-    shell::full_window(v, s, pane, px(0.), window).into_any_element()
+    shell::full_window(v, s, pane, px(0.), window)
 }

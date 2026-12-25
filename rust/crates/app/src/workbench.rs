@@ -1345,6 +1345,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     /// Reacts to Meeting focus starting or ending. Called after every change of the store,
     /// before the windows are drawn.
     pub fn sync_focus(&mut self, cx: &mut Context<Self>) {
+        if self.state.access.locked() { return; }
         self.code_focus(cx);
         self.sync_pulls(cx);
         self.next_auto_tickets(cx);
@@ -1404,7 +1405,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     // ---------- GitHub (only after the person asked) ----------
 
     /// Stops the running call of the GitHub CLI, if any.
-    fn cancel_github(&mut self) {
+    pub(crate) fn cancel_github(&mut self) {
         if let Some(cancel) = self.workbench.as_ref().and_then(|w| w.gh_cancel.as_ref()) {
             cancel.cancel();
         }
@@ -1435,6 +1436,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         done: impl FnOnce(&mut Store, T, &mut Context<Store>) + 'static,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.state.access.locked() { return false; }
         if self.state.focus_active() {
             self.workbench_message(Message::info("Meeting focus is on. GitHub waits until it ends."), cx);
             return false;

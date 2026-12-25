@@ -54,4 +54,8 @@ Update the existing onboarding and installer checks to distinguish the permissio
 
 The locked Windows desktop test target compiled. Four isolated Rust tests passed for supported steps, failed checks, repeat requests and rechecking earlier grants. A fifth isolated test used the controller's cancellation method, real quiet timer revision and cancellation tokens with a minimal store. All 32 Node tests passed. Native prompts, keyboard and screen reader behavior, signed identities, sleep and wake, real capture revocation, the full entry-point matrix and the complete desktop tests remain open.
 
+**PERM-02, PERM-05 and PERM-07 · 25 December 2026 · Recovery follow-up.** The [dialog stack](../../rust/crates/app/src/ui/kit/layer.rs) holds draft dialogs during a lock and keeps the ordinary quit confirmations available. File drops, meeting search and new GitHub requests are blocked. The app cancels pending GitHub reads and waits for access before starting onboarding’s Codex check. Six isolated Windows Rust tests passed, including repeated locks and restoring drafts under a terminal quit confirmation. The locked Windows desktop build passed the all-targets check.
+
+The [Windows denial scenario](../../rust/e2e/hidden_desktop_permissions.py) covers first launch, existing settings, deferred and completed onboarding, blocked routes, revocation, cancelling quit, retaining words and an explicit resume. It uses synthetic audio and can only withdraw a Windows grant. Running this scenario and verifying the actual OS behavior are separate checks. Both remain open.
+
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

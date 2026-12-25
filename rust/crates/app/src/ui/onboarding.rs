@@ -83,6 +83,7 @@ pub(super) struct Onboarding {
     answer: bool,
     recap: bool,
     codex: Option<bool>,
+    detect_after_access: bool,
     assistant: Option<bool>, // true for Codex
     included: bool,
     groq: bool,
@@ -97,13 +98,18 @@ impl Onboarding {
         let path = store.read(cx).services.as_ref().map(|s| s.data_dir.clone());
         let (view, progress) = path.as_ref().map_or((Off, Progress::default()), |dir| initial(dir, state));
         let mut o = Self {
+            detect_after_access: matches!(view, Sample | List),
             view, progress, path, from_sample: None, answer: false, recap: false, codex: None,
             assistant: None, included:false, groq: false, on_device: false, source: AudioSource::System, key: key_field(window, cx),
             error: String::new(),
         };
         o.sync(state);
-        if matches!(view, Sample | List) { detect(cx); }
+        if !state.access.locked() { o.access_ready(cx); }
         o
+    }
+
+    pub(super) fn access_ready(&mut self, cx: &mut Context<WorkspaceView>) {
+        if std::mem::take(&mut self.detect_after_access) { detect(cx); }
     }
 
     fn sync(&mut self, state: &AppState) {
@@ -244,6 +250,7 @@ enum Event {
 fn act(cx: &Context<WorkspaceView>, event: Event) -> kit::Click {
     let view = cx.entity();
     Box::new(move |_, window, cx| view.update(cx, |v, cx| {
+        if v.store.read(cx).state.access.locked() { return; }
         v.onboarding.error.clear();
         if let Err(error) = change(v, event, window, cx) { v.onboarding.error = error; }
         cx.notify();

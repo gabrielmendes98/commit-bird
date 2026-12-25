@@ -6,6 +6,10 @@
 
 On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797219280) passed. The separate Apple silicon packaging job timed out in the hosted runner queue twice and the [macOS 15 attempt](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801723497) also had no runner. The [Intel Mac package and launch](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801726742) and [unsigned Windows installer](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797222732) passed. [Local results](account-evidence.md) include the hidden Windows desktop suites. The previews do not establish production signing, notarization or physical-device support.
 
+### Windows archive and appearance · 25 December 2026
+
+The [e255a25 Windows job](https://github.com/gabrielmendes98/commit-bird/actions/runs/51836746440/job/160257946239) passed 1,044 Rust tests and 1,916 desktop checks. The [81c4e0b Windows job](https://github.com/gabrielmendes98/commit-bird/actions/runs/51837415992/job/160260068151) passed 1,046 Rust tests and 1,917 desktop checks, including all 12 appearance checks, 19 archive checks and 49 stage checks. Each job skipped two opt-in Rust tests and ran 30 desktop scenarios. The terminal measured 58.47 and 58.56 frames per second respectively. Both runs predate the changes to frame sampling, meeting source selection and permission recovery.
+
 ### Account and diagnostic regression · `912b335`
 
 The [Windows x64 and Intel Mac jobs](https://github.com/gabrielmendes98/commit-bird/actions/runs/51808283528) each ran 41 Rust test groups. Windows passed 1,015 tests and Intel Mac passed 1,012. Each job skipped two opt-in tests. The opt-in desktop service check ran separately on Windows with synthetic credentials. The Mac job also verified the Intel preview, opened the packaged app, exercised Settings and quit cleanly. On-device speech reported unsupported. The subsequent runtime inventory and website changes through `b0cf0ac` did not modify the Rust desktop or native helpers.

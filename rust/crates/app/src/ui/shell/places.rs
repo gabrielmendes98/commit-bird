@@ -53,7 +53,7 @@ impl ShellState {
 
 /// The place that is shown now. Meeting focus leaves only Home.
 pub fn place_of(view: &WorkspaceView, state: &AppState) -> Place {
-    if state.focus_active() { Place::Home } else { view.shell.place }
+    if state.access.locked() || state.focus_active() { Place::Home } else { view.shell.place }
 }
 
 /// The tickets of a workspace that wait for an approval.

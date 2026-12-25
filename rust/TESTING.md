@@ -18,6 +18,10 @@ The last step opens visible windows and temporarily registers Command+Control+Op
 
 For hardware checks use the signed [macOS bundle](README.md) and a disposable `COMMIT_BIRD_DATA_DIR`. With consent, check microphone and system audio separately and together, then unplug and switch an input. Exercise denied access and recovery in System Settings, stop during startup and try local transcription on macOS 26+. Test the interactive screenshot cancel path and restoration on two displays with different scaling. Confirm sharing behavior from a second computer using [the compatibility matrix](../docs/stealth-compatibility.md). Use a disposable OS account for Keychain and login-item checks. A data-directory override deliberately bypasses both services.
 
+## Windows permission regression
+
+From `rust/` after `cargo build --locked --workspace`, run `python e2e/run_regression.py target/debug permission-results permissions --jobs 1` with a new output folder. The [permission scenario](e2e/hidden_desktop_permissions.py) also runs in the full Windows suite. It uses a hidden desktop, an isolated profile, mock services and synthetic audio. Start on a machine where the Windows microphone privacy check passes. The debug-only denial marker can withdraw access. Removing it restores the normal OS check. The test never changes system settings. Verify real prompts and hardware separately using the [permission checklist](../docs/specs/17-permission-onboarding.md).
+
 ## Windows
 
 About 20 minutes. No API keys and no Docker needed. You need two PowerShell windows (Zed's terminal is fine).

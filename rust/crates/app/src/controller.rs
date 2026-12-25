@@ -283,7 +283,7 @@ impl Store {
     /// Adds files to the context library without the file dialog (automation, drops).
     pub fn dispatch_paths(this: &Entity<Store>, paths: Vec<std::path::PathBuf>, cx: &mut App) {
         this.update(cx, |store, cx| {
-            store.add_files(&paths, cx);
+            if !store.state.access.locked() { store.add_files(&paths, cx); }
         });
     }
 
@@ -403,7 +403,8 @@ impl Store {
         }
         if self.state.access.locked() && !(self.state.stealth && matches!(action, Action::ToggleStealth))
             && !matches!(action, Action::Quit | Action::OpenPrivacy(_) | Action::DismissOverlay |
-            Action::OpenWorkspace | Action::EndSession | Action::Pause | Action::CancelChat) {
+            Action::OpenWorkspace | Action::EndSession | Action::Pause | Action::CancelChat |
+            Action::Workbench(WorkbenchAction::Code(crate::workbench::code::CodeAction::AnswerQuit(_)))) {
             if !self.state.stealth { cx.emit(StoreEvent::WorkspaceRequested); }
             cx.notify();
             return;

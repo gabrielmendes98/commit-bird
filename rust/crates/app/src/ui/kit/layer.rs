@@ -40,9 +40,66 @@ struct Layers {
     turn: u64,
     menu: Option<OpenMenu>,
     dialogs: Vec<OpenDialog>,
+    suspended: Option<Vec<OpenDialog>>,
 }
 
 impl Global for Layers {}
+
+fn quit_dialog(key: &str) -> bool {
+    matches!(key, "close-app" | "code-quit")
+}
+
+fn restrict_dialogs<T>(
+    shown: &mut Vec<T>,
+    suspended: &mut Option<Vec<T>>,
+    locked: bool,
+    key: impl Fn(&T) -> &str,
+) -> bool {
+    if locked == suspended.is_some() { return false; }
+    if locked {
+        let (kept, held) = std::mem::take(shown).into_iter()
+            .partition(|dialog| quit_dialog(key(dialog)));
+        *shown = kept;
+        *suspended = Some(held);
+    } else if let Some(mut held) = suspended.take() {
+        held.append(shown);
+        *shown = held;
+    }
+    true
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::restrict_dialogs;
+
+    #[test]
+    fn keep_quit_available_and_restore_drafts_under_it_once() {
+        let mut open = vec!["edit", "code-file", "close-app"];
+        let mut held = None;
+        assert!(restrict_dialogs(&mut open, &mut held, true, |key| *key));
+        assert_eq!(open, ["close-app"]);
+        assert!(!restrict_dialogs(&mut open, &mut held, true, |key| *key));
+        open.pop();
+        open.push("code-quit");
+        assert!(restrict_dialogs(&mut open, &mut held, false, |key| *key));
+        assert_eq!(open, ["edit", "code-file", "code-quit"]);
+        assert!(!restrict_dialogs(&mut open, &mut held, false, |key| *key));
+        assert!(held.is_none());
+    }
+}
+
+/// Hide drafts without invoking their close handlers. The permission page
+/// keeps the ordinary quit confirmations for a paused session or terminals.
+pub(crate) fn restrict_to_quit(locked: bool, cx: &mut App) -> bool {
+    let layers = cx.default_global::<Layers>();
+    if !restrict_dialogs(&mut layers.dialogs, &mut layers.suspended, locked, |d| &d.key) {
+        return false;
+    }
+    layers.menu = None;
+    layers.tip = None;
+    layers.tip_by_key = None;
+    layers.dialogs.is_empty()
+}
 
 /// Called by the shell before anything of a frame is built.
 pub fn begin_frame(cx: &mut App) {
@@ -412,6 +469,7 @@ fn menu_on(el: Stateful<Div>, id: ElementId, width: Option<f32>, entries: Entrie
 /// Opens a menu under the element with this id, which must have been drawn with [`with_menu`],
 /// [`with_tip`] or [`anchor`].
 pub fn open_menu(owner: ElementId, width: Option<f32>, entries: Vec<MenuEntry>, window: &mut Window, cx: &mut App) {
+    if cx.default_global::<Layers>().suspended.is_some() { return; }
     close_menu(window, cx);
     let by_key = window.last_input_was_keyboard();
     let chosen = entries.iter().position(|e| matches!(e, MenuEntry::Row(row) if row.checked));
@@ -712,6 +770,7 @@ pub fn dialog_when(open: bool, key: impl Into<SharedString>, window: &mut Window
 
 fn add_dialog(key: SharedString, build: BuildDialog, by_state: bool, window: &mut Window, cx: &mut App) {
     let layers = cx.default_global::<Layers>();
+    if layers.suspended.is_some() && !quit_dialog(&key) { return; }
     if let Some(open) = layers.dialogs.iter_mut().find(|d| d.key == key) {
         open.build = build;
         open.wanted = true;
@@ -725,6 +784,7 @@ fn add_dialog(key: SharedString, build: BuildDialog, by_state: bool, window: &mu
     layers.dialogs.push(OpenDialog { key: key.clone(), build: build.clone(), focus: focus.clone(), back, scroll: ScrollHandle::new(), on_close: None, by_state, wanted: true });
     // After the page is built: the builder may read the view that asked for the dialog.
     window.defer(cx, move |window, cx| {
+        if !cx.default_global::<Layers>().dialogs.iter().any(|d| d.key == key) { return; }
         let first = build(window, cx).first.unwrap_or(focus);
         window.focus(&first, cx);
         window.refresh();

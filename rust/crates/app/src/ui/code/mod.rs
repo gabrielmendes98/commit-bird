@@ -42,6 +42,7 @@ pub mod trial;
 
 pub use page::{CodeView, page};
 pub use questions::questions;
+pub(crate) use questions::quit_question;
 pub use stage::*;
 // What the page takes to show a terminal.
 #[allow(unused_imports)]

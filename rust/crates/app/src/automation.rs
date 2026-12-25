@@ -67,6 +67,7 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
                 done += text.len() as u64;
             }
             let mut snapshot = cx.update(|cx| state_snapshot(&store, notified.get(), clock, cx));
+            snapshot["commandBytes"] = done.into();
             if let Some(result) = &measurement {
                 snapshot["renderSample"] = result.clone();
             }
@@ -268,6 +269,11 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             let (main, focus_hotkey) = arg.rsplit_once('|').unwrap_or((&arg, ""));
             let repo_folders = store.read(cx).state.workbench.repo_folders.clone();
             Action::SaveAllSettings(pairs(main), WorkbenchSettings { focus_hotkey: focus_hotkey.into(), repo_folders, ..WorkbenchSettings::default() })
+        }
+        #[cfg(all(windows, debug_assertions))]
+        "refresh-device-access" if commit_bird_platform::audio::synthetic_inputs() => {
+            store.update(cx, |s, cx| s.check_device_access(cx));
+            return;
         }
         "check-permissions" => Action::CheckPermissions,
         "quit" => Action::Quit,
@@ -864,6 +870,11 @@ fn state_snapshot(store: &Entity<Store>, notified: u64, clock: Instant, cx: &App
     });
     if let (Some(all), serde_json::Value::Object(workbench)) = (json.as_object_mut(), workbench_json(s)) {
         all.extend(workbench);
+        all.insert("deviceAccess".into(), serde_json::json!({
+            "locked": s.access.locked(),
+            "started": store.read(cx).started,
+            "epoch": store.read(cx).permission_epoch,
+        }));
         all.insert("palette".into(), serde_json::json!(crate::theme::appearance()));
         all.insert("systemPalette".into(), serde_json::json!(crate::system_palette(cx)));
         all.insert("savedAppearance".into(), serde_json::json!(s.workbench.settings.appearance.unwrap_or_default()));
