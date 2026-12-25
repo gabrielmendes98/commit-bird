@@ -421,6 +421,12 @@ pub(crate) fn navigate(forward: bool, window: &mut Window, cx: &mut App) {
     match list {
         List::Archive { query, filters } => {
             view.update(cx, |v, cx| {
+                // A detail and its results share Page::History. Restore the
+                // list with its filters even if the page itself never changes.
+                // The edit guard above ran before advancing the visit.
+                if meeting.is_none() {
+                    super::home::history_opened(v, cx);
+                }
                 let ps = &mut v.page_state;
                 // Cancel any pending debounced search from the view just left.
                 ps.search_generation += 1;
@@ -466,7 +472,11 @@ pub(crate) fn navigate(forward: bool, window: &mut Window, cx: &mut App) {
     // Run after the ordinary page-open handlers reset their list selection.
     window.defer(cx, move |window,cx| view.update(cx, |v,cx| {
         if v.store.read(cx).state.page != next.page { return; }
-        if next.page == Page::History { v.page_state.saved_answers_open = next.answers; }
+        if next.page == Page::History {
+            v.page_state.saved_answers_open = next.answers;
+            // Invalidate the detail frame even for a matching search and scroll offset.
+            window.refresh();
+        }
         if let Some(section) = next.section { v.show_section(section, cx); }
         if let Some(id) = next.ticket { super::board::open_ticket(v, &id, window, cx); }
         if let Some(position) = board_position { v.board.restore_position(&position); }

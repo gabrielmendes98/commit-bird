@@ -8,6 +8,8 @@ On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes9
 
 ### Windows archive and appearance · 25 December 2026
 
+On [d1c1837](https://github.com/gabrielmendes98/commit-bird/actions/runs/51841193038/job/160272125438) Windows passed 1,060 Rust tests with two opt-in skips and 1,950 of 1,951 desktop checks. The terminal stand-in drew 488 frames over 10.014 seconds, or 48.73 frames per second. That missed the 50 fps target. This revision predates the frame isolation change in `596e682`. Keep the target unchanged and check the later revisions separately.
+
 The [e255a25 Windows job](https://github.com/gabrielmendes98/commit-bird/actions/runs/51836746440/job/160257946239) passed 1,044 Rust tests and 1,916 desktop checks. The [81c4e0b Windows job](https://github.com/gabrielmendes98/commit-bird/actions/runs/51837415992/job/160260068151) passed 1,046 Rust tests and 1,917 desktop checks, including all 12 appearance checks, 19 archive checks and 49 stage checks. Each job skipped two opt-in Rust tests and ran 30 desktop scenarios. The terminal measured 58.47 and 58.56 frames per second respectively. Both runs predate the changes to frame sampling, meeting source selection and permission recovery.
 
 ### Account and diagnostic regression · `912b335`

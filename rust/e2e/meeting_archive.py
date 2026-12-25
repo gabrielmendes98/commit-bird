@@ -60,9 +60,12 @@ def exercise(command, wait, data, records):
          lambda s: {"meetingDetail", "meetingTime"} <= s["probes"].keys())
     command("history-back")
     wait("Back returns to the same search result",
-         lambda s: "historySearch" in s["probes"] and titles(s) == [FIRST] and no_recent(s))
+         lambda s: "historySearch" in s["probes"] and "meetingDetail" not in s["probes"]
+         and s.get("archiveView") == {"detail": False, "answers": False, "edited": False}
+         and titles(s) == [FIRST] and no_recent(s) and arrows(s, True, True))
     command("history-forward")
-    wait("Forward restores the meeting detail", lambda s: "meetingDetail" in s["probes"])
+    wait("Forward restores the meeting detail", lambda s: "meetingDetail" in s["probes"]
+         and s.get("archiveView", {}).get("detail") and arrows(s, True, False))
     command("rename-open-meeting " + RENAMED)
     wait("renaming keeps the open date and duration outside the search results", lambda s:
          not titles(s) and {"meetingDetail", "meetingTime"} <= s["probes"].keys() and preserved(data, records))

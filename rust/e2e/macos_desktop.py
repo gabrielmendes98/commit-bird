@@ -124,6 +124,7 @@ class Desktop:
         return value
 
     def wait(self, name, predicate):
+        before = (self.last_state.get("renders") or {}).get("workspace")
         deadline = time.monotonic() + self.timeout
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
@@ -136,7 +137,9 @@ class Desktop:
                     print(f"PASS {name}", flush=True)
                     return state
             time.sleep(0.1)
-        raise AssertionError(f"{name}: no matching state within {self.timeout:g}s; {self.diagnostic()}")
+        report = self.diagnostic()
+        report["workspaceFramesBeforeWait"] = before
+        raise AssertionError(f"{name}: no matching state within {self.timeout:g}s; {report}")
 
     def command(self, line):
         if "\n" in line or "\r" in line:
@@ -149,6 +152,8 @@ class Desktop:
                 "stealth", "stealthAvailable", "busy", "configurationError", "notice")
         report = {key: self.last_state.get(key) for key in keys}
         report["navigation"] = self.last_state.get("navigation")
+        report["archiveView"] = self.last_state.get("archiveView")
+        report["workspaceFrames"] = (self.last_state.get("renders") or {}).get("workspace")
         report["resultCount"] = len(self.last_state.get("meetings") or [])
         report["archiveControls"] = [key for key in ("historySearch", "meeting0", "meetingDetail")
                                      if key in (self.last_state.get("probes") or {})]

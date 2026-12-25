@@ -203,6 +203,11 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
         "composerMode": fields::select_value(&view.mode_select, cx),
         "askName": meetings::ask_name(view, state, cx),
         "askScope": ps.history_owner.as_ref().map(|owner| &owner.id),
+        "archiveView": {
+            "detail": ps.selected_meeting.is_some(),
+            "answers": ps.saved_answers_open,
+            "edited": meeting_edited(ps, cx),
+        },
         "heardAt": state.heard_at.as_slice(),
         "said": ps.said.json(),
         "recap": ps.recap.json(ps, cx),
