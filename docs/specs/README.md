@@ -4,7 +4,17 @@
 
 Use the [launch checklist](../../TODO.md) for product decisions and launch sign-off. These specs cover 128 technical acceptance checks across 18 areas. The [Commit Bird identity](18-brand.md#identity) applies to the desktop app, company website and releases.
 
-See [free beta accounts and transcription](account-evidence.md) for implementation, local tests and the checks that need connected services.
+## Current verification
+
+| Area | Evidence | Next step |
+| --- | --- | --- |
+| Accounts and transcription | [Development results](account-evidence.md) and [API, restore and browser checks](https://github.com/gabrielmendes98/commit-bird/actions/runs/51811115719) | Configure staging, verify email and real speech, measure usage and agree funding. |
+| Desktop and packaging | [Windows and Mac results](desktop-evidence.md) | Check the runtime license entries, physical devices, native credentials, signatures and notarization on the release builds. |
+| Desktop experience | [Navigation, appearance and permission tests](ux-evidence.md) and [meeting recovery](delivery-evidence.md) | Exercise installed upgrades and real provider access with disposable profiles. |
+| Website | [Download verification](09-website.md#evidence) | Check public signed downloads and account activation once hosting and release artifacts exist. |
+| Paid access | [Plan rules](04-billing.md#plans) and [Stripe Connect](stripe-connect.md) | Confirm the paid offering separately. The free beta disables purchases. |
+
+Keep the tested source revisions and package hashes with their individual reports. The checks above come from different commits. Repeat the release matrix on one final candidate.
 
 ## Work tracker
 

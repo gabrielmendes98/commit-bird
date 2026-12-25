@@ -6,6 +6,16 @@
 
 On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797219280) passed. The separate Apple silicon packaging job timed out in the hosted runner queue twice and the [macOS 15 attempt](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801723497) also had no runner. The [Intel Mac package and launch](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801726742) and [unsigned Windows installer](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797222732) passed. [Local results](account-evidence.md) include the hidden Windows desktop suites. The previews do not establish production signing, notarization or physical-device support.
 
+### Account and diagnostic regression · `912b335`
+
+The [Windows x64 and Intel Mac jobs](https://github.com/gabrielmendes98/commit-bird/actions/runs/51808283528) each ran 41 Rust test groups. Windows passed 1,015 tests and Intel Mac passed 1,012. Each job skipped two opt-in tests. The opt-in desktop service check ran separately on Windows with synthetic credentials. The Mac job also verified the Intel preview, opened the packaged app, exercised Settings and quit cleanly. On-device speech reported unsupported. The subsequent runtime inventory and website changes through `b0cf0ac` did not modify the Rust desktop or native helpers.
+
+| Intel Mac preview file | SHA-256 |
+| --- | --- |
+| Executable | `40c3873e0eaef8529ecbb1a4fd9b053630d0fcd958c5dcaf63d02631ea9dad36` |
+| Audio helper | `c48d6bdbb5a99a52e6083a263a59d74f2f33ed87ffac3c07b09655221b199eff` |
+| Speech helper | `f6fdf400f4f39d312b5709a7d54fcef4bdcfbb49e7d8605001b2ccf9e73c05d4` |
+
 ### Runtime inventory follow-up · `f725dcd`
 
 The [Apple silicon Mac preview](https://github.com/gabrielmendes98/commit-bird/actions/runs/51808619947) passed bundle verification, native launch, settings persistence, stealth transitions and shutdown. The hosted machine reported local speech as unsupported, so the check establishes no live language coverage. The [Windows preview](https://github.com/gabrielmendes98/commit-bird/actions/runs/51808623609) passed installation, shortcut checks, onboarding and removal. Both machines verified Node 22.24.0 and 133 helper packages and each flagged one license entry for review. See [DIST-05](05-distribution.md#evidence).
