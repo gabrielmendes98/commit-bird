@@ -15,7 +15,6 @@ commit-bird-ai = { path = "crates/ai" }
 commit-bird-platform = { path = "crates/platform" }
 commit-bird-term = { path = "crates/term" }
 commit-bird-rooms = { path = "crates/rooms" }
-anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
