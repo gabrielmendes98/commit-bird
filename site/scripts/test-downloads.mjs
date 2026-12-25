@@ -1,10 +1,70 @@
 // Render fixtures in isolated server bundles. Never write the site's release pin or public pages.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "vite";
+
+// Overwrite only this fixture process's environment before Vite loads the site.
+// The same sentinel catches accidental inclusion of any of these private values.
+const sentinel = "cb-private-" + randomUUID();
+const privateNames = [
+    "BIRD_DATABASE_URL",
+    "BIRD_SUPABASE_SECRET_KEY",
+    "BIRD_SPEECH_KEY",
+    "PGPASSWORD",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GROQ_API_KEY",
+    "AGENT_API_KEY",
+    "STT_PROVIDER_API_KEY",
+    "COMMIT_BIRD_SIGNING_IDENTITY",
+    "COMMIT_BIRD_CERT_SHA1",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_WEBHOOK_SECRET",
+    "RAILWAY_TOKEN",
+];
+for (const name of privateNames) process.env[name] = sentinel + "-" + name;
+
+function checkPrivateValues(contents) {
+    const bytes = Buffer.from(contents);
+    if (bytes.includes(sentinel)) throw new Error("Private build setting found in site output");
+}
+
+function checkBundle(result) {
+    for (const { output } of [result].flat()) {
+        for (const entry of output) {
+            checkPrivateValues(entry.fileName);
+            checkPrivateValues(entry.type === "chunk" ? entry.code : entry.source);
+        }
+    }
+}
+
+// Exercise both text and binary detections. Never include a matching value in diagnostics.
+for (const fixture of [sentinel, Buffer.from("prefix-" + sentinel)]) {
+    assert.throws(() => checkPrivateValues(fixture), {
+        message: "Private build setting found in site output",
+    });
+}
+const privateSettingsCheck = {
+    name: "check-private-settings",
+    configResolved(config) {
+        if (privateNames.some((name) => Object.hasOwn(config.env, name))) {
+            throw new Error("Private build setting exposed to browser code");
+        }
+    },
+};
+checkBundle(
+    await build({
+        logLevel: "silent",
+        build: { write: false },
+        plugins: [privateSettingsCheck],
+    }),
+);
 
 const repo = "https://github.com/gabrielmendes98/commit-bird";
 const pin = { version: "9.8.7", bytes: 14_444_000, sha256: "a".repeat(64) };
@@ -24,7 +84,7 @@ async function render(
 ) {
     const outDir = await mkdtemp(path.join(tmpdir(), "commit-bird-downloads-"));
     try {
-        await build({
+        const server = await build({
             logLevel: "silent",
             build: { ssr: "src/entry-server.tsx", outDir, copyPublicDir: false },
             define: {
@@ -34,6 +94,7 @@ async function render(
                 "import.meta.env.VITE_DOWNLOAD_BYTES": '""',
             },
             plugins: [
+                privateSettingsCheck,
                 {
                     name: "test-windows-release",
                     enforce: "pre",
@@ -44,8 +105,11 @@ async function render(
                 },
             ],
         });
+        checkBundle(server);
         const entry = pathToFileURL(path.join(outDir, "entry-server.js"));
         const { head, html } = (await import(entry.href)).render();
+        checkPrivateValues(head);
+        checkPrivateValues(html);
         assert.match(head, /<title>Commit Bird \|/);
         assert.ok(head.includes('rel="canonical" href="https://commitbird.com/"'));
         assert.ok(
@@ -140,6 +204,7 @@ for (const device of [
     { ...apple, userAgentData: { platform: "Windows" } },
 ])
     assert.equal(downloadPanel(device), "#platforms");
+console.log("Private settings excluded from client assets, server bundles and rendered pages.");
 console.log(
     "Windows and Mac downloads, metadata, platform selection, fallback and preview isolation passed.",
 );

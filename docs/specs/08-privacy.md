@@ -26,7 +26,20 @@ Use synthetic content and disposable accounts. Attach a sanitized inventory, mar
 
 [Profile paths](../../rust/crates/core/src/paths.rs) · [Secret storage](../../rust/crates/platform/src/secrets.rs) · [AI requests](../../rust/crates/ai/src/request.rs) · [Account lifecycle](03-accounts.md) · [Sharing checks](../stealth-compatibility.md)
 
+## Credential access
+
+| Component | Credentials and boundaries |
+| --- | --- |
+| [Desktop account client](../../rust/crates/app/src/account/client.rs) | The native store holds the refresh credential and account ID. Access credentials live in memory. Sign-out clears memory and removes the saved login. A locked store requires a retry after unlock. |
+| [Personal provider settings](../../rust/crates/core/src/settings.rs) | The app reads the selected profile’s assistant and transcription keys when configured. Included speech uses the product session instead. |
+| [Terminal environment](../../rust/crates/term/src/environment.rs) | Child shells exclude app settings beginning with `AGENT_`, `STT_`, `BIRD_` and `COMMIT_BIRD_`. General shells can inherit the user’s own provider and GitHub variables. Keep deployment and signing credentials out of desktop sessions. Coding access requires separate subscription verification. |
+| [API and migration jobs](../../service/README.md#deployment-order) | Identity and speech keys belong to the API runtime. Migration and read-only verification require database access and public environment identifiers. Keep the monitoring role separate. |
+| [Website](../../site/src/lib/env.ts) | Only public download configuration belongs in the site build. Never place credentials in a `VITE_` variable. |
+| [Release catalog](../../scripts/sign-desktop-release.cjs) and [platform signing](../../scripts/sign-windows.cjs) | The offline catalog signer reads its private key. The desktop uses the public verification key. The Windows signer refers to a certificate in the system store. The [Mac packager](../../scripts/package-rust-mac.cjs) selects a signing identity or signs a temporary preview. |
+
 ## Evidence
+
+**SEC-04 · Website fixture.** [Download tests](../../site/scripts/test-downloads.mjs) substitute fresh synthetic markers for database, service, provider, repository, billing and signing settings in the test process. They check Vite’s exposed environment, client assets, server bundles and rendered HTML. Text and binary fixtures confirm the scanner rejects marked output. This checks literal marker inclusion. Production role assignments, rotation, native vault permissions and release artifacts still need separate evidence.
 
 **SEC-06 · Verified on Windows in the 0.1.0 development build.** In [Settings → Updates](../troubleshooting.md#review-and-save-a-support-report) the preview and the JSON file use the same [five-field snapshot](../../rust/crates/app/src/diagnostics.rs). The capture reads state flags and chooses fixed descriptions. A random reference ID identifies this report only. The save path uses the profile’s atomic writer and has no network request, analytics or clipboard step. Two Rust tests verified seeded private fields stay out of the report and an unavailable destination cannot overwrite an existing file. The [hidden desktop update suite](../../rust/e2e/hidden_desktop_updates.py) passed 32/32 checks on 25 December 2026, including preview, cancellation with no file, exactly one local export and retention after closing. Physical-device and signed-release checks remain separate.
 
