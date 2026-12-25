@@ -25,11 +25,15 @@ Original uses plum, amber and cream. Pair amber with dark lettering. On white, u
 
 The three editable masters are [commit-bird.svg](commit-bird.svg), [commit-bird-small.svg](commit-bird-small.svg) and [wordmark.svg](wordmark.svg). The generator builds the other SVGs, PNGs from 16 to 1024 px and Windows icons with nine resolutions. The square `tile-*` exports are for controls that apply their own corner mask. The desktop app embeds the images at compile time. The generator also copies the logo and tiles to `site/public` when that directory exists.
 
-From the repository root, with Node.js and sharp available, run the following command.
+Keep the rounded background in both tile masters. The standalone `bird.svg` is derived from the full tile. It is shared by the desktop overlay and the web demonstration.
+
+From the repository root, with Node.js and sharp available, compare the generated files with the tracked exports without writing them.
 
 ```sh
-node brand/commit-bird/export.cjs
+node brand/commit-bird/export.cjs --check
 ```
+
+To refresh the exports after a master changes, run `node brand/commit-bird/export.cjs` and repeat the check. Inspect any changes to the site preview and installer icons. Use the same sharp version when comparing raster output.
 
 For a standalone rebuild, install sharp locally with `npm install --prefix brand/commit-bird --no-save --package-lock=false sharp@0.35.6`. The site and Rust builds use the checked-in exports and do not need sharp.
 

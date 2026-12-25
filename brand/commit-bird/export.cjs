@@ -5,11 +5,31 @@ const path = require("node:path");
 const sharp = require("sharp");
 const here = file => path.join(__dirname, file);
 const read = file => fs.readFileSync(here(file), "utf8").replaceAll("\r\n", "\n").trim();
-const save = (file, content) => fs.writeFileSync(here(file), content);
+const check = process.argv[2] === "--check";
+if (process.argv.length !== (check ? 3 : 2)) throw Error("Usage: node export.cjs [--check]");
+let verified = 0;
+function save(file, content) {
+    if (!check) return fs.writeFileSync(here(file), content);
+    const expected = Buffer.from(content);
+    const actual = file.endsWith(".svg")
+        ? Buffer.from(fs.readFileSync(here(file), "utf8").replaceAll("\r\n", "\n"))
+        : fs.readFileSync(here(file));
+    if (!expected.equals(actual)) throw Error("Stale brand export: " + file);
+    verified++;
+}
 const full = read("commit-bird.svg");
 const small = read("commit-bird-small.svg");
 const lettering = read("wordmark.svg");
-const [plum, amber, cream] = [...full.matchAll(/fill="(#[A-F0-9]{6})"/g)].map(m => m[1]);
+// The symbol-only file has the same paths, but no background or third color.
+// Refuse it before writing any derivatives, including the Windows icon sets.
+function tileColors(source, size) {
+    const colors = [...source.matchAll(/fill="(#[A-F0-9]{6})"/g)].map(m => m[1]);
+    if (!source.includes(`viewBox="0 0 ${size} ${size}"`) || !source.includes("<rect ") ||
+        colors.length !== 3 || new Set(colors).size !== 3) throw Error("Expected a square three-color tile master");
+    return colors;
+}
+const [plum, amber, cream] = tileColors(full, 1068);
+if (tileColors(small, 32).join() !== [plum, amber, cream].join()) throw Error("Tile palettes disagree");
 const svg = (label, w, h, shapes) =>
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
   <title>Commit Bird — ${label}</title>
@@ -29,7 +49,7 @@ function mono(source, color) {
 // Use the wider apertures of the small drawing for the one-ink silhouette.
 save("bird.svg", svg("symbol", 832, 818, `  <g transform="translate(-123 -121)">\n${wings}\n  </g>`));
 for (const [suffix, color] of [["", plum], ["-light", cream]]) {
-    save("bird-mono" + suffix + ".svg", svg("silhouette", 27, 26,
+    save("bird-mono" + suffix + ".svg", svg("symbol silhouette", 27, 26,
         `  <g transform="translate(-2.75 -2.5)">\n${mono(art(small), color)}\n  </g>`));
     const light = suffix !== "";
     const word = art(lettering).replaceAll(plum, color);
@@ -68,7 +88,7 @@ async function render(file, source, size) {
 
 async function variant(name, background, wing, body) {
     const prefix = name ? name + "/" : "";
-    fs.mkdirSync(here("icons/" + prefix), { recursive: true });
+    if (!check) fs.mkdirSync(here("icons/" + prefix), { recursive: true });
     const colors = source => source.replaceAll(plum, background).replaceAll(amber, wing).replaceAll(cream, body);
     const master = colors(full), micro = colors(small);
     if (name) {
@@ -95,16 +115,18 @@ async function main() {
     await variant("white", "#FFFFFF", "#D46B00", plum);
     await variant("dark", "#414249", "#FFC35A", cream);
     const site = here("../../site/public");
-    if (fs.existsSync(site)) {
+    if (fs.existsSync(site) || fs.existsSync(here("../../site/package.json"))) {
         for (const name of ["lockup-light.svg", "commit-bird.svg", "commit-bird-small.svg"]) {
-            fs.copyFileSync(here(name), path.join(site, name));
+            save("../../site/public/" + name, read(name) + "\n");
         }
         // The social preview uses the same outlined signature as the site header.
         const signature = await sharp(here("lockup-light.svg"), { density: 144 })
             .resize(820).png().toBuffer();
-        await sharp({ create: { width: 1200, height: 630, channels: 3, background: "#151216" } })
+        const preview = await sharp({ create: { width: 1200, height: 630, channels: 3, background: "#151216" } })
             .composite([{ input: signature, gravity: "center" }])
-            .png().toFile(path.join(site, "commit-bird.png"));
+            .png().toBuffer();
+        save("../../site/public/commit-bird.png", preview);
     }
+    if (check) console.log(verified + " brand exports match their masters");
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

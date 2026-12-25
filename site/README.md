@@ -26,6 +26,7 @@ The build needs no env file. `.env.example` lists the optional release settings.
 
 - Pages are written as React components and **rendered to HTML at build time**. The built page is complete with JavaScript switched off.
 - **No React runtime ships.** `scripts/prerender.mjs` fails the build if the JavaScript in `dist/` (files and inline scripts together) exceeds **15 kB gzipped**.
+- The final HTML check verifies local images, the social preview, the favicon, scripts and stylesheets in the output. File names must match case even on Windows.
 - The build runs in this order: `overlay-css` → `check-facts` → `vite build` → `vite build --ssr` → `prerender` → `tsc --noEmit`.
 - In dev, a plugin in `vite.config.ts` fills the same two markers of `index.html` that `prerender.mjs` fills after a build.
 - The build must not depend on the machine that runs it: no locale-default or time-zone-default formatting, and no "current year".

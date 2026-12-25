@@ -8,6 +8,7 @@ import { readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
+import { checkAssets } from "./check-assets.mjs";
 
 // README.md › How it is built. React alone is several times this, so the budget
 // is also what keeps it out of the page.
@@ -37,6 +38,7 @@ const missing = [...new Set(html.match(/site(?:\.[a-zA-Z0-9]+){2,}/g) ?? [])];
 if (missing.length > 0) {
     throw new Error(`The catalog has no text for: ${missing.join(", ")}`);
 }
+await checkAssets(html, dist);
 await writeFile(indexPath, html);
 await rm(serverDir, { recursive: true });
 

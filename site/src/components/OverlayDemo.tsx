@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { shortcutLabel, type ShortcutName } from "@/lib/keys";
 import { renderMarkdown, streamWords } from "@/lib/markdown";
+import bird from "../../../brand/commit-bird/bird.svg";
 
 /*
  * The app's overlay, drawn by the vendored stylesheet in src/vendor/overlay.css
@@ -91,7 +92,7 @@ export function OverlayDemo({
                 </div>
                 <div className="overlay-toolbar" inert aria-hidden="true">
                     <button className="widget-brand" type="button" tabIndex={-1}>
-                        <img src="/commit-bird.svg" alt="" width={28} height={28} />
+                        <img src={bird} alt="" width={28} height={28} />
                     </button>
                     <div className="widget-controls">
                         <label className="screen-switch">
