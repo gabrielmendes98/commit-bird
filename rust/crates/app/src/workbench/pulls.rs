@@ -282,16 +282,33 @@ impl CreatePart {
         self.pull.as_ref().filter(|pull| pull.state == PullState::Open).map(|pull| pull.number)
     }
 
+    fn change_base(&mut self, base: String) -> String {
+        // The preview is edited before the next read. Comparing the two base
+        // names in apply alone would compare the new name with itself.
+        self.understood = false;
+        std::mem::replace(&mut self.base, base)
+    }
+
+    fn destination_checked(&self) -> bool {
+        self.checked && !self.head.is_empty() && self.place.public.is_some()
+    }
+
     /// Writes the body again unless the person changed it, and the warnings.
     fn refresh(&mut self, ticket: &Ticket) {
         if !self.edited {
             self.body = pull_text(ticket, &self.commits, &self.options).body;
         }
-        let warnings = if matches!(self.step, CreateStep::Ready | CreateStep::Failed { .. }) && self.checked { warnings(ticket, &self.commits, &self.place, &self.options) } else { Vec::new() };
-        if warnings != self.warnings {
+        // A failed Git check still leaves an editable preview. Show its privacy
+        // warnings, but never accept consent for an unverified destination.
+        let warnings = if matches!(self.step, CreateStep::Ready | CreateStep::Failed { .. }) && !self.place.repository.is_empty() {
+            warnings(ticket, &self.commits, &self.place, &self.options)
+        } else {
+            Vec::new()
+        };
+        if warnings != self.warnings || !self.destination_checked() {
             self.understood = false;
-            self.warnings = warnings;
         }
+        self.warnings = warnings;
     }
 }
 
@@ -325,7 +342,8 @@ impl CreateDialog {
             if let Some(before) = before {
                 if same_account && part.tree == before.tree && part.origin == before.origin && part.head == before.head && part.place == before.place && part.board == before.board {
                     part.pushed = before.pushed.clone();
-                    part.understood = part.base == before.base && before.understood;
+                    part.understood = before.understood && part.base == before.base
+                        && part.updating() == before.updating() && part.closed == before.closed;
                 }
                 part.warnings = before.warnings.clone();
                 part.options = before.options;
@@ -390,10 +408,21 @@ impl CreateDialog {
         Ok(ready.iter().map(|p| p.repository.clone()).collect())
     }
 
+    pub fn can_acknowledge(&self, part: &CreatePart) -> bool {
+        !self.running && self.check_account().is_ok() && part.destination_checked() && !part.warnings.is_empty()
+    }
+
+    fn acknowledge(&mut self, repository: &str, on: bool) {
+        let accepted = on && self.part(repository).is_some_and(|part| self.can_acknowledge(part));
+        if let Some(part) = self.part_mut(repository) {
+            part.understood = accepted;
+        }
+    }
+
     fn can_send(&self, part: &CreatePart) -> Result<(), String> {
         self.check_account()?;
         let name = &part.repository;
-        if !part.checked || part.head.is_empty() || part.place.public.is_none() {
+        if !part.destination_checked() {
             return Err(format!("Check access to {name} and reopen the draft."));
         }
         if self.title.trim().is_empty() {
@@ -2079,11 +2108,7 @@ impl Store {
             PullAction::SetBody { repository, text } => self.edit_create(cx, |d, ticket| d.set_body(ticket, &repository, &text)),
             PullAction::SetBase { repository, base } => self.set_base(&repository, &base, cx),
             PullAction::SetAccount(account) => self.set_account(account, cx),
-            PullAction::Understood { repository, on } => self.edit_create(cx, |d, _| {
-                if let Some(part) = d.part_mut(&repository) {
-                    part.understood = on;
-                }
-            }),
+            PullAction::Understood { repository, on } => self.edit_create(cx, |d, _| d.acknowledge(&repository, on)),
             PullAction::ConfirmCreate => self.confirm_create(cx),
             PullAction::RetryCreate(repository) => self.retry_create(&repository, cx),
             PullAction::CloseCreate => {
@@ -2258,7 +2283,7 @@ impl Store {
         if part.base == base {
             return;
         }
-        let before = std::mem::replace(&mut part.base, base);
+        let before = part.change_base(base);
         self.pulls().errors.remove(&PullSpot::Create);
         // The commits depend on it.
         if !self.check_dialog(None, cx)
@@ -3699,6 +3724,32 @@ mod tests {
         let web = dialog.part("web").unwrap();
         assert!(web.body.contains("Users cannot sign in") && !MARKERS.iter().any(|m| web.body.contains(m)));
         assert!(web.warnings.contains(&PullWarning::MeetingText) && !web.understood);
+        assert!(!web.checked && !dialog.can_acknowledge(web) && dialog.can_send(web).is_err());
+        dialog.acknowledge("web", true);
+        assert!(!dialog.part("web").unwrap().understood);
+
+        // Repairing the origin must leave the warning visible and require a fresh press.
+        world.run(&world.folder("web"), &["remote", "set-url", "origin", world.dir.join("web.git").to_str().unwrap()]);
+        dialog.apply(&world.ticket, world.check());
+        let web = dialog.part("web").unwrap();
+        assert!(dialog.can_acknowledge(web) && web.warnings.contains(&PullWarning::MeetingText));
+        assert!(!web.understood && dialog.can_send(web).is_err());
+        dialog.acknowledge("web", true);
+        assert!(dialog.can_send(dialog.part("web").unwrap()).is_ok());
+
+        let before = dialog.part_mut("web").unwrap().change_base("develop".into());
+        assert_eq!(before, "main");
+        let mut read = world.check();
+        read.parts.iter_mut().find(|p| p.repository == "web").unwrap().base = "develop".into();
+        dialog.apply(&world.ticket, read);
+        assert!(!dialog.part("web").unwrap().understood);
+        dialog.acknowledge("web", true);
+        let mut replacement = world.check();
+        let target = replacement.parts.iter_mut().find(|p| p.repository == "web").unwrap();
+        target.base = "develop".into();
+        target.closed.push(7);
+        dialog.apply(&world.ticket, replacement);
+        assert!(!dialog.part("web").unwrap().understood);
     }
 
     #[test]

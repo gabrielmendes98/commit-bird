@@ -1,5 +1,9 @@
 # Pull requests and reviews
 
+## Check what the draft will share
+
+Review the repository, destination branch, title and text before sending. The preview warns about public repositories, unknown visibility, meeting text and private board references even when Git cannot verify the remote. If **I have read this** is disabled, resolve the repository or account warning and retry the check. Read the warnings again after changing the destination branch or switching from an update to a replacement draft.
+
 ## Optional pair programming
 
 Enable **Settings → Code and reviews → Pair programming** to review a ticket from Code. Claude Code can review Codex changes and vice versa. Review reads the open pull request if one exists, otherwise local commits. Push any newer commits explicitly to include them in the open pull request.

@@ -286,7 +286,7 @@ fn repository(store: &Entity<Store>, d: &CreateDialog, part: &CreatePart, shown:
     let warnings = (!part.warnings.is_empty()).then(|| {
         let (store, repository) = (store.clone(), name.clone());
         let read = kit::checkbox(SharedString::from(format!("understood-{name}")), part.understood, "I have read this")
-            .disabled(locked)
+            .disabled(!d.can_acknowledge(part))
             .probe(format!("understood-{name}"))
             .on_change(move |on, _, cx| send(&store, PullAction::Understood { repository: repository.clone(), on }, cx));
         div()
