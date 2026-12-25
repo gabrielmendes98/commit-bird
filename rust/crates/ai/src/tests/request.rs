@@ -278,3 +278,46 @@ fn js_helpers_match_javascript() {
     assert_eq!(js::head_string("ab\u{1f600}c", 3), "ab");
     assert_eq!(js::head_string("ab\u{1f600}c", 4), "ab\u{1f600}");
 }
+
+// Request contents still reach the selected provider, but formatting a request,
+// a live event or a meeting for diagnostics must never expose its payload.
+#[test]
+fn debug_output_omits_prompts_screens_and_saved_meeting_content() {
+    use crate::live::LiveEvent;
+    use crate::meeting_agent::{Invitation, LiveNews, MeetingLink, Segment};
+
+    let marker = "synthetic-private-meeting-marker";
+    let turn = ChatTurn { question: marker.into(), answer: marker.into() };
+    let saved = ArchivedMeeting { title: marker, transcript: marker, notes: marker, started_at_ms: 1 };
+    let input = AskInput {
+        question: marker.into(),
+        transcript: Some(marker.into()),
+        reference: marker.into(),
+        history: Some(vec![turn.clone()]),
+        mode: Some(marker.into()),
+        screenshot: Some(marker.as_bytes().to_vec()),
+        ..Default::default()
+    };
+    let request = ask_with_context_request(&input);
+    let image = &request.images[0];
+    assert!(request.instructions.contains(marker));
+    assert!(request.text.as_deref().unwrap().contains(marker));
+    assert_eq!(image.bytes().unwrap(), marker.as_bytes());
+    assert!(serde_json::to_string(&turn).unwrap().contains(marker));
+    let event = LiveEvent::Transcript(marker.into());
+    let failed = LiveEvent::Error(marker.into());
+    let news = LiveNews::Line(Segment { speaker: Some(marker.into()), start_ms: 1, text: marker.into() });
+    let invite = Invitation {
+        link: MeetingLink::parse("https://meet.google.com/abc-defg-hij").unwrap(),
+        name: marker.into(),
+        notice: marker.into(),
+    };
+    let values: [&dyn std::fmt::Debug; 9] = [&turn, &saved, &input, &request, image, &event, &failed, &news, &invite];
+    for value in values {
+        let debug = format!("{value:?} {value:#?}");
+        assert!(!debug.contains(marker));
+        assert!(!debug.contains(&image.base64));
+        assert!(!debug.contains("abc-defg-hij"));
+        assert!(!debug.contains(&format!("{:?}", marker.as_bytes())));
+    }
+}

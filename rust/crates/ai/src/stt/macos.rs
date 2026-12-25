@@ -1,12 +1,10 @@
 //! SpeechAnalyzer's persistent --watch process owns the on-device assets and
 //! authorization. It accepts one private WAV path at a time.
-use super::{ABORTED_MESSAGE, CANCELLED_MESSAGE, EMPTY_AUDIO_MESSAGE};
+use super::{ABORTED_MESSAGE, CANCELLED_MESSAGE, EMPTY_AUDIO_MESSAGE, local_reply as decode_reply};
 use crate::live::Transcribe;
-use commit_bird_core::paths::{create_private_dir, native_helper};
+use commit_bird_core::capture_temp::TemporaryCapture;
+use commit_bird_core::paths::native_helper;
 use futures_util::future::BoxFuture;
-use serde_json::Value;
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -107,8 +105,9 @@ impl Transcribe for MacosTranscriber {
                         Some(watcher) => watcher,
                         None => self.start().await?,
                     };
-                    let file = PrivateWav::write(&wav)?;
-                    let reply = tokio::time::timeout(SPEECH_TIMEOUT, watcher.transcribe(&file.path)).await
+                    let file = TemporaryCapture::audio(&wav)
+                        .map_err(|_| "Could not save temporary audio. Check free space and temporary folder access.")?;
+                    let reply = tokio::time::timeout(SPEECH_TIMEOUT, watcher.transcribe(file.path())).await
                         .map_err(|_| CHUNK_TIMEOUT.to_string())??;
                     *slot = Some(watcher);
                     Ok(reply)
@@ -135,7 +134,7 @@ impl Watcher {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|e| format!("Could not start SpeechAnalyzer: {e}"))?;
+            .map_err(|_| "Could not start SpeechAnalyzer. Check the installed speech helper.")?;
         let stdin = child.stdin.take().expect("piped speech stdin");
         let stdout = BufReader::new(child.stdout.take().expect("piped speech stdout"));
         Ok(Self {
@@ -151,7 +150,7 @@ impl Watcher {
             .stdout
             .read_line(&mut line)
             .await
-            .map_err(|e| format!("Could not read SpeechAnalyzer output: {e}"))?
+            .map_err(|_| "Could not read SpeechAnalyzer output.")?
             == 0
         {
             return Err("SpeechAnalyzer stopped unexpectedly. macOS 26 or later is required for on-device transcription.".into());
@@ -167,58 +166,15 @@ impl Watcher {
         self.stdin
             .write_all(format!("{path}\n").as_bytes())
             .await
-            .map_err(|e| format!("Could not send audio to SpeechAnalyzer: {e}"))?;
+            .map_err(|_| "Could not send audio to SpeechAnalyzer.")?;
         decode_reply(&self.line().await?)
-    }
-}
-
-fn decode_reply(line: &str) -> Result<String, String> {
-    let json: Value = serde_json::from_str(line).map_err(|_| "Bad SpeechAnalyzer output.")?;
-    match json.get("ok").and_then(Value::as_bool) {
-        Some(true) => Ok(json.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_string()),
-        Some(false) => Err(json.get("error").and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty())
-            .unwrap_or("SpeechAnalyzer failed. Allow Commit Bird Speech in System Settings → Privacy & Security → Speech Recognition.").into()),
-        None => Err("Bad SpeechAnalyzer output.".into()),
-    }
-}
-
-struct PrivateWav {
-    directory: PathBuf,
-    path: PathBuf,
-}
-
-impl PrivateWav {
-    fn write(wav: &[u8]) -> Result<Self, String> {
-        let directory =
-            std::env::temp_dir().join(format!("commit-bird-speech-{}", uuid::Uuid::new_v4()));
-        create_private_dir(&directory)
-            .map_err(|e| format!("Could not create temporary speech directory: {e}"))?;
-        let pending = Self {
-            path: directory.join("chunk.wav"),
-            directory,
-        };
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&pending.path)
-            .map_err(|e| format!("Could not create temporary audio: {e}"))?;
-        file.write_all(wav)
-            .map_err(|e| format!("Could not write temporary audio: {e}"))?;
-        Ok(pending)
-    }
-}
-
-impl Drop for PrivateWav {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-        let _ = std::fs::remove_dir(&self.directory);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use commit_bird_core::paths::create_private_dir;
     use std::os::unix::fs::PermissionsExt;
 
     struct FakeHelper(PathBuf);
@@ -250,24 +206,11 @@ mod tests {
     }
 
     #[test]
-    fn speech_replies_trim_text_accept_silence_and_preserve_errors() {
-        assert_eq!(
-            decode_reply(r#"{"ok":true,"text":" hello "}"#),
-            Ok("hello".into())
-        );
-        assert_eq!(decode_reply(r#"{"ok":true,"text":""}"#), Ok(String::new()));
-        assert_eq!(
-            decode_reply(r#"{"ok":false,"error":"Denied"}"#),
-            Err("Denied".into())
-        );
-        assert!(decode_reply("READY").is_err());
-    }
-
-    #[test]
     fn private_audio_is_removed_on_drop() {
-        let wav = PrivateWav::write(b"private test data").unwrap();
-        let saved = wav.path.clone();
+        let wav = TemporaryCapture::audio(b"private test data").unwrap();
+        let saved = wav.path().to_owned();
         assert_eq!(std::fs::read(&saved).unwrap(), b"private test data");
+        assert_eq!(std::fs::metadata(saved.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(
             std::fs::metadata(&saved).unwrap().permissions().mode() & 0o777,
             0o600
@@ -306,13 +249,38 @@ done
 
     #[tokio::test]
     async fn authorization_failure_is_reported_at_prepare() {
-        let helper = FakeHelper::new("printf '{\"ok\":false,\"error\":\"Speech denied\"}\\n'");
+        let helper = FakeHelper::new(
+            r#"echo '{"ok":false,"error":"Speech Recognition was denied. In System Settings, allow Commit Bird Speech."}'"#,
+        );
         let transcriber = helper.transcriber();
         assert_eq!(
             transcriber.prepare(CancellationToken::new()).await,
-            Err("Speech denied".into())
+            Err("Speech Recognition was denied. In System Settings, allow Commit Bird Speech.".into())
         );
         assert!(transcriber.watcher.lock().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn failed_helper_drops_the_clip_and_lease_before_retry() {
+        let helper = FakeHelper::new(
+            r#"
+printf 'READY\n'
+IFS= read -r path
+printf '%s' "$path" > "${0%/*}/last-path"
+exit 1
+"#,
+        );
+        let transcriber = helper.transcriber();
+        for _ in 0..2 {
+            let error = transcriber
+                .transcribe(vec![42; 100], "clip.wav", None, CancellationToken::new())
+                .await
+                .unwrap_err();
+            assert!(error.contains("stopped unexpectedly"));
+            let path = std::fs::read_to_string(helper.0.join("last-path")).unwrap();
+            assert!(!Path::new(&path).parent().unwrap().exists());
+            assert!(transcriber.watcher.lock().await.is_none());
+        }
     }
 
     #[tokio::test]
@@ -352,7 +320,7 @@ IFS= read -r ignored
         .unwrap();
         cancel.cancel();
         assert_eq!(pending.await.unwrap(), Err(ABORTED_MESSAGE.into()));
-        assert!(!Path::new(&path).exists());
+        assert!(!Path::new(&path).parent().unwrap().exists());
         assert!(transcriber.watcher.lock().await.is_none());
         transcriber.prepare(CancellationToken::new()).await.unwrap();
         assert!(transcriber.watcher.lock().await.is_some());

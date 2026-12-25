@@ -15,10 +15,16 @@ use crate::prompts::{
 };
 
 /// An image attached to a request, base64-encoded.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ImageInput {
     pub base64: String,
     pub mime: String,
+}
+
+impl std::fmt::Debug for ImageInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImageInput").finish_non_exhaustive()
+    }
 }
 
 impl ImageInput {
@@ -38,7 +44,7 @@ impl ImageInput {
 
 /// Provider-independent input (`src/providers/types.ts`). Cancellation is passed to the
 /// provider separately.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct AgentRequest {
     pub instructions: String,
     /// User text; `None` or empty sends no text part.
@@ -46,11 +52,23 @@ pub struct AgentRequest {
     pub images: Vec<ImageInput>,
 }
 
+impl std::fmt::Debug for AgentRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentRequest").field("images", &self.images.len()).field("has_text", &self.text.is_some()).finish_non_exhaustive()
+    }
+}
+
 /// One earlier question and answer of the chat.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatTurn {
     pub question: String,
     pub answer: String,
+}
+
+impl std::fmt::Debug for ChatTurn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChatTurn").finish_non_exhaustive()
+    }
 }
 
 fn image_request(png: &[u8], prompt: &str, reference_context: &str, mode_instructions: Option<&str>) -> AgentRequest {
@@ -81,7 +99,7 @@ pub fn full_screenshot_request(png: &[u8], reference_context: &str, mode_instruc
 }
 
 /// Input of `askWithContext`. `None` fields are the original's `undefined`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct AskInput {
     /// The question; empty asks for the latest actionable question.
     pub question: String,
@@ -101,6 +119,12 @@ pub struct AskInput {
     pub smart: bool,
     /// Output language name (`outputLanguage()`), for example `"English"`.
     pub language: String,
+}
+
+impl std::fmt::Debug for AskInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AskInput").field("archive", &self.archive).field("has_screen", &self.screenshot.is_some()).finish_non_exhaustive()
+    }
 }
 
 /// `askWithContext` (`src/agent.ts:101`). `text` is byte-identical to the original
@@ -166,12 +190,18 @@ pub fn ask_with_context_request(input: &AskInput) -> AgentRequest {
 }
 
 /// A saved meeting selected for an archive question.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ArchivedMeeting<'a> {
     pub title: &'a str,
     pub started_at_ms: i64,
     pub transcript: &'a str,
     pub notes: &'a str,
+}
+
+impl std::fmt::Debug for ArchivedMeeting<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArchivedMeeting").finish_non_exhaustive()
+    }
 }
 
 /// The `transcript` of an archive question (`src/main.ts:577`): a JSON array of

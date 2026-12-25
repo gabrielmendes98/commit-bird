@@ -45,7 +45,7 @@ pub trait Transcribe: Send + Sync {
 }
 
 /// Something the application should show.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum LiveEvent {
     /// The whole transcript so far (`onTranscript`).
     Transcript(String),
@@ -54,6 +54,16 @@ pub enum LiveEvent {
     /// The session stopped on its own (`onUnexpectedExit`): a chunk failed to transcribe
     /// or the capture ended.
     Error(String),
+}
+
+impl std::fmt::Debug for LiveEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Transcript(_) => "Transcript(..)",
+            Self::Activity => "Activity",
+            Self::Error(_) => "Error(..)",
+        })
+    }
 }
 
 /// Tuning for tests and callers; [`Default`] is the original behaviour.

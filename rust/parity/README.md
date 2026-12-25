@@ -52,6 +52,8 @@ Encodings:
 | `meeting_modes.json` | 15 | `list()` and `active()` on a fresh install, with every built-in mode in full. Then sequences: `load()` of saved files (`meeting` alias, legacy `technical`, unknown id, bad `custom`, malformed JSON, `null`) and choose/save/remove steps. `output[i]` holds each step's `ok` or `error` plus `state` (selected, active, list ids, custom modes, the file written). |
 | `history.json` | 50 | A fixed directory (stamp `directory`: 4 meetings, plus a malformed file, a non-UUID name, an upper-case UUID name, a file whose id differs from its name, a `.txt` file and a directory named `<uuid>.json`). Covers `list(query)` for 18 queries plus the no-argument and missing-directory calls, `markdown` for each meeting, `get`/`edit`/`delete` results and every error message, and `add()` with pinned `Date.now` (titles depend on the `intl` stamp: `en-US`, `America/Sao_Paulo`). |
 
+The `cloud_stt.json` fixture preserves the original errors for comparison. For four HTTP failures, a malformed reply and a network error, the [Rust replay](../crates/ai/tests/parity_replay.rs) checks exact local messages that omit provider bodies and connection details. The original multipart checks still apply.
+
 ### `agent_requests.json` in detail
 
 Each case runs one public function from `src/agent.ts`:

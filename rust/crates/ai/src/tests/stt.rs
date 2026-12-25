@@ -148,18 +148,21 @@ async fn rejects_empty_audio_malformed_output_and_http_failures() {
         (|| json("{\"text\":\" \"}"), "Transcription came back empty."),
         (|| json("{\"text\":123}"), "Transcription came back empty."),
         (|| json("null"), "Transcription came back empty."),
-        (|| "bad json".into_response(), "Transcription failed: "),
-        (|| (StatusCode::UNAUTHORIZED, "invalid key").into_response(), "STT failed (401): invalid key"),
-        (|| (StatusCode::INTERNAL_SERVER_ERROR, "x".repeat(500)).into_response(), "STT failed (500): "),
+        (|| "bad json".into_response(), "The transcription provider returned an invalid response. Try again."),
+        (
+            || (StatusCode::UNAUTHORIZED, "invalid key").into_response(),
+            "Transcription failed (401). Check your transcription key and provider access in Settings.",
+        ),
+        (
+            || (StatusCode::INTERNAL_SERVER_ERROR, "x".repeat(500)).into_response(),
+            "Transcription failed (500). The provider is temporarily unavailable. Try again shortly.",
+        ),
     ];
     for (respond, expected) in cases {
         let (url, _) = endpoint(respond).await;
         let transcriber = CloudTranscriber::new(at(&url, SttTarget::openai("key")), "en-US");
         let error = run(&transcriber, vec![0; 128]).await.unwrap_err();
-        assert!(error.starts_with(expected), "{error}");
-        if expected == "STT failed (500): " {
-            assert_eq!(error, format!("STT failed (500): {}", "x".repeat(400)), "the body is cut to 400 characters");
-        }
+        assert_eq!(error, expected);
     }
 }
 
@@ -243,4 +246,95 @@ fn factory_rejects_missing_cloud_keys() {
         assert!(error.contains("STT_PROVIDER_API_KEY is not set"));
     }
     assert!(CloudTranscriber::create(SttTarget::groq("key"), "en-US").is_ok());
+}
+
+#[tokio::test]
+async fn provider_errors_never_echo_private_fields_or_request_urls() {
+    const KEY: &str = "synthetic-key-marker";
+    const PROMPT: &str = "synthetic-meeting-prompt";
+    const AUDIO: &[u8] = b"synthetic-private-speech-never-from-a-real-microphone";
+    const FILE: &str = "synthetic-private-name.wav";
+    let (url, upload) = endpoint(|| {
+        let echo = format!("{KEY} {PROMPT} {FILE} {}", String::from_utf8_lossy(AUDIO));
+        (StatusCode::TOO_MANY_REQUESTS, echo).into_response()
+    })
+    .await;
+    let target = at(&format!("{url}?private=synthetic-query"), SttTarget::openai(KEY));
+    assert_eq!(format!("{target:?}"), "SttTarget { configured: true, .. }");
+    let cloud = CloudTranscriber::new(target, "en");
+    let error =
+        cloud.transcribe(AUDIO.to_vec(), FILE, Some(PROMPT), false, CancellationToken::new()).await.unwrap_err();
+    assert_eq!(upload.field(0, "file").unwrap().bytes, AUDIO);
+    assert_eq!(upload.text(0, "prompt").as_deref(), Some(PROMPT));
+    assert_eq!(error, "Transcription failed (429). Wait a moment before retrying or check your provider quota.");
+
+    let unavailable =
+        CloudTranscriber::new(at("invalid://synthetic-host/private-path?secret=value", SttTarget::groq(KEY)), "en");
+    let error = run(&unavailable, AUDIO.to_vec()).await.unwrap_err();
+    assert_eq!(error, "Could not reach the transcription provider. Check your connection and retry.");
+}
+
+#[tokio::test]
+async fn redirects_cannot_replay_an_upload_to_a_second_endpoint() {
+    let (other, second) = endpoint(|| json(r#"{"text":"unexpected"}"#)).await;
+    let (url, first) =
+        endpoint(move || (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, other.clone())]).into_response()).await;
+    let cloud = CloudTranscriber::new(at(&url, SttTarget::groq("key")), "en");
+    let error = run(&cloud, vec![1; 90]).await.unwrap_err();
+    assert_eq!(error, "Transcription failed (307). The upload was redirected. Check the provider address.");
+    assert_eq!(first.hits(), 1);
+    assert_eq!(second.hits(), 0);
+}
+
+#[tokio::test]
+async fn reply_limit_applies_with_or_without_a_declared_length() {
+    use axum::body::Body;
+    use futures_util::stream;
+    for streamed in [false, true] {
+        for extra in [0, 1] {
+            let (url, _) = endpoint(move || {
+                let mut json = br#"{"text":"bounded"}"#.to_vec();
+                json.resize(128 * 1024 + extra, b' ');
+                if !streamed {
+                    return json.into_response();
+                }
+                let rest = json.split_off(96 * 1024);
+                let parts = [Ok::<_, std::io::Error>(json), Ok(rest)];
+                Body::from_stream(stream::iter(parts)).into_response()
+            })
+            .await;
+            let cloud = CloudTranscriber::new(at(&url, SttTarget::groq("key")), "en");
+            let result = run(&cloud, vec![1; 90]).await;
+            if extra == 0 {
+                assert_eq!(result.unwrap(), "bounded");
+            } else {
+                assert_eq!(
+                    result.unwrap_err(),
+                    "The transcription provider returned too much data. Try a shorter clip."
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn local_speech_keeps_text_and_recognized_instructions_but_hides_diagnostic_details() {
+    assert_eq!(local_reply(r#"{"ok":true,"text":" hello "}"#), Ok("hello".into()));
+    assert_eq!(local_reply(r#"{"ok":true,"text":""}"#), Ok(String::new()));
+    assert!(local_reply("READY").is_err());
+    let helper = include_str!("../../../../../native/speech-transcribe/main.swift");
+    for instruction in [
+        "Speech Recognition was denied. In System Settings, allow Commit Bird Speech.",
+        "SpeechAnalyzer transcription for this language is unavailable on this Mac. macOS 26+ is required.",
+        "Could not download the on-device speech model. Check the network and try again.",
+    ] {
+        assert!(helper.contains(instruction));
+        let response = serde_json::json!({ "ok": false, "error": instruction });
+        assert_eq!(local_reply(&response.to_string()).unwrap_err(), instruction);
+    }
+    let reply = r#"{"ok":false,"error":"Speech Recognition was denied. /private/marker/meeting.wav"}"#;
+    assert_eq!(
+        local_reply(reply).unwrap_err(),
+        "On-device transcription failed. Check Speech Recognition access and the selected language."
+    );
 }

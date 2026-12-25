@@ -76,9 +76,12 @@ fn what_goes_wrong_is_named_without_a_word_of_the_cli() {
     for (number, (steps, expected)) in cases.into_iter().enumerate() {
         let probe = Probe::put(&root.path().join(number.to_string()), "codex", steps);
         // It ends without reading what it was given, which is long.
-        let error = ask(&probe, &SAID.repeat(10_000), Vec::new()).run(&Cancel::new()).unwrap_err();
+        let error = ask(&probe, &SAID.repeat(10_000), vec![png("private screen")]).run(&Cancel::new()).unwrap_err();
         assert_eq!(error, expected, "case {number}");
         assert!(!error.to_string().contains("Ana"));
+        let start = probe.started();
+        let cwd = Path::new(start["cwd"].as_str().unwrap());
+        assert!(!cwd.parent().unwrap().exists(), "files remain after case {number}");
     }
     // An item that is no tool does not count, and neither does a warning of Codex.
     let probe = Probe::put(&root.path().join("fine"), "codex", json!([item("error"), item("agent_message"), done]));

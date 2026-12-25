@@ -22,9 +22,8 @@ pub const EMPTY_AUDIO_MESSAGE: &str = "Captured audio is empty.";
 pub const EMPTY_TEXT_MESSAGE: &str = "Transcription came back empty.";
 pub const MISSING_KEY_MESSAGE: &str = "STT_PROVIDER_API_KEY is not set. See .env.example.";
 
-/// Where to send audio; mirrors the cloud variant of core's `TranscriptionConfig` until
-/// it lands.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Where to send audio for a user-configured cloud provider.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SttTarget {
     /// `openai` or `groq`.
     pub provider: String,
@@ -32,6 +31,12 @@ pub struct SttTarget {
     pub model: String,
     /// The full transcription endpoint.
     pub url: String,
+}
+
+impl std::fmt::Debug for SttTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SttTarget").field("configured", &!self.api_key.is_empty()).finish_non_exhaustive()
+    }
 }
 
 impl SttTarget {
@@ -56,11 +61,75 @@ impl SttTarget {
     }
 }
 
+// The helper sends one JSON line per request. Its OS errors can contain local
+// file paths. Only its three known user instructions may leave this boundary.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn local_reply(line: &str) -> Result<String, String> {
+    const DENIED: &str = "Speech Recognition was denied. In System Settings, allow Commit Bird Speech.";
+    const UNAVAILABLE: &str =
+        "SpeechAnalyzer transcription for this language is unavailable on this Mac. macOS 26+ is required.";
+    const ASSETS: &str = "Could not download the on-device speech model. Check the network and try again.";
+    const FAILED: &str = "On-device transcription failed. Check Speech Recognition access and the selected language.";
+    let json: Value = serde_json::from_str(line).map_err(|_| "Bad SpeechAnalyzer output.")?;
+    match json.get("ok").and_then(Value::as_bool) {
+        Some(true) => Ok(json.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_string()),
+        Some(false) => {
+            let message = match json.get("error").and_then(Value::as_str).map(str::trim) {
+                Some(DENIED) => DENIED,
+                Some(UNAVAILABLE) => UNAVAILABLE,
+                Some(ASSETS) => ASSETS,
+                _ => FAILED,
+            };
+            Err(message.into())
+        }
+        None => Err("Bad SpeechAnalyzer output.".into()),
+    }
+}
+
+// Match the service's limit for a single provider JSON reply.
+const REPLY_LIMIT: usize = 128 * 1024;
+const UNREACHABLE: &str = "Could not reach the transcription provider. Check your connection and retry.";
+const INVALID_REPLY: &str = "The transcription provider returned an invalid response. Try again.";
+const TOO_LARGE: &str = "The transcription provider returned too much data. Try a shorter clip.";
+
+// Providers can echo prompts, transcript fragments and credentials. Only local
+// copy and the HTTP status may reach live events, the overlay or a diagnostic.
+fn rejected(status: u16) -> String {
+    let advice = match status {
+        300..=399 => "The upload was redirected. Check the provider address.",
+        401 | 403 => "Check your transcription key and provider access in Settings.",
+        413 => "The recording is too large. Try a shorter clip.",
+        429 => "Wait a moment before retrying or check your provider quota.",
+        408 | 500..=599 => "The provider is temporarily unavailable. Try again shortly.",
+        _ => "Check the selected transcription model and audio settings.",
+    };
+    format!("Transcription failed ({status}). {advice}")
+}
+
+async fn reply(mut response: reqwest::Response) -> Result<Value, String> {
+    let status = response.status();
+    if !status.is_success() {
+        return Err(rejected(status.as_u16()));
+    }
+    if response.content_length().is_some_and(|size| size > REPLY_LIMIT as u64) {
+        return Err(TOO_LARGE.into());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| UNREACHABLE)? {
+        if chunk.len() > REPLY_LIMIT - body.len() {
+            return Err(TOO_LARGE.into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let body = body.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&body);
+    serde_json::from_slice(body).map_err(|_| INVALID_REPLY.into())
+}
+
 /// `CloudTranscriptionProvider`.
 pub struct CloudTranscriber {
     target: SttTarget,
     language: String,
-    client: reqwest::Client,
+    client: Option<reqwest::Client>,
     disposed: CancellationToken,
     timeout: Duration,
 }
@@ -73,7 +142,8 @@ impl CloudTranscriber {
         Self {
             target: config,
             language: locale.split('-').next().unwrap_or_default().to_string(),
-            client: reqwest::Client::new(),
+            // Never replay a private recording or prompt at a redirected URL.
+            client: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().ok(),
             disposed: CancellationToken::new(),
             timeout: Duration::from_secs(60),
         }
@@ -122,7 +192,7 @@ impl CloudTranscriber {
         let file = Part::bytes(wav)
             .file_name(file_name.to_string())
             .mime_str("audio/wav")
-            .map_err(|error| format!("Transcription failed: {error}"))?;
+            .map_err(|_| "Could not prepare the audio upload.")?;
         let mut form = Form::new()
             .part("file", file)
             .text("model", self.target.model.clone())
@@ -132,24 +202,17 @@ impl CloudTranscriber {
             form = form.text("prompt", prompt.to_string());
         }
         let request = async {
-            let failed = |error: reqwest::Error| format!("Transcription failed: {error}");
             let response = self
                 .client
+                .as_ref()
+                .ok_or(UNREACHABLE)?
                 .post(&self.target.url)
                 .bearer_auth(&self.target.api_key)
                 .multipart(form)
                 .send()
                 .await
-                .map_err(failed)?;
-            let status = response.status();
-            let body = response.bytes().await.map_err(failed)?;
-            if !status.is_success() {
-                let text = String::from_utf8_lossy(&body);
-                return Err(format!("STT failed ({}): {}", status.as_u16(), js::head_string(&text, 400)));
-            }
-            let body = body.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&body);
-            let json: Value =
-                serde_json::from_slice(body).map_err(|error| format!("Transcription failed: {error}"))?;
+                .map_err(|_| UNREACHABLE)?;
+            let json = reply(response).await?;
             let text = json.get("text").and_then(Value::as_str).map(js::trim).unwrap_or_default();
             if text.is_empty() && !allow_empty {
                 return Err(EMPTY_TEXT_MESSAGE.into());

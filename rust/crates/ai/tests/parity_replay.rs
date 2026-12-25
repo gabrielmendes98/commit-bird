@@ -48,8 +48,6 @@ use tokio_util::sync::CancellationToken;
 enum Port {
     /// Fails with exactly this message.
     Error(&'static str),
-    /// Fails with a message that starts with this text.
-    ErrorStartsWith(&'static str),
     /// Fails with a message containing this text (wording from the OS).
     ErrorContains(&'static str),
     /// Returns this JSON.
@@ -109,14 +107,38 @@ const ALLOWED: &[Allowed] = &[
     Allowed {
         fixture: "cloud_stt",
         case: "non-JSON body",
-        port: Port::Error("Transcription failed: expected value at line 1 column 1"),
-        reason: "engine-dependent JSON parse message (serde_json instead of V8)",
+        port: Port::Error("The transcription provider returned an invalid response. Try again."),
+        reason: "SEC-03 keeps private endpoints, credentials and echoed meeting content out of transcription errors",
     },
     Allowed {
         fixture: "cloud_stt",
         case: "network error",
-        port: Port::ErrorStartsWith("Transcription failed: "),
-        reason: "the tail is the HTTP client's own text (the fake fetch threw \"socket hang up\"; reqwest reports the dropped connection)",
+        port: Port::Error("Could not reach the transcription provider. Check your connection and retry."),
+        reason: "SEC-03 keeps private endpoints, credentials and echoed meeting content out of transcription errors",
+    },
+    Allowed {
+        fixture: "cloud_stt",
+        case: "HTTP 401",
+        port: Port::Error("Transcription failed (401). Check your transcription key and provider access in Settings."),
+        reason: "SEC-03 keeps private endpoints, credentials and echoed meeting content out of transcription errors",
+    },
+    Allowed {
+        fixture: "cloud_stt",
+        case: "HTTP 413 JSON body",
+        port: Port::Error("Transcription failed (413). The recording is too large. Try a shorter clip."),
+        reason: "SEC-03 keeps private endpoints, credentials and echoed meeting content out of transcription errors",
+    },
+    Allowed {
+        fixture: "cloud_stt",
+        case: "HTTP 429 even with allowEmpty",
+        port: Port::Error("Transcription failed (429). Wait a moment before retrying or check your provider quota."),
+        reason: "SEC-03 keeps private endpoints, credentials and echoed meeting content out of transcription errors",
+    },
+    Allowed {
+        fixture: "cloud_stt",
+        case: "HTTP 500 body cut to 400 characters",
+        port: Port::Error("Transcription failed (500). The provider is temporarily unavailable. Try again shortly."),
+        reason: "SEC-03 keeps private endpoints, credentials and echoed meeting content out of transcription errors",
     },
     Allowed {
         fixture: "cloud_stt",
@@ -304,7 +326,6 @@ impl Replay {
 fn port_matches(port: Port, actual: &Result<Value, String>) -> bool {
     match port {
         Port::Error(message) => actual.as_ref().err().is_some_and(|e| e == message),
-        Port::ErrorStartsWith(text) => actual.as_ref().err().is_some_and(|e| e.starts_with(text)),
         Port::ErrorContains(text) => actual.as_ref().err().is_some_and(|e| e.contains(text)),
         Port::Output(json) => actual.as_ref().ok() == Some(&serde_json::from_str(json).unwrap()),
         Port::OutputContains(text) => actual.as_ref().is_ok_and(|value| value.to_string().contains(text)),

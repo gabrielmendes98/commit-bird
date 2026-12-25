@@ -55,17 +55,14 @@ pub fn capture_screenshot(full: bool) -> Result<Option<Vec<u8>>, String> {
 }
 
 fn capture(mode: &str) -> Result<Option<Vec<u8>>, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::Builder::new()
-        .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir()
-        .map_err(|e| e.to_string())?;
-    let path = dir.path().join("capture.png");
+    let capture = commit_bird_core::capture_temp::TemporaryCapture::screenshot()
+        .map_err(|_| "Could not create a private screenshot folder. Check temporary folder access.")?;
+    let path = capture.path();
     let result = Command::new("/usr/sbin/screencapture")
         .args(["-x", "-t", "png", mode])
-        .arg(&path)
+        .arg(path)
         .output()
-        .map_err(|e| format!("Could not start screencapture: {e}"))?;
+        .map_err(|_| "Could not start the macOS screen capture tool.")?;
     if mode == "-i" && result.stderr.is_empty() && !path.is_file() {
         return Ok(None);
     }
@@ -75,7 +72,7 @@ fn capture(mode: &str) -> Result<Option<Vec<u8>>, String> {
                 .into(),
         );
     }
-    let png = std::fs::read(path).map_err(|e| format!("Could not read the screenshot: {e}"))?;
+    let png = std::fs::read(path).map_err(|_| "Could not read the screenshot.")?;
     if png.is_empty() && mode == "-i" {
         return Ok(None);
     }

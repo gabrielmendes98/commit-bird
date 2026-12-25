@@ -139,12 +139,18 @@ pub enum AgentStatus {
 }
 
 /// What somebody said without a break.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Segment {
     /// As the platform names the person. It is not checked yet.
     pub speaker: Option<String>,
     pub start_ms: i64,
     pub text: String,
+}
+
+impl std::fmt::Debug for Segment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Segment").field("start_ms", &self.start_ms).finish_non_exhaustive()
+    }
 }
 
 /// What a service said about a run.
@@ -207,13 +213,19 @@ impl AgentError {
 type Answer<'a, T> = BoxFuture<'a, Result<T, AgentError>>;
 
 /// What a service is asked to do.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Invitation {
     pub link: MeetingLink,
     /// The name everybody in the meeting sees.
     pub name: String,
     /// The one line it writes into the chat, where the service can.
     pub notice: String,
+}
+
+impl std::fmt::Debug for Invitation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Invitation").finish_non_exhaustive()
+    }
 }
 
 pub trait MeetingAgent: Send + Sync {
@@ -345,10 +357,8 @@ fn failed(text: &str) -> AgentStatus {
     AgentStatus::Failed(text.into())
 }
 
-/// A state this version does not know. The word itself is only for the log.
-fn unknown(service: &str, status: &str) -> AgentStatus {
-    let word: String = status.chars().filter(|c| c.is_ascii_alphanumeric() || "_-".contains(*c)).take(40).collect();
-    eprintln!("meeting agent: {service} sent the unknown status {word:?}");
+/// Unexpected provider status values can contain arbitrary meeting data.
+fn unknown(service: &str) -> AgentStatus {
     AgentStatus::Failed(format!("{service} says something about the agent that this version does not know."))
 }
 
@@ -401,7 +411,7 @@ impl Skribby {
             "auth_required" => ends(refused(NEEDS_SIGN_IN)),
             "invalid_credentials" | "invalid_api_key" => ends(failed("Skribby could not use a key or sign-in of your account there.")),
             "failed" => ends(failed("The agent stopped because of a problem at Skribby.")),
-            other => ends(unknown("Skribby", other)),
+            _ => ends(unknown("Skribby")),
         }
     }
 }
@@ -506,7 +516,7 @@ impl Vexa {
             // The last words can come after the end, so it counts when nothing new came.
             ("completed", None) => (AgentStatus::Finishing, Some((AgentStatus::Ended, 2))),
             ("failed", None) => ends(failed("The agent did not get into the meeting, or stopped because of a problem at Vexa.")),
-            (other, _) => ends(unknown("Vexa", other)),
+            _ => ends(unknown("Vexa")),
         }
     }
 }

@@ -1,0 +1,406 @@
+//! Speech, screen capture and Codex meeting helpers need files. Give each operation
+//! a private directory and a lock released by the OS even after a hard exit.
+//! Only an unlocked marker matching the directory ID and file type permits cleanup.
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+const PREFIX: &str = "commit-bird-capture-";
+const MEETING: &str = "commit-bird-meeting-";
+const ANSWER: &str = "answer.txt";
+const LEASE: &str = ".commit-bird-capture-v1";
+const CLIP: &str = "chunk.wav";
+const IMAGE: &str = "capture.png";
+
+pub struct TemporaryCapture {
+    path: PathBuf,
+    lease: Option<File>,
+    // Only a meeting run has an answer, a working directory and numbered images.
+    images: Option<usize>,
+}
+
+/// Files shared with one Codex subprocess. It gets no access to the lease handle.
+pub struct MeetingFiles {
+    answer: TemporaryCapture,
+    pub images: Vec<PathBuf>,
+    pub work: PathBuf,
+}
+
+impl MeetingFiles {
+    pub fn new(images: &[Vec<u8>]) -> io::Result<Self> {
+        Self::new_in(&std::env::temp_dir(), images)
+    }
+
+    fn new_in(parent: &Path, images: &[Vec<u8>]) -> io::Result<Self> {
+        let answer = TemporaryCapture::create(parent, ANSWER, Some(images.len()))?;
+        let folder = answer.path.parent().expect("reserved answer file");
+        let work = folder.join("work");
+        fs::create_dir(&work)?;
+        let mut paths = Vec::with_capacity(images.len());
+        for (index, bytes) in images.iter().enumerate() {
+            let path = folder.join(format!("image-{}.png", index + 1));
+            create_file(&path)?.write_all(bytes)?;
+            paths.push(path);
+        }
+        Ok(Self { answer, images: paths, work })
+    }
+
+    pub fn answer(&self) -> &Path {
+        self.answer.path()
+    }
+}
+
+fn plain(info: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // Junctions and other reparse points can also redirect access.
+        if info.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    !info.is_symlink()
+}
+
+fn remove_private_file(path: &Path) -> io::Result<()> {
+    match path.symlink_metadata() {
+        Ok(info) if plain(&info) && info.is_file() => fs::remove_file(path),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        _ => Err(io::ErrorKind::PermissionDenied.into()),
+    }
+}
+
+fn remove_meeting_files(folder: &Path, count: usize) -> io::Result<()> {
+    // Iterate over actual files so a damaged count cannot cause unbounded work.
+    let mut result = Ok(());
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(number) = name.to_str().and_then(|s| s.strip_prefix("image-")).and_then(|s| s.strip_suffix(".png"))
+        else {
+            continue;
+        };
+        if let Ok(n) = number.parse::<usize>()
+            && (1..=count).contains(&n)
+            && n.to_string() == number
+        {
+            result = result.and(remove_private_file(&entry.path()));
+        }
+    }
+    let work = folder.join("work");
+    if work.symlink_metadata().is_ok_and(|info| plain(&info) && info.is_dir()) {
+        let _ = fs::remove_dir(work);
+    }
+    result
+}
+
+fn create_file(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+impl TemporaryCapture {
+    /// Reserve a private path. Interactive cancellation may produce no file.
+    pub fn screenshot() -> io::Result<Self> {
+        Self::reserve(&std::env::temp_dir(), IMAGE)
+    }
+
+    pub fn audio(wav: &[u8]) -> io::Result<Self> {
+        Self::write_in(&std::env::temp_dir(), wav)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn write_in(parent: &Path, wav: &[u8]) -> io::Result<Self> {
+        let pending = Self::reserve(parent, CLIP)?;
+        create_file(&pending.path)?.write_all(wav)?;
+        Ok(pending)
+    }
+
+    fn reserve(parent: &Path, name: &str) -> io::Result<Self> {
+        Self::create(parent, name, None)
+    }
+
+    fn create(parent: &Path, name: &str, images: Option<usize>) -> io::Result<Self> {
+        let prefix = if images.is_some() { MEETING } else { PREFIX };
+        let id = Uuid::new_v4();
+        let folder = parent.join(format!("{prefix}{id}"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(&folder)?;
+        }
+        #[cfg(not(unix))]
+        fs::create_dir(&folder)?;
+
+        // A cleanup pass cannot claim the folder before the marker is complete.
+        // No capture exists until this process holds the lock.
+        let mut pending = Self { path: folder.join(name), lease: None, images };
+        let mut lease = create_file(&folder.join(LEASE))?;
+        lease.try_lock().map_err(io::Error::other)?;
+        match images {
+            Some(count) => write!(lease, "{id}/{name}/{count}")?,
+            None => write!(lease, "{id}/{name}")?,
+        }
+        pending.lease = Some(lease);
+        Ok(pending)
+    }
+
+    fn abandoned(folder: &Path, id: Uuid, meeting: bool) -> Option<Self> {
+        let marker = folder.join(LEASE);
+        let info = marker.symlink_metadata().ok()?;
+        if !info.is_file() || !plain(&info) || !(37..=80).contains(&info.len()) {
+            return None;
+        }
+        let mut lease = OpenOptions::new().read(true).write(true).open(&marker).ok()?;
+        lease.try_lock().ok()?;
+        let mut tag = String::new();
+        (&mut lease).take(81).read_to_string(&mut tag).ok()?;
+        let (name, images) = if meeting {
+            let number = tag.strip_prefix(&format!("{id}/{ANSWER}/"))?;
+            let count = number.parse::<usize>().ok()?;
+            if count.to_string() != number {
+                return None;
+            }
+            (ANSWER, Some(count))
+        } else {
+            let name = [CLIP, IMAGE].into_iter().find(|name| tag == format!("{id}/{name}"))?;
+            (name, None)
+        };
+        Some(Self { path: folder.join(name), lease: Some(lease), images })
+    }
+}
+
+impl Drop for TemporaryCapture {
+    fn drop(&mut self) {
+        let Some(folder) = self.path.parent() else { return };
+        if !folder.symlink_metadata().is_ok_and(|info| plain(&info) && info.is_dir()) {
+            return;
+        }
+        let main = remove_private_file(&self.path);
+        let other = self.images.map(|count| remove_meeting_files(folder, count));
+        if main.is_err() || other.is_some_and(|result| result.is_err()) {
+            // Keep the ownership marker so the next launch can retry.
+            return;
+        }
+        drop(self.lease.take());
+        let _ = remove_private_file(&folder.join(LEASE));
+        // Never recurse into other files, even inside a recognized directory.
+        let _ = fs::remove_dir(folder);
+    }
+}
+
+/// Run once off the UI thread on a normal desktop launch.
+pub fn cleanup_interrupted() {
+    cleanup(&std::env::temp_dir());
+}
+
+fn cleanup(parent: &Path) {
+    let Ok(entries) = fs::read_dir(parent) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let meeting = name.starts_with(MEETING);
+        let Some(suffix) = name.strip_prefix(if meeting { MEETING } else { PREFIX }) else { continue };
+        let Ok(id) = Uuid::parse_str(suffix) else { continue };
+        if id.to_string() != suffix || !entry.metadata().is_ok_and(|info| plain(&info) && info.is_dir()) {
+            continue;
+        }
+        drop(TemporaryCapture::abandoned(&entry.path(), id, meeting));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    const SAMPLE: &[u8] = b"synthetic-speech-marker-never-recorded";
+
+    #[test]
+    fn active_clip_survives_cleanup_and_drop_removes_only_its_files() {
+        let root = tempfile::tempdir().unwrap();
+        let wav = TemporaryCapture::write_in(root.path(), SAMPLE).unwrap();
+        let path = wav.path.clone();
+        let folder = path.parent().unwrap();
+        let saved = folder.join("deliberate-save.wav");
+        fs::write(&saved, b"keep").unwrap();
+        cleanup(root.path());
+        assert_eq!(fs::read(&path).unwrap(), SAMPLE);
+        assert!(folder.join(LEASE).exists());
+        drop(wav);
+        assert!(!path.exists());
+        assert!(!folder.join(LEASE).exists());
+        assert_eq!(fs::read(saved).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn restart_removes_orphans_but_keeps_the_current_recording() {
+        const CHILD: &str = "COMMIT_BIRD_TEST_ABANDONED_CAPTURES";
+        if let Some(folder) = std::env::var_os(CHILD) {
+            // Skip destructors as with a hard stop. The OS releases the lease.
+            let _clip = TemporaryCapture::write_in(Path::new(&folder), SAMPLE).unwrap();
+            let screenshot = TemporaryCapture::reserve(Path::new(&folder), IMAGE).unwrap();
+            fs::write(screenshot.path(), b"synthetic-screen-marker").unwrap();
+            let meeting =
+                MeetingFiles::new_in(Path::new(&folder), &[b"synthetic-image".to_vec(), b"second".to_vec()]).unwrap();
+            fs::write(meeting.answer(), b"synthetic-answer").unwrap();
+            std::process::exit(0);
+        }
+        let root = tempfile::tempdir().unwrap();
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            child.creation_flags(0x08000000);
+        }
+        let result = child
+            .args([
+                "--exact",
+                "capture_temp::tests::restart_removes_orphans_but_keeps_the_current_recording",
+                "--test-threads=1",
+            ])
+            .env(CHILD, root.path())
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        let orphans: Vec<_> = fs::read_dir(root.path()).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(orphans.len(), 3);
+        assert!(orphans.iter().any(|p| fs::read(p.join(ANSWER)).is_ok_and(|bytes| bytes == b"synthetic-answer")
+            && fs::read(p.join("image-1.png")).is_ok_and(|bytes| bytes == b"synthetic-image")
+            && fs::read(p.join("image-2.png")).is_ok_and(|bytes| bytes == b"second")));
+        assert!(orphans.iter().any(|p| fs::read(p.join(CLIP)).is_ok_and(|bytes| bytes == SAMPLE)));
+        assert!(orphans.iter().any(|p| fs::read(p.join(IMAGE)).is_ok_and(|bytes| bytes == b"synthetic-screen-marker")));
+        let live = TemporaryCapture::write_in(root.path(), b"still recording").unwrap();
+        let recovery = root.path().join("recovery.json");
+        fs::write(&recovery, b"keep").unwrap();
+        cleanup(root.path());
+        cleanup(root.path());
+        assert!(orphans.iter().all(|p| !p.exists()));
+        assert_eq!(fs::read(recovery).unwrap(), b"keep");
+        assert_eq!(fs::read(&live.path).unwrap(), b"still recording");
+        drop(live);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn meeting_cleanup_only_removes_owned_images_and_answer() {
+        let root = tempfile::tempdir().unwrap();
+        let mut run = MeetingFiles::new_in(root.path(), &[b"sample".to_vec()]).unwrap();
+        fs::write(run.answer(), b"response").unwrap();
+        let folder = run.answer().parent().unwrap().to_owned();
+        let saves = ["image-2.png", "image-01.png", "image-0.png", "other.png", "work/notes.txt"];
+        for name in saves {
+            fs::write(folder.join(name), b"keep").unwrap();
+        }
+        cleanup(root.path());
+        assert_eq!(fs::read(&run.images[0]).unwrap(), b"sample");
+        assert_eq!(fs::read(run.answer()).unwrap(), b"response");
+        drop(run.answer.lease.take());
+        cleanup(root.path());
+        assert!(!run.images[0].exists());
+        assert!(!run.answer().exists());
+        assert!(!folder.join(LEASE).exists());
+        for name in saves {
+            assert_eq!(fs::read(folder.join(name)).unwrap(), b"keep");
+        }
+    }
+
+    #[test]
+    fn malformed_meeting_marker_never_authorizes_removal() {
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let folder = root.path().join(format!("{MEETING}{id}"));
+        fs::create_dir(&folder).unwrap();
+        let image = folder.join("image-1.png");
+        fs::write(&image, SAMPLE).unwrap();
+        for marker in [
+            format!("{id}/{CLIP}"),
+            format!("{id}/{ANSWER}/01"),
+            format!("{id}/{ANSWER}/-1"),
+            format!("{id}/{ANSWER}/1/../1"),
+        ] {
+            fs::write(folder.join(LEASE), marker).unwrap();
+            cleanup(root.path());
+            assert_eq!(fs::read(&image).unwrap(), SAMPLE);
+        }
+    }
+
+    #[test]
+    fn screenshot_cleanup_handles_cancel_partial_write_and_success() {
+        let root = tempfile::tempdir().unwrap();
+        for data in [None, Some(&b"partial"[..]), Some(&b"synthetic PNG"[..])] {
+            let capture = TemporaryCapture::reserve(root.path(), IMAGE).unwrap();
+            if let Some(bytes) = data {
+                fs::write(capture.path(), bytes).unwrap();
+            }
+            cleanup(root.path());
+            assert_eq!(fs::read(capture.path()).ok().as_deref(), data);
+            drop(capture);
+            assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn missing_or_mismatched_ownership_never_removes_a_clip() {
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let folder = root.path().join(format!("{PREFIX}{id}"));
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join(CLIP);
+        fs::write(&path, SAMPLE).unwrap();
+        cleanup(root.path());
+        assert_eq!(fs::read(&path).unwrap(), SAMPLE);
+        for marker in [
+            String::new(),
+            "wrong".to_owned(),
+            format!("{}/{CLIP}", Uuid::new_v4()),
+            format!("{id}/saved.wav"),
+            format!("{id}/../{CLIP}"),
+            format!("{id}/{CLIP}{}", "x".repeat(65)),
+        ] {
+            fs::write(folder.join(LEASE), marker).unwrap();
+            cleanup(root.path());
+            assert_eq!(fs::read(&path).unwrap(), SAMPLE);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_never_follows_directory_or_clip_symlinks() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let outside = other.path().join(CLIP);
+        fs::write(&outside, SAMPLE).unwrap();
+        fs::write(other.path().join(LEASE), format!("{id}/{CLIP}")).unwrap();
+        let folder = root.path().join(format!("{PREFIX}{id}"));
+        symlink(other.path(), &folder).unwrap();
+        cleanup(root.path());
+        assert_eq!(fs::read(&outside).unwrap(), SAMPLE);
+        fs::remove_file(&folder).unwrap();
+        fs::create_dir(&folder).unwrap();
+        symlink(other.path().join(LEASE), folder.join(LEASE)).unwrap();
+        fs::write(folder.join(CLIP), SAMPLE).unwrap();
+        cleanup(root.path());
+        assert!(folder.join(LEASE).is_symlink());
+        assert_eq!(fs::read(folder.join(CLIP)).unwrap(), SAMPLE);
+        fs::remove_file(folder.join(LEASE)).unwrap();
+        fs::remove_file(folder.join(CLIP)).unwrap();
+        fs::write(folder.join(LEASE), format!("{id}/{CLIP}")).unwrap();
+        symlink(&outside, folder.join(CLIP)).unwrap();
+        cleanup(root.path());
+        assert!(folder.join(CLIP).is_symlink());
+        assert_eq!(fs::read(outside).unwrap(), SAMPLE);
+    }
+}

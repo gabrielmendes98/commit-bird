@@ -127,6 +127,9 @@ fn initial_state() -> model::AppState {
 }
 
 fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx: &mut App) {
+    if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() {
+        cx.background_executor().spawn(async { commit_bird_core::capture_temp::cleanup_interrupted() }).detach();
+    }
     // Test isolation: COMMIT_BIRD_DATA_DIR replaces the normal profile folder and keeps keys in memory.
     let (secrets, data_dir): (Arc<dyn commit_bird_core::SecretStore>, std::path::PathBuf) = match std::env::var_os("COMMIT_BIRD_DATA_DIR") {
         Some(dir) => (Arc::new(commit_bird_core::MemorySecretStore::default()), dir.into()),

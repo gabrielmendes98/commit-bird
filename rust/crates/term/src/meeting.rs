@@ -6,11 +6,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use commit_bird_core::capture_temp::MeetingFiles;
 use serde_json::Value;
 
 use crate::cli::{meeting_args, windows_sandbox};
 use crate::environment::of_another_account;
-use crate::headless::{Cancel, Job, RunError, Scratch, read_answer};
+use crate::headless::{Cancel, Job, RunError, read_answer};
 
 /// Characters Codex takes in one message: 1,048,576. A little stays for its own.
 const TEXT_MAX: usize = 1_000_000;
@@ -101,19 +102,11 @@ impl MeetingRun {
         if self.images.iter().any(|image| !image.starts_with(PNG)) {
             return Err(MeetingError::BadImage);
         }
-        let scratch = Scratch::new("meeting").ok_or(MeetingError::Failed)?;
-        let (answer, work) = (scratch.0.join("answer.txt"), scratch.0.join("work"));
-        std::fs::create_dir(&work).map_err(|_| MeetingError::Failed)?;
-        let mut images = Vec::new();
-        for (number, image) in self.images.iter().enumerate() {
-            let path = scratch.0.join(format!("image-{}.png", number + 1));
-            std::fs::write(&path, image).map_err(|_| MeetingError::Failed)?;
-            images.push(path);
-        }
+        let files = MeetingFiles::new(&self.images).map_err(|_| MeetingError::Failed)?;
         let job = Job {
             cli: &self.cli,
-            args: meeting_args(&answer, &images, self.model.as_deref(), windows_sandbox()),
-            cwd: &work,
+            args: meeting_args(files.answer(), &files.images, self.model.as_deref(), windows_sandbox()),
+            cwd: &files.work,
             timeout: self.timeout,
             output_limit: self.output_limit,
             input: Some(self.text.clone().into_bytes()),
@@ -133,7 +126,7 @@ impl MeetingRun {
         if !output.success {
             return Err(why(&events, &output.errors));
         }
-        self.read(&answer)
+        self.read(files.answer())
     }
 
     fn read(&self, answer: &Path) -> Result<String, MeetingError> {
