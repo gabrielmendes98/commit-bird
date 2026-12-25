@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       windows_desktop:
-        description: Run the full Windows hidden-desktop regression suite
+        description: Run Windows hidden-desktop regression and verify the site build on both platforms
         type: boolean
         default: false
       mac_package_only:
@@ -68,6 +68,16 @@ jobs:
       - run: cargo test --manifest-path rust/Cargo.toml --workspace --locked --no-fail-fast
       - name: Cursor bridge and packaging tests (offline, no account)
         run: npm test
+      # Keep normal pull requests on the Linux site job. During the full
+      # rehearsal, check the locked build in both fresh desktop checkouts.
+      - if: inputs.windows_desktop
+        name: Install locked website dependencies
+        working-directory: site
+        run: npm ci
+      - if: inputs.windows_desktop
+        name: Verify website build on this desktop platform
+        working-directory: site
+        run: npm run build
       - if: runner.os == 'macOS'
         name: Compile and verify native helpers
         run: bash scripts/build-rust-mac-helpers.sh

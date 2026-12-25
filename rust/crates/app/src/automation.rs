@@ -2,7 +2,7 @@
 //! `<dir>/commands.txt` and writes the app state to `<dir>/state.json` after each one,
 //! so end-to-end checks can drive every flow against the mock server.
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use commit_bird_core::workbench::{Readiness, TicketEdit, TicketStatus, WorkbenchSettings, WorkspaceKind};
 use gpui_kit::*;
@@ -28,6 +28,7 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
     cx.observe(&store, move |_, _| count.set(count.get() + 1)).detach();
     crate::timing::start(&store, cx);
     cx.spawn(async move |cx| {
+        let clock = Instant::now();
         let mut done = 0usize;
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
@@ -37,7 +38,7 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
                 cx.update(|cx| run(line, &store, cx));
             }
             done = lines.len();
-            cx.update(|cx| write_state(&dir, &store, notified.get(), cx));
+            cx.update(|cx| write_state(&dir, &store, notified.get(), clock, cx));
         }
     })
     .detach();
@@ -729,7 +730,7 @@ fn room_json(w: &WorkbenchState) -> serde_json::Value {
     })
 }
 
-fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: &App) {
+fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, clock: Instant, cx: &App) {
     let s = &store.read(cx).state;
     let windows = cx.global::<AppWindows>();
     let overlay_rect = windows.overlay.as_ref().map(|o| crate::win::client_rect(o.2));
@@ -795,6 +796,8 @@ fn write_state(dir: &std::path::Path, store: &Entity<Store>, notified: u64, cx: 
         if let Some((_, view, _)) = windows.workspace.as_ref() {
             all.insert("boardLayout".into(), view.read(cx).board.layout(cx, &s.workbench));
             all.insert("shortcutForm".into(), crate::ui::settings::shortcuts_on_the_form(&view.read(cx).settings));
+            // Render counters are sampled on the UI thread. File polling can lag either endpoint.
+            all.insert("renderTime".into(), clock.elapsed().as_secs_f64().into());
             all.insert("renders".into(), crate::ui::probe::renders());
             all.insert("times".into(), crate::timing::state());
             if let serde_json::Value::Object(home) = crate::ui::home::json(view.read(cx), s, cx) {

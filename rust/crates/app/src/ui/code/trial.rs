@@ -28,6 +28,7 @@ struct Stub {
     focused: bool,
     _told: [Subscription; 2],
     running: bool,
+    window_active: bool,
     drawn: usize,
     clicks: usize,
     keys: usize,
@@ -37,6 +38,7 @@ impl Render for Stub {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         probe::rendered(Part::Terminal);
         self.drawn += 1;
+        self.window_active = window.is_window_active();
         if self.running {
             window.request_animation_frame();
         }
@@ -97,7 +99,7 @@ pub fn command(what: &str, store: &Entity<Store>, cx: &mut App) {
             let stub = cx.new(|cx: &mut Context<Stub>| {
                 let focus = cx.focus_handle();
                 let told = [cx.on_focus(&focus, window, |this, _, _| this.focused = true), cx.on_blur(&focus, window, |this, _, _| this.focused = false)];
-                Stub { focus, focused: false, _told: told, running: false, drawn: 0, clicks: 0, keys: 0 }
+                Stub { focus, focused: false, _told: told, running: false, window_active: false, drawn: 0, clicks: 0, keys: 0 }
             });
             let options = ["one", "two"].map(|name| Opt::new(name, name)).to_vec();
             let select = fields::new_select(options, "one", window, cx);
@@ -133,6 +135,7 @@ pub fn state(cx: &App) -> serde_json::Value {
     let stub = trial.stub.read(cx);
     serde_json::json!({
         "focused": stub.focused,
+        "windowActive": stub.window_active,
         "shown": super::is_shown(trial.stub.entity_id(), cx),
         "clicks": stub.clicks,
         "keys": stub.keys,

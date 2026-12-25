@@ -27,6 +27,9 @@ user32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ct
 user32.ClientToScreen.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
 user32.SendMessageTimeoutW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT, ctypes.c_void_p]
 user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+user32.SetActiveWindow.argtypes = [wt.HWND]
+user32.SetActiveWindow.restype = wt.HWND
+user32.AttachThreadInput.argtypes = [wt.DWORD, wt.DWORD, wt.BOOL]
 ENUM = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
 user32.EnumDesktopWindows.argtypes = [wt.HANDLE, ENUM, wt.LPARAM]
 
@@ -94,8 +97,8 @@ def main():
         return {}
 
     def wait(pred, timeout=6):
-        end = time.time() + timeout
-        while time.time() < end:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
             s = state()
             try:
                 if pred(s):
@@ -171,21 +174,35 @@ def main():
         return anew
 
     def count(seconds):
-        a, start = state()["renders"], time.perf_counter()
+        # State is published about every 100 ms. Match the interval to the actual
+        # counter snapshots, including any delay in the UI thread or file reader.
+        first = state()
         time.sleep(seconds)
-        b, took = state()["renders"], time.perf_counter() - start
+        last = wait(lambda s: s["renderTime"] - first["renderTime"] >= seconds, 3)
+        took = last["renderTime"] - first["renderTime"]
+        if took < seconds:
+            raise RuntimeError("render snapshot did not advance")
+        a, b = first["renders"], last["renders"]
         return {k: b[k] - a[k] for k in a}, took
+
+    def activate(h):
+        # The frame scheduler throttles inactive windows. Only attach queues on
+        # this hidden desktop, and verify activation inside the app after a draw.
+        tid, me = user32.GetWindowThreadProcessId(h, None), kernel32.GetCurrentThreadId()
+        if not tid or not user32.AttachThreadInput(me, tid, True):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            user32.SetActiveWindow(h)
+        finally:
+            if not user32.AttachThreadInput(me, tid, False):
+                raise ctypes.WinError(ctypes.get_last_error())
 
     try:
         wait(lambda s: s.get("overlayRect"), 20)
         h = workspace()
         check("the app runs on the hidden desktop", h, state().get("status"))
         user32.SetWindowPos(h, None, 0, 0, 1280, 800, 0x2 | 0x4 | 0x10)
-        # A window that is not the active one draws at half the rate.
-        tid, me = user32.GetWindowThreadProcessId(h, None), kernel32.GetCurrentThreadId()
-        user32.AttachThreadInput(me, tid, True)
-        user32.SetActiveWindow(h)
-        user32.AttachThreadInput(me, tid, False)
+        activate(h)
         cmd("page code")
         cmd("trial open")
         s = wait(lambda s: s["trial"]["shown"] and "trialSlot" in s["probes"])
@@ -195,12 +212,22 @@ def main():
         settled()
         idle, took = count(SECONDS)
         print(f"idle for {took:.1f} s: {idle}", flush=True)
+        baseline = state()["renders"]["terminal"]
         cmd("trial run")
-        wait(lambda s: s["renders"]["terminal"] > 30)
-        settled()
+        for _ in range(3):
+            warm = wait(lambda s: s["trial"]["windowActive"] and s["renders"]["terminal"] > baseline + 30, 2)
+            if warm["trial"]["windowActive"]:
+                break
+            activate(h)
+        ready = settled()
+        check("the active window draws the stand-in before sampling",
+              ready["trial"]["windowActive"] and ready["renders"]["terminal"] > baseline + 30)
         busy, took = count(SECONDS)
         print(f"drawing for {took:.1f} s: {busy} ({busy['terminal'] / took:.1f} a second)", flush=True)
-        check("the stand-in draws with every frame", busy["terminal"] / took > 50, busy)
+        rate = busy["terminal"] / took
+        active = state()["trial"]["windowActive"]
+        check(f"the stand-in draws with every frame ({busy['terminal']} in {took:.3f}s, {rate:.2f} fps, active={active})",
+              active and rate > 50, busy)
         check("no build of the workspace is caused by it", busy["workspace"] == 0 and idle["workspace"] == 0, (idle, busy))
         check("no build of the shell is caused by it", busy["shell"] == 0 and idle["shell"] == 0, (idle, busy))
 
@@ -278,7 +305,8 @@ def main():
         kernel32.TerminateProcess(wt.HANDLE(pi.hProcess), 0)
         mock_proc.kill()
         user32.CloseDesktop(desktop)
-    print(f"{sum(results)}/{len(results)} checks passed", flush=True)
+    # The regression runner publishes only failure labels and this summary.
+    print(f"{sum(results)}/{len(results)} checks passed (stand-in {rate:.2f} fps)", flush=True)
 
 
 def run_checks():

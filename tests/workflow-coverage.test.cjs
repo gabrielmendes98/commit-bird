@@ -71,6 +71,15 @@ test("untrusted builds use pinned actions and do not retain the checkout credent
   assert.match(installer, /COMMIT_BIRD_CERT_SHA1: .*github.event_name != 'pull_request' && vars.COMMIT_BIRD_CERT_SHA1 \|\| ''/);
 });
 
+test("the full desktop rehearsal builds the locked site in each OS checkout", () => {
+  const job = definitions.get("rust-validation").split("\n  mac-package:")[0];
+  assert.match(job, /matrix:[\s\S]*macos-26[\s\S]*windows-2025/);
+  const steps = job.split("\n      - ").filter(step => step.includes("working-directory: site"));
+  assert.deepEqual(steps.map(step => step.match(/run: (.+)/)?.[1]), ["npm ci", "npm run build"]);
+  for (const step of steps) assert.match(step, /^if: inputs\.windows_desktop\n/);
+  assert.ok(job.indexOf(steps[1]) < job.indexOf("node scripts/check-build.cjs desktop"));
+});
+
 test("each CI job records tool versions and checks tracked files even after failure", () => {
   const expected = {
     "rust-validation": ["desktop", "mac-package"],

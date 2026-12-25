@@ -29,7 +29,7 @@ The answers and the transcript come from a mock server. They are scripted, so th
 **Window 1, the mock server.** Leave it open.
 
 ```powershell
-cd D:\commit-bird\rust; $env:HOST="127.0.0.1"; cargo run -p commit-bird-mock
+cd D:\commit-bird\rust; $env:HOST="127.0.0.1"; cargo run --locked -p commit-bird-mock
 ```
 
 **Window 2, the app.** Run both lines in the same window.
@@ -39,7 +39,7 @@ $env:COMMIT_BIRD_OPENAI_BASE_URL="http://127.0.0.1:8787/v1"; $env:COMMIT_BIRD_GR
 ```
 
 ```powershell
-cd D:\commit-bird\rust; cargo run -p commit-bird
+cd D:\commit-bird\rust; cargo run --locked -p commit-bird
 ```
 
 `COMMIT_BIRD_DATA_DIR` keeps test data in a temporary folder and API keys in memory, so your real settings are not touched.
@@ -158,6 +158,10 @@ python e2e/run_regression.py target/debug target/regression-01
 ```
 
 The runner copies binaries and scripts before starting, uses synthetic audio and a separate profile for each script, then runs Workbench, Stage, Home and Speed individually. Append one or more short names to run a subset. For example, `direct people restart` checks project terminals, shortcuts and hard restarts. The separate LiveKit test is documented in [ROOMS.md](docs/ROOMS.md).
+
+Stage measures a full ten seconds from the app's monotonic render timestamps. Stage checks that the hidden workspace is active before and after sampling. The stand-in must draw more than 50 frames per second without rebuilding the shell or workspace. The log includes the measured rate. If activation fails, inspect the hidden desktop setup before interpreting the timing result.
+
+For a clean checkout rehearsal, run [Rust desktop validation](../.github/workflows/rust-validation.yml) with `windows_desktop` enabled. It also runs the [locked site build](../site/README.md#run-and-build) on both operating systems. Run the [Windows installer check](../.github/workflows/windows-installer.yml) against the same revision. Compare the commit IDs and tracked file counts in the job reports. Keep preview results separate from production release evidence.
 
 ## Not tested yet, please watch these
 

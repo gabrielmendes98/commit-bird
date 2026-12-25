@@ -29,6 +29,16 @@ The [Apple silicon Mac preview](https://github.com/gabrielmendes98/commit-bird/a
 
 These hashes identify disposable preview files only. Keep them separate from the signed distribution catalog and website metadata.
 
+### Windows rendering and resize checks
+
+On `29eea20` the [Windows job](https://github.com/gabrielmendes98/commit-bird/actions/runs/51817751921/job/160197320026) passed 1,017 Rust tests with two opt-in skips and 1,893 of 1,894 hidden desktop assertions in 29 scenarios. The stage frame rate missed its target. The old log omitted the measured rate and window state, so the original cause remains unconfirmed. The unchanged test passed locally at 59.9 fps.
+
+The [stage test](../../rust/e2e/hidden_desktop_stage.py) now waits for active frames and uses the app's monotonic timestamps for both counter samples. It still requires more than 50 fps over ten seconds and zero workspace or shell rebuilds. Two updated Windows runs each passed 49/49 with synthetic audio at 60.00 and 60.08 fps. The summary reports the measured rate without exposing profile contents.
+
+The next [Windows test job](https://github.com/gabrielmendes98/commit-bird/actions/runs/51821422009/job/160209032679) on `67dbf49` passed 1,016 Rust tests with two opt-in skips. One resize assertion saw a 60-column grid before it matched the console. The [resize tests](../../rust/crates/term/tests/programs.rs) now wait for the full screen at the requested size to match a fresh console capture. Both the dimensions and every row must agree. All ten terminal program tests passed locally. Ten additional consecutive runs passed all 230 resize comparisons. Hosted revalidation remains open.
+
+The [fresh checkout report](11-maintenance.md#fresh-checkouts-on-25-december-2026) covers the separate preview checks on `67dbf49`. The unsigned Windows installer SHA-256 was `3e01266d8cf48ea18803e0beabeaa3b9974b82d9d3f024f53381766585f4fc7f`. The Apple silicon executable was `8ea40488508e327db355234420a9c83ce2c99860f3a7d102e780f9822085524a`. Its audio and speech helper hashes matched the `f725dcd` preview above.
+
 ## Scope and versions
 
 Release candidate work based on `main` at `d979e15`. The first cross-platform snapshot is `11506a0`. The handoff checks at `3f7106e` revalidate a staged file before showing it. The Mac packaging retry uses `713f1dc` with separate helper and launch checks. [Mac tests](https://github.com/gabrielmendes98/commit-bird/actions/runs/51628170490) use `28287ad` after correcting a fixture that assumed every Mac already had a speech model. The supplemental macOS 15 check uses `a3bc3cb`. The Windows installer retry uses `992d416` with the same application code, a verified Node archive and the profile recovery test. Release version 0.1.0. Tests use isolated data, fake credentials, local fixtures and temporary repositories. No GitHub invitations, live PRs, published releases or real provider charges are part of this verification.

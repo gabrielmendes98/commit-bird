@@ -37,7 +37,7 @@ Use the [technical launch plan](docs/specs/README.md) to pick an engineering tas
 
 ```powershell
 cd rust
-cargo run -p commit-bird --release
+cargo run --locked -p commit-bird --release
 ```
 
 ### macOS
@@ -48,7 +48,7 @@ From the repository root:
 npm ci
 npm run build:rust:mac:helpers
 cd rust
-MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p commit-bird
+MACOSX_DEPLOYMENT_TARGET=13.0 cargo run --locked -p commit-bird
 ```
 
 Configuration can be placed in a `.env` file (see [`.env.example`](.env.example)) and overridden in **Settings**. API keys saved in Settings are stored in **Windows Credential Manager** or **macOS Keychain** under the `Commit Bird` service name.

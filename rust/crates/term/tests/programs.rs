@@ -236,6 +236,26 @@ fn a_paste_is_marked_when_the_program_asked() {
     assert!(marked || text == "<61 0d 62 7a>", "{text}");
 }
 
+/// The local grid changes size before ConPTY receives the resize. The probe can
+/// finish writing its reference file before the reader consumes ConPTY's repaint.
+/// Wait for all rows at the requested dimensions to agree before resizing again.
+#[cfg(windows)]
+fn verify_resize(open: &Open, file: &std::path::Path, columns: u16, rows: u16, what: &str) {
+    let sized = |s: &Snapshot| s.columns == columns && s.rows.len() == usize::from(rows);
+    open.session.resize(columns, rows);
+    open.see("the size", sized);
+    if file.exists() {
+        std::fs::remove_file(file).expect("remove the previous console snapshot");
+    }
+    assert!(open.session.write(b"s"));
+    let reference = common::wait("the screen of the console", || std::fs::read_to_string(file).ok());
+    let expected = reference.trim_end();
+    assert!(!expected.is_empty(), "the console probe returned a blank screen");
+    open.see(&format!("{what}, {columns} by {rows}, expected:\n{expected}"), |s| {
+        sized(s) && s.text().trim_end() == expected
+    });
+}
+
 /// The console keeps a screen of its own and sends only what changes there. So the two
 /// have to agree after every resize, or the next text lands in the wrong row.
 #[cfg(windows)]
@@ -250,13 +270,7 @@ fn the_screen_is_the_one_of_the_console_after_every_size() {
         let sizes =
             [(80, 30), (60, 30), (100, 30), (131, 30), (45, 30), (80, 20), (80, 12), (80, 30), (33, 25), (120, 40)];
         for (columns, rows) in sizes {
-            open.session.resize(columns, rows);
-            open.see("the size", |s| (s.columns, s.rows.len()) == (columns, usize::from(rows)));
-            let _ = std::fs::remove_file(&file);
-            open.session.write(b"s");
-            let own = common::wait("the screen of the console", || std::fs::read_to_string(&file).ok());
-            let ours = open.session.snapshot().text();
-            assert_eq!(ours.trim_end(), own.trim_end(), "{what}, {columns} by {rows}");
+            verify_resize(&open, &file, columns, rows, what);
         }
     }
 }
@@ -270,13 +284,7 @@ fn a_line_exactly_as_wide_as_the_screen_counts_as_wrapped() {
     let Some((open, folder)) = keys(80, &format!("{}\r\nnext\r\n", "=".repeat(80))) else { return };
     let file = folder.path().join("screen.txt");
     for columns in [60, 80, 100] {
-        open.session.resize(columns, 30);
-        open.see("the size", |s| s.columns == columns);
-        let _ = std::fs::remove_file(&file);
-        open.session.write(b"s");
-        let own = common::wait("the screen of the console", || std::fs::read_to_string(&file).ok());
-        let ours = open.session.snapshot().text();
-        assert_eq!(ours.trim_end(), own.trim_end(), "{columns} columns");
+        verify_resize(&open, &file, columns, 30, "full line");
     }
 }
 

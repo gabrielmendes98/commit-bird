@@ -6,11 +6,11 @@ The page itself is specified in [docs/landing.md](docs/landing.md). This file ho
 
 ## Run and build
 
-Requirements: Node 20 or newer. The site is its own npm package and does not share dependencies with the repository root.
+Use Node 22.12 or later for the locked site build. The Linux site job uses Node 22. The site is its own npm package and does not share dependencies with the repository root.
 
 ```sh
 cd site
-npm install
+npm ci
 npm run dev        # http://localhost:5180
 npm run build      # writes dist/
 npm run preview    # serves dist/ on http://localhost:5181

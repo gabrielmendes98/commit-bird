@@ -14,7 +14,7 @@ Requirements on Windows: Windows 10/11 and Rust 1.99+ with the MSVC toolchain.
 
 ```powershell
 cd rust
-cargo run -p commit-bird --release
+cargo run --locked -p commit-bird --release
 ```
 
 On macOS, install Rust 1.99+ and Xcode with the macOS 26 SDK. The app targets macOS 13+ (microphone capture requires macOS 15+; local SpeechAnalyzer transcription requires macOS 26+). From the repository root:
@@ -23,7 +23,7 @@ On macOS, install Rust 1.99+ and Xcode with the macOS 26 SDK. The app targets ma
 npm ci
 npm run build:rust:mac:helpers
 cd rust
-MACOSX_DEPLOYMENT_TARGET=13.0 cargo run -p commit-bird
+MACOSX_DEPLOYMENT_TARGET=13.0 cargo run --locked -p commit-bird
 ```
 
 For a signed application bundle, use the official standalone Node.js 22 distribution for your Mac's architecture. Packaging copies the Node executable and its license into the app for the Cursor helper. A Node executable that depends on a separate Homebrew `libnode.dylib` cannot run on its own in the bundle. From the repository root, run the following commands.
@@ -75,9 +75,9 @@ Optional builds require `--features voice-rooms` on the desktop app and a second
 
 ```powershell
 Set-Location rust
-cargo build --release -p commit-bird --features voice-rooms
+cargo build --locked --release -p commit-bird --features voice-rooms
 Set-Location room-helper
-cargo build --release
+cargo build --locked --release
 Copy-Item target\release\commit-bird-room.exe ..\target\release\
 ```
 
@@ -142,10 +142,10 @@ docker compose -f rust/docker/compose.yml up -d --build
 $env:COMMIT_BIRD_OPENAI_BASE_URL = "http://127.0.0.1:8787/v1"
 $env:COMMIT_BIRD_GROQ_BASE_URL = "http://127.0.0.1:8787/openai/v1"
 $env:AGENT_API_KEY = "mock"; $env:STT_PROVIDER = "openai"; $env:STT_PROVIDER_API_KEY = "mock"
-cargo run -p commit-bird
+cargo run --locked -p commit-bird
 ```
 
-Without Docker: `cargo run -p commit-bird-mock` (listens on 127.0.0.1:8787). See `docker/README.md` for the mock's control headers.
+Without Docker: `cargo run --locked -p commit-bird-mock` (listens on 127.0.0.1:8787). See `docker/README.md` for the mock's control headers.
 
 ## Meetings with names
 
