@@ -107,9 +107,7 @@ impl Service {
 }
 
 async fn ready(State(s): State<App>) -> Result<StatusCode> {
-    sqlx::query("SELECT 1 FROM bird.environment WHERE singleton")
-        .fetch_one(&s.db)
-        .await?;
+    config::check(&s.db, &s.cfg).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn session(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
@@ -135,6 +133,11 @@ async fn guard(State(s): State<App>, req: Request, next: Next) -> Result<Respons
     {
         return Err(Failure(StatusCode::UPGRADE_REQUIRED, "update_desktop"));
     }
+    // A redirected database or restored snapshot must fail closed before
+    // identity requests, usage reservations or even rate counters are written.
+    if path.starts_with("/v1/") {
+        config::check(&s.db, &s.cfg).await?;
+    }
     if matches!(
         path,
         "/v1/identity" | "/v1/exchange" | "/v1/refresh" | "/v1/transcriptions"
@@ -156,13 +159,16 @@ async fn guard(State(s): State<App>, req: Request, next: Next) -> Result<Respons
         let cap = if path == "/v1/identity" { 20 } else { 240 };
         s.limit(&format!("{ip}:{path}"), cap).await?;
     }
-    let mut res = next.run(req).await;
+    Ok(next.run(req).await)
+}
+
+async fn response_headers(mut res: Response) -> Response {
     let headers = res.headers_mut();
     headers.insert("cache-control", "no-store".parse().unwrap());
     headers.insert("referrer-policy", "no-referrer".parse().unwrap());
     headers.insert("x-content-type-options", "nosniff".parse().unwrap());
     headers.insert("content-security-policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'".parse().unwrap());
-    Ok(res)
+    res
 }
 fn routes(s: App) -> Router {
     Router::new()
@@ -210,6 +216,7 @@ fn routes(s: App) -> Router {
             StatusCode::REQUEST_TIMEOUT,
             Duration::from_secs(55),
         ))
+        .layer(middleware::map_response(response_headers))
         .with_state(s)
 }
 
@@ -252,18 +259,21 @@ async fn main() {
             }
         }
     });
-    let pool = state.db.clone();
+    let cleanup = state.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(300));
         loop {
             tick.tick().await;
+            if config::check(&cleanup.db, &cleanup.cfg).await.is_err() {
+                continue;
+            }
             for sql in [
                 "DELETE FROM bird.grants WHERE expires<now()",
                 "DELETE FROM bird.sessions WHERE valid_until<now()",
                 "DELETE FROM bird.rates WHERE expires<now()",
                 "DELETE FROM bird.chunks WHERE (NOT complete AND created<now()-interval '2 minutes') OR period<date_trunc('month',now() AT TIME ZONE 'UTC')::date",
             ] {
-                let _ = sqlx::query(sql).execute(&pool).await;
+                let _ = sqlx::query(sql).execute(&cleanup.db).await;
             }
         }
     });

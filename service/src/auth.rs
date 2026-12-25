@@ -239,6 +239,7 @@ pub async fn delete(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
 // Never hold a database lock while calling the provider.
 pub async fn retry_deletions(s: &App) -> Result<()> {
     for _ in 0..8 {
+        config::check(&s.db, &s.cfg).await?;
         let id: Option<Uuid> = sqlx::query_scalar(
             "UPDATE bird.accounts SET deletion_retry_at=now()+interval '5 minutes'
              WHERE id=(SELECT a.id FROM bird.accounts a JOIN bird.access x ON x.account_id=a.id
@@ -266,6 +267,7 @@ async fn finish_deletion(s: &App, id: Uuid) -> Result<()> {
     if !res.status().is_success() && res.status() != 404 {
         return Err(DOWN);
     }
+    config::check(&s.db, &s.cfg).await?;
     sqlx::query("DELETE FROM bird.accounts WHERE id=$1 AND deleting")
         .bind(id)
         .execute(&s.db)

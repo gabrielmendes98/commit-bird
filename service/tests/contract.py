@@ -100,6 +100,12 @@ def request(path, data=None, token=None, expect=200, headers=None, method=None):
         raw = result.read()
         assert result.status == expect, (path, result.status, expect, raw[:80])
         assert b"marker" not in raw
+        assert result.headers["Cache-Control"] == "no-store"
+        assert result.headers["Referrer-Policy"] == "no-referrer"
+        assert result.headers["X-Content-Type-Options"] == "nosniff"
+        assert "frame-ancestors 'none'" in result.headers["Content-Security-Policy"]
+        if expect == 503:
+            assert json.loads(raw) == {"error":"temporarily_unavailable"}
         if expect == 429:
             assert result.headers["Retry-After"] == "60"
         if raw and raw.startswith(b"{"):
@@ -139,6 +145,27 @@ def check_database():
         finally:
             db.execute("ALTER TABLE bird.unavailable_environment RENAME TO environment")
         request("/ready", expect=204)
+        # A process may keep its connection pool across a database restore.
+        # Check each binding independently before any identity or quota writes.
+        pending = grant("binding@fixture.test")
+        for field, value in [("name", "staging"), ("origin", "https://wrong.test"),
+                             ("issuer", "https://identity.test")]:
+            previous = db.execute(f"SELECT {field} FROM bird.environment").fetchone()[0]
+            before = db.execute("SELECT count(*),sum(count) FROM bird.rates").fetchone()
+            db.execute(f"UPDATE bird.environment SET {field}=%s", (value,))
+            try:
+                request("/health", expect=204)
+                request("/ready", expect=503)
+                grant("wrong-store@fixture.test", expect=503)
+                request("/v1/exchange", pending, expect=503)
+                assert "wrong-store@fixture.test" not in accounts
+                assert db.execute("SELECT count(*),sum(count) FROM bird.rates").fetchone() == before
+            finally:
+                db.execute(f"UPDATE bird.environment SET {field}=%s", (previous,))
+            request("/ready", expect=204)
+        recovered = request("/v1/exchange", pending)
+        request("/v1/session", token=recovered["token"])
+        print("PASS live database binding checks, unconsumed grant and recovery", flush=True)
         auth = grant("expired@fixture.test")
         db.execute("UPDATE bird.grants SET expires = now() - interval '1 hour'")
         request("/v1/exchange", auth, expect=401)

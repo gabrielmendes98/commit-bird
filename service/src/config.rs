@@ -113,7 +113,7 @@ pub async fn migrate(db: &PgPool, cfg: &Config) -> Result<()> {
     .await?;
     check(db, cfg).await
 }
-async fn check(db: &PgPool, cfg: &Config) -> Result<()> {
+pub(crate) async fn check(db: &PgPool, cfg: &Config) -> Result<()> {
     sqlx::query("SELECT 1 FROM bird.environment WHERE name=$1 AND issuer=$2 AND origin=$3")
         .bind(&cfg.environment)
         .bind(&cfg.issuer)

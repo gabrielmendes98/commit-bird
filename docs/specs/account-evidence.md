@@ -33,6 +33,8 @@ The deletion recovery scenario on PostgreSQL 17 interrupted an explicitly confir
 
 The [desktop account tests](../../rust/crates/app/src/account/client/tests.rs) use a lockable memory store to check that a failed vault write cannot claim the local profile. Interrupted rotation retries the pending save after unlock without writing access tokens. Two loopback listeners use different ports and state. Expiry releases the first port and leaves the other attempt isolated. The opt-in desktop test passed alongside the browser and PostgreSQL scenarios with synthetic speech. Native vault behavior still needs the checks below.
 
+In the live-process isolation test, the [contract harness](../../service/tests/contract.py) temporarily replaced the database environment name, public origin and identity issuer one at a time. Each mismatch returned 503 on readiness, sign-in and exchange while health stayed available. The mock identity store and rate counters were unchanged. After restoration the original unused code succeeded. The test also checks no-store, referrer, content type and frame policy headers on error and success responses. Isolated hosted environments still need independent verification.
+
 ## Release checks still open
 
 - Configure separate staging and production projects, hosts, mail senders, certificates and speech credentials. Set a funded monthly allowance. Verify live login, email expiry, reset, cancellation and revocation across devices.
