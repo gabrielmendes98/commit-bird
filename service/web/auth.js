@@ -53,6 +53,11 @@ nav.addEventListener("click", (e) => {
   if (next === "resend") return send(action === "reset" ? "recover" : "resend");
   if (next) mode(next);
 });
+function resetUnconfirmed() {
+  mode("login");
+  statusLine.textContent =
+    "We couldn't confirm the password change. Wait a minute, then try signing in with your new password or request a new code.";
+}
 async function send(request) {
   if (go.disabled) return;
   go.disabled = true;
@@ -72,6 +77,7 @@ async function send(request) {
       body: JSON.stringify(body),
     });
     if (!res.ok) {
+      if (request === "reset" && res.status >= 500) return resetUnconfirmed();
       statusLine.textContent =
         res.status === 429
           ? "Too many attempts. Retry in a minute."
@@ -98,6 +104,7 @@ async function send(request) {
         new URLSearchParams({ code: data.code, state }),
     );
   } catch {
+    if (request === "reset") return resetUnconfirmed();
     statusLine.textContent = "Unable to connect. Check your network and retry.";
   } finally {
     form.elements.email.readOnly = ["confirm", "reset"].includes(action);

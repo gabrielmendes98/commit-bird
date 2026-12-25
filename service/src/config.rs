@@ -146,6 +146,9 @@ pub async fn verify_schema(db: &PgPool, cfg: &Binding) -> Result<()> {
         "SELECT bool_and(to_regclass(name) IS NOT NULL) AND EXISTS (
             SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('bird.sessions')
             AND attname='session_id' AND attnotnull AND NOT attisdropped AND atttypid='uuid'::regtype
+        ) AND EXISTS (
+            SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('bird.accounts')
+            AND attname='sign_in_after' AND NOT attisdropped AND atttypid='timestamptz'::regtype
         ) FROM unnest(ARRAY[
             'bird.accounts','bird.access','bird.events','bird.grants','bird.sessions',
             'bird.rates','bird.chunks','bird.operational_summary'

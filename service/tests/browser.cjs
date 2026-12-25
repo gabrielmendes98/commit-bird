@@ -47,7 +47,7 @@ async function main() {
     const address = "new@browser.test";
     const password = "password-marker";
     const updated = "updated-marker";
-    async function start() {
+    async function start(account = address) {
       const state = crypto.randomBytes(32).toString("base64url");
       const verifier = crypto.randomBytes(32).toString("base64url");
       const challenge = crypto
@@ -56,7 +56,7 @@ async function main() {
         .digest("base64url");
       const params = new URLSearchParams({ state, challenge, port });
       await page.goto(api + "/authorize?" + params);
-      await email.fill(address);
+      await email.fill(account);
       return async () => {
         await page
           .getByText("Return to Commit Bird", { exact: true })
@@ -145,6 +145,22 @@ async function main() {
     await go.click();
     assert.equal((await login()).id, initial.id);
     console.log("PASS old password rejected and new password accepted");
+
+    await start("lost-reset@browser.test");
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await go.click();
+    await code.fill("123456");
+    await pass.fill(updated);
+    await go.click();
+    await page.getByText(/couldn't confirm the password change/).waitFor();
+    assert.equal(callbacks.length, 0);
+    assert.equal(await pass.inputValue(), "");
+    assert.equal(await code.inputValue(), "");
+    assert.equal(await code.isVisible(), false);
+    assert.equal(await email.isEditable(), true);
+    assert.equal(await go.textContent(), "Sign in");
+    assert.equal(await go.isEnabled(), true);
+    console.log("PASS uncertain password change clears secrets and offers sign-in");
   } finally {
     await browser.close();
     loop.close();

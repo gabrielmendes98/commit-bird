@@ -19,6 +19,7 @@ Included transcription requires a configured Commit Bird service. The repository
 
 - From **Settings → Transcription**, select **Sign in or create account**. Complete the browser step on the same computer. Use **Send a new code** for a new verification or reset code. To change the email address, use **Back to sign in**.
 - If the browser returns to an expired desktop request, cancel the pending sign-in and start again from the desktop. Never paste a callback URL, verification code or password into a support request.
+- If the browser cannot confirm a password change, wait one minute and try the new password. If that fails, select **Forgot password?** and request another code. Verification signs out earlier sessions even if the final reply never arrives.
 - For a connection error, reconnect and choose **Refresh usage**. A failed connection keeps the saved login available for another attempt.
 - If Commit Bird asks you to sign in again and still shows your account, finish active work and select **Sign out and restart**. After restart, return to **Settings → Transcription** and sign in with the same identity to reopen your profile.
 - For an inaccessible credential store, unlock your Windows or Mac user session and retry. If sign-out could not remove the saved login, select **Sign out and restart** again after unlocking. Keep the existing profile intact.

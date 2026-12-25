@@ -46,6 +46,53 @@ impl Service {
     }
 }
 
+fn confirmed_id(user: &Value, email: &str) -> Result<Uuid> {
+    if !user["email_confirmed_at"].is_string()
+        || user["email"]
+            .as_str()
+            .is_none_or(|v| !v.eq_ignore_ascii_case(email))
+    {
+        return Err(AUTH);
+    }
+    Uuid::parse_str(user["id"].as_str().ok_or(AUTH)?).map_err(|_| AUTH)
+}
+
+// Only a verified recovery code can revoke existing logins. Commit that
+// revocation before changing the password, even if the provider reply is lost.
+// The one-minute window outlasts the bounded provider call and expires on its
+// own after a crash. No database lock spans an external request.
+async fn begin_reset(
+    s: &Service,
+    id: Uuid,
+    email: &str,
+    started: DateTime<Utc>,
+) -> Result<DateTime<Utc>> {
+    let mut tx = s.db.begin().await?;
+    let until: DateTime<Utc> = sqlx::query_scalar(
+        "INSERT INTO bird.accounts AS a(id,email,sign_in_after)
+         VALUES ($1,$2,clock_timestamp()+interval '1 minute')
+         ON CONFLICT(id) DO UPDATE SET sign_in_after=clock_timestamp()+interval '1 minute'
+         WHERE NOT a.deleting AND (a.sign_in_after IS NULL OR a.sign_in_after<$3)
+         RETURNING sign_in_after",
+    )
+    .bind(id)
+    .bind(email)
+    .bind(started)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AUTH)?;
+    sqlx::query("DELETE FROM bird.sessions WHERE account_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM bird.grants WHERE account_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(until)
+}
+
 pub async fn identity(
     State(s): State<App>,
     h: HeaderMap,
@@ -63,7 +110,8 @@ pub async fn identity(
     {
         return Err(BAD);
     }
-    s.limit(&format!("email:{email}"), 10).await?;
+    let started = s.limit(&format!("email:{email}"), 10).await?;
+    let mut reset = None;
     let credentials = json!({"email":email,"password":i.password});
     let user = match i.action.as_str() {
         "signup" | "recover" | "resend" => {
@@ -89,21 +137,10 @@ pub async fn identity(
                 )
                 .await?;
             let token = verified["access_token"].as_str().ok_or(AUTH)?;
-            let updated = s
-                .identity_call("user", json!({"password":i.password}), Some(token))
-                .await?;
-            let id = Uuid::parse_str(updated["id"].as_str().ok_or(AUTH)?).map_err(|_| AUTH)?;
-            let mut tx = s.db.begin().await?;
-            sqlx::query("DELETE FROM bird.sessions WHERE account_id=$1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("DELETE FROM bird.grants WHERE account_id=$1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
-            updated
+            let id = confirmed_id(&verified["user"], &email)?;
+            reset = Some((id, begin_reset(&s, id, &email, started).await?));
+            s.identity_call("user", json!({"password":i.password}), Some(token))
+                .await?
         }
         "confirm" => s
             .identity_call(
@@ -119,18 +156,34 @@ pub async fn identity(
             .take(),
         _ => return Err(BAD),
     };
-    if !user["email_confirmed_at"].is_string()
-        || user["email"]
-            .as_str()
-            .is_none_or(|v| !v.eq_ignore_ascii_case(&email))
-    {
-        return Err(AUTH);
-    }
-    let id = Uuid::parse_str(user["id"].as_str().ok_or(AUTH)?).map_err(|_| AUTH)?;
+    let id = confirmed_id(&user, &email)?;
     let code = random()?;
     let mut tx = s.db.begin().await?;
-    let account = sqlx::query("INSERT INTO bird.accounts(id,email) VALUES ($1,$2) ON CONFLICT(id) DO UPDATE SET email=excluded.email WHERE NOT bird.accounts.deleting")
-        .bind(id).bind(email).execute(&mut *tx).await?;
+    let account = if let Some((verified, until)) = reset {
+        if id != verified {
+            return Err(AUTH);
+        }
+        sqlx::query(
+            "UPDATE bird.accounts SET email=$2, sign_in_after=clock_timestamp()
+             WHERE id=$1 AND sign_in_after=$3 AND sign_in_after>clock_timestamp() AND NOT deleting",
+        )
+        .bind(id)
+        .bind(email)
+        .bind(until)
+        .execute(&mut *tx)
+        .await?
+    } else {
+        sqlx::query(
+            "INSERT INTO bird.accounts AS a(id,email) VALUES ($1,$2)
+             ON CONFLICT(id) DO UPDATE SET email=excluded.email
+             WHERE NOT a.deleting AND (a.sign_in_after IS NULL OR a.sign_in_after<$3)",
+        )
+        .bind(id)
+        .bind(email)
+        .bind(started)
+        .execute(&mut *tx)
+        .await?
+    };
     if account.rows_affected() == 0 {
         return Err(AUTH);
     }
@@ -160,8 +213,28 @@ pub async fn exchange(State(s): State<App>, Json(body): Json<Exchange>) -> Resul
         return Err(AUTH);
     }
     let mut tx = s.db.begin().await?;
-    let id:Uuid=sqlx::query_scalar("DELETE FROM bird.grants WHERE digest=$1 AND challenge=$2 AND expires>now() RETURNING account_id")
-        .bind(hash(&body.code)).bind(B64.encode(hash(&body.verifier))).fetch_optional(&mut *tx).await?.ok_or(AUTH)?;
+    // Serialize exchange, password changes and deletion in account-first order.
+    let digest = hash(&body.code);
+    let id: Uuid = sqlx::query_scalar(
+        "SELECT a.id FROM bird.accounts a JOIN bird.grants g ON g.account_id=a.id
+         WHERE g.digest=$1 AND g.challenge=$2 AND g.expires>now() AND NOT a.deleting
+         AND (a.sign_in_after IS NULL OR a.sign_in_after<=now()) FOR UPDATE OF a",
+    )
+    .bind(&digest)
+    .bind(B64.encode(hash(&body.verifier)))
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AUTH)?;
+    let consumed = sqlx::query(
+        "DELETE FROM bird.grants WHERE digest=$1 AND account_id=$2 AND expires>clock_timestamp()",
+    )
+    .bind(digest)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        return Err(AUTH);
+    }
     let access = random()?;
     let refresh = random()?;
     let exp: DateTime<Utc> = sqlx::query_scalar(

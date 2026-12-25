@@ -23,6 +23,10 @@ passwords = {}
 uploads = []
 identity_calls = []
 oversized_reply = threading.Event()
+login_waiting = threading.Event()
+release_login = threading.Event()
+reset_waiting = threading.Event()
+release_reset = threading.Event()
 used = set()
 denied = threading.Event()
 blocked = threading.Event()
@@ -72,12 +76,24 @@ class Provider(BaseHTTPRequestHandler):
         elif form.get("password") != passwords.get(email, "password-marker"):
             return self.reply({}, 400)
         user = accounts.setdefault(email, {"id": str(uuid.uuid4()), "email": email, "email_confirmed_at": "verified"})
+        if self.path.endswith("/verify") and email == "wrong-recovery@fixture.test":
+            user = dict(user, email="somebody-else@fixture.test")
+        if email == "late-login@fixture.test" and form.get("password") == "previous-marker":
+            login_waiting.set()
+            release_login.wait(8)
         self.reply({"user": user, "access_token": email})
 
     def do_PUT(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         email = self.headers["Authorization"].removeprefix("Bearer ")
+        if email == "reset-pending@fixture.test":
+            reset_waiting.set()
+            release_reset.wait(8)
         passwords[email] = data["password"]
+        if email in ("lost-reset@fixture.test", "lost-reset@browser.test"):
+            return self.reply({"error":"private-marker"}, 503)
+        if email == "changed-user@fixture.test":
+            return self.reply(dict(accounts[email], id=str(uuid.uuid4())))
         self.reply(accounts[email])
 
     def do_DELETE(self):
@@ -129,10 +145,10 @@ def request(path, data=None, token=None, expect=200, headers=None, method=None):
         return raw
 
 
-def grant(email, action="login", expect=200, otp="123456"):
+def grant(email, action="login", expect=200, otp="123456", password="password-marker"):
     verifier = secrets.token_urlsafe(32)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-    reply = request("/v1/identity", {"email": email, "password": "password-marker", "action": action, "otp": otp,
+    reply = request("/v1/identity", {"email": email, "password": password, "action": action, "otp": otp,
                                      "challenge": challenge, "future": True}, expect=expect)
     return {"code": reply.get("code"), "verifier": verifier}
 
@@ -196,6 +212,11 @@ def check_commands(binary, env):
         run(0, "--check-database", settings=db_env, BIRD_DATABASE_URL=readonly)
         for flag in ("--check-database", "--migrate-only", "--serve-only"):
             run(4, flag, BIRD_ORIGIN="http://127.0.0.1:1")
+        db.execute("ALTER TABLE bird.accounts RENAME COLUMN sign_in_after TO missing_start")
+        try:
+            run(4, "--check-database")
+        finally:
+            db.execute("ALTER TABLE bird.accounts RENAME COLUMN missing_start TO sign_in_after")
         db.execute("ALTER TABLE bird.sessions RENAME COLUMN session_id TO missing_id")
         try:
             run(4, "--check-database")
@@ -297,6 +318,71 @@ def check_database():
         request("/v1/refresh", {"refresh": session["refresh"]},expect=401)
         request("/v1/access", token=session["token"], expect=401)
     print("PASS unavailable schema, readiness, billing owner denial, expiring grants and sessions",flush=True)
+
+
+def check_reset_races():
+    import psycopg
+    advance_rate_window()
+    email = "reset-pending@fixture.test"
+    first = request("/v1/exchange", grant(email))
+    second = request("/v1/exchange", grant(email))
+    pending = grant(email)
+    independent = request("/v1/exchange", grant("unrelated@fixture.test"))
+    grant(email, "reset", 401, otp="000000")
+    request("/v1/session", token=first["token"])
+    with futures.ThreadPoolExecutor(1) as pool:
+        changed = pool.submit(grant, email, "reset", password="changed-marker")
+        try:
+            assert reset_waiting.wait(5)
+            for device in (first, second):
+                request("/v1/session", token=device["token"], expect=401)
+                request("/v1/refresh", {"refresh":device["refresh"]}, expect=401)
+            request("/v1/exchange", pending, expect=401)
+            grant(email, expect=401)
+            request("/v1/session", token=independent["token"])
+        finally:
+            release_reset.set()
+        fresh = request("/v1/exchange", changed.result())
+    assert fresh["id"] == first["id"]
+    request("/v1/session", token=fresh["token"])
+    grant(email, expect=401)
+    grant(email, password="changed-marker")
+
+    # The previous password was accepted before reset, but the login's
+    # provider response arrives only after the successful change.
+    email = "late-login@fixture.test"
+    passwords[email] = "previous-marker"
+    with futures.ThreadPoolExecutor(1) as pool:
+        old = pool.submit(grant, email, expect=401, password="previous-marker")
+        try:
+            assert login_waiting.wait(5)
+            new = request("/v1/exchange", grant(email, "reset"))
+        finally:
+            release_login.set()
+        assert old.result()["code"] is None
+    request("/v1/session", token=new["token"])
+    print("PASS recovery revokes both devices, pending codes and delayed logins", flush=True)
+
+    advance_rate_window()
+    wrong = "wrong-recovery@fixture.test"
+    unaffected = request("/v1/exchange", grant(wrong))
+    grant(wrong, "reset", 401)
+    assert wrong not in passwords
+    request("/v1/session", token=unaffected["token"])
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        for email, code in [("lost-reset@fixture.test", 503), ("changed-user@fixture.test", 401)]:
+            prior = request("/v1/exchange", grant(email))
+            grant(email, "reset", code, password="changed-marker")
+            request("/v1/session", token=prior["token"], expect=401)
+            grant(email, expect=401, password="changed-marker")
+            assert db.execute("SELECT count(*) FROM bird.grants WHERE account_id=%s",
+                              (prior["id"],)).fetchone() == (0,)
+            # Simulate the bounded recovery window elapsing after a failed reply.
+            assert db.execute("UPDATE bird.accounts SET sign_in_after=now()-interval '1 second' "
+                              "WHERE id=%s AND sign_in_after>now()", (prior["id"],)).rowcount == 1
+            returned = request("/v1/exchange", grant(email, password="changed-marker"))
+            assert returned["id"] == prior["id"]
+    print("PASS identity mismatch, uncertain password change and bounded recovery", flush=True)
 
 
 def check_limits_and_errors():
@@ -689,6 +775,7 @@ if __name__ == "__main__":
             check()
             if os.getenv("CB_DB_FAULTS"):
                 check_database()
+                check_reset_races()
                 check_limits_and_errors()
                 check_speech_revocation()
                 check_interrupted_uploads()

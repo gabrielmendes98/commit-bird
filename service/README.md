@@ -26,7 +26,7 @@ Use the same compiled API image for each step. With no arguments the API still a
 
 1. Run `commit-bird-api --check-config` with the runtime environment. This validates settings without a database connection, provider request, listener or worker. It cannot confirm that credentials work. The database URL must include a host, with no host overrides in its query. Use a nonzero port.
 2. Back up the dedicated database and verify the proposed changes work with the currently deployed API. Run one `commit-bird-api --migrate-only` job with the migration role. Use a direct or session connection with `public` as the first schema. This initializes an empty database or upgrades a matching one, verifies the result and exits. Stop for review if an existing schema has lost its binding.
-3. Run `commit-bird-api --check-database` with the runtime role. This read-only check compares environment, issuer, origin, migration versions, success flags and checksums. It checks for missing application tables, the session ID column and the operations view. It does not verify every column, grant or constraint. Keep the migration files at LF line endings as [configured](.gitattributes). Investigate any mismatch against the deployed build and backup before proceeding.
+3. Run `commit-bird-api --check-database` with the runtime role. This read-only check compares environment, issuer, origin, migration versions, success flags and checksums. It checks for missing application tables, the session ID and password recovery columns and the operations view. It does not verify every column, grant or constraint. Keep the migration files at LF line endings as [configured](.gitattributes). Investigate any mismatch against the deployed build and backup before proceeding.
 4. Start `commit-bird-api --serve-only` with the full runtime environment. It repeats the database check before starting workers or accepting requests. Give this role schema usage, read access to `public._sqlx_migrations` and `bird.environment`, and the required application table permissions. Keep schema ownership and DDL with the migration job.
 5. Check health and readiness, sign in through the browser and exercise the current and oldest supported desktops before updating the site. Verify the public downloads and callbacks again after the site change. Test payment flows in Stripe test mode once enabled. Keep the previous image, site and backup available.
 
@@ -97,6 +97,14 @@ A rejected request returns a status and a short JSON error. For example, an unsu
 Each one-minute window allows 10 identity attempts per normalized email address and 20 per source IP. Exchange, refresh and authenticated speech each have an independent limit of 240 per IP. Usage checks, uploads and eligible billing requests also share the configured per-account limit. The service caps JSON read from either provider at 128 KiB.
 
 An upstream speech failure releases the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
+
+## Password recovery
+
+Requesting an email or submitting an invalid recovery code leaves existing sessions intact. Once Supabase verifies the recovery code and the confirmed email matches, the API revokes all desktop sessions and unused grants before requesting the password change. This also blocks an earlier sign-in whose identity response arrives late.
+
+The [recovery timestamp](migrations/0006_password_recovery.sql) temporarily prevents new grants for that account. A successful change for the same user clears the wait and issues one new grant. If the service stops or the provider reply is lost, the block expires one minute after verification. Old sessions stay revoked. The user can then sign in with the current password or request a fresh code. No database transaction stays open during the password update.
+
+Drain API instances that predate this migration before accepting password changes through the upgraded service. They cannot enforce the recovery timestamp.
 
 ## Interrupted transcription and retries
 

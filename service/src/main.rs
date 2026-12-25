@@ -97,23 +97,20 @@ struct VerifiedSession {
 }
 
 impl Service {
-    async fn limit(&self, scope: &str, max: i32) -> Result<()> {
-        let accepted = sqlx::query(
+    async fn limit(&self, scope: &str, max: i32) -> Result<DateTime<Utc>> {
+        // Use the database clock to order identity attempts against resets.
+        sqlx::query_scalar(
             "INSERT INTO bird.rates AS r VALUES ($1,1,now()+interval '1 minute')
              ON CONFLICT(scope) DO UPDATE
              SET count=CASE WHEN r.expires<=now() THEN 1 ELSE r.count+1 END,
                  expires=CASE WHEN r.expires<=now() THEN excluded.expires ELSE r.expires END
-             WHERE r.expires<=now() OR r.count<$2",
+             WHERE r.expires<=now() OR r.count<$2 RETURNING statement_timestamp()",
         )
         .bind(hash(scope))
         .bind(max)
-        .execute(&self.db)
+        .fetch_optional(&self.db)
         .await?
-        .rows_affected();
-        if accepted == 0 {
-            return Err(Failure(StatusCode::TOO_MANY_REQUESTS, "retry_later"));
-        }
-        Ok(())
+        .ok_or(Failure(StatusCode::TOO_MANY_REQUESTS, "retry_later"))
     }
     async fn identify(&self, h: &HeaderMap) -> Result<VerifiedSession> {
         sqlx::query_as(
@@ -130,6 +127,7 @@ impl Service {
     async fn limit_account(&self, session: VerifiedSession) -> Result<()> {
         self.limit(&format!("user:{}", session.account_id), self.cfg.requests)
             .await
+            .map(|_| ())
     }
     async fn access(&self, session: VerifiedSession) -> Result<Value> {
         let id = session.account_id;
