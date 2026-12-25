@@ -15,7 +15,8 @@ const labels = {
   reset: "Set new password",
   resend: "Send a new code",
 };
-const valid = (value) => /^[a-zA-Z0-9_-]{43}$/.test(value);
+const valid = (value) =>
+  typeof value === "string" && /^[a-zA-Z0-9_-]{43}$/.test(value);
 let action = "login";
 function mode(next) {
   action = next;
@@ -25,6 +26,9 @@ function mode(next) {
     password = !["recover", "confirm"].includes(next);
   document.querySelector("#pass").hidden = !password;
   document.querySelector("#otp").hidden = !otp;
+  form.elements.email.readOnly = otp;
+  form.elements.otp.disabled = !otp;
+  form.elements.password.disabled = !password;
   form.elements.password.value = "";
   form.elements.password.required = password;
   form.elements.password.autocomplete =
@@ -33,20 +37,20 @@ function mode(next) {
   form.elements.otp.required = otp;
   form.elements.otp.value = "";
   statusLine.textContent = otp ? "Enter the code from your email." : "";
-  nav
-    .querySelectorAll("button")
-    .forEach(
-      (b) =>
-        (b.hidden = !(next === "login"
-          ? ["signup", "recover"].includes(b.dataset.mode)
-          : b.dataset.mode === "login" ||
-            (next === "confirm" && b.dataset.mode === "resend") ||
-            (next === "reset" && b.dataset.mode === "recover"))),
-    );
+  const actions = next === "login" ? ["signup", "recover"] : ["login"];
+  if (otp) actions.push("resend");
+  nav.querySelectorAll("button").forEach((b) => {
+    b.hidden = !actions.includes(b.dataset.mode);
+  });
+  if (form.elements.email.value && otp) {
+    (next === "confirm" ? form.elements.otp : form.elements.password).focus();
+  } else {
+    form.elements.email.focus();
+  }
 }
 nav.addEventListener("click", (e) => {
   const next = e.target.dataset.mode;
-  if (next === "resend") return send(next);
+  if (next === "resend") return send(action === "reset" ? "recover" : "resend");
   if (next) mode(next);
 });
 async function send(request) {
@@ -55,11 +59,13 @@ async function send(request) {
   nav.hidden = true;
   statusLine.textContent = "Please wait…";
   try {
-    const body = {
-      action: request,
-      challenge,
-      ...Object.fromEntries(new FormData(form)),
-    };
+    const { email, password, otp } = form.elements;
+    const body = { action: request, challenge, email: email.value };
+    if (["login", "signup", "reset"].includes(request))
+      body.password = password.value;
+    if (["confirm", "reset"].includes(request)) body.otp = otp.value;
+    // Keep the address on screen consistent with the in-flight request.
+    email.readOnly = true;
     const res = await fetch("/v1/identity", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -75,7 +81,12 @@ async function send(request) {
       return;
     }
     const data = await res.json();
-    if (data.sent) return mode(request === "recover" ? "reset" : "confirm");
+    if (data.sent) {
+      const resent = ["confirm", "reset"].includes(action);
+      mode(request === "recover" ? "reset" : "confirm");
+      if (resent) statusLine.textContent = "Check your email for the new code.";
+      return;
+    }
     if (!valid(data.code)) throw Error();
     form.reset();
     form.hidden = true;
@@ -89,6 +100,7 @@ async function send(request) {
   } catch {
     statusLine.textContent = "Unable to connect. Check your network and retry.";
   } finally {
+    form.elements.email.readOnly = ["confirm", "reset"].includes(action);
     go.disabled = false;
     nav.hidden = form.hidden;
   }
@@ -106,4 +118,6 @@ if (
 ) {
   form.hidden = nav.hidden = true;
   statusLine.textContent = "Start sign-in from Commit Bird on this computer.";
+} else {
+  mode("login");
 }

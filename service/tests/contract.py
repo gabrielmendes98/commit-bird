@@ -18,6 +18,7 @@ import urllib.request
 import uuid
 
 accounts = {}
+passwords = {}
 uploads = []
 used = set()
 denied = threading.Event()
@@ -57,14 +58,16 @@ class Provider(BaseHTTPRequestHandler):
             if form["token"] != "123456" or (email, form["type"]) in used:
                 return self.reply({}, 403)
             used.add((email, form["type"]))
-        elif form.get("password") != "password-marker":
+        elif form.get("password") != passwords.get(email, "password-marker"):
             return self.reply({}, 400)
         user = accounts.setdefault(email, {"id": str(uuid.uuid4()), "email": email, "email_confirmed_at": "verified"})
         self.reply({"user": user, "access_token": email})
 
     def do_PUT(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
-        self.reply(accounts[self.headers["Authorization"].removeprefix("Bearer ")])
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        email = self.headers["Authorization"].removeprefix("Bearer ")
+        passwords[email] = data["password"]
+        self.reply(accounts[email])
 
     def do_DELETE(self):
         assert self.headers["apikey"] == "admin-marker"
@@ -111,6 +114,14 @@ def grant(email, action="login", expect=200, otp="123456"):
 def audio(token, rid, expect=200, data=None):
     return request("/v1/transcriptions", wav if data is None else data, token, expect,
                    {"Content-Type": "audio/wav", "Idempotency-Key": rid, "X-Audio-Language": "pt"})
+
+
+def advance_rate_window():
+    # The next scenario comes from the same loopback address. Simulate a new
+    # minute in this disposable database instead of relaxing the API limits.
+    import psycopg
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as db:
+        db.execute("UPDATE bird.rates SET expires=now()-interval '1 second'")
 
 
 def check_database():
@@ -241,6 +252,7 @@ if __name__ == "__main__":
             if os.getenv("CB_DB_FAULTS"):
                 check_database()
             if os.getenv("CB_BROWSER_CONTRACT"):
+                advance_rate_window()
                 subprocess.run(["node", str(Path(__file__).with_name("browser.cjs"))],
                                env=dict(os.environ, BIRD_ORIGIN=origin), check=True,timeout=65)
             if os.getenv("CB_DESKTOP_CONTRACT"):
