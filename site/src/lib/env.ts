@@ -3,6 +3,7 @@
  * a clean checkout builds with no env file (.env.example).
  */
 import release from "../content/windows-release.json";
+import mac from "../content/mac-release.json";
 
 export const companyWebsite = "https://commitbird.com/";
 export const repository = "https://github.com/gabrielmendes98/commit-bird";
@@ -23,15 +24,56 @@ if (
 ) {
     throw new Error("Invalid Windows release metadata.");
 }
-const official = !configuredDownloadUrl && version !== null;
+const preview = import.meta.env.VITE_DOWNLOAD_PREVIEW === "true";
+const official = !preview && !configuredDownloadUrl && version !== null;
 const bytes = official ? Number(size) : Number(import.meta.env.VITE_DOWNLOAD_BYTES);
 export const env = {
     version: official ? version : import.meta.env.VITE_DOWNLOAD_VERSION?.trim() || null,
     megabytes: Number.isSafeInteger(bytes) && bytes > 0 ? (bytes / 1_000_000).toFixed(1) : null,
-    preview: !official && import.meta.env.VITE_DOWNLOAD_PREVIEW === "true",
+    preview,
     downloadUrl: official
         ? `${repository}/releases/download/v${version}/CommitBird-${version}-Setup.exe`
         : configuredDownloadUrl || null,
     releasesUrl: official ? `${repository}/releases/tag/v${version}` : `${repository}/releases`,
     official,
+    sha256: official ? sha256 : null,
 } as const;
+
+type MacAsset = { target: string; bytes: number; sha256: string };
+function macDownloads(pin: { version: string | null; assets: MacAsset[] }) {
+    const { version, assets } = pin;
+    if (version === null && Array.isArray(assets) && assets.length === 0) return [];
+    const invalid = "Invalid macOS release metadata.";
+    if (
+        typeof version !== "string" ||
+        !/^\d+\.\d+\.\d+$/.test(version) ||
+        !Array.isArray(assets) ||
+        !assets.length ||
+        assets.length > 2
+    )
+        throw new Error(invalid);
+    const seen = new Set<string>();
+    return assets.map((asset) => {
+        if (
+            !asset ||
+            !["macos-aarch64", "macos-x86_64"].includes(asset.target) ||
+            seen.has(asset.target) ||
+            !Number.isSafeInteger(asset.bytes) ||
+            asset.bytes <= 0 ||
+            typeof asset.sha256 !== "string" ||
+            !/^[a-f0-9]{64}$/.test(asset.sha256)
+        )
+            throw new Error(invalid);
+        seen.add(asset.target);
+        return {
+            ...asset,
+            version,
+            href: `${repository}/releases/download/v${version}/CommitBird-${version}-${asset.target}.zip`,
+            notes: `${repository}/releases/tag/v${version}`,
+            size: (asset.bytes / 1_000_000).toFixed(1),
+        };
+    });
+}
+
+// A local preview must never inherit production links or release claims.
+export const macPackages = configuredDownloadUrl || env.preview ? [] : macDownloads(mac);

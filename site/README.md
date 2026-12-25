@@ -16,6 +16,8 @@ npm run build      # writes dist/
 npm run preview    # serves dist/ on http://localhost:5181
 ```
 
+After building, run `npm run test:browser` with Chrome installed for a headless check of the published HTML, keyboard flow, browser history and download panels at phone and desktop widths. The test blocks external requests.
+
 Other scripts include `npm run typecheck`, `npm run format:check`, `npm run check-facts` and `npm run test:downloads`.
 
 The build needs no env file. `.env.example` lists the optional release settings.
@@ -67,7 +69,7 @@ The [controller](src/code-demo.ts) changes the displayed example in memory. It n
 
 ### Downloads
 
-**Get the app** opens [the Windows download panel](src/components/Download.tsx) at `#download`. **Other platforms** opens `#platforms` with a separate macOS build guide. Each screen has a fragment link, so the picker, instructions and browser Back work with JavaScript disabled. With JavaScript enabled, a normal download click also opens `#install` while the browser handles the file. The browser does not tell the page whether a visitor saved or ran the app.
+**Get the app** opens the [platform picker](src/components/Download.tsx) at `#platforms`. With JavaScript, recognizable Windows and Mac desktops go directly to `#download` and `#mac-setup` respectively. Mobile, unfamiliar and conflicting browser hints keep the picker. Visitors always choose the Mac architecture themselves. Explicit choices are preserved. Each screen has a fragment link, so the picker, instructions and browser Back work with JavaScript disabled. With JavaScript enabled, a normal download click also opens `#install` while the browser handles the file. The browser does not tell the page whether a visitor saved or ran the app.
 
 | Build setting           | Windows button and guide                                                    |
 | ----------------------- | --------------------------------------------------------------------------- |
@@ -75,6 +77,14 @@ The [controller](src/code-demo.ts) changes the displayed example in memory. It n
 | No release or override  | Download the public `main` source ZIP, then extract and build with Rust.    |
 | URL ending in `.zip`    | Download a portable build and extract it before running the app.            |
 | Installer URL           | Download the installer and follow the setup prompts.                        |
+
+#### Mac download evidence
+
+Keep [mac-release.json](src/content/mac-release.json) empty until a signed, notarized package passes installation and offline launch on its intended architecture. Follow the [desktop release guide](../docs/desktop-updates.md) and record each clean Mac result in a separate local JSON report. Use the exact tested `version`, `target` (`macos-aarch64` or `macos-x86_64`), `bytes` and lowercase hex `sha256` of the ZIP. Record `notarized`, `cleanInstall` and `offlineLaunch` as booleans from the test. Retain the underlying reports with the release. The connector checks the operator's evidence and cannot perform the native installation tests itself.
+
+After publication, set `COMMIT_BIRD_UPDATE_PUBLIC_KEY` to the same pinned public key used by the desktop. From the repository root run `node scripts/connect-mac-release.cjs /path/to/desktop.json /path/to/arm.tested.json /path/to/intel.tested.json` with just the reports for tested architectures. This replaces the list of Mac targets after verifying the signed, current catalog, stable GitHub release, release notes, public URLs, byte counts and SHA-256 values. Rebuild and test the site. To withdraw all Mac downloads, restore the empty pin with null version and an empty assets array, then rebuild and redeploy. Site links are static.
+
+#### Preview builds
 
 For a preview, set `VITE_DOWNLOAD_URL` before building to an HTTPS URL or a root-relative file path. This overrides the pinned release and clears its metadata. Host the file separately or place it at the matching path under `public/`. For a different origin, the server must return a downloadable attachment. Check both download buttons, **Download again** and the first launch step against the real file before publishing.
 
@@ -147,11 +157,11 @@ A claim on the site must be true of the app as it is today.
 
 `src/lib/links.ts` holds every destination. A link without a destination is not rendered, so the page has no dead links.
 
-| Link           | Destination                                                                                                            |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Main button    | The download panel at `#download`. The [Windows link and its guide](#downloads) depend on the configured release file. |
-| GitHub         | The repository.                                                                                                        |
-| Privacy, Terms | Not rendered until the pages exist.                                                                                    |
+| Link           | Destination                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main button    | The platform picker at `#platforms`, enhanced for recognized desktops. The [Windows link and its guide](#downloads) depend on the configured release file. |
+| GitHub         | The repository.                                                                                                                                            |
+| Privacy, Terms | Not rendered until the pages exist.                                                                                                                        |
 
 ## Screenshots of the app
 

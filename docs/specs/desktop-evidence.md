@@ -2,6 +2,10 @@
 
 [APP acceptance criteria](01-desktop.md) · [WORK acceptance criteria](07-workspaces.md) · [Update and recovery drill](../desktop-updates.md)
 
+## Free beta check · 25 December 2026
+
+On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797219280) passed. The separate Apple silicon packaging job timed out in the hosted runner queue twice and the [macOS 15 attempt](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801723497) also had no runner. The [Intel Mac package and launch](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801726742) and [unsigned Windows installer](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797222732) passed. [Local results](account-evidence.md) include the hidden Windows desktop suites. The previews do not establish production signing, notarization or physical-device support.
+
 ## Scope and versions
 
 Release candidate work based on `main` at `d979e15`. The first cross-platform snapshot is `11506a0`. The handoff checks at `3f7106e` revalidate a staged file before showing it. The Mac packaging retry uses `713f1dc` with separate helper and launch checks. [Mac tests](https://github.com/gabrielmendes98/commit-bird/actions/runs/51628170490) use `28287ad` after correcting a fixture that assumed every Mac already had a speech model. The supplemental macOS 15 check uses `a3bc3cb`. The Windows installer retry uses `992d416` with the same application code, a verified Node archive and the profile recovery test. Release version 0.1.0. Tests use isolated data, fake credentials, local fixtures and temporary repositories. No GitHub invitations, live PRs, published releases or real provider charges are part of this verification.

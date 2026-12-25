@@ -35,10 +35,16 @@ function switcher(root: HTMLElement) {
             panel.hidden = panel.dataset.panel !== select.value;
             panel.toggleAttribute("data-project-view", details);
             for (const button of panel.querySelectorAll<HTMLButtonElement>("[data-view]")) {
-                button.setAttribute("aria-pressed", String((button.dataset.view === "projects") === details));
+                button.setAttribute(
+                    "aria-pressed",
+                    String((button.dataset.view === "projects") === details),
+                );
             }
             if (!panel.hidden) {
-                status.textContent = [select.selectedOptions[0]?.label, panel.querySelector("h3")?.textContent].join(" · ");
+                status.textContent = [
+                    select.selectedOptions[0]?.label,
+                    panel.querySelector("h3")?.textContent,
+                ].join(" · ");
             }
         }
     }
@@ -48,7 +54,8 @@ function switcher(root: HTMLElement) {
         lift();
     });
     root.addEventListener("click", (event) => {
-        const button = event.target instanceof Element && event.target.closest<HTMLElement>("[data-view]");
+        const button =
+            event.target instanceof Element && event.target.closest<HTMLElement>("[data-view]");
         if (button) show(button.dataset.view === "projects");
     });
     document.querySelector("[data-follow-ticket]")?.addEventListener("click", () => {

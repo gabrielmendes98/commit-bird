@@ -1,6 +1,6 @@
 import { env, repository as REPOSITORY } from "./env";
 
-export const primaryLink = { href: "#download", labelKey: "site.action.get" } as const;
+export const primaryLink = { href: "#platforms", labelKey: "site.action.get" } as const;
 
 // Keep the file, the button label and the second step of the guide in sync.
 export const windowsDownload = {

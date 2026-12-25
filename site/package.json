@@ -11,6 +11,7 @@
         "preview": "vite preview",
         "typecheck": "node scripts/overlay-css.mjs && tsc --noEmit",
         "check-facts": "node scripts/check-facts.mjs",
+        "test:browser": "node scripts/test-browser.mjs",
         "test:downloads": "node scripts/overlay-css.mjs && node scripts/test-downloads.mjs",
         "format": "prettier --write .",
         "format:check": "prettier --check ."
@@ -27,6 +28,7 @@
         "@types/node": "^22.10.0",
         "@types/react": "^19.2.15",
         "@types/react-dom": "^19.2.3",
+        "playwright-core": "1.66.1",
         "postcss": "^8.5.34",
         "prettier": "^3.8.3",
         "tailwindcss": "^4.3.0",

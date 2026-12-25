@@ -9,14 +9,26 @@ import { build } from "vite";
 const repo = "https://github.com/gabrielmendes98/commit-bird";
 const pin = { version: "9.8.7", bytes: 14_444_000, sha256: "a".repeat(64) };
 
-async function render(release, preview = false) {
+const mac = {
+    version: "9.8.7",
+    assets: [
+        { target: "macos-aarch64", bytes: 25600000, sha256: "b".repeat(64) },
+        { target: "macos-x86_64", bytes: 27400000, sha256: "c".repeat(64) },
+    ],
+};
+async function render(
+    release,
+    preview = false,
+    apple = { version: null, assets: [] },
+    override = preview ? "/preview.exe" : "",
+) {
     const outDir = await mkdtemp(path.join(tmpdir(), "commit-bird-downloads-"));
     try {
         await build({
             logLevel: "silent",
             build: { ssr: "src/entry-server.tsx", outDir, copyPublicDir: false },
             define: {
-                "import.meta.env.VITE_DOWNLOAD_URL": JSON.stringify(preview ? "/preview.exe" : ""),
+                "import.meta.env.VITE_DOWNLOAD_URL": JSON.stringify(override),
                 "import.meta.env.VITE_DOWNLOAD_PREVIEW": JSON.stringify(String(preview)),
                 "import.meta.env.VITE_DOWNLOAD_VERSION": '""',
                 "import.meta.env.VITE_DOWNLOAD_BYTES": '""',
@@ -27,6 +39,7 @@ async function render(release, preview = false) {
                     enforce: "pre",
                     load(id) {
                         if (id.endsWith("/windows-release.json")) return JSON.stringify(release);
+                        if (id.endsWith("/mac-release.json")) return JSON.stringify(apple);
                     },
                 },
             ],
@@ -65,9 +78,65 @@ const signed = await render(pin);
 checkLinks(signed, `${repo}/releases/download/v9.8.7/CommitBird-9.8.7-Setup.exe`);
 assert.ok(signed.includes(`${repo}/releases/tag/v9.8.7`));
 assert.match(signed, /v9\.8\.7 · 14\.4 MB · Signed installer/);
-const preview = await render(pin, true);
+assert.ok(signed.includes(pin.sha256));
+assert.doesNotMatch(source, /data-mac=|rust-app branch/);
+assert.match(source, /href="#platforms"/);
+const both = await render(pin, false, mac);
+for (const item of mac.assets) {
+    assert.ok(
+        both.includes(`${repo}/releases/download/v9.8.7/CommitBird-9.8.7-${item.target}.zip`),
+    );
+    assert.ok(both.includes(item.sha256));
+    assert.ok(both.includes((item.bytes / 1000000).toFixed(1) + " MB"));
+}
+assert.match(both, /Apple silicon/);
+assert.match(both, /Intel/);
+const onlyApple = await render(pin, false, { version: mac.version, assets: [mac.assets[0]] });
+assert.doesNotMatch(onlyApple, /macos-x86_64/);
+for (const invalid of [
+    [mac.assets[0], mac.assets[0]],
+    [{ ...mac.assets[0], sha256: null }],
+    [{ ...mac.assets[0], target: "win32" }],
+    [],
+]) {
+    await assert.rejects(
+        render(pin, false, { version: mac.version, assets: invalid }),
+        /Invalid macOS release metadata/,
+    );
+}
+const unconfigured = await render(pin, true, mac, "");
+checkLinks(unconfigured, `${repo}/archive/refs/heads/main.zip`);
+assert.doesNotMatch(unconfigured, /data-mac=|Signed installer|v9\.8\.7/);
+const preview = await render(pin, true, mac);
 checkLinks(preview, "/preview.exe");
 assert.match(preview, /Unsigned preview/);
-assert.doesNotMatch(preview, /Signed installer|v9\.8\.7|14\.4 MB/);
+assert.doesNotMatch(preview, /data-mac=|Signed installer|v9\.8\.7|14\.4 MB/);
 await assert.rejects(render({ ...pin, sha256: null }), /Invalid Windows release metadata/);
-console.log("Download links, release metadata, source fallback and preview isolation passed.");
+// Exercise the same TypeScript helper as the progressive download links.
+const bundle = await build({
+    configFile: false,
+    logLevel: "silent",
+    build: { ssr: "src/lib/platform.ts", write: false },
+});
+const { output } = Array.isArray(bundle) ? bundle[0] : bundle;
+const { downloadPanel } = await import(
+    "data:text/javascript;base64," + Buffer.from(output[0].code).toString("base64")
+);
+const win = { platform: "Win32", userAgent: "Windows NT 10.0; Win64; x64" };
+const apple = { platform: "MacIntel", userAgent: "Macintosh; Intel Mac OS X 10_15_7" };
+assert.equal(downloadPanel(win), "#download");
+assert.equal(downloadPanel(apple), "#mac-setup");
+for (const device of [
+    {},
+    { platform: "Linux", userAgent: "Linux x86_64" },
+    { ...apple, maxTouchPoints: 5 },
+    { ...win, userAgent: "Windows NT 10.0; ARM64" },
+    { ...win, userAgent: "Windows NT 10.0; x86" },
+    { ...win, userAgentData: { mobile: true } },
+    { ...win, userAgent: apple.userAgent },
+    { ...apple, userAgentData: { platform: "Windows" } },
+])
+    assert.equal(downloadPanel(device), "#platforms");
+console.log(
+    "Windows and Mac downloads, metadata, platform selection, fallback and preview isolation passed.",
+);

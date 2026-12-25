@@ -1,8 +1,8 @@
 import { Fragment } from "react";
 import { BuildCommands } from "./BuildCommands";
-import { env } from "@/lib/env";
+import { env, macPackages } from "@/lib/env";
 import { t } from "@/lib/i18n";
-import { buildLinks, links, primaryLink, windowsDownload } from "@/lib/links";
+import { buildLinks, links, windowsDownload } from "@/lib/links";
 import { DownloadThreads, DownloadTile, DownloadsFolder } from "./DownloadArt";
 import { Icon } from "./Icon";
 import { CommitBird } from "./CommitBird";
@@ -21,6 +21,15 @@ const details =
               .filter(Boolean)
               .join(" · ");
 const requirement = t(`site.download.requirements.${kind}`);
+
+function Digest({ sha256 }: { sha256: string }) {
+    return (
+        <details className="dl-digest">
+            <summary>{t("site.download.digest")}</summary>
+            <code>{sha256}</code>
+        </details>
+    );
+}
 
 function WindowsLink({ retry = false }: { retry?: boolean }) {
     return (
@@ -70,6 +79,7 @@ function DirectDownload() {
                     </div>
                     {kind === "source" && <div className="dl-needs">{requirement}</div>}
                     {details && <div className="dl-needs">{details}</div>}
+                    {env.sha256 && <Digest sha256={env.sha256} />}
                     <a className="dl-link" href={links.releases} target="_blank" rel="noopener">
                         {t(env.official ? "site.download.notes" : "site.download.releases")}
                         <Icon name="out" />
@@ -99,7 +109,7 @@ function PlatformPicker() {
             aria-labelledby="platform-title"
         >
             <DownloadThreads scene="paper" />
-            <TopLine back={primaryLink.href} />
+            <TopLine back="#download" />
             <div className="dl-options">
                 <h2 className="heading" id="platform-title">
                     {t("site.download.choose")} <em>{t("site.download.platform")}</em>
@@ -141,15 +151,41 @@ function PlatformPicker() {
                                     </div>
                                 </div>
                                 <p>
-                                    {windows ? format : t("site.download.macBuild")}
+                                    {windows
+                                        ? format
+                                        : t(
+                                              macPackages.length
+                                                  ? "site.download.macReady"
+                                                  : "site.download.macBuild",
+                                          )}
                                     <br />
-                                    {windows ? details || requirement : t("site.download.macNeeds")}
+                                    {windows
+                                        ? details || requirement
+                                        : macPackages.length
+                                          ? macPackages
+                                                .map((pkg) =>
+                                                    t(
+                                                        pkg.target === "macos-aarch64"
+                                                            ? "site.download.macArm"
+                                                            : "site.download.macIntel",
+                                                    ),
+                                                )
+                                                .join(" · ")
+                                          : t("site.download.macNeeds")}
                                 </p>
                                 {windows ? (
-                                    <WindowsLink />
+                                    <>
+                                        {env.sha256 && <Digest sha256={env.sha256} />}
+                                        <WindowsLink />
+                                    </>
                                 ) : (
                                     <a href="#mac-setup" className="dl-action">
-                                        <Icon name="code" /> {t("site.download.view")}
+                                        <Icon name={macPackages.length ? "download" : "code"} />{" "}
+                                        {t(
+                                            macPackages.length
+                                                ? "site.download.macChoose"
+                                                : "site.download.view",
+                                        )}
                                     </a>
                                 )}
                             </div>
@@ -190,10 +226,52 @@ function MacSetup() {
             <TopLine back="#platforms" />
             <div className="dl-guide-body">
                 <h2 className="heading" id="mac-title">
-                    {t("site.download.build")} <em>{t("site.download.macTitle")}</em>
+                    {t(macPackages.length ? "site.download.macGet" : "site.download.build")}{" "}
+                    <em>{t("site.download.macTitle")}</em>
                 </h2>
-                <p>{t("site.download.macIntro")}</p>
-                <Commands system="mac" />
+                {macPackages.length > 0 && (
+                    <>
+                        <p>{t("site.download.macGuide")}</p>
+                        <div className="dl-mac-downloads">
+                            {macPackages.map((pkg) => (
+                                <div key={pkg.target}>
+                                    <a
+                                        href={pkg.href}
+                                        download
+                                        data-mac={pkg.target}
+                                        className="btn dl-action"
+                                    >
+                                        <Icon name="download" />{" "}
+                                        {t(
+                                            pkg.target === "macos-aarch64"
+                                                ? "site.download.macArm"
+                                                : "site.download.macIntel",
+                                        )}
+                                    </a>
+                                    <p>
+                                        v{pkg.version} · {pkg.size} MB · ZIP
+                                    </p>
+                                    <a className="dl-link" href={pkg.notes}>
+                                        {t("site.download.notes")}
+                                    </a>
+                                    <Digest sha256={pkg.sha256} />
+                                </div>
+                            ))}
+                        </div>
+                    </>
+                )}
+                {macPackages.length > 0 ? (
+                    <details className="dl-digest">
+                        <summary>{t("site.download.macBuild")}</summary>
+                        <p>{t("site.download.macIntro")}</p>
+                        <Commands system="mac" />
+                    </details>
+                ) : (
+                    <>
+                        <p>{t("site.download.macIntro")}</p>
+                        <Commands system="mac" />
+                    </>
+                )}
                 <a className="btn dl-action" href="#setup">
                     {t("site.download.done")} <Icon name="out" />
                 </a>
@@ -203,7 +281,7 @@ function MacSetup() {
 }
 
 const steps = [
-    [primaryLink.href, "site.nav.download"],
+    ["#download", "site.nav.download"],
     ["#install", `site.download.step.${kind}`],
     ["#first-launch", "site.download.launch"],
 ] as const;
@@ -255,7 +333,7 @@ function Guide({ launch = false }: { launch?: boolean }) {
                 </p>
                 {source && !launch && <Commands system="windows" />}
                 <div className="dl-advance">
-                    <a className="dl-link" href={launch ? "#install" : primaryLink.href}>
+                    <a className="dl-link" href={launch ? "#install" : "#download"}>
                         <Icon name="back" /> {t("site.download.back")}
                     </a>
                     <a className="btn dl-action" href={launch ? "#spotlight" : "#first-launch"}>

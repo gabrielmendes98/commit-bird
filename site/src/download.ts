@@ -1,6 +1,18 @@
+import { downloadPanel } from "./lib/platform";
+
+// Guide visitors to instructions only. Explicit platform links stay unchanged.
+const panel = downloadPanel(navigator);
+if (panel !== "#platforms") {
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href="#platforms"]')) {
+        if (!link.closest("#download")) link.setAttribute("href", panel);
+    }
+}
+
 // Keep the native link, including modified clicks and cross-origin attachments.
 // A browser can report the request, not whether the user saved the file.
-for (const link of document.querySelectorAll<HTMLAnchorElement>("#download .dl-action[download]")) {
+for (const link of document.querySelectorAll<HTMLAnchorElement>(
+    "#download .dl-action[download]:not([data-mac])",
+)) {
     link.addEventListener("click", (event) => {
         if (
             event.defaultPrevented ||

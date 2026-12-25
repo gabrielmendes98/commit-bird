@@ -57,11 +57,7 @@ function Cards({ org }: { org: Organization }) {
 function Project({ org }: { org: Organization }) {
     const id = org.id;
     return (
-        <div
-            className="ws-panel"
-            data-panel={id}
-            hidden={id !== "amber"}
-        >
+        <div className="ws-panel" data-panel={id} hidden={id !== "amber"}>
             <header>
                 <Icon name="organization" />
                 <div>

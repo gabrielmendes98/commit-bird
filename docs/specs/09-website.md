@@ -25,6 +25,7 @@ Run from `site/` in a clean checkout with the supported Node version.
 npm ci
 npm run build
 npm run test:downloads
+npm run test:browser
 npm run format:check
 ```
 
@@ -36,4 +37,6 @@ The build includes fact checks, prerendering and TypeScript. Record signed-out r
 
 ## Evidence
 
-Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.
+The [download checks](../../site/scripts/test-downloads.mjs) exercise WEB-02 and WEB-03 using temporary server bundles. They cover one or both Mac architectures, invalid or duplicate metadata, Windows and Mac checksums, preview isolation and unknown, conflicting or mobile platform hints. The [Mac connector](../../scripts/connect-mac-release.cjs) checks the signed catalog and public file against the operator’s report for each architecture. [Offline tests](../../tests/connect-mac-release.test.cjs) exercise stale catalogs, incomplete evidence and mismatched bytes.
+
+The [built-site browser checks](../../site/scripts/test-browser.mjs) cover WEB-06 at 320 px without JavaScript and at 375 and 1440 px with it. They verify internal links, keyboard selection, browser Back, reduced motion, clipping and the retry URL. Verified public downloads, native installs, screen-reader and zoom checks and signed-out access on production hosts remain open. No Mac release is pinned.

@@ -19,7 +19,7 @@ The [three scenes](../src/components/Cinema.tsx) use the [original silhouette](.
 | --------------------------- | ------- | ------- | -------- | -------------------------------- | ----------------------------------------- |
 | Shortcut                    | Support | 1450 ms | 260 ms   | Both keys press                  | Starts the flight                         |
 | Spotlight slide and caption | Support | 1510 ms | 670 ms   | Slide dims as the question rises | Leaves space for the reply                |
-| Commit Bird                        | Lead    | 1530 ms | 720 ms   | Wings bank once, then settle     | Moves from the shortcut to the reply      |
+| Commit Bird                 | Lead    | 1530 ms | 720 ms   | Wings bank once, then settle     | Moves from the shortcut to the reply      |
 | Answer                      | Lead    | 2020 ms | 380 ms   | Card fades in as one unit        | Catches the bird on landing               |
 | Briefing                    | Lead    | 4670 ms | 600 ms   | A saved page covers the reply    | Turns the two commitments into follow-ups |
 

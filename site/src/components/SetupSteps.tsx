@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import keyField from "@/content/key-field.json";
 import { t } from "@/lib/i18n";
 import { shortcutLabel } from "@/lib/keys";
-import { primaryLink, windowsDownload } from "@/lib/links";
+import { windowsDownload } from "@/lib/links";
 import { BuildCommands } from "./BuildCommands";
 import { Icon } from "./Icon";
 import { KeyCombo } from "./KeyCap";
@@ -71,7 +71,7 @@ export function SetupSteps() {
                         </p>
                         <Foot label={t("site.setup.get.foot")}>
                             <span className="foot-links">
-                                <a href={primaryLink.href} className="text-link">
+                                <a href="#download" className="text-link">
                                     {t("site.action.windows")} <span aria-hidden="true">→</span>
                                 </a>
                                 <a href="#mac-setup" className="text-link">

@@ -404,6 +404,38 @@
         font-weight: 550;
     }
 
+    .dl-digest {
+        margin-block: 10px;
+        max-width: 100%;
+        font-size: 14px;
+    }
+    .dl-digest summary {
+        cursor: pointer;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+    .dl-digest code {
+        display: block;
+        max-width: 32ch;
+        margin: 8px auto;
+        overflow-wrap: anywhere;
+        user-select: all;
+    }
+    .dl-mac-downloads {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 20px;
+        margin-block: 22px;
+    }
+    .dl-mac-downloads > div {
+        min-width: 0;
+        max-width: min(290px, 100%);
+        padding: 16px;
+        border: 1px solid #e8c28988;
+        border-radius: 16px;
+    }
+
     /* Guided setup */
     .dl-progress {
         width: min(96%, 560px);

@@ -1,6 +1,8 @@
 dist
 node_modules
 src/generated
+# Preserve the imported overlay source files verbatim.
+src/vendor
 public
 package-lock.json
 cook
