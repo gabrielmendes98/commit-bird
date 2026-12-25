@@ -125,7 +125,7 @@ fn percent_decoded(text: &str) -> Option<String> {
 }
 
 /// What a run does, for a person. The end of one is `Ended`, `Refused` or `Failed`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum AgentStatus {
     Joining,
     Waiting,
@@ -197,7 +197,7 @@ pub enum Cause {
     Other,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{text}")]
 pub struct AgentError {
     pub cause: Cause,
@@ -591,7 +591,7 @@ impl Default for Pace {
 }
 
 /// What changed in a run.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum News {
     Status(AgentStatus),
     /// Everything that was said so far.
@@ -599,6 +599,8 @@ pub enum News {
     /// The service cannot be asked right now, or can again.
     Trouble(Option<String>),
 }
+
+private_debug!(AgentStatus, AgentError, News);
 
 /// What a run came to.
 #[derive(Clone, Debug, PartialEq, Eq)]

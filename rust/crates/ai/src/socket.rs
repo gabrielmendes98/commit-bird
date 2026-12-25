@@ -25,12 +25,14 @@ pub struct Socket {
     quiet: Duration,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 struct Frame {
     last: bool,
     kind: u8,
     data: Vec<u8>,
 }
+
+private_debug!(Frame);
 
 /// The first frame in `buffer`, which loses it. `None` when it is not whole yet.
 fn take_frame(buffer: &mut Vec<u8>) -> Result<Option<Frame>, String> {

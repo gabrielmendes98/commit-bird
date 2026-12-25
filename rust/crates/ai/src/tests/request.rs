@@ -279,6 +279,45 @@ fn js_helpers_match_javascript() {
     assert_eq!(js::head_string("ab\u{1f600}c", 4), "ab\u{1f600}");
 }
 
+#[test]
+fn diagnostic_formatting_omits_keys_audio_and_generated_notes() {
+    use crate::audio::Chunker;
+    use crate::meeting_agent::{AgentError, AgentStatus, Cause, News};
+    use crate::notes::Recap;
+    use crate::openai::SseEvent;
+    use crate::service::AgentTarget;
+    use crate::speakers::SpeakerEvent;
+    use crate::tickets::{RepositoryHint, TicketInput};
+
+    let marker = "synthetic-private-provider-marker";
+    let target = AgentTarget { api_key: marker.into(), base_url: marker.into(), ..Default::default() };
+    let mut audio = Chunker::new();
+    assert!(audio.push(&[31579, 31579]).is_empty());
+    assert_eq!(audio.pending(), 2);
+    let recap = Recap { title: Some(marker.into()), notes: marker.into() };
+    let speaker = SpeakerEvent::Line { who: marker.into(), at_ms: 1, text: marker.into() };
+    let repository = RepositoryHint { name: marker.into(), github: Some(marker.into()), ..Default::default() };
+    let input = TicketInput {
+        transcript: marker.into(),
+        notes: marker.into(),
+        speakers: vec![marker.into()],
+        repositories: vec![repository.clone()],
+        ..Default::default()
+    };
+    let event = SseEvent { event: Some(marker.into()), data: marker.into() };
+    let error = AgentError { cause: Cause::Other, text: marker.into() };
+    let status = AgentStatus::Failed(marker.into());
+    let news = News::Trouble(Some(marker.into()));
+    let values: [&dyn std::fmt::Debug; 10] =
+        [&target, &audio, &recap, &speaker, &repository, &input, &event, &error, &status, &news];
+    for value in values {
+        let debug = format!("{value:?} {value:#?}");
+        assert!(!debug.contains(marker));
+        assert!(!debug.contains("31579"));
+    }
+    assert_eq!(audio.flush(), [31579, 31579]);
+}
+
 // Request contents still reach the selected provider, but formatting a request,
 // a live event or a meeting for diagnostics must never expose its payload.
 #[test]

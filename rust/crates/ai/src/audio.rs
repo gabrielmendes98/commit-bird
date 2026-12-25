@@ -100,7 +100,7 @@ const LATENESS: u64 = TARGET_RATE as u64 / 2; // 500 ms
 const MAX_GAP: u64 = TARGET_RATE as u64 * 10;
 
 /// Streaming linear-interpolation resampler for one device, mono.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Resampler {
     rate: u32,
     /// Input position of the next output sample, relative to the next frame's first
@@ -138,7 +138,7 @@ impl Resampler {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct DeviceTrack {
     /// Timeline position just after this device's latest sample.
     cursor: Option<u64>,
@@ -154,7 +154,6 @@ struct DeviceTrack {
 /// both, added at half gain like the Swift mixer (`mixedSamples[i] += sample / 2`). The
 /// gain follows the configured source, not momentary activity, so the microphone level
 /// does not jump when the loopback goes quiet.
-#[derive(Debug)]
 pub struct Mixer {
     source: AudioSource,
     gain: f32,
@@ -292,13 +291,14 @@ fn to_i16(sample: f32) -> i16 {
 /// most a quarter of the chunk's average; continuous speech has none and is cut at 10 s.
 /// Within a run of equally quiet windows (a silent gap) the cut is at the run's centre.
 /// [`Chunker::flush`] cuts at once.
-#[derive(Debug)]
 pub struct Chunker {
     buffer: Vec<i16>,
     min: usize,
     max: usize,
     window: usize,
 }
+
+private_debug!(Resampler, DeviceTrack, Mixer, Chunker);
 
 impl Default for Chunker {
     fn default() -> Self {

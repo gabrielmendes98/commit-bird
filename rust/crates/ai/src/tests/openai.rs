@@ -184,18 +184,18 @@ async fn surfaces_http_failures_with_their_status() {
     let provider = provider(&url, "gpt-4.1-mini");
     let error = answer(&provider, &text_request("Answer", "test")).await.unwrap_err();
     assert!(error.contains("401"));
-    assert_eq!(error, "401 Invalid key");
+    assert_eq!(error, "Assistant request failed (401). Check your assistant key and provider access in Settings.");
     assert_eq!(seen.hits(), 1, "401 is not retried");
 }
 
 #[tokio::test]
-async fn status_errors_follow_api_error_make_message() {
+async fn provider_errors_never_repeat_meeting_data() {
     for (status, body, expected) in [
-        (500, "oops", "500 oops"),
-        (500, "", "500 status code (no body)"),
-        (400, "{\"error\":\"bad\"}", "400 \"bad\""),
-        (422, "{\"detail\":\"x\"}", "422 status code (no body)"),
-        (403, "{\"error\":{\"code\":\"x\"}}", "403 {\"code\":\"x\"}"),
+        (500, "synthetic-private-meeting", "Assistant request failed (500). The provider is temporarily unavailable. Try again shortly."),
+        (500, "", "Assistant request failed (500). The provider is temporarily unavailable. Try again shortly."),
+        (400, r#"{"error":"synthetic-prompt"}"#, "Assistant request failed (400). Check the selected model and request settings."),
+        (422, r#"{"detail":"synthetic-screen"}"#, "Assistant request failed (422). Check the selected model and request settings."),
+        (403, r#"{"error":{"message":"synthetic-key"}}"#, "Assistant request failed (403). Check your assistant key and provider access in Settings."),
     ] {
         let (url, _) = mock(move |_| {
             (StatusCode::from_u16(status).unwrap(), [("x-should-retry", "false")], body).into_response()
@@ -203,6 +203,34 @@ async fn status_errors_follow_api_error_make_message() {
         .await;
         let error = answer(&provider(&url, "m"), &text_request("Answer", "test")).await.unwrap_err();
         assert_eq!(error, expected);
+    }
+}
+
+#[tokio::test]
+async fn prompts_and_images_are_never_replayed_at_a_redirect() {
+    let (other, second) = mock(|_| sse("data: [DONE]\n\n")).await;
+    let (url, first) = mock(move |_| {
+        let destination = format!("{other}/chat/completions");
+        (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, destination)]).into_response()
+    }).await;
+    let mut request = text_request("instructions", "synthetic prompt");
+    request.images.push(ImageInput::png(b"synthetic screen"));
+    let error = answer(&provider(&url, "m"), &request).await.unwrap_err();
+    assert_eq!(error, "Assistant request failed (307). The request was redirected. Check the provider address.");
+    assert_eq!(first.hits(), 1);
+    assert_eq!(second.hits(), 0);
+}
+
+#[tokio::test]
+async fn stream_errors_hide_echoed_prompts_and_data() {
+    for body in [
+        "data: {\"error\":{\"message\":\"synthetic-secret\"}}\n\n",
+        "data: {\"type\":\"error\",\"message\":\"synthetic-prompt\"}\n\n",
+        "event: error\ndata: {\"choices\":[{\"delta\":{\"content\":\"synthetic-transcript\"}}]}\n\n",
+    ] {
+        let (url, _) = mock(move |_| sse(body)).await;
+        let error = answer(&provider(&url, "m"), &text_request("A", "t")).await.unwrap_err();
+        assert_eq!(error, "The assistant returned a stream error. Try again.");
     }
 }
 
@@ -218,7 +246,7 @@ async fn retries_server_errors_once() {
     assert_eq!(seen.hits(), 2);
 
     let (url, seen) = mock(|_| (StatusCode::SERVICE_UNAVAILABLE, "down").into_response()).await;
-    assert_eq!(answer(&provider(&url, "m"), &text_request("Answer", "test")).await.unwrap_err(), "503 down");
+    assert_eq!(answer(&provider(&url, "m"), &text_request("Answer", "test")).await.unwrap_err(), "Assistant request failed (503). The provider is temporarily unavailable. Try again shortly.");
     assert_eq!(seen.hits(), 2, "one retry, then the error");
 
     let (url, seen) = mock(|hit| {
@@ -229,7 +257,7 @@ async fn retries_server_errors_once() {
         }
     })
     .await;
-    assert_eq!(answer(&provider(&url, "m"), &text_request("Answer", "test")).await.unwrap_err(), "429 slow down");
+    assert_eq!(answer(&provider(&url, "m"), &text_request("Answer", "test")).await.unwrap_err(), "Assistant request failed (429). Wait a moment before retrying or check your provider quota.");
     assert_eq!(seen.hits(), 2);
 }
 
@@ -394,7 +422,7 @@ async fn reasoning_effort_table() {
 #[tokio::test]
 async fn stream_errors_and_split_events() {
     let (url, _) = mock(|_| sse("data: {\"error\":{\"message\":\"Overloaded\"}}\n\n")).await;
-    assert_eq!(answer(&provider(&url, "m"), &text_request("A", "t")).await.unwrap_err(), "Overloaded");
+    assert_eq!(answer(&provider(&url, "m"), &text_request("A", "t")).await.unwrap_err(), "The assistant returned a stream error. Try again.");
 
     // Events and a multi-byte character split across reads; CRLF line endings.
     let raw = "data: {\"choices\":[{\"delta\":{\"content\":\"Olá \"}}]}\r\n\r\n: keep-alive\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"mundo\"}}]}\r\n\r\ndata: [DONE]\r\n\r\n";

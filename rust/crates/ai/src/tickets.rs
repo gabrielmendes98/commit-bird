@@ -37,7 +37,7 @@ const REPOSITORY_NAME_MAX: usize = 120;
 const GITHUB_MAX: usize = 140;
 
 /// A repository the tickets may name.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct RepositoryHint {
     pub id: String,
     pub name: String,
@@ -45,7 +45,7 @@ pub struct RepositoryHint {
     pub github: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct TicketInput {
     pub title: String,
     pub transcript: String,
@@ -57,6 +57,8 @@ pub struct TicketInput {
     /// Output language name (`outputLanguage()`), for example `"English"`.
     pub language: String,
 }
+
+private_debug!(RepositoryHint, TicketInput);
 
 fn repositories_json(repositories: &[RepositoryHint], out: &mut String) {
     out.push('[');

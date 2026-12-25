@@ -1,8 +1,7 @@
 //! Streamed Chat Completions, and Responses for the Ultrafast tier
 //! (`src/providers/openai.ts`), over `reqwest`, with the
-//! request, retry, error and stream handling of the `openai` npm SDK (v6) it used:
-//! `timeout: 60_000` until the response headers arrive, `maxRetries: 1`, status errors
-//! formatted by `APIError.makeMessage`, and the SDK's SSE decoder.
+//! original SDK's request format, 60 second header timeout, one retry and SSE decoder.
+//! Provider failures may echo private input. Errors use local messages only.
 
 use std::hash::{BuildHasher, Hasher};
 use std::sync::Mutex;
@@ -117,7 +116,7 @@ pub struct OpenAiProvider {
     model: String,
     service_tier: Option<ServiceTier>,
     base_url: String,
-    client: reqwest::Client,
+    client: Option<reqwest::Client>,
     /// Cancelled by [`OpenAiProvider::dispose`]; replaced so later requests still work.
     active: Mutex<CancellationToken>,
     timeout: Duration,
@@ -136,7 +135,8 @@ impl OpenAiProvider {
             model: model.into(),
             service_tier: None,
             base_url: base_url.trim_end_matches('/').to_string(),
-            client: reqwest::Client::new(),
+            // Redirects can replay screenshots, prompts and meeting history.
+            client: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().ok(),
             active: Mutex::new(CancellationToken::new()),
             timeout: Duration::from_secs(60),
             retry_base: Duration::from_millis(500),
@@ -254,6 +254,8 @@ impl OpenAiProvider {
         loop {
             let attempt = self
                 .client
+                .as_ref()
+                .ok_or(CONNECTION_MESSAGE)?
                 .post(&url)
                 .bearer_auth(&self.api_key)
                 .header(CONTENT_TYPE, "application/json")
@@ -273,12 +275,7 @@ impl OpenAiProvider {
                         tokio::time::sleep(delay).await;
                         continue;
                     }
-                    let status = response.status().as_u16();
-                    let text = match response.bytes().await {
-                        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-                        Err(error) => error.to_string(),
-                    };
-                    return Err(status_error(status, &text));
+                    return Err(status_error(response.status().as_u16()));
                 }
             };
             if retries_remaining == 0 {
@@ -314,44 +311,34 @@ fn retry_delay(headers: &HeaderMap) -> Option<Duration> {
     Some(Duration::from_secs_f64(millis.max(0.0) / 1000.0))
 }
 
-/// The SDK's status error: the parsed body's `error`, or the raw text when the body is
-/// not JSON, formatted by `APIError.makeMessage` (for example `401 Invalid key`).
-fn status_error(status: u16, text: &str) -> String {
-    let json: Option<Value> = serde_json::from_str(text).ok();
-    let truthy = json.as_ref().is_some_and(js::truthy);
-    let error = if truthy { json.as_ref().and_then(|value| value.get("error")) } else { None };
-    make_message(Some(status), error, if truthy { None } else { Some(text) })
-}
-
-/// `APIError.makeMessage`.
-fn make_message(status: Option<u16>, error: Option<&Value>, message: Option<&str>) -> String {
-    let error = error.filter(|error| js::truthy(error));
-    let msg = match error {
-        Some(error) => match error.get("message").filter(|message| js::truthy(message)) {
-            Some(Value::String(message)) => message.clone(),
-            Some(message) => message.to_string(),
-            None => error.to_string(),
-        },
-        None => message.unwrap_or_default().to_string(),
+fn status_error(status: u16) -> String {
+    let advice = match status {
+        300..=399 => "The request was redirected. Check the provider address.",
+        401 | 403 => "Check your assistant key and provider access in Settings.",
+        404 => "Check the model name and provider address.",
+        413 => "Try a shorter message or a smaller screenshot.",
+        429 => "Wait a moment before retrying or check your provider quota.",
+        408 | 500..=599 => "The provider is temporarily unavailable. Try again shortly.",
+        _ => "Check the selected model and request settings.",
     };
-    match (status, msg.is_empty()) {
-        (Some(status), false) => format!("{status} {msg}"),
-        (Some(status), true) => format!("{status} status code (no body)"),
-        (None, false) => msg,
-        (None, true) => "(no status code or body)".into(),
-    }
+    format!("Assistant request failed ({status}). {advice}")
 }
 
-#[derive(Debug, PartialEq, Eq)]
+const STREAM_ERROR: &str = "The assistant returned a stream error. Try again.";
+const INVALID_STREAM: &str = "The assistant returned an invalid response. Try again.";
+
+#[derive(PartialEq, Eq)]
 pub(crate) struct SseEvent {
     pub event: Option<String>,
     pub data: String,
 }
 
+private_debug!(SseDecoder, SseEvent);
+
 /// The SDK's `LineDecoder` + `SSEDecoder`: bytes are buffered until a complete line
 /// (`\n`, `\r\n` or `\r`), so events and UTF-8 sequences may span reads; an event is
 /// dispatched on a blank line.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct SseDecoder {
     line: Vec<u8>,
     after_cr: bool,
@@ -413,9 +400,12 @@ async fn read_stream(response: reqwest::Response, ultrafast: bool, on_text: &mut
             if event.event.as_deref().is_some_and(|name| name.starts_with("thread.")) {
                 continue;
             }
-            let data: Value = serde_json::from_str(&event.data).map_err(|error| error.to_string())?;
-            if let Some(error) = data.get("error").filter(|error| js::truthy(error)) {
-                return Err(make_message(None, Some(error), None));
+            if event.event.as_deref() == Some("error") {
+                return Err(STREAM_ERROR.into());
+            }
+            let data: Value = serde_json::from_str(&event.data).map_err(|_| INVALID_STREAM)?;
+            if data.get("error").is_some_and(js::truthy) || data.get("type").and_then(Value::as_str) == Some("error") {
+                return Err(STREAM_ERROR.into());
             }
             if !ultrafast {
                 apply_chunk(&data, &mut full, on_text)?;
@@ -450,11 +440,7 @@ fn apply_response_event(data: &Value, full: &mut String, on_text: &mut (impl FnM
             let reason = response.and_then(|r| r.get("incomplete_details")).and_then(|d| d.get("reason")).and_then(Value::as_str);
             Err(if reason == Some("content_filter") { CONTENT_FILTER_MESSAGE } else { ULTRAFAST_INCOMPLETE_MESSAGE }.into())
         }
-        Some("response.failed") => {
-            let message = response.and_then(|r| r.get("error")).and_then(|e| e.get("message")).and_then(Value::as_str);
-            Err(message.unwrap_or(ULTRAFAST_FAILED_MESSAGE).into())
-        }
-        Some("error") => Err(data.get("message").and_then(Value::as_str).unwrap_or_default().into()),
+        Some("response.failed") => Err(ULTRAFAST_FAILED_MESSAGE.into()),
         Some("response.completed") => Ok(true),
         _ => Ok(false),
     }

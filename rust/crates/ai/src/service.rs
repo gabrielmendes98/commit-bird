@@ -37,7 +37,7 @@ pub trait AgentProvider: Send + Sync {
 }
 
 /// Which agent to build; mirrors core's `AgentConfig` until it lands.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct AgentTarget {
     /// `openai` or `cursor`.
     pub provider: String,
@@ -48,6 +48,8 @@ pub struct AgentTarget {
     /// API base URL; empty for `https://api.openai.com/v1`.
     pub base_url: String,
 }
+
+private_debug!(AgentTarget);
 
 /// `createAgentProvider` (`src/providers/index.ts`): rejects a missing key before building an adapter.
 /// The app chooses between these and a

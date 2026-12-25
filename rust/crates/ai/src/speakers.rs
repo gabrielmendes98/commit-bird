@@ -25,13 +25,15 @@ pub const TO_FINISH: Duration = Duration::from_secs(30);
 /// answer of the service.
 const AGAIN: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum SpeakerEvent {
     /// One line of one person. `at_ms` is when it began, on the clock of the sound.
     Line { who: String, at_ms: u64, text: String },
     /// The transcription stopped by itself. What was heard before stays.
     Error(String),
 }
+
+private_debug!(SpeakerEvent);
 
 enum Message {
     Sound { who: String, at_ms: u64, samples: Vec<i16> },

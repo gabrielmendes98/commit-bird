@@ -16,11 +16,13 @@ const TITLE_PREFIX: &str = "MEETING_TITLE:";
 
 /// Only the final answer can name a meeting. A plain Markdown response from
 /// any provider is still a valid recap when it omits the optional first line.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub struct Recap {
     pub title: Option<String>,
     pub notes: String,
 }
+
+private_debug!(Recap);
 
 impl Recap {
     fn parse(response: String) -> Self {
