@@ -25,6 +25,7 @@ denied = threading.Event()
 blocked = threading.Event()
 unblock = threading.Event()
 delete_failed = False
+deleted_ids = []
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -71,7 +72,10 @@ class Provider(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         assert self.headers["apikey"] == "admin-marker"
-        self.reply({}, 503 if delete_failed else 200)
+        if delete_failed:
+            return self.reply({}, 503)
+        deleted_ids.append(self.path.split("/")[-1])
+        self.reply({})
 
 
 def port():
@@ -143,6 +147,14 @@ def check_database():
         uid = session["id"]
         db.execute("UPDATE bird.access SET billing_owner=%s WHERE account_id=%s", (other["id"],uid))
         request("/v1/portal", {"id":other["id"]}, session["token"], 403)
+        confirm = {"X-Confirm-Delete": "delete-my-account"}
+        request("/v1/account", token=other["token"], method="DELETE", headers=confirm, expect=409)
+        assert request("/v1/session", token=session["token"])["access"]["id"] == uid
+        db.execute("UPDATE bird.access SET billing_owner=account_id, subscription_ref='test-subscription' WHERE account_id=%s", (uid,))
+        request("/v1/account", token=session["token"], method="DELETE", headers=confirm, expect=409)
+        assert request("/v1/session", token=session["token"])["access"]["id"] == uid
+        assert not any(item in deleted_ids for item in [uid, other["id"]])
+        db.execute("UPDATE bird.access SET subscription_ref=NULL WHERE account_id=%s", (uid,))
         db.execute("UPDATE bird.sessions SET expires = now() - interval '1 hour' WHERE account_id=%s", (uid,))
         request("/v1/session", token=session["token"], expect=401)
         session = request("/v1/refresh", {"refresh": session["refresh"]})
@@ -154,6 +166,48 @@ def check_database():
         db.execute("UPDATE bird.sessions SET valid_until=now()-interval '1 hour',expires=now()-interval '1 hour' WHERE account_id=%s",(uid,))
         request("/v1/refresh", {"refresh": session["refresh"]},expect=401)
     print("PASS unavailable schema, readiness, billing owner denial, expiring grants and sessions",flush=True)
+
+
+def prepare_interrupted_deletion():
+    global delete_failed
+    import psycopg
+    advance_rate_window()
+    email = "interrupted@fixture.test"
+    pending = request("/v1/exchange", grant(email))
+    second = request("/v1/exchange", grant(email))
+    outstanding = grant(email)
+    delete_failed = True
+    try:
+        request("/v1/account", token=pending["token"], method="DELETE",
+                headers={"X-Confirm-Delete":"delete-my-account"}, expect=503)
+        request("/v1/session", token=second["token"], expect=401)
+        request("/v1/refresh", {"refresh":second["refresh"]}, expect=401)
+        request("/v1/exchange", outstanding, expect=401)
+        grant(email, expect=401)
+        request("/v1/logout", {}, pending["token"], 204)
+    finally:
+        delete_failed = False
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as db:
+        assert db.execute("SELECT deleting AND deletion_retry_at>now() FROM bird.accounts WHERE id=%s",
+                          (pending["id"],)).fetchone() == (True,)
+        db.execute("UPDATE bird.accounts SET deletion_retry_at=now()-interval '1 second' WHERE id=%s",
+                   (pending["id"],))
+    return pending["id"]
+
+
+def check_restart_recovery(uid):
+    import psycopg
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        for _ in range(100):
+            if not db.execute("SELECT 1 FROM bird.accounts WHERE id=%s", (uid,)).fetchone():
+                break
+            time.sleep(.1)
+        assert deleted_ids.count(uid) == 1
+        for table, column in [("accounts","id"), ("sessions","account_id"), ("grants","account_id"),
+                              ("chunks","account_id"), ("access","account_id")]:
+            assert not db.execute(f"SELECT 1 FROM bird.{table} WHERE {column}=%s", (uid,)).fetchone()
+        assert db.execute("SELECT 1 FROM bird.accounts WHERE email='owner@fixture.test'").fetchone()
+    print("PASS paid and shared owner protection, interrupted deletion after sign-out and restart", flush=True)
 
 
 def check():
@@ -260,6 +314,13 @@ if __name__ == "__main__":
                                 "account::client::tests::desktop_session", "--", "--ignored", "--exact"],
                                env=dict(os.environ, COMMIT_BIRD_TEST_API=origin, COMMIT_BIRD_DATA_DIR="test-profile"),
                                cwd=Path(__file__).resolve().parents[2]/"rust",check=True)
+            if os.getenv("CB_DB_FAULTS"):
+                uid = prepare_interrupted_deletion()
+                p.terminate()
+                logs = p.communicate(timeout=10)[0]
+                assert b"marker" not in logs and b"user@" not in logs
+                p = subprocess.Popen([binary], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                check_restart_recovery(uid)
             assert subprocess.run([binary],env=dict(env,BIRD_ORIGIN="http://127.0.0.1:11111"),
                                   timeout=10, capture_output=True).returncode == 4
             print("PASS database environment mismatch rejected",flush=True)

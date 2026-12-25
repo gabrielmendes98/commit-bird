@@ -32,7 +32,7 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 | Refresh and sign-out | `POST /v1/refresh` with `{"refresh":"…"}` rotates both credentials. The access window is 15 minutes, bounded by the original 30-day session. `POST /v1/logout` revokes that device. Offline sign-out removes the local credential. A disconnected server session expires on its existing schedule. |
 | Access | `GET /v1/session` or `/v1/access` returns version, expiry, logout path and access. Example below. |
 | Speech | `POST /v1/transcriptions` with `Content-Type: audio/wav`, UUID `Idempotency-Key` and two-letter `X-Audio-Language`. Send a canonical 16 kHz mono 16-bit PCM WAV of at most 60 seconds. Returns `{"text":"…","access":{…}}`. |
-| Deletion | `DELETE /v1/account` with `X-Confirm-Delete: delete-my-account` disables the account, revokes other sessions, deletes the Supabase identity and removes the application record and dependent rows. A failed provider call leaves data disabled and permits retry. An active subscription reference returns 409. Export local work first. |
+| Deletion | `DELETE /v1/account` with `X-Confirm-Delete: delete-my-account` disables the account, revokes other sessions, deletes the Supabase identity and removes the application record and dependent rows. A failed provider call leaves access disabled. A confirmed deletion can retry even after logout or a server restart. An active subscription reference or responsibility for another account’s billing returns 409. Export local work first. |
 | Billing | Authenticated owner requests to `POST /v1/checkout` and `POST /v1/portal` return 409 with `billing_not_enabled`. Other owners receive 403. No purchase, payment event or redirect is created during the free beta. |
 
 ```json
@@ -57,6 +57,12 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 ```
 
 A failed request returns a status and a short error code such as `{"error":"allowance_exhausted"}`. Invalid sessions give 401, quota gives 403, a repeated completed chunk gives 409, rate limits give 429 with a retry interval, and provider failure gives 503. Failed speech requests release the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
+
+## Interrupted account deletion
+
+The API first locks the account and its access row, checks subscriptions and any dependent accounts, and records the user's confirmation with a retry date. It invalidates grants and other sessions before contacting the identity service. Failed requests may be retried with the confirming credential. New sign-ins cannot reactivate the account while deletion is pending.
+
+Every minute a worker claims up to eight due confirmations using five-minute leases. It checks subscription and dependent ownership again. It only removes application records after the identity service reports deletion or an already absent identity. Rows with no retry date are never processed automatically. Review the count of overdue rows and repeated failure messages without exposing identity details. Keep outbound requests disabled on restored databases until the operator has reconciled pending deletions with the authoritative environment.
 
 ## Verification and recovery
 

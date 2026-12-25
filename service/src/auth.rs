@@ -129,8 +129,11 @@ pub async fn identity(
     let id = Uuid::parse_str(user["id"].as_str().ok_or(AUTH)?).map_err(|_| AUTH)?;
     let code = random()?;
     let mut tx = s.db.begin().await?;
-    sqlx::query("INSERT INTO bird.accounts(id,email) VALUES ($1,$2) ON CONFLICT(id) DO UPDATE SET email=excluded.email")
+    let account = sqlx::query("INSERT INTO bird.accounts(id,email) VALUES ($1,$2) ON CONFLICT(id) DO UPDATE SET email=excluded.email WHERE NOT bird.accounts.deleting")
         .bind(id).bind(email).execute(&mut *tx).await?;
+    if account.rows_affected() == 0 {
+        return Err(AUTH);
+    }
     sqlx::query(
         "INSERT INTO bird.access(account_id,billing_owner) VALUES($1,$1) ON CONFLICT DO NOTHING",
     )
@@ -204,10 +207,16 @@ pub async fn delete(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
     let mut tx = s.db.begin().await?;
     let (id,paid):(Uuid,bool)=sqlx::query_as("SELECT a.id, x.subscription_ref IS NOT NULL FROM bird.sessions s JOIN bird.accounts a ON s.account_id=a.id JOIN bird.access x ON x.account_id=a.id WHERE token=$1 AND expires>now() FOR UPDATE OF a,x")
         .bind(&credential).fetch_optional(&mut *tx).await?.ok_or(AUTH)?;
-    if paid {
+    let shared: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM bird.access WHERE billing_owner=$1 AND account_id<>$1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if paid || shared {
         return Err(Failure(StatusCode::CONFLICT, "manage_subscription_first"));
     }
-    sqlx::query("UPDATE bird.accounts SET deleting=true WHERE id=$1")
+    sqlx::query("UPDATE bird.accounts SET deleting=true, deletion_retry_at=now()+interval '5 minutes' WHERE id=$1")
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -221,6 +230,32 @@ pub async fn delete(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    finish_deletion(&s, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// A process exit or provider outage must not require a still-valid desktop
+// session. Claim a bounded batch with a lease longer than the provider timeout.
+// Never hold a database lock while calling the provider.
+pub async fn retry_deletions(s: &App) -> Result<()> {
+    for _ in 0..8 {
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "UPDATE bird.accounts SET deletion_retry_at=now()+interval '5 minutes'
+             WHERE id=(SELECT a.id FROM bird.accounts a JOIN bird.access x ON x.account_id=a.id
+               WHERE a.deleting AND a.deletion_retry_at<=now() AND x.subscription_ref IS NULL
+               AND NOT EXISTS(SELECT 1 FROM bird.access b WHERE b.billing_owner=a.id AND b.account_id<>a.id)
+               ORDER BY a.deletion_retry_at LIMIT 1 FOR UPDATE OF a,x SKIP LOCKED)
+             RETURNING id"
+        ).fetch_optional(&s.db).await?;
+        let Some(id) = id else { break };
+        if finish_deletion(s, id).await.is_err() {
+            eprintln!("Account deletion still pending.");
+        }
+    }
+    Ok(())
+}
+
+async fn finish_deletion(s: &App, id: Uuid) -> Result<()> {
     let res = s
         .http
         .delete(format!("{}/auth/v1/admin/users/{id}", s.cfg.issuer))
@@ -231,9 +266,9 @@ pub async fn delete(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
     if !res.status().is_success() && res.status() != 404 {
         return Err(DOWN);
     }
-    sqlx::query("DELETE FROM bird.accounts WHERE id=$1")
+    sqlx::query("DELETE FROM bird.accounts WHERE id=$1 AND deleting")
         .bind(id)
         .execute(&s.db)
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }

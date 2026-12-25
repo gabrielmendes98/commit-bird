@@ -20,7 +20,7 @@ Included transcription requires a configured Commit Bird service. The repository
 - From **Settings → Transcription**, select **Sign in or create account**. Complete the browser step on the same computer. Use **Send a new code** for a new verification or reset code. To change the email address, use **Back to sign in**.
 - If the browser returns to an expired desktop request, cancel the pending sign-in and start again from the desktop. Never paste a callback URL, verification code or password into a support request.
 - For an inaccessible credential store, unlock your Windows or Mac user session and retry. Keep the existing profile intact.
-- If meetings seem to be missing after sign-in, check the displayed account. **Keep separate** starts a different profile. **Link this profile** connects the existing local profile to that identity. Use **Sign out and restart** to switch. Account deletion revokes hosted access, so export wanted data before confirming it.
+- If meetings seem to be missing after sign-in, check the displayed account. **Keep separate** starts a different profile. **Link this profile** connects the existing local profile to that identity. Use **Sign out and restart** to switch. Account deletion revokes hosted access, so export wanted data before confirming it. A confirmed deletion can finish after a provider outage even if you sign out. If you manage billing for another account, transfer that responsibility before deleting yours.
 
 ## Access, payment or assistant issues
 

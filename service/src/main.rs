@@ -241,6 +241,17 @@ async fn main() {
         .await
         .expect("API port unavailable");
     let state = Arc::new(Service { cfg, db, http });
+    let worker = state.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            if auth::retry_deletions(&worker).await.is_err() {
+                eprintln!("Account deletion recovery unavailable.");
+            }
+        }
+    });
     let pool = state.db.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(300));
