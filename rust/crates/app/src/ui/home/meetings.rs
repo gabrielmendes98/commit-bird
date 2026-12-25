@@ -93,8 +93,8 @@ pub fn meeting_edited(ps: &PageState, cx: &App) -> bool {
     ps.selected_meeting.is_some() && meeting_words(ps, cx) != ps.meeting_saved
 }
 
-fn minutes(meeting: &MeetingItem) -> i64 {
-    (((meeting.ended_at - meeting.started_at) as f64 / 60_000.).round() as i64).max(1)
+fn minutes(start: i64, end: i64) -> i64 {
+    ((end.saturating_sub(start) as f64 / 60_000.).round() as i64).max(1)
 }
 
 /// What a meeting has, in chips: its words, how long it was, its tickets.
@@ -119,7 +119,7 @@ fn chips(store: &Store, meeting: &MeetingItem) -> Vec<Div> {
     };
     let mut chips = vec![
         status,
-        kit::icon_tag(icons::CLOCK, format!("{} min", minutes(meeting)), kit::Tone::Plain),
+        kit::icon_tag(icons::CLOCK, format!("{} min", minutes(meeting.started_at, meeting.ended_at)), kit::Tone::Plain),
     ];
     if tickets > 0 {
         chips.push(kit::chip(if tickets == 1 { "1 ticket".to_string() } else { format!("{tickets} tickets") }));
@@ -258,6 +258,7 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
     let body = div()
         .when(!searching && state.meetings.is_empty(), |d| d.flex().flex_col().min_h(crate::ui::shell::body_height(window, state)))
         .child(kit::search_field(&ps.history_search).probe("historySearch"))
+        .when(ps.history_search.read(cx).focus_handle(cx).is_focused(window), |d| d.child(probe("historySearchFocused")))
         .child(filters::bar(view, cx))
         .children(crate::github::ask_scope_text(&state.workbench).map(|text| div().id("ask-scope").mt(px(12.)).child(kit::help(text))))
         .children(answer(ps, store, None))
@@ -278,7 +279,7 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
                 .child(kit::count(visible.len()))
                 .child(div().flex_1())
                 .child(kit::button("import-transcript", "Import a transcript").quiet().icon(icons::FILE_NOTES).tip(kit::Tip::new("Import a transcript").line("From Teams, Zoom or Google Meet: .vtt, .srt, .txt or .docx")).probe("importTranscript").on_click(act(store, Action::ImportTranscript)))
-                .child(div().flex().items_center().gap(px(6.)).text_color(t::muted()).child(kit::icon(icons::LOCK, 12.)).child(kit::small("Saved on this PC"))),
+                .child(div().flex().items_center().gap(px(6.)).text_color(t::muted()).child(kit::icon(icons::LOCK, 12.)).child(kit::small("Saved on this device"))),
         )
         .child(posts);
     let refresh = kit::icon_button("history-refresh", icons::REFRESH, "Refresh").on_click(act(store, Action::SearchMeetings(query)));
@@ -299,7 +300,7 @@ fn toggle_answers(cx: &Context<WorkspaceView>) -> kit::Click {
 
 /// Local bookmarks stay separate from recorded meetings and the archive prompt.
 fn saved_answers(view: &WorkspaceView, state: &AppState, cx: &Context<WorkspaceView>) -> Frame {
-    let header = Header::new(icons::SAVED, "Saved answers", "Saved on this PC")
+    let header = Header::new(icons::SAVED, "Saved answers", "Saved on this device")
         .back(kit::icon_button("answers-back", icons::BACK, "Back to Saved meetings")
             .probe("answersBack").on_click(toggle_answers(cx)));
     let answers = match &state.saved_answers {
@@ -346,7 +347,10 @@ fn saved_answers(view: &WorkspaceView, state: &AppState, cx: &Context<WorkspaceV
 /// The open meeting: title, notes, what can be done with them, its tickets and what was said.
 fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &mut Context<WorkspaceView>) -> Frame {
     let (store, entity, ps) = (&view.store, cx.entity(), &view.page_state);
-    let item = state.meetings.iter().chain(&state.recent_meetings).find(|m| m.id == id);
+    // A link may open an older meeting outside the current search results.
+    let times = ps.meeting_times.or_else(|| {
+        state.meetings.iter().find(|m| m.id == id).map(|m| (m.started_at, m.ended_at))
+    });
     let export = |copy: bool| act(store, Action::ExportMeeting { id: id.to_string(), copy });
     let notes = fields::textarea_value(&ps.meeting_notes, cx);
     let writing = ps.notes_open && !ps.recap.transcript;
@@ -403,13 +407,14 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
     let speakers = state.workbench.speakers(id);
     let saved = if meeting_edited(ps, cx) { kit::small("Unsaved changes") } else {
         div().flex().items_center().gap(px(6.)).type_small().text_color(t::green_text())
-            .child(kit::icon(icons::DONE, 15.)).child("Saved on this PC")
+            .child(kit::icon(icons::DONE, 15.)).child("Saved on this device")
     };
     let mut body = div().relative().child(probe("meetingDetail"))
+            .when(times.is_some(), |d| d.child(probe("meetingTime")))
         .child(div().flex().items_center().gap(px(10.))
             .child(div().flex_1().min_w_0().child(kit::bare_title(&ps.meeting_title))).child(saved))
         .child(div().mt(px(6.)).flex().flex_wrap().items_center().gap(px(10.))
-            .children(item.map(|m| kit::small(format!("{}  ·  {} min", format_date(m.started_at), minutes(m)))))
+            .children(times.map(|(start, end)| kit::small(format!("{}  ·  {} min", format_date(start), minutes(start, end)))))
             .children(filters::project(store,id,cx))
             .children(speakers.iter().take(3).map(|s| kit::avatar(s.name.clone(), 22.)))
             .when(!speakers.is_empty(), |d| d.child(kit::small(if speakers.len() == 1 { "1 speaker".into() } else { format!("{} speakers", speakers.len()) }))))

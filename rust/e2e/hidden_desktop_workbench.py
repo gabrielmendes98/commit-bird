@@ -677,7 +677,7 @@ def main():
         # The free part of the sidebar: above the panels at its foot, below its rows.
         sx, sy, sw, sh = probes()["sidebar"]
         free = sx + sw / 2, probes()["userPanel"][1] - 40
-        lowest = max(p[1] + p[3] for name, p in probes().items() if name.startswith(("nav-", "recentMeeting")))
+        lowest = max(p[1] + p[3] for name, p in probes().items() if name.startswith("nav-"))
         check("the sidebar has a free part", lowest < free[1] < sy + sh, (lowest, free))
         # HTCAPTION (2) belongs on the title bar. The sidebar must stay HTCLIENT (1)
         # so a resize gesture cannot restore or move a maximized window.

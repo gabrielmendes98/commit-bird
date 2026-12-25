@@ -6,7 +6,6 @@ fn fresh() -> AppState {
         agent_ready: false,
         has_agent_key: false,
         has_stt_key: false,
-        recent_meetings: Vec::new(),
         ..crate::shots::base_state()
     }
 }
@@ -22,6 +21,15 @@ fn sample_only_appears_for_unconfigured_profiles() {
     assert_eq!(launch(fresh()), Off);
     std::fs::write(dir.path().join("onboarding.json"), "{").unwrap();
     assert_eq!(launch(fresh()), Off);
+}
+
+#[test]
+fn a_profile_with_only_saved_meetings_skips_the_sample() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = commit_bird_core::history::MeetingHistory::new(dir.path().join("meetings"));
+    let recording = history.add_past("Existing notes", 10, 60_010, "Keep this transcript.").unwrap();
+    assert_eq!(initial(dir.path(), &fresh()).0, Off);
+    assert_eq!(history.get(&recording.id).unwrap(), recording);
 }
 
 #[test]

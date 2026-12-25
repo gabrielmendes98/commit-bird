@@ -134,10 +134,11 @@ impl WorkspaceView {
                         this.open_meeting(id, cx);
                     }
                 }
-                StoreEvent::MeetingOpened { id, title, notes, transcript } => {
+                StoreEvent::MeetingOpened { times, id, title, notes, transcript } => {
                     let changed = this.page_state.selected_meeting.as_ref() != Some(id);
                     let ps = &mut this.page_state;
                     ps.selected_meeting = Some(id.clone());
+                    ps.meeting_times = *times;
                     ps.meeting_transcript = transcript.clone();
                     let (title, notes) = (title.clone(), notes.clone());
                     ps.meeting_title.update(cx, |i, cx| i.set_value(title, window, cx));
@@ -229,10 +230,7 @@ impl WorkspaceView {
         }));
         subs.push(fields::on_enter(&page_state.history_question, window, cx, |this, window, cx| pages::ask_history(this, this.page_state.selected_meeting.clone(), String::new(), window, cx)));
         subs.push(fields::on_enter(&page_state.meeting_title, window, cx, |this, _, cx| {
-            let Some(id) = this.page_state.selected_meeting.clone() else { return };
-            let title = fields::input_value(&this.page_state.meeting_title, cx);
-            let notes = fields::textarea_value(&this.page_state.meeting_notes, cx);
-            Store::dispatch(&this.store, Action::SaveMeeting { id, title, notes }, cx);
+            this.save_open_meeting(cx);
         }));
         subs.push(fields::on_enter(&page_state.mode_name, window, cx, |this, _, cx| pages::save_mode(this, cx)));
         // `markModeEdited`.
@@ -304,6 +302,23 @@ impl WorkspaceView {
     pub fn open_settings_at(&mut self, section: Section, cx: &mut Context<Self>) {
         self.show_section(section, cx);
         Store::dispatch(&self.store, Action::OpenPage(Page::Settings), cx);
+    }
+
+    pub(crate) fn save_open_meeting(&self, cx: &mut Context<Self>) {
+        let Some(id) = self.page_state.selected_meeting.clone() else { return };
+        let title = fields::input_value(&self.page_state.meeting_title, cx);
+        let notes = fields::textarea_value(&self.page_state.meeting_notes, cx);
+        Store::dispatch(&self.store, Action::SaveMeeting { id, title, notes }, cx);
+    }
+
+    /// The same search control is used from every page, including meeting details.
+    pub(crate) fn find_meeting(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.has_unsaved_edits(Some(Page::History), cx) {
+            self.store.update(cx, |s, cx| s.notify_user("Save or discard your edits before searching meetings.", false, cx));
+            return;
+        }
+        Store::dispatch(&self.store, Action::OpenPage(Page::History), cx);
+        self.page_state.history_search.update(cx, |i, cx| i.focus(window, cx));
     }
 
     /// A saved meeting, with its text in view.

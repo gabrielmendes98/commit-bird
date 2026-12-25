@@ -1,0 +1,89 @@
+"""Shared, provider-free archive checks for two launches of the same isolated profile."""
+import json
+from pathlib import Path
+
+
+RENAMED = "Renewal planning"
+FIRST = "Oldest planning session"
+
+
+def seed(data):
+    root = Path(data) / "meetings"
+    root.mkdir(mode=0o700, exist_ok=True)
+    records = {}
+    for n in range(1, 13):
+        ident = f"{n:08d}-1111-4111-8111-111111111111"
+        started = 1764230400000 + n * 86_400_000
+        record = dict(id=ident, title=FIRST if n == 1 else f"Planning session {n}",
+                      startedAt=started, endedAt=started + 1_800_000,
+                      transcript=f"Synthetic recording {n}", notes=f"Follow up on item {n}")
+        with (root / (ident + ".json")).open("x", encoding="utf-8") as output:
+            json.dump(record, output)
+        records[ident] = record
+    return records
+
+
+def preserved(data, records):
+    root = Path(data) / "meetings"
+    expected = {key: dict(value, title=RENAMED) if value["title"] == FIRST else value
+                for key, value in records.items()}
+    actual = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in root.glob("*.json")
+              if len(p.stem) == 36}
+    return expected == actual
+
+
+def no_recent(state):
+    return not any(name.startswith("recentMeeting") for name in state["probes"])
+
+
+def titles(state):
+    return [record["title"] for record in state["meetings"]]
+
+
+def exercise(command, wait, data, records):
+    wait("one sidebar opens without credentials or recent meetings", lambda s:
+         not s["hasSttKey"] and not s["hasAgentKey"] and no_recent(s)
+         and {"findMeeting", "nav-history", "historyBack", "historyForward"} <= s["probes"].keys())
+    command("find-meeting")
+    wait("Find a meeting focuses search with all twelve records and archive tools", lambda s:
+         s["page"] == "History" and len(titles(s)) == 12 and titles(s)[0] == "Planning session 12"
+         and no_recent(s) and {"historySearchFocused", "openSavedAnswers", "importTranscript", "meeting0"} <= s["probes"].keys())
+    command("history-filter oldest")
+    wait("the oldest meeting is searchable outside the former eight-item list",
+         lambda s: titles(s) == [FIRST] and "meeting0" in s["probes"])
+    command("open-first-meeting")
+    wait("opening the old meeting shows its date and duration",
+         lambda s: {"meetingDetail", "meetingTime"} <= s["probes"].keys())
+    command("history-back")
+    wait("Back returns to the same search result",
+         lambda s: "historySearch" in s["probes"] and titles(s) == [FIRST] and no_recent(s))
+    command("history-forward")
+    wait("Forward restores the meeting detail", lambda s: "meetingDetail" in s["probes"])
+    command("rename-open-meeting " + RENAMED)
+    wait("renaming keeps the open date and duration outside the search results", lambda s:
+         not titles(s) and {"meetingDetail", "meetingTime"} <= s["probes"].keys() and preserved(data, records))
+    command("page meeting")
+    wait("leaving the archive keeps the sidebar clear", lambda s:
+         s["page"] == "Meeting" and "findMeeting" in s["probes"] and no_recent(s))
+    command("find-meeting")
+    wait("reopening the archive respects the existing filter",
+         lambda s: "historySearchFocused" in s["probes"] and not titles(s))
+    command("history-filter")
+    wait("clearing the filter restores all records", lambda s:
+         len(titles(s)) == 12 and titles(s)[-1] == RENAMED and "meeting0" in s["probes"])
+    command("open-first-meeting")
+    wait("the newest meeting opens from the full archive",
+         lambda s: "meetingDetail" in s["probes"] and no_recent(s))
+
+
+def after_restart(command, wait, data, records):
+    wait("the same profile returns to the sidebar", lambda s: "findMeeting" in s["probes"] and no_recent(s))
+    command("find-meeting")
+    wait("all meeting IDs, notes, times and transcripts survive restart", lambda s:
+         "historySearch" in s["probes"] and len(titles(s)) == len(records) and preserved(data, records))
+    command("history-filter renewal")
+    wait("the saved title is searchable after restart", lambda s:
+         titles(s) == [RENAMED] and "meeting0" in s["probes"] and no_recent(s))
+    command("open-first-meeting")
+    wait("the renamed meeting reopens with timing", lambda s:
+         {"meetingDetail", "meetingTime"} <= s["probes"].keys() and no_recent(s))

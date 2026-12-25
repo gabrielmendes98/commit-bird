@@ -319,6 +319,19 @@ impl MeetingHistory {
         }
     }
 
+    /// Recognize an existing profile before opening the workspace. Even a
+    /// damaged recording may be recoverable. Do not load any transcripts here.
+    pub fn has_records(&self) -> bool {
+        match fs::read_dir(&self.dir) {
+            Ok(mut entries) => entries.any(|entry| {
+                let Ok(entry) = entry else { return true };
+                entry.file_name().to_str().and_then(|name| name.strip_suffix(".json")).is_some_and(is_meeting_id)
+                    && entry.file_type().map_or(true, |kind| kind.is_file())
+            }),
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        }
+    }
+
     /// Meetings newest first. `query` is split on whitespace and every term must
     /// occur, case-insensitively, in the title, notes or transcript. Unreadable
     /// files are skipped so the rest of the history stays accessible.
@@ -443,6 +456,54 @@ mod tests {
         let long = one_line("", &"ä".repeat(500));
         assert_eq!(long.chars().count(), LINE_MAX + 1);
         assert!(long.ends_with('…'));
+    }
+
+    #[test]
+    fn existing_history_is_detected_before_loading_any_meeting_contents() {
+        let root = tempfile::tempdir().unwrap();
+        let history = MeetingHistory::new(root.path().join("meetings"));
+        assert!(!history.has_records());
+        fs::create_dir(history.dir()).unwrap();
+        let id = "123e4567-e89b-42d3-a456-426614174000";
+        fs::write(history.dir().join("settings.json"), "{}").unwrap();
+        fs::write(history.dir().join(format!("{id}.times.json")), "[]").unwrap();
+        let path = history.dir().join(format!("{id}.json"));
+        fs::create_dir(&path).unwrap();
+        assert!(!history.has_records());
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, "incomplete").unwrap();
+        assert!(history.has_records());
+        assert!(history.list("").unwrap().is_empty());
+        assert_eq!(fs::read(path).unwrap(), b"incomplete");
+    }
+
+    #[test]
+    fn archive_rename_survives_restart_without_changing_the_other_meetings() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = MeetingHistory::new(dir.path());
+        let mut saved = Vec::new();
+        for i in 1..=12 {
+            let start = 1_700_000_000_000 + i * 86_400_000;
+            let title = format!("Sprint {i:02}");
+            let recording = history.add_past(&title, start, start + 1_800_000, &format!("Recording {i}")).unwrap();
+            let with_notes = history.edit(&recording.id, &title, &format!("Notes {i}")).unwrap();
+            saved.push(with_notes);
+        }
+        assert!(history.has_records());
+        let oldest = &mut saved[0];
+        let matches = history.list("sprint 01").unwrap();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].id, oldest.id);
+        oldest.title = "Renewal planning".into();
+        history.edit(&oldest.id, &oldest.title, &oldest.notes).unwrap();
+        assert!(history.list("sprint 01").unwrap().is_empty());
+        let reopened = MeetingHistory::new(dir.path());
+        assert_eq!(reopened.list("renewal").unwrap()[0].id, oldest.id);
+        let records = reopened.list("").unwrap();
+        assert_eq!(records.len(), saved.len());
+        for (found, prior) in records.into_iter().zip(saved.iter().rev()) {
+            assert_eq!(&reopened.get(&found.id).unwrap(), prior);
+        }
     }
 
     #[test]

@@ -196,7 +196,6 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
         s.refresh_from_services();
         if s.state.account.signed_in { s.account_action(account::Command::Refresh, cx); }
         s.inspect_speech(cx);
-        s.read_recent_meetings();
         s.check_device_access(cx);
     });
 
@@ -323,7 +322,7 @@ fn run_shot(args: shots::ShotArgs, cx: &mut App) {
                 view.update(cx, |v, _| v.board.show_people());
             }
             if let Some((id, title, notes, transcript)) = shots::open_meeting_for(&args.id) {
-                let event = StoreEvent::MeetingOpened { id: id.into(), title: title.into(), notes: notes.into(), transcript: transcript.into() };
+                let event = StoreEvent::MeetingOpened { times: None, id: id.into(), title: title.into(), notes: notes.into(), transcript: transcript.into() };
                 events.update(cx, |_, cx| cx.emit(event));
                 if args.id.starts_with("RECAP-") {
                     let shot = args.id.clone();

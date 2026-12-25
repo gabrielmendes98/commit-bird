@@ -145,7 +145,7 @@ pub enum StoreEvent {
     SettingsSaved,
     /// A key while the shortcut of this setting is recorded.
     ShortcutPressed(&'static str, crate::recorder::Press),
-    MeetingOpened { id: String, title: String, notes: String, transcript: String },
+    MeetingOpened { times: Option<(i64, i64)>, id: String, title: String, notes: String, transcript: String },
     /// Only a finished local session can take the workspace into its recap.
     MeetingArchived(String),
     MeetingClosed,
@@ -427,7 +427,7 @@ impl Store {
                 }
                 self.state.page = page;
                 if page == Page::History && has_services {
-                    self.search_meetings(String::new(), cx);
+                    self.search_meetings(self.state.meeting_search.clone(), cx);
                 }
                 if page == Page::Projects {
                     self.check_repositories(cx);
@@ -591,7 +591,7 @@ impl Store {
             Action::SaveAllSettings(input, workbench) => self.save_settings(input, Some(workbench), cx),
             Action::SearchMeetings(q) => self.search_meetings(q, cx),
             Action::OpenMeeting(id) => match self.svc().history.get(&id) {
-                Ok(m) => cx.emit(StoreEvent::MeetingOpened { id: m.id, title: m.title, notes: m.notes, transcript: m.transcript }),
+                Ok(m) => cx.emit(StoreEvent::MeetingOpened { times: Some((m.started_at, m.ended_at)), id: m.id, title: m.title, notes: m.notes, transcript: m.transcript }),
                 Err(e) => self.notify_user(e, true, cx),
             },
             Action::SaveMeeting { id, title, notes } => {
@@ -606,7 +606,7 @@ impl Store {
                             self.update_work(&id, |work| work.notes = crate::meetings::Phase::Done, cx);
                         }
                         self.notify_user("Meeting saved.", false, cx);
-                        cx.emit(StoreEvent::MeetingOpened { id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
+                        cx.emit(StoreEvent::MeetingOpened { times: Some((m.started_at, m.ended_at)), id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
                         self.history_changed(cx);
                     }
                     Err(e) => self.notify_user(e, true, cx),
@@ -1928,10 +1928,7 @@ impl Store {
             Ok(items) => {
                 self.outstanding = tasks;
                 self.state.meetings = items.into_iter().map(meeting_item).collect();
-                // Every read opens all saved meetings, so a search does not read them twice.
-                if query.trim().is_empty() {
-                    self.state.recent_meetings = self.state.meetings.iter().take(RECENT_MEETINGS).cloned().collect();
-                }
+                self.state.meeting_search = query;
             }
             Err(e) => self.notify_user(e, true, cx),
         }
@@ -1939,18 +1936,8 @@ impl Store {
     }
 
     pub(crate) fn history_changed(&mut self, cx: &mut Context<Self>) {
-        self.read_recent_meetings();
         cx.emit(StoreEvent::HistoryChanged);
         cx.notify();
-    }
-
-    /// The last saved meetings for the sidebar, whatever is searched. A list that cannot be read
-    /// keeps what was there: opening Saved meetings says what is wrong.
-    pub fn read_recent_meetings(&mut self) {
-        let Some(services) = self.services.as_ref() else { return };
-        if let Ok(items) = services.history.list("") {
-            self.state.recent_meetings = items.into_iter().take(RECENT_MEETINGS).map(meeting_item).collect();
-        }
     }
 
     fn generate_notes(&mut self, id: String, cx: &mut Context<Self>) {
@@ -2114,9 +2101,6 @@ impl Store {
         .detach();
     }
 }
-
-/// How many saved meetings the sidebar shows.
-const RECENT_MEETINGS: usize = 8;
 
 fn meeting_item(m: commit_bird_core::history::MeetingListItem) -> MeetingItem {
     MeetingItem { id: m.id, title: m.title, started_at: m.started_at, ended_at: m.ended_at, has_notes: m.has_notes, line: m.line }

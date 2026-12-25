@@ -199,7 +199,7 @@ pub fn base_state() -> AppState {
         context_reading: vec![],
         context_text: String::new(),
         meetings: vec![],
-        recent_meetings: vec![],
+        meeting_search: String::new(),
         notice: None,
         permission_status: None,
         access: Default::default(),
@@ -400,11 +400,7 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.meeting_audio = Some(commit_bird_core::AudioSource::Both);
             ShotWindow::Workspace
         }
-        // The first page, with some meetings behind one.
-        "S01" => {
-            s.recent_meetings = meetings();
-            ShotWindow::Workspace
-        }
+        "S01" => ShotWindow::Workspace,
         "P24" => {
             s = shot("S02").0;
             s.session_started_at = None;
@@ -419,7 +415,6 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
         "S08" => {
             s.page = Page::History;
             s.meetings = meetings();
-            s.recent_meetings = meetings();
             ShotWindow::Workspace
         }
         // Enough meetings for a page, some with tickets and one with a long name.
@@ -434,7 +429,6 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
                 let started_at = first.started_at - (n as i64 + 1) * 86_400_000;
                 MeetingItem { id: format!("m{n}"), title: name.to_string(), started_at, ended_at: started_at + (n as i64 + 2) * 600_000, has_notes: n % 2 == 0, line: lines[n].into() }
             }));
-            s.recent_meetings = s.meetings.iter().take(8).cloned().collect();
             ShotWindow::Workspace
         }
         "KIT" => ShotWindow::Kit,
@@ -638,13 +632,11 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.meetings[0].title = "Checkout review".into();
             s.meetings[0].started_at = at("2026-12-16T10:00");
             s.meetings[0].ended_at = at("2026-12-16T10:24");
-            s.recent_meetings = s.meetings.clone();
             ShotWindow::Workspace
         }
         "S25" | "P05" => {
             s.page = Page::History;
             s.meetings = meetings();
-            s.recent_meetings = meetings();
             s.workbench = workbench();
             ShotWindow::Workspace
         }

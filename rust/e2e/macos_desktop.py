@@ -16,6 +16,8 @@ import sys
 import tempfile
 import time
 
+import meeting_archive
+
 
 SHORTCUTS = (
     "HOTKEY", "SCREENSHOT_HOTKEY", "FULL_SCREENSHOT_HOTKEY", "SCREEN_ASSIST_HOTKEY",
@@ -90,6 +92,9 @@ class Desktop:
         (self.data / name).write_text(json.dumps(value), encoding="utf-8")
 
     def start(self):
+        for name in ("state.json", "commands.txt"):
+            (self.auto / name).unlink(missing_ok=True)
+        self.last_state = {}
         with self.log.open("wb") as output:
             self.process = subprocess.Popen(
                 [str(self.app)], cwd=self.work, env=child_environment(self.auto, self.data),
@@ -106,7 +111,7 @@ class Desktop:
         try:
             value = json.loads((self.auto / "state.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            # The app writes the snapshot in place; a read can race a partial write.
+            # The first snapshot might still be pending.
             return None
         if not isinstance(value, dict):
             return None
@@ -173,6 +178,7 @@ class Desktop:
         raise RuntimeError("Could not stop the isolated desktop process")
 
     def exercise(self):
+        records = meeting_archive.seed(self.data)
         state = self.start()
         check("isolated profile has no provider credentials", state.get("hasAgentKey") is False
               and state.get("hasSttKey") is False, self.diagnostic())
@@ -188,6 +194,10 @@ class Desktop:
         self.wait("overlay appears", lambda s: s.get("overlayShown") is True and s.get("overlayVisible") is True)
         self.command("toggle-overlay")
         self.wait("overlay hides", lambda s: s.get("overlayShown") is False and s.get("overlayVisible") is False)
+        meeting_archive.exercise(self.command, self.wait, self.data, records)
+        self.quit()
+        self.start()
+        meeting_archive.after_restart(self.command, self.wait, self.data, records)
         self.command("page settings")
         self.wait("Settings page opens", lambda s: s.get("page") == "Settings" and s.get("workspaceShown") is True)
 

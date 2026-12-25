@@ -331,7 +331,7 @@ pub fn key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     execute(cmd, window, cx);
     true
 }
-fn navigate(forward: bool, window: &mut Window, cx: &mut App) {
+pub(crate) fn navigate(forward: bool, window: &mut Window, cx: &mut App) {
     use crate::workbench::{WorkbenchAction as Work, PullAction, code::CodeAction};
     let Some(view) = current(cx) else { return };
     let v = view.read(cx);
@@ -365,8 +365,6 @@ fn navigate(forward: bool, window: &mut Window, cx: &mut App) {
     });
     Store::dispatch(&store, Action::OpenPage(next.page), cx);
     if next.page == Page::History {
-        let query = fields::input_value(&view.read(cx).page_state.history_search, cx);
-        if !query.is_empty() { Store::dispatch(&store, Action::SearchMeetings(query), cx); }
         if let Some(id) = next.meeting { Store::dispatch(&store, Action::OpenMeeting(id), cx); }
     }
     if next.page == Page::Pulls {

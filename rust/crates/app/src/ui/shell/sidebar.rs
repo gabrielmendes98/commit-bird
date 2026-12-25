@@ -14,7 +14,7 @@ use crate::workbench::WorkbenchAction;
 use crate::workbench::code::CodeAction;
 
 pub(super) fn sidebar(view: &WorkspaceView, state: &AppState, cx: &mut Context<WorkspaceView>) -> Div {
-    let head = home_head(view, cx);
+    let head = home_head(cx);
     let mut rows = home(view, state);
     if !state.focus_active() {
         rows.push(space());
@@ -62,11 +62,10 @@ fn space() -> AnyElement {
 }
 
 /// Looks like a search field and opens the search of Saved meetings.
-fn home_head(view: &WorkspaceView, cx: &mut Context<WorkspaceView>) -> impl IntoElement + use<> {
-    let (store, entity) = (view.store.clone(), cx.entity());
+fn home_head(cx: &mut Context<WorkspaceView>) -> impl IntoElement + use<> {
+    let entity = cx.entity();
     kit::button("find-meeting", "Find a meeting").icon(icons::SEARCH).full().probe("findMeeting").on_click(move |_, window, cx| {
-        Store::dispatch(&store, Action::OpenPage(Page::History), cx);
-        entity.update(cx, |v, cx| v.page_state.history_search.update(cx, |i, cx| i.focus(window, cx)));
+        entity.update(cx, |view, cx| view.find_meeting(window, cx));
     })
 }
 

@@ -184,6 +184,27 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             let (title, instructions) = arg.split_once('|').unwrap_or((&arg, ""));
             Action::SaveMode { id: None, title: title.into(), instructions: instructions.into(), references: None }
         }
+        "find-meeting" | "history-filter" | "history-back" | "history-forward" | "rename-open-meeting" => {
+            if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() { return; }
+            let Some((handle, view, _)) = cx.global::<AppWindows>().workspace.clone() else { return };
+            let _ = handle.update(cx, |_, window, cx| match cmd {
+                "history-back" | "history-forward" => crate::ui::desktop::navigate(cmd == "history-forward", window, cx),
+                "find-meeting" => view.update(cx, |view, cx| view.find_meeting(window, cx)),
+                "history-filter" => {
+                    let field = view.read(cx).page_state.history_search.clone();
+                    field.update(cx, |input, cx| {
+                        input.set_value(arg, window, cx);
+                        cx.emit(gpui_kit::component::input::InputEvent::Change);
+                    });
+                }
+                "rename-open-meeting" if store.read(cx).state.page == Page::History => view.update(cx, |view, cx| {
+                    view.page_state.meeting_title.update(cx, |input, cx| input.set_value(arg, window, cx));
+                    view.save_open_meeting(cx);
+                }),
+                _ => {}
+            });
+            return;
+        }
         "search" => Action::SearchMeetings(arg),
         "open-first-meeting" => match store.read(cx).state.meetings.first() {
             Some(m) => Action::OpenMeeting(m.id.clone()),

@@ -279,8 +279,8 @@ pub struct AppState {
     pub context_text: String,
     /// What the search of Saved meetings found.
     pub meetings: Vec<MeetingItem>,
-    /// The last saved meetings, whatever is searched: the sidebar shows them.
-    pub recent_meetings: Vec<MeetingItem>,
+    /// The archive query for these results. Kept in memory with the profile.
+    pub meeting_search: String,
     pub notice: Option<Notice>,
     /// Result of "Check Windows permissions" (`#permission-status`).
     pub permission_status: Option<String>,

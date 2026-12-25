@@ -71,7 +71,7 @@ fn initial(dir: &Path, state: &AppState) -> (View, Progress) {
     }
     // Leave existing installs and deployments configured through the environment alone.
     let new = !dir.join("settings.json").exists() && !dir.join("settings.rust.json").exists() && !state.agent_ready && !state.has_stt_key
-        && !state.has_agent_key && state.recent_meetings.is_empty();
+        && !state.has_agent_key && !commit_bird_core::history::MeetingHistory::new(dir.join("meetings")).has_records();
     (if new { Sample } else { Off }, Progress::default())
 }
 

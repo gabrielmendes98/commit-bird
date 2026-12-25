@@ -57,7 +57,7 @@ Commit Bird checks device permissions before showing meeting setup. If access is
 
 ### Sidebar
 
-- **Find a meeting** opens Saved meetings and focuses its search. Use project, date and open-action filters to narrow the archive.
+- **Find a meeting** opens Saved meetings and focuses its search. The archive keeps the last search when you open a meeting, go Back or switch pages. The search clears when the app restarts. Use project, date and open-action filters to narrow the archive.
 - **Meeting**, **Transcript**, **Saved meetings**, **Context library** and **Modes** stay together.
 - **Board**, **Pull requests**, **Projects** and **Code** share this list. Meeting focus hides development pages until focus ends.
 - **Projects** lists saved projects with their original owners. Selected projects retain their GitHub account and repository associations. **Sessions** shows available terminal sessions for the current owner.

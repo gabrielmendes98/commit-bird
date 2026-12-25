@@ -4,7 +4,7 @@
 
 ## Starting point
 
-Home currently shows Recent meetings with dated rows or an empty message. Saved meetings already hides the section. The recent list also helps identify existing profiles during setup and supplies meeting details when a search excludes the open record.
+The original Home page showed Recent meetings with dated rows or an empty message. Saved meetings already hid the section. The recent list also helped identify existing profiles during setup and supplied meeting details when a search excludes the open record.
 
 Remove the sidebar section as part of the [unified sidebar](14-sidebar.md). Preserve access to the full archive through Saved meetings and Find a meeting.
 
@@ -25,5 +25,9 @@ Replace the Windows Home test’s `recentMeeting0` and `recentMeeting1` waits an
 [Sidebar](../../rust/crates/app/src/ui/shell/sidebar.rs) · [Saved meetings](../../rust/crates/app/src/ui/home/meetings.rs) · [History loading](../../rust/crates/app/src/controller.rs) · [Onboarding](../../rust/crates/app/src/ui/onboarding.rs) · [Home test](../../rust/e2e/hidden_desktop_home.py) · [UI guide](../../rust/docs/UI.md)
 
 ## Evidence
+
+**REC-01 to REC-03 · 25 December 2026.** The sidebar no longer maintains an eight-meeting cache. The [archive](../../rust/crates/app/src/ui/home/meetings.rs) uses the open record's timestamps even when a rename removes it from the results. Returning to the archive restores the last search for this session. [Profile detection](../../rust/crates/core/src/history.rs) checks meeting filenames without loading transcripts. The [setup test](../../rust/crates/app/src/ui/onboarding/tests.rs) covers a profile with saved meetings and no keys or settings. OS permission checks remain in place.
+
+On Windows, 240 core tests passed, including preserving twelve records across a rename and reopen. The locked desktop test targets compiled. The [shared fixture](../../rust/e2e/meeting_archive.py) rejected overwrites, missing records and changes to each stored field. The [Windows scenario](../../rust/e2e/hidden_desktop_archive.py) and [Mac launch test](../../rust/e2e/macos_desktop.py) still need native results. Keep the cross-page keyboard, screenshot, upgrade with project links and live permission checks open.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

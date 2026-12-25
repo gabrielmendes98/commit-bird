@@ -140,7 +140,7 @@ impl Store {
                 Ok(m) => {
                     store.workbench_message(Message::info(format!("{} was imported.", quoted(&m.title))), cx);
                     if store.state.page == crate::model::Page::History {
-                        cx.emit(StoreEvent::MeetingOpened { id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
+                        cx.emit(StoreEvent::MeetingOpened { times: Some((m.started_at, m.ended_at)), id: m.id, title: m.title, notes: m.notes, transcript: m.transcript });
                     }
                 }
                 Err(e) => store.workbench_message(Message::error(format!("The transcript could not be imported. {e}")), cx),
