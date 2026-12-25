@@ -24,6 +24,7 @@ used = set()
 denied = threading.Event()
 blocked = threading.Event()
 unblock = threading.Event()
+upload_pending = threading.Event()
 delete_failed = False
 deleted_ids = []
 
@@ -48,6 +49,7 @@ class Provider(BaseHTTPRequestHandler):
             if denied.is_set():
                 return self.reply({"error": "provider-marker"}, 503)
             if blocked.is_set():
+                upload_pending.set()
                 unblock.wait(8)
             return self.reply({"text": "local sample"})
         assert self.headers["apikey"] == "public-marker"
@@ -180,6 +182,12 @@ def check_commands(binary, env):
         run(0, "--check-database", settings=db_env, BIRD_DATABASE_URL=readonly)
         for flag in ("--check-database", "--migrate-only", "--serve-only"):
             run(4, flag, BIRD_ORIGIN="http://127.0.0.1:1")
+        db.execute("ALTER TABLE bird.sessions RENAME COLUMN session_id TO missing_id")
+        try:
+            run(4, "--check-database")
+            run(4, "--serve-only")
+        finally:
+            db.execute("ALTER TABLE bird.sessions RENAME COLUMN missing_id TO session_id")
         db.execute("ALTER TABLE bird.chunks RENAME TO missing_chunks")
         try:
             run(4, "--check-database")
@@ -251,7 +259,10 @@ def check_database():
         other = request("/v1/exchange",grant("owner@fixture.test"))
         uid = session["id"]
         db.execute("UPDATE bird.access SET billing_owner=%s WHERE account_id=%s", (other["id"],uid))
-        request("/v1/portal", {"id":other["id"]}, session["token"], 403)
+        before = db.execute("SELECT count(*),sum(count) FROM bird.rates").fetchone()
+        for path in ("/v1/checkout", "/v1/portal"):
+            assert request(path, {"id":other["id"]}, session["token"], 403) == {"error":"owner_only"}
+        assert db.execute("SELECT count(*),sum(count) FROM bird.rates").fetchone() == before
         confirm = {"X-Confirm-Delete": "delete-my-account"}
         request("/v1/account", token=other["token"], method="DELETE", headers=confirm, expect=409)
         assert request("/v1/session", token=session["token"])["access"]["id"] == uid
@@ -268,9 +279,73 @@ def check_database():
         token, refresh = db.execute("SELECT token,refresh FROM bird.sessions WHERE account_id=%s",(uid,)).fetchone()
         assert token == hashlib.sha256(session["token"].encode()).digest()
         assert refresh == hashlib.sha256(session["refresh"].encode()).digest()
-        db.execute("UPDATE bird.sessions SET valid_until=now()-interval '1 hour',expires=now()-interval '1 hour' WHERE account_id=%s",(uid,))
+        db.execute("UPDATE bird.sessions SET valid_until=now()-interval '1 hour' WHERE account_id=%s",(uid,))
         request("/v1/refresh", {"refresh": session["refresh"]},expect=401)
+        request("/v1/access", token=session["token"], expect=401)
     print("PASS unavailable schema, readiness, billing owner denial, expiring grants and sessions",flush=True)
+
+
+def check_speech_revocation():
+    import psycopg
+    advance_rate_window()
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        uploads_before = len(uploads)
+        rates = db.execute("SELECT count(*),sum(count) FROM bird.rates").fetchone()
+        for bad in (None, "x" * 43):
+            rejected = {"error": "sign_in_again"}
+            assert audio(bad, str(uuid.uuid4()), 401) == rejected
+            for path in ("/v1/session", "/v1/access"):
+                assert request(path, token=bad, expect=401) == rejected
+            for path in ("/v1/portal", "/v1/checkout"):
+                assert request(path, {}, bad, 401) == rejected
+        assert db.execute("SELECT count(*),sum(count) FROM bird.rates").fetchone() == rates
+        assert len(uploads) == uploads_before
+
+        for event in ("refresh", "logout", "reset", "expired", "disabled"):
+            email = event + "-speech@fixture.test"
+            current = request("/v1/exchange", grant(email))
+            other = request("/v1/exchange", grant(email))
+            rid = str(uuid.uuid4())
+            blocked.set()
+            upload_pending.clear()
+            unblock.clear()
+            with futures.ThreadPoolExecutor(1) as pool:
+                expected = 200 if event == "refresh" else 401
+                future = pool.submit(audio, current["token"], rid, expected)
+                try:
+                    assert upload_pending.wait(5)
+                    if event == "refresh":
+                        current = request("/v1/refresh", {"refresh":current["refresh"]})
+                    elif event == "logout":
+                        request("/v1/logout", {}, current["token"], 204)
+                    elif event == "reset":
+                        request("/v1/exchange", grant(email, "reset"))
+                    elif event == "expired":
+                        db.execute("UPDATE bird.sessions SET expires=now()-interval '1 minute' "
+                                   "WHERE token=%s", (hashlib.sha256(current["token"].encode()).digest(),))
+                    else:
+                        db.execute("UPDATE bird.access SET state='disabled' WHERE account_id=%s",
+                                   (current["id"],))
+                finally:
+                    blocked.clear()
+                    unblock.set()
+                result = future.result()
+            if event == "refresh":
+                assert result["text"] == "local sample"
+                assert "session_id" not in json.dumps(result)
+                request("/v1/session", token=current["token"])
+            else:
+                assert result == {"error": "sign_in_again"}
+            if event == "logout":
+                assert request("/v1/access", token=other["token"])["access"]["remainingSeconds"] == 1
+                audio(current["token"], str(uuid.uuid4()), 401)
+            if event == "reset":
+                request("/v1/session", token=other["token"], expect=401)
+            assert db.execute("SELECT complete, seconds FROM bird.chunks WHERE account_id=%s "
+                              "AND request_id=%s", (current["id"],rid)).fetchall() == [(True,1)]
+        assert len(uploads) == uploads_before + 5
+    print("PASS no writes on rejected credentials and in-flight speech refresh, logout, reset, "
+          "expiry and access changes", flush=True)
 
 
 def prepare_interrupted_deletion():
@@ -287,6 +362,7 @@ def prepare_interrupted_deletion():
                 headers={"X-Confirm-Delete":"delete-my-account"}, expect=503)
         request("/v1/session", token=second["token"], expect=401)
         request("/v1/refresh", {"refresh":second["refresh"]}, expect=401)
+        request("/v1/refresh", {"refresh":pending["refresh"]}, expect=401)
         request("/v1/exchange", outstanding, expect=401)
         grant(email, expect=401)
         request("/v1/logout", {}, pending["token"], 204)
@@ -411,6 +487,7 @@ if __name__ == "__main__":
             check()
             if os.getenv("CB_DB_FAULTS"):
                 check_database()
+                check_speech_revocation()
             if os.getenv("CB_BROWSER_CONTRACT"):
                 advance_rate_window()
                 subprocess.run(["node", str(Path(__file__).with_name("browser.cjs"))],

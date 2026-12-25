@@ -184,8 +184,19 @@ pub struct Refresh {
 pub async fn refresh(State(s): State<App>, Json(body): Json<Refresh>) -> Result<Json<Value>> {
     let token = random()?;
     let refresh = random()?;
-    let (id,expires):(Uuid,DateTime<Utc>)=sqlx::query_as("UPDATE bird.sessions SET token=$1,refresh=$2,expires=least(valid_until,now()+interval '15 minutes') WHERE refresh=$3 AND valid_until>now() RETURNING account_id,expires")
-        .bind(hash(&token)).bind(hash(&refresh)).bind(hash(&body.refresh)).fetch_optional(&s.db).await?.ok_or(AUTH)?;
+    let (id, expires): (Uuid, DateTime<Utc>) = sqlx::query_as(
+        "UPDATE bird.sessions AS s SET token=$1, refresh=$2,
+         expires=least(valid_until,now()+interval '15 minutes')
+         WHERE refresh=$3 AND valid_until>now() AND EXISTS (
+             SELECT 1 FROM bird.accounts WHERE id=s.account_id AND NOT deleting
+         ) RETURNING account_id, expires",
+    )
+    .bind(hash(&token))
+    .bind(hash(&refresh))
+    .bind(hash(&body.refresh))
+    .fetch_optional(&s.db)
+    .await?
+    .ok_or(AUTH)?;
     Ok(Json(
         json!({"id":id,"token":token,"refresh":refresh,"expiresAt":expires}),
     ))
@@ -205,7 +216,7 @@ pub async fn delete(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
     }
     let credential = bearer(&h)?;
     let mut tx = s.db.begin().await?;
-    let (id,paid):(Uuid,bool)=sqlx::query_as("SELECT a.id, x.subscription_ref IS NOT NULL FROM bird.sessions s JOIN bird.accounts a ON s.account_id=a.id JOIN bird.access x ON x.account_id=a.id WHERE token=$1 AND expires>now() FOR UPDATE OF a,x")
+    let (id,paid):(Uuid,bool)=sqlx::query_as("SELECT a.id, x.subscription_ref IS NOT NULL FROM bird.sessions s JOIN bird.accounts a ON s.account_id=a.id JOIN bird.access x ON x.account_id=a.id WHERE token=$1 AND expires>now() AND valid_until>now() FOR UPDATE OF a,x")
         .bind(&credential).fetch_optional(&mut *tx).await?.ok_or(AUTH)?;
     let shared: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM bird.access WHERE billing_owner=$1 AND account_id<>$1)",

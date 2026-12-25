@@ -164,6 +164,9 @@ try:
         src.execute("INSERT INTO bird.accounts(id,email) VALUES(%s, 'synthetic@example.test')", (uid,))
         src.execute("INSERT INTO bird.access(account_id,billing_owner) VALUES(%s,%s)", (uid,uid))
         src.execute("INSERT INTO bird.events(event_id) VALUES('fixture')")
+        for _ in range(2):
+            src.execute("INSERT INTO bird.sessions(token,refresh,account_id) VALUES(%s,%s,%s)",
+                        (uuid.uuid4().bytes, uuid.uuid4().bytes, uid))
         try:
             with src.transaction():
                 src.execute(files[1].read_text())
@@ -176,6 +179,7 @@ try:
                 src.execute(migration.read_text())
         src.execute("INSERT INTO bird.chunks VALUES(%s,%s,1,date_trunc('month', now() AT TIME ZONE 'UTC')::date,now(),true)",(uid,uuid.uuid4()))
         assert counts(src) == [1,1,1,1]
+        assert src.execute("SELECT count(DISTINCT session_id) FROM bird.sessions").fetchone() == (2,)
         backup={}
         for table in tables:
             with src.cursor().copy("COPY bird."+table+" TO STDOUT") as stream:
@@ -188,6 +192,7 @@ try:
                 with dst.cursor().copy("COPY bird."+table+" FROM STDIN") as stream:
                     stream.write(backup[table])
             assert counts(dst)==counts(src)
+            assert dst.execute("SELECT count(*) FROM bird.sessions").fetchone() == (0,)
             assert dst.execute("SELECT billing_owner FROM bird.access").fetchone()[0]==uid
         print("PASS populated upgrade, rollback and isolated restore in %.3fs"%(time.monotonic()-start))
         subprocess.run([binary, "--check-database"], env=env, check=True, timeout=15)

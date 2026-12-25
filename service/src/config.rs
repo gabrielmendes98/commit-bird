@@ -143,7 +143,10 @@ pub async fn verify_schema(db: &PgPool, cfg: &Binding) -> Result<()> {
     }
     // History alone cannot detect a partial restore that omitted a table.
     let complete: bool = sqlx::query_scalar(
-        "SELECT bool_and(to_regclass(name) IS NOT NULL) FROM unnest(ARRAY[
+        "SELECT bool_and(to_regclass(name) IS NOT NULL) AND EXISTS (
+            SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('bird.sessions')
+            AND attname='session_id' AND attnotnull AND NOT attisdropped AND atttypid='uuid'::regtype
+        ) FROM unnest(ARRAY[
             'bird.accounts','bird.access','bird.events','bird.grants','bird.sessions',
             'bird.rates','bird.chunks','bird.operational_summary'
         ]) AS objects(name)",

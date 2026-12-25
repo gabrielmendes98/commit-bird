@@ -58,8 +58,13 @@ impl Service {
         value["text"].as_str().map(str::to_string).ok_or(DOWN)
     }
 }
-pub async fn transcribe(State(s): State<App>, h: HeaderMap, wav: Bytes) -> Result<Json<Value>> {
-    let (id, _) = s.identify(&h).await?;
+pub async fn transcribe(
+    State(s): State<App>,
+    axum::Extension(session): axum::Extension<VerifiedSession>,
+    h: HeaderMap,
+    wav: Bytes,
+) -> Result<Json<Value>> {
+    let id = session.account_id;
     let rid = h
         .get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -79,8 +84,17 @@ pub async fn transcribe(State(s): State<App>, h: HeaderMap, wav: Bytes) -> Resul
     let seconds = duration(&wav)?;
     // Serialize reservations per account, then release all locks before upstream I/O.
     let mut tx = s.db.begin().await?;
-    sqlx::query("SELECT 1 FROM bird.accounts JOIN bird.access ON account_id=id WHERE id=$1 AND NOT deleting AND state='active' FOR UPDATE")
-        .bind(id).fetch_optional(&mut *tx).await?.ok_or(AUTH)?;
+    sqlx::query(
+        "SELECT 1 FROM bird.accounts a JOIN bird.access x ON x.account_id=a.id
+        JOIN bird.sessions s ON s.account_id=a.id
+        WHERE a.id=$1 AND NOT a.deleting AND x.state='active'
+        AND s.session_id=$2 AND s.expires>now() AND s.valid_until>now() FOR UPDATE OF a,x",
+    )
+    .bind(id)
+    .bind(session.session_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AUTH)?;
     let (used,inflight,duplicate):(i64,i64,bool)=sqlx::query_as(
         "SELECT COALESCE(sum(seconds),0)::bigint,count(*) FILTER(WHERE NOT complete),COALESCE(bool_or(request_id=$2),false) FROM bird.chunks
         WHERE account_id=$1 AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date AND (complete OR created>now()-interval '2 minutes')")
@@ -116,7 +130,12 @@ pub async fn transcribe(State(s): State<App>, h: HeaderMap, wav: Bytes) -> Resul
     if n != 1 {
         return Err(AUTH);
     }
-    let access = s.access(id).await?;
+    // The provider already completed the work. Keep its usage charge, but
+    // release the transcript only to the same, still-authorized login.
+    let access = s.access(session).await?;
+    if access["state"] != "active" {
+        return Err(AUTH);
+    }
     Ok(Json(json!({"text":text,"access":access})))
 }
 #[cfg(test)]

@@ -26,7 +26,7 @@ Use the same compiled API image for each step. With no arguments the API still a
 
 1. Run `commit-bird-api --check-config` with the runtime environment. This validates settings without a database connection, provider request, listener or worker. It cannot confirm that credentials work. The database URL must include a host, with no host overrides in its query. Use a nonzero port.
 2. Back up the dedicated database and verify the proposed changes work with the currently deployed API. Run one `commit-bird-api --migrate-only` job with the migration role. Use a direct or session connection with `public` as the first schema. This initializes an empty database or upgrades a matching one, verifies the result and exits. Stop for review if an existing schema has lost its binding.
-3. Run `commit-bird-api --check-database` with the runtime role. This read-only check compares environment, issuer, origin, migration versions, success flags and checksums. It checks for missing application tables and the operations view. It does not verify every column, grant or constraint. Keep the migration files at LF line endings as [configured](.gitattributes). Investigate any mismatch against the deployed build and backup before proceeding.
+3. Run `commit-bird-api --check-database` with the runtime role. This read-only check compares environment, issuer, origin, migration versions, success flags and checksums. It checks for missing application tables, the session ID column and the operations view. It does not verify every column, grant or constraint. Keep the migration files at LF line endings as [configured](.gitattributes). Investigate any mismatch against the deployed build and backup before proceeding.
 4. Start `commit-bird-api --serve-only` with the full runtime environment. It repeats the database check before starting workers or accepting requests. Give this role schema usage, read access to `public._sqlx_migrations` and `bird.environment`, and the required application table permissions. Keep schema ownership and DDL with the migration job.
 5. Check health and readiness, sign in through the browser and exercise the current and oldest supported desktops before updating the site. Verify the public downloads and callbacks again after the site change. Test payment flows in Stripe test mode once enabled. Keep the previous image, site and backup available.
 
@@ -70,7 +70,13 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 }
 ```
 
-A failed request returns a status and a short error code such as `{"error":"allowance_exhausted"}`. Invalid sessions give 401, quota gives 403, a repeated completed chunk gives 409, rate limits give 429 with a retry interval, and provider failure gives 503. Failed speech requests release the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
+A failed request returns a status and a short error code such as `{"error":"allowance_exhausted"}`. Invalid sessions give 401, quota gives 403, a repeated completed chunk gives 409, rate limits give 429 with a retry interval, and provider failure gives 503. An upstream speech failure releases the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
+
+## Session changes during transcription
+
+The API checks the device session before reading an upload, before reserving time and before returning the transcript. A private [session ID](migrations/0005_session_identity.sql) stays the same when the client refreshes both credentials. A separate sign-in on the same account cannot take over an upload. The API never returns that ID to clients.
+
+If a user signs out online, resets their password or loses access while the provider works, the API withholds the transcript and returns `401` with `{"error":"sign_in_again"}`. A successful upstream call still counts toward usage, even when the result cannot be delivered. Sign-out cannot recall audio already sent to the provider. A pending account deletion also blocks credential refresh.
 
 ## Interrupted account deletion
 

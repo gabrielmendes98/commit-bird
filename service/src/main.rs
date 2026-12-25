@@ -74,6 +74,14 @@ fn bearer(headers: &HeaderMap) -> Result<Vec<u8>> {
         .map(hash)
         .ok_or(AUTH)
 }
+#[derive(Clone, Copy, sqlx::FromRow)]
+struct VerifiedSession {
+    session_id: Uuid,
+    account_id: Uuid,
+    billing_owner: bool,
+    expires: DateTime<Utc>,
+}
+
 impl Service {
     async fn limit(&self, scope: &str, max: i32) -> Result<()> {
         let count:i32=sqlx::query_scalar("INSERT INTO bird.rates AS r VALUES ($1,1,now()+interval '1 minute')
@@ -85,20 +93,32 @@ impl Service {
         }
         Ok(())
     }
-    async fn identify(&self, h: &HeaderMap) -> Result<(Uuid, DateTime<Utc>)> {
-        let row:(Uuid,DateTime<Utc>)=sqlx::query_as("SELECT account_id,expires FROM bird.sessions JOIN bird.accounts a ON a.id=account_id WHERE token=$1 AND expires>now() AND NOT deleting")
-            .bind(bearer(h)?).fetch_optional(&self.db).await?.ok_or(AUTH)?;
-        self.limit(&format!("user:{}", row.0), self.cfg.requests)
-            .await?;
-        Ok(row)
+    async fn identify(&self, h: &HeaderMap) -> Result<VerifiedSession> {
+        sqlx::query_as(
+            "SELECT s.session_id, s.account_id, s.expires, x.billing_owner=a.id AS billing_owner
+             FROM bird.sessions s JOIN bird.accounts a ON a.id=s.account_id
+             JOIN bird.access x ON x.account_id=a.id
+             WHERE s.token=$1 AND s.expires>now() AND s.valid_until>now() AND NOT a.deleting",
+        )
+        .bind(bearer(h)?)
+        .fetch_optional(&self.db)
+        .await?
+        .ok_or(AUTH)
     }
-    async fn access(&self, id: Uuid) -> Result<Value> {
+    async fn limit_account(&self, session: VerifiedSession) -> Result<()> {
+        self.limit(&format!("user:{}", session.account_id), self.cfg.requests)
+            .await
+    }
+    async fn access(&self, session: VerifiedSession) -> Result<Value> {
+        let id = session.account_id;
         let (email,plan,status,owner,used,reset):(String,String,String,bool,i64,DateTime<Utc>)=sqlx::query_as(
             "SELECT email,plan,state,billing_owner=id,
             COALESCE((SELECT sum(seconds) FROM bird.chunks WHERE account_id=id AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date AND (complete OR created>now()-interval '2 minutes')),0)::bigint,
             (date_trunc('month', now() AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC'
-            FROM bird.accounts JOIN bird.access ON account_id=id WHERE id=$1 AND NOT deleting")
-            .bind(id).fetch_optional(&self.db).await?.ok_or(AUTH)?;
+            FROM bird.accounts JOIN bird.access ON account_id=id WHERE id=$1 AND NOT deleting
+            AND EXISTS(SELECT 1 FROM bird.sessions WHERE session_id=$2 AND account_id=$1
+                AND expires>now() AND valid_until>now())")
+            .bind(id).bind(session.session_id).fetch_optional(&self.db).await?.ok_or(AUTH)?;
         Ok(
             json!({"id":id,"email":email,"plan":plan,"state":status,"billingOwner":owner,
             "coding":"personal_subscription","speechProvider":self.cfg.provider,"includedSeconds":self.cfg.seconds,
@@ -112,19 +132,21 @@ async fn ready(State(s): State<App>) -> Result<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 async fn session(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
-    let (id, exp) = s.identify(&h).await?;
+    let session = s.identify(&h).await?;
+    s.limit_account(session).await?;
     Ok(Json(
-        json!({"version":1,"expiresAt":exp,"access":s.access(id).await?,"signOut":"/v1/logout"}),
+        json!({"version":1,"expiresAt":session.expires,"access":s.access(session).await?,"signOut":"/v1/logout"}),
     ))
 }
 async fn billing(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
-    let (id, _) = s.identify(&h).await?;
-    if s.access(id).await?["billingOwner"] != true {
+    let session = s.identify(&h).await?;
+    if !session.billing_owner {
         return Err(Failure(StatusCode::FORBIDDEN, "owner_only"));
     }
+    s.limit_account(session).await?;
     Err(Failure(StatusCode::CONFLICT, "billing_not_enabled"))
 }
-async fn guard(State(s): State<App>, req: Request, next: Next) -> Result<Response> {
+async fn guard(State(s): State<App>, mut req: Request, next: Next) -> Result<Response> {
     let path = req.uri().path();
     if path.starts_with("/v1/")
         && req
@@ -139,6 +161,12 @@ async fn guard(State(s): State<App>, req: Request, next: Next) -> Result<Respons
     if path.starts_with("/v1/") {
         config::check(&s.db, &s.binding).await?;
     }
+    // Authenticate uploads before buffering audio or changing rate counters.
+    let upload = if path == "/v1/transcriptions" {
+        Some(s.identify(req.headers()).await?)
+    } else {
+        None
+    };
     if matches!(
         path,
         "/v1/identity" | "/v1/exchange" | "/v1/refresh" | "/v1/transcriptions"
@@ -159,6 +187,10 @@ async fn guard(State(s): State<App>, req: Request, next: Next) -> Result<Respons
         };
         let cap = if path == "/v1/identity" { 20 } else { 240 };
         s.limit(&format!("{ip}:{path}"), cap).await?;
+    }
+    if let Some(session) = upload {
+        s.limit_account(session).await?;
+        req.extensions_mut().insert(session);
     }
     Ok(next.run(req).await)
 }
