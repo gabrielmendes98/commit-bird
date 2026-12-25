@@ -215,7 +215,7 @@ impl Render for OverlayView {
         crate::ui::probe::clear_overlay();
         let store = self.store.clone();
         let state = &store.read(cx).state;
-        let transcript = state.heard_elsewhere().map_or(state.transcript.as_str(), |other| other.transcript.as_str());
+        let transcript = state.heard_elsewhere().map_or(state.transcript.as_ref(), |other| other.transcript.as_str());
         self.follow(state, transcript);
         let mini = !state.stealth && self.collapsed;
         let drawer = !mini && !state.stealth && (self.more_open || self.mode_menu_open);

@@ -150,6 +150,30 @@ def main():
         values = s["times"]["ms"].get(kind, [])
         return values[-1] if len(values) > before else None
 
+    resources = []
+    def sample():
+        times = [wt.FILETIME() for _ in range(4)]
+        handle = wt.HANDLE(pi.hProcess)
+        class Memory(ctypes.Structure):
+            _fields_ = [("size", wt.DWORD), ("faults", wt.DWORD)] + [
+                (name, ctypes.c_size_t) for name in ("peak", "rss", "pp", "p", "np", "n", "swap", "max_swap")]
+        mem = Memory()
+        mem.size = ctypes.sizeof(mem)
+        if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            raise ctypes.WinError()
+        if not ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(mem), mem.size):
+            raise ctypes.WinError()
+        cpu = sum((t.dwHighDateTime << 32) | t.dwLowDateTime for t in times[2:]) / 1e7
+        return time.monotonic(), cpu, mem.rss / (1024 * 1024)
+
+    def record(label, start):
+        end = sample()
+        elapsed = end[0] - start[0]
+        resources.append(dict(phase=label, seconds=round(elapsed, 2),
+                              cpu_one_core_percent=round(100 * (end[1] - start[1]) / elapsed, 2),
+                              working_set_mib=round(end[2], 1)))
+        print("Resources", resources[-1], flush=True)
+
     counters = []
 
     def printed():
@@ -218,6 +242,9 @@ def main():
             cmd("toggle-overlay")
         check("the overlay is shown", wait(lambda s: s["overlayShown"])["overlayShown"])
 
+        start = sample()
+        time.sleep(3)
+        record("idle", start)
         # The terminals are on the screen, and the person asks in the overlay.
         seen = {False: {}, True: {}}
         measured("overlay"), measured("answer", "warm up")
@@ -233,13 +260,15 @@ def main():
             cmd("capture")
             s = wait(lambda s: s["listening"] and s["focusActive"])
             check(f"a meeting listens {'beside the terminals' if on else 'alone'}", s["listening"] and s["focusActive"], (s["listening"], s["status"], s["overlayText"]))
+            start = sample()
             block_of(["overlay", "segment", "answer"], heard[on], on)
+            record("meeting with terminals" if on else "meeting", start)
             check("... and nothing went wrong in it", state()["listening"] and state()["status"] != "Error", state()["overlayText"])
             cmd("end")
             wait(lambda s: not s["listening"] and not s["session"] and not s["busy"], 15)
         compare("meeting", heard[False], heard[True])
         print(f"programs that compile: {compiling()}", flush=True)
-        json.dump({"in sight": [seen[False], seen[True]], "meeting": [heard[False], heard[True]]}, open(os.path.join(work, "values.json"), "w"), indent=1)
+        json.dump({"resources": resources, "in sight": [seen[False], seen[True]], "meeting": [heard[False], heard[True]]}, open(os.path.join(work, "values.json"), "w"), indent=1)
         cmd("trial grids " + os.path.join(work, "nothing.json"))
         cmd("quit")
         kernel32.WaitForSingleObject(wt.HANDLE(pi.hProcess), 3000)

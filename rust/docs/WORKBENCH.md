@@ -1,5 +1,11 @@
 # Workbench: from meeting to pull request
 
+## Opening an existing profile
+
+Choose a project directly on Meeting, Board or through the command menu. The app distinguishes duplicate names by account and repository or folder. It reconnects existing tickets, sessions and meetings by ID and preserves account boundaries. If an old destination cannot be resolved, choose a project or **No tickets** before drafting. Opening a profile does not publish changes or launch a coding assistant.
+
+The implementation history below uses *workspace* for the original account and owner records that still exist on disk. See [migration and test evidence](../../docs/specs/delivery-evidence.md), [meeting recovery](MEETINGS.md) and [Code controls](CODE_PANEL.md) for current behavior.
+
 The automated workbench suites use local stand-ins for GitHub and both CLIs. This document covers step 1 (Meeting focus, projects, local ticket board), step 2 (GitHub workspaces: part A library, part B in the app), step 3 (the shared board through GitHub Issues, the first writes to GitHub) and step 4 (the people of a workspace and invitations). The Code panel is in `CODE_PANEL.md`, pull requests and reviews in `PULL_REQUESTS.md`, the look in `UI.md`. Plan: issues 1 to 8 of the repository.
 
 Rules for every part:

@@ -4,7 +4,7 @@
 
 ## Starting point
 
-Today the active workspace filters projects, tickets, coding sessions and the meetings that Ask AI can read. Personal is implicit. Each GitHub workspace associates a signed-in account with an organization or repository owner. Removing the switcher alone would strand records and lose the account used for GitHub operations.
+In older profiles the active workspace filters projects, tickets, coding sessions and the meetings that Ask AI can read. Personal is implicit. Each GitHub workspace associates a signed-in account with an organization or repository owner. Removing the switcher alone would strand records and lose the account used for GitHub operations.
 
 Use one set of project and meeting views per local profile. Let users choose a project, repository or GitHub account directly where needed. Preserve [product account isolation](03-accounts.md) and coordinate the navigation changes with the [unified sidebar](14-sidebar.md).
 
@@ -30,5 +30,7 @@ Run the Rust workspace tests and the Windows regression cases `github`, `people`
 [Workspace records](../../rust/crates/core/src/workbench/workspaces.rs) · [Workbench settings](../../rust/crates/core/src/workbench/settings.rs) · [Profile guard](../../rust/crates/app/src/profile.rs) · [Rollback drill](../desktop-updates.md#rollback-drill) · [GitHub and boards](../../rust/docs/WORKBENCH.md) · [Meeting recovery](../../rust/docs/MEETINGS.md) · [Site example](../../site/src/components/WorkspaceSwitcher.tsx)
 
 ## Evidence
+
+[Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

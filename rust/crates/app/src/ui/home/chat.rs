@@ -235,7 +235,7 @@ pub struct Chat {
     split_list: Option<ListState>,
     rows: Vec<Entity<MessageView>>,
     /// The transcript the messages were made from.
-    heard: String,
+    heard: std::sync::Arc<str>,
     /// A question that was sent from this window and waits for its answer.
     pub asked: Option<String>,
     /// The width of the window the heights of the messages were measured in.
@@ -253,12 +253,15 @@ pub fn follow(chat: &Entity<Chat>, seen: bool, cx: &mut App) {
         Of::Conversation => (conversation(state, this.asked.as_deref()), state.active_mode().map(|mode| SharedString::from(mode.title.clone()))),
         Of::Transcript => {
             let other = state.heard_elsewhere();
-            let heard = other.as_ref().map_or(&state.transcript, |other| other.transcript);
-            if this.heard == *heard {
+            if other.is_none() && std::sync::Arc::ptr_eq(&this.heard, &state.transcript) {
+                return;
+            }
+            let heard = other.as_ref().map_or(state.transcript.as_ref(), |other| other.transcript.as_str());
+            if this.heard.as_ref() == heard {
                 return;
             }
             let lines = other.as_ref().map_or_else(|| transcript(heard, &state.heard_at), |other| named(heard, other.speakers));
-            let heard = heard.clone();
+            let heard = if other.is_none() { state.transcript.clone() } else { heard.into() };
             chat.update(cx, |chat, _| chat.heard = heard);
             (lines, None)
         }
@@ -276,7 +279,7 @@ impl Chat {
             pane.set_follow_mode(FollowMode::Tail);
             pane
         });
-        Self { of, earlier: false, split_list, store: store.clone(), list, rows: Vec::new(), heard: String::new(), asked: None, width: px(0.), moved: Rc::default() }
+        Self { of, earlier: false, split_list, store: store.clone(), list, rows: Vec::new(), heard: Default::default(), asked: None, width: px(0.), moved: Rc::default() }
     }
 
     pub fn is_empty(&self) -> bool {

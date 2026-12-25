@@ -6,7 +6,7 @@ use crate::model::AppState;
 use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, icons};
 use crate::ui::workspace::WorkspaceView;
-use crate::workbench::{WorkbenchAction, one_line};
+use crate::workbench::{WorkbenchAction};
 
 const TITLE: &str = "When this meeting ends, create tickets for";
 const NONE: &str = "No tickets";
@@ -15,14 +15,11 @@ const NONE: &str = "No tickets";
 fn choices(state: &AppState) -> Option<(Vec<(Option<String>, String)>, usize)> {
     let w = &state.workbench;
     let workspace = w.listening_destination();
-    let chosen = w.auto_project_in(&workspace.id).map(|p| p.id.clone());
+    let chosen = w.meeting_project().map(|p| p.id.clone());
     let mut choices = vec![(None, NONE.to_string())];
     for project in w.all_projects.iter() {
         if state.session_open() && project.workspace != workspace.id { continue; }
-        let mut label = one_line(&project.name);
-        if w.all_projects.iter().any(|p| p.id != project.id && p.name == project.name) {
-            label = format!("{} / {label}", one_line(&w.workspace(&project.workspace).name));
-        }
+        let label = w.project_label(project);
         choices.push((Some(project.id.clone()), label));
     }
     let at = choices.iter().position(|(id, _)| *id == chosen).unwrap_or(0);
@@ -57,6 +54,7 @@ pub(super) fn destination(_view: &WorkspaceView, _state: &AppState) -> Div {
 pub(super) fn line(view: &WorkspaceView, state: &AppState) -> Option<Div> {
     let (choices, at) = choices(state)?;
     let (store, label) = (view.store.clone(), choices[at].1.clone());
+    let label = if state.workbench.needs_destination() { "Choose project or No tickets".into() } else { label };
     let button = kit::button("auto-tickets", label).quiet().icon(icons::BOARD).tip(kit::Tip::new(TITLE).line("They are drafts on the Board. You publish and approve them."))
         .probe("autoTickets").menu(move |_, _| rows(&store, &choices, at));
     Some(div().mt(px(6.)).flex().flex_wrap().items_center().justify_center().gap(px(4.)).child(div().type_label().text_color(t::help()).child(TITLE)).child(button))

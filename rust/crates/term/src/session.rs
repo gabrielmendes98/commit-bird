@@ -351,6 +351,10 @@ impl Session {
         own.extend(
             command.iter_full_env_as_str().map(|(name, _)| name.into()).filter(|n: &OsString| !environment::is_shared(n)),
         );
+        if start.run.is_some() {
+            own.extend(command.iter_full_env_as_str().map(|(n, _)| OsString::from(n))
+                .filter(|n| environment::alternate_auth(n)));
+        }
         for name in own {
             command.env_remove(name);
         }

@@ -1280,6 +1280,7 @@ name = "commit-bird-term"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+ "chrono",
  "commit-bird-core",
  "libc",
  "portable-pty",

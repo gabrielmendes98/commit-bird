@@ -449,7 +449,7 @@ fn project_band(view: &WorkspaceView, project: &Project, on: bool, state: &AppSt
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().cut().type_body().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(one_line(&project.name)))
+                .child(div().cut().type_body().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(state.workbench.project_label(project)))
                 .child(kit::help(line).cut()),
         )
         .when(total > 0, |d| {

@@ -11,6 +11,7 @@ path = "src/probe.rs"
 test = false
 
 [dependencies]
+chrono.workspace = true
 commit-bird-core.workspace = true
 # The screen: parser, grid, scrollback and selection. Its own pty and event loop are not used.
 alacritty_terminal = { version = "0.26.0", default-features = false }

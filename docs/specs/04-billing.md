@@ -59,4 +59,6 @@ Record the expected transition, test event ID, observed access and time to conve
 
 ## Evidence
 
+[Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
+
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

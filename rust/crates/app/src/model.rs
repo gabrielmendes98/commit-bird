@@ -162,7 +162,8 @@ pub fn heard_marks(mut marks: Vec<(usize, i64)>, before: &str, after: &str, now:
 
 /// When the words at this byte of a transcript were heard.
 pub fn heard_time(marks: &[(usize, i64)], at: usize) -> Option<i64> {
-    marks.iter().rev().find(|(from, _)| *from <= at).map(|(_, time)| *time)
+    let end = marks.partition_point(|(from, _)| *from <= at);
+    end.checked_sub(1).map(|i| marks[i].1)
 }
 
 /// Display recorded arrival times without changing the transcript used by export and AI.
@@ -239,10 +240,10 @@ pub struct AppState {
     pub latest_reply: String,
     pub reply_edit: ReplyEdit,
     pub saved_answers: Result<commit_bird_core::saved_answers::SavedAnswers, String>,
-    pub transcript: String,
+    pub transcript: std::sync::Arc<str>,
     /// From which byte of the transcript on words were heard at which time (milliseconds since
     /// 1970). It is kept beside the text: what is saved and what the AI gets has no times.
-    pub heard_at: Vec<(usize, i64)>,
+    pub heard_at: std::sync::Arc<Vec<(usize, i64)>>,
     /// Why listening did not start, or stopped by itself. Empty once it works again.
     pub listen_problem: String,
     pub busy: bool,

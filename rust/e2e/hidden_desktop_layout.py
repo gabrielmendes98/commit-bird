@@ -276,6 +276,20 @@ def exercise(a, folder, starts):
         and "codeRestart" in a.probes()
         and "nav-code" not in a.probes(),
     )
+    a.kill()
+    a.env["FAKE_CLI_NO_PLAN"] = "1"
+    a.start()
+    a.page("code")
+    assert shown("codeRestart")
+    click("codeRestart")
+    denied = a.wait(lambda s: "personal Codex subscription" in a.notice(s), 20)
+    check("a free account cannot dispatch code even when the CLI is installed",
+          "personal Codex subscription" in a.notice(denied) and count() == 2, a.notice(denied))
+    a.kill()
+    del a.env["FAKE_CLI_NO_PLAN"]
+    a.start()
+    a.page("code")
+    assert shown("codeRestart")
     click("codeRestart")
     # The PTY view appears before Windows has finished launching the selected tool.
     state = a.wait(lambda s: "codeTerminal" in s["probes"] and count() >= 3, 25)

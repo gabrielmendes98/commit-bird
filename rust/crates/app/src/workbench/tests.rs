@@ -328,9 +328,10 @@ fn finished_drafts_are_stored_counted_and_tied_to_what_still_exists() {
     assert_eq!(s.tickets[1].repositories.len(), 1, "a repository that is not in the project is dropped");
     // The project was removed while the request ran.
     w.perform(&mut s, &env(), &WorkbenchAction::RemoveProject(project.clone())).unwrap();
-    w.finish_tickets(&mut s, &at(&meeting()), Some(&project), false, Ok(vec![draft("C", &[repository])]));
-    let c = s.tickets.last().unwrap();
-    assert!(c.project_id.is_none() && c.repositories.is_empty());
+    let count = s.all_tickets.len();
+    let lost = w.finish_tickets(&mut s, &at(&meeting()), Some(&project), false, Ok(vec![draft("C", &[repository])]));
+    assert!(lost.error && lost.text.contains("Choose another project"));
+    assert_eq!(s.all_tickets.len(), count);
     // Nothing to do, and an error.
     assert!(w.finish_tickets(&mut s, &at(&m), None, false, Ok(Vec::new())).text.starts_with("No work to turn into tickets"));
     let failed = w.finish_tickets(&mut s, &at(&m), None, false, Err("Request timed out.".into()));
@@ -787,7 +788,7 @@ fn a_meeting_creates_tickets_in_its_own_workspace_and_changing_it_asks_when_tick
     assert_eq!(s.meeting_workspace(&m.id), acme);
     // A project of another workspace is refused, one of its own is used.
     let refused = w.begin_tickets(&mut s, false, &env(), &m, Some(&personal_project), false).err().unwrap();
-    assert!(refused.contains("not in the workspace of this meeting"), "{refused}");
+    assert!(refused.contains("belongs to another account"), "{refused}");
     let job = w.begin_tickets(&mut s, false, &env(), &m, Some(&acme_project), false).unwrap().unwrap();
     w.finish_tickets(&mut s, &job.meeting, job.project.as_deref(), false, Ok(vec![draft("In the organization", &[])]));
     assert_eq!((s.tickets.len(), s.tickets[0].workspace.as_str()), (1, acme.as_str()));
@@ -1356,6 +1357,8 @@ fn a_short_meeting_keeps_its_starting_workspace_even_when_the_board_changes() {
     let _reloaded = services(&dir, &mut reopened);
     assert_eq!(reopened.meeting_workspace(&m.id), org);
     assert_eq!(reopened.listening_destination().id, "personal");
+    assert!(reopened.needs_destination());
+    assert!(reopened.meeting_project().is_none());
 }
 
 #[test]
@@ -1379,4 +1382,37 @@ fn the_names_of_a_meeting_are_kept_sent_and_forgotten() {
     assert!(again.tickets.iter().all(|t| t.approval.is_none() && t.remote.is_none()), "a suggestion makes nobody the owner");
     w.keep_extras(&mut again, &m.id, None).unwrap();
     assert!(again.speakers(&m.id).is_empty());
+}
+
+#[test]
+fn migration_keeps_same_named_projects_and_pauses_conflicting_destinations() {
+    let dir = TempDir::new();
+    let mut state = WorkbenchState::default();
+    let (mut w, first) = chosen(&dir, &mut state);
+    let name = state.projects[0].name.clone();
+    let org = add_org(&mut w, &mut state, "acme", "alice");
+    select(&mut w, &mut state, &org);
+    w.perform(&mut state, &env(), &WorkbenchAction::CreateProject(name)).unwrap();
+    let second = state.projects[0].id.clone();
+    w.set_auto_project(&mut state, &env(), None, Some(&second)).unwrap();
+    let before = state.all_tickets.len();
+    links::migrate(&mut w, &mut state);
+    assert!(state.needs_destination());
+    assert!(state.meeting_project().is_none());
+    assert_ne!(state.project_names[&first], state.project_names[&second]);
+    w.choose_destination(&mut state, &env(), &org, Some(&second)).unwrap();
+    select(&mut w, &mut state, PERSONAL_WORKSPACE);
+    assert_eq!(state.listening_destination().id, org);
+    drop(w);
+    let mut restored = WorkbenchState::default();
+    let mut w = services(&dir, &mut restored);
+    links::migrate(&mut w, &mut restored);
+    links::migrate(&mut w, &mut restored);
+    assert_eq!(restored.meeting_project().unwrap().id, second);
+    assert_eq!(restored.all_tickets.len(), before);
+    assert_eq!(restored.settings.auto_tickets[PERSONAL_WORKSPACE], first);
+    assert!(restored.code.tabs.is_empty());
+    w.choose_destination(&mut restored, &env(), PERSONAL_WORKSPACE, None).unwrap();
+    assert!(!restored.needs_destination());
+    assert!(restored.meeting_project().is_none());
 }

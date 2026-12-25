@@ -31,7 +31,11 @@ fn check(start: &Value, what: &str) {
         assert!(!names.iter().any(|name| name.starts_with(begin)), "{what}: {begin}");
     }
     for shared in SHARED {
-        assert!(names.contains(&shared.to_string()), "{what}: {shared} is missing");
+        if matches!(shared, "OPENAI_API_KEY" | "ANTHROPIC_API_KEY") {
+            assert!(!names.contains(&shared.to_string()), "{what}: {shared} could override the subscription");
+        } else {
+            assert!(names.contains(&shared.to_string()), "{what}: {shared} is missing");
+        }
     }
 }
 

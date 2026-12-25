@@ -94,6 +94,10 @@ pub struct WorkbenchSettings {
     /// (`personal` or an id). No entry means no automatic tickets.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub auto_tickets: BTreeMap<String, String>,
+    /// A stable project ID or explicit "none". Legacy per-owner choices remain
+    /// available to integrations and older clients.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meeting_project: Option<String>,
     /// Who sends agents to remote meetings. `None` in a form keeps the stored ones.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentSettings>,
@@ -207,6 +211,7 @@ impl Default for WorkbenchSettings {
             pair_programming: None,
             review_cli: None,
             auto_tickets: BTreeMap::new(),
+            meeting_project: None,
             agent: None,
             rooms: None,
         }
@@ -433,6 +438,7 @@ impl WorkbenchSettings {
             pair_programming: self.pair_programming,
             review_cli: checked_cli(&self.review_cli)?,
             auto_tickets: known_auto_tickets(&self.auto_tickets),
+            meeting_project: self.meeting_project.clone(),
             agent: self.agent.as_ref().map(AgentSettings::checked).transpose()?.filter(|a| *a != AgentSettings::default()),
             rooms: self.rooms.as_ref().map(RoomSettings::checked).transpose()?.filter(|r| *r != RoomSettings::default()),
         })

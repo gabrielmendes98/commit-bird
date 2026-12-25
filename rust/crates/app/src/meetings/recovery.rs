@@ -126,6 +126,14 @@ impl Store {
         self.persist_work(id)
     }
 
+    pub(super) fn remember_interrupted(&mut self, id: &str, project: Option<String>) -> Result<(), String> {
+        let mut work = Work::new(project, self.state.setting("AGENT_PROVIDER"));
+        work.notes = Failed;
+        if work.project.is_some() { work.tickets = Failed; }
+        self.recovery.insert(id.to_owned(), work);
+        self.persist_work(id)
+    }
+
     fn persist_work(&mut self, id: &str) -> Result<(), String> {
         let (Some(s), Some(work)) = (&self.services, self.recovery.get(id)) else {
             return Ok(());
@@ -171,6 +179,7 @@ impl Store {
                 );
             }
         };
+        self.restore_captures(cx);
         let provider = self.state.setting("AGENT_PROVIDER");
         for id in self.recovery.keys().cloned().collect::<Vec<_>>() {
             let s = self.services.as_ref().unwrap();
@@ -233,6 +242,7 @@ impl Store {
     }
 
     pub(crate) fn retry_recap(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.restore_captures(cx);
         let provider = self.state.setting("AGENT_PROVIDER");
         self.update_work(
             id,
@@ -248,6 +258,7 @@ impl Store {
         if !self.recovery.get(id).is_some_and(|w| w.tickets == Failed) {
             return;
         }
+        self.restore_captures(cx);
         let provider = self.state.setting("AGENT_PROVIDER");
         self.update_work(
             id,
@@ -269,7 +280,8 @@ impl Store {
             .plan_auto(&mut self.state.workbench, meeting, workspace)
             .ok()
             .flatten()
-            .map(|p| p.project);
+            .map(|p| p.project)
+            .filter(|id| self.state.workbench.meeting_project().is_some_and(|p| p.id == *id));
         let _ = self.remember_work(&meeting.id, project);
     }
 }

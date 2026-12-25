@@ -11,8 +11,7 @@ export interface Organization {
     name: string;
     account: Account;
     role: "owner" | "member";
-    // Only the organizations already in the rail have project and ticket data.
-    sample?: { number: number; assignee: Account };
+    sample: { number: number; assignee: Account };
 }
 
 // The Code example follows this ticket from Amber's board.
@@ -33,6 +32,4 @@ export const organizations: readonly Organization[] = [
         role: "member",
         sample: { number: 12, assignee: "mira" },
     },
-    { id: "fern", name: "fern-demo", account: "mira", role: "member" },
-    { id: "coast", name: "coast-demo", account: "leo", role: "owner" },
 ];

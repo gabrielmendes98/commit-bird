@@ -129,34 +129,14 @@
         margin-top: 2.6cqw;
     }
 
-    .ws-cta {
-        margin-top: 3.8cqw;
-        min-height: 46px;
-        padding: 0 18px;
-        border-radius: 11px;
-        background: linear-gradient(109deg, #ffe5a9, var(--color-sand) 58%, #e7ac58);
-        color: #231609;
-        font: 620 16px/1.2 var(--font-display);
-        box-shadow: inset 0 0 0 1px #ffecab66;
-    }
-
-    .ws-cta span,
     .ws-intro small,
     .ws-tabs button,
     .ws-note,
     .ws-meta,
-    .ws-owner,
-    .ws-added {
+    .ws-owner {
         display: flex;
         align-items: center;
         gap: 7px;
-    }
-    .ws-cta[aria-expanded="false"] span:last-child,
-    .ws-cta[aria-expanded="true"] span:first-child {
-        display: none;
-    }
-    .ws-cta .icon {
-        font-size: 18px;
     }
     .ws-intro small {
         margin-top: 13px;
@@ -191,7 +171,6 @@
     }
     .ws-app {
         --pad: clamp(14px, 2.4cqw, 24px);
-        --rail: clamp(58px, 7.6cqw, 68px);
         background: #2b2c30;
         min-width: 0;
         overflow: hidden;
@@ -203,84 +182,41 @@
             0 18px 36px -9px #12090899,
             0 3px 5px #1a0e1a33;
     }
-    .ws-window,
-    .ws-picker {
+    .ws-project-select {
         display: flex;
-        min-height: clamp(431px, 52cqw, 482px);
-    }
-    .ws-rail {
-        width: var(--rail);
-        flex: none;
-        display: flex;
-        flex-direction: column;
         align-items: center;
-        padding-block: 12px;
-        gap: 5px;
+        justify-content: space-between;
+        padding: 14px var(--pad);
         background: #202125;
-        border-right: 1px solid #3a3b3f;
+        color: #e0dfe2;
+        font-weight: 600;
+        gap: 12px;
     }
-    .ws-rail button {
-        position: relative;
-        width: 100%;
-        display: grid;
-        place-items: center;
-        min-height: 44px;
+    .ws-project-select select {
+        color: #fff4d5;
+        background: #38393e;
+        border: 1px solid #73747b;
         border-radius: 8px;
-        outline-offset: -3px;
+        padding: 8px 12px;
+        flex: 1;
+        min-width: 0;
+        max-width: 230px;
+        font: inherit;
+        cursor: pointer;
     }
-    .ws-rail [aria-pressed="true"]::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        height: 30px;
-        width: 4px;
-        border-radius: 0 4px 4px 0;
-        background: var(--color-sand);
+    .ws-project-select select:focus-visible {
+        outline: 2px solid var(--color-sand);
+        outline-offset: 3px;
     }
-    .ws-face,
-    .ws-home {
+    .ws-window {
+        display: flex;
+        min-height: clamp(368px, 44cqw, 412px);
+    }
+    .ws-face {
         display: grid;
         place-items: center;
-        flex: none;
-        width: calc(var(--rail) - 20px);
         aspect-ratio: 1;
-        font-size: 16px;
         font-weight: 650;
-        border-radius: 30%;
-        background: #36373c;
-        box-shadow: inset 0 1px 2px #ffffff26;
-    }
-    .ws-home {
-        position: relative;
-        background: #404147;
-        margin-bottom: 12px;
-    }
-    .ws-home::after {
-        content: "";
-        position: absolute;
-        bottom: -8px;
-        width: 92%;
-        border-bottom: 1px solid #4a4b50;
-    }
-    .ws-home .commit-bird {
-        width: 76%;
-        height: auto;
-    }
-    .ws-face.personal {
-        background: #494257;
-    }
-    .ws-face.amber {
-        background: linear-gradient(135deg, #f9c570, #a05718);
-        color: #281205;
-    }
-    .ws-face.tide {
-        background: linear-gradient(135deg, #298e94, #105366);
-    }
-    .ws-face.fern {
-        background: linear-gradient(135deg, #76a781, #204d44);
-    }
-    .ws-face.coast {
-        background: linear-gradient(135deg, #6384b5, #294677);
     }
     .ws-face.mira {
         background: #8a475e;
@@ -288,30 +224,9 @@
     .ws-face.leo {
         background: #42618b;
     }
-    .ws-rail [data-add] .icon {
-        font-size: 21px;
+    .ws-window [hidden] {
+        display: none;
     }
-    .ws-rail [data-reset] {
-        margin-top: auto;
-        color: #d8d7d7;
-    }
-    .ws-tip {
-        position: absolute;
-        left: calc(100% + 4px);
-        padding: 5px 8px;
-        z-index: 1;
-        pointer-events: none;
-        border-radius: 6px;
-        font-size: 12px;
-        white-space: nowrap;
-        color: var(--color-ink);
-        background: #131417;
-        opacity: 0;
-    }
-    .ws-rail button:focus-visible .ws-tip {
-        opacity: 1;
-    }
-
     .ws-panel {
         display: flex;
         flex: 1;
@@ -364,9 +279,7 @@
         color: var(--color-sand);
     }
     .ws-panel[data-project-view] [data-board],
-    .ws-panel:not([data-project-view]) [data-projects],
-    .ws-panel[data-new] .ws-note span:first-of-type,
-    .ws-panel:not([data-new]) .ws-note span:last-of-type {
+    .ws-panel:not([data-project-view]) [data-projects] {
         display: none;
     }
     .ws-content {
@@ -417,117 +330,17 @@
         font-size: 12px;
         border-radius: 50%;
     }
-    .ws-empty {
-        margin: auto;
-        text-align: center;
-        color: #d2d2d9;
-    }
-    .ws-empty .icon {
-        margin: 0 auto 12px;
-        font-size: 28px;
-        color: var(--color-sand);
-    }
     .ws-note {
         border-top: 1px solid #424348;
         padding-block: 13px;
     }
-    .ws-note .icon,
-    .ws-added {
+    .ws-note .icon {
         color: #89dec0;
     }
 
-    /* The picker takes the same space as the board, including on a phone. */
-    .ws-picker {
-        padding: var(--pad);
-        flex-direction: column;
-        gap: 10px;
-        font-size: 14px;
-    }
-    .ws-picker p,
-    .ws-picker-foot span {
-        color: #d1d2db;
-        font-size: 13px;
-    }
-    .ws-picker label,
-    .ws-picker li,
-    .ws-picker-foot {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-    .ws-picker label {
-        flex-wrap: wrap;
-        justify-content: space-between;
-    }
-    .ws-picker select,
-    .ws-picker button {
-        background: #222327;
-        padding-inline: 10px;
-        border-radius: 8px;
-        border: 1px solid #56575d;
-        min-height: 44px;
-        font-weight: 600;
-    }
-    .ws-picker h4 {
-        font-weight: 600;
-        color: #dddde3;
-    }
-    .ws-picker ul {
-        margin-top: -6px;
-    }
-    .ws-picker li {
-        padding-block: 5px;
-        border-bottom: 1px solid #424348;
-        font-weight: 600;
-        min-height: 55px;
-    }
-    .ws-picker .ws-face {
-        width: 34px;
-    }
-    .ws-picker small {
-        display: block;
-        font-size: 12px;
-        font-weight: 400;
-        color: #dddde3;
-    }
-    .ws-added,
-    .ws-picker button {
-        margin-left: auto;
-    }
-    .ws-added {
-        font-size: 13px;
-        gap: 4px;
-    }
-    .ws-picker button {
-        min-width: 60px;
-        background: #37383d;
-    }
-    .ws-picker li button {
-        background: var(--color-sand);
-        border-color: transparent;
-        color: #241505;
-    }
-    .ws-picker-foot {
-        margin-top: auto;
-    }
-
-    @media (hover: hover) and (pointer: fine) {
-        .ws-rail button:enabled:hover .ws-tip {
-            opacity: 1;
-        }
-        .ws-rail button:enabled:hover .ws-face {
-            box-shadow: 0 0 0 1px var(--color-sand);
-        }
-        .ws-tabs button:enabled:hover,
-        .ws-rail [data-reset]:hover {
-            color: var(--color-signal-bright);
-        }
-        .ws-cta:hover,
-        .ws-picker li button:hover {
-            background: var(--color-signal-bright);
-        }
-        .ws-picker-foot button:hover {
-            background: #47484e;
+    @media (hover: hover) {
+        .ws-tabs button:enabled:hover {
+            color: #fff4d5;
         }
     }
 
@@ -540,12 +353,6 @@
         .ws-demo[data-lift] .ws-wing {
             transform: rotate(6deg) scale(1.045, 1.07);
             opacity: 1;
-        }
-        .ws-cta {
-            transition: transform 150ms var(--ease-out-strong);
-        }
-        .ws-cta:active {
-            transform: scale(0.97);
         }
     }
 
@@ -583,9 +390,6 @@
             padding: 0;
             margin: 12px auto 0;
         }
-        .ws-cta {
-            margin-top: 16px;
-        }
         .ws-intro small {
             justify-content: center;
             margin-top: 8px;
@@ -597,20 +401,11 @@
     }
 
     @container (max-width: 410px) {
-        .ws-window,
-        .ws-picker {
-            min-height: 405px;
-        }
         .ws-app {
             --pad: 12px;
-            --rail: 50px;
         }
-        .ws-face,
-        .ws-home {
-            width: 35px;
-        }
-        .ws-rail {
-            gap: 3px;
+        .ws-window {
+            min-height: 345px;
         }
         .ws-panel header {
             gap: 7px;
@@ -623,32 +418,13 @@
         }
         .ws-tabs button {
             gap: 5px;
-        }
-        .ws-picker label {
-            font-size: 13px;
-        }
-        .ws-picker select {
-            padding-inline: 5px;
-        }
-        .ws-picker .ws-face {
-            width: 30px;
-        }
-        .ws-picker li {
-            gap: 6px;
+            padding-inline: 4px;
         }
     }
     @container (max-width: 330px) {
         .ws-app {
-            --rail: 46px;
             --pad: 10px;
             font-size: 13px;
-        }
-        .ws-picker select {
-            width: 100%;
-        }
-        .ws-window,
-        .ws-picker {
-            min-height: 432px;
         }
         .ws-note {
             gap: 4px;

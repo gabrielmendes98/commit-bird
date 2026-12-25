@@ -406,6 +406,28 @@ fn images(args: &[String]) -> Vec<i64> {
 pub fn main_exit() -> i32 {
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["auth", "status"] => {
+            let paid = std::env::var_os("FAKE_CLI_NO_PLAN").is_none();
+            println!("{}", serde_json::json!({"loggedIn":paid,"authMethod":"claude.ai","subscriptionType":"pro"}));
+            return 0;
+        }
+        ["app-server", "--listen", "stdio://"] => {
+            use std::io::{BufRead, Write};
+            let plan = if std::env::var_os("FAKE_CLI_NO_PLAN").is_some() { "free" } else { "plus" };
+            for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+                let Ok(v) = serde_json::from_str::<Value>(&line) else { return 2 };
+                let result = match v["method"].as_str() {
+                    Some("initialize") => serde_json::json!({}),
+                    Some("initialized") => continue,
+                    Some("account/read") => serde_json::json!({"account":{"type":"chatgpt","planType":plan},"requiresOpenaiAuth":true}),
+                    Some("account/rateLimits/read") => serde_json::json!({"rateLimits":{"planType":plan}}),
+                    _ => return 2,
+                };
+                println!("{}", serde_json::json!({"id":v["id"],"result":result}));
+                let _ = std::io::stdout().flush();
+            }
+            return 0;
+        }
         ["--dump-scenario", name] => {
             return match scenarios::named(name) {
                 Some(scenario) => {

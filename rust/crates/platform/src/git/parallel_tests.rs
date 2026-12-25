@@ -9,6 +9,7 @@ fn session(lab: &Lab, repo: &Path) -> ParallelTree {
     let tree = ParallelTree::new(repo, &lab.root.join("parallel"), &new_id()).unwrap();
     let (branch, tip) = ParallelTree::parent(&git, repo, &c).unwrap();
     tree.create(&git, &branch, &tip, &c).unwrap();
+    tree.verify_launch(&git, &c).unwrap();
     tree
 }
 
@@ -128,5 +129,6 @@ fn dirty_moved_or_switched_work_is_protected() {
     assert!(tree.cleanup(&git, "main", &c).unwrap_err().contains("ignored"));
     assert!(dir.join("hidden").exists());
     lab.run(dir, &["checkout", "-b", "manual"]);
+    assert!(tree.verify_launch(&git, &c).is_err());
     assert!(tree.review(&git, "main", &c).is_err());
 }

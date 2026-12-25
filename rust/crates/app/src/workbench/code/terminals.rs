@@ -117,6 +117,7 @@ struct Entry<T> {
 }
 
 struct Current {
+    lifetime: Arc<()>,
     run: u64,
     /// An output message of this start waits in the channel.
     waiting: Arc<AtomicBool>,
@@ -189,7 +190,7 @@ impl<T: Terminal> Terminals<T> {
     pub(super) fn begin(&mut self, tab: &str) -> (u64, impl Fn(Signal) + Send + 'static) {
         self.runs += 1;
         let (run, waiting) = (self.runs, Arc::new(AtomicBool::new(false)));
-        self.current.insert(tab.into(), Current { run, waiting: Arc::clone(&waiting) });
+        self.current.insert(tab.into(), Current { lifetime: Arc::new(()), run, waiting: Arc::clone(&waiting) });
         let (sender, tab) = (self.sender.clone(), tab.to_string());
         let send = move |signal: Signal| {
             // One message says that there is output; more would only fill the channel.
@@ -473,6 +474,33 @@ struct Launch {
     place: Place,
 }
 
+/// Validate at dispatch time, after the account check. The tab might have
+/// been closed or its branch might have advanced while waiting for the CLI.
+struct LaunchCheck {
+    lifetime: std::sync::Weak<()>,
+    parallel: Option<ProjectFolder>,
+    heads: Vec<(PathBuf, String)>,
+}
+
+impl LaunchCheck {
+    fn verify(self, place: &Place) -> Result<(), String> {
+        if self.parallel.is_some() || !self.heads.is_empty() {
+            let git = place.git().ok_or("Install Git to verify the checkout, then retry.")?;
+            let cancel = commit_bird_platform::git::Cancel::new();
+            if let Some(folder) = self.parallel {
+                folder.tree(&place.dir)?.verify_launch(&git, &cancel)?;
+            }
+            for (path, expected) in self.heads {
+                if git.head(&path, &cancel).ok().flatten().as_ref() != Some(&expected) {
+                    return Err("The reviewed commit changed or is unavailable. Check the branch and review again.".into());
+                }
+            }
+        }
+        self.lifetime.upgrade().ok_or("This terminal was closed.")?;
+        Ok(())
+    }
+}
+
 struct Launched {
     review: Option<String>,
     terminal: Live,
@@ -482,8 +510,8 @@ struct Launched {
 }
 
 impl Launch {
-    /// Takes some tens of milliseconds.
-    fn run(self, send: impl Fn(Signal) + Send + 'static) -> Result<Launched, String> {
+    /// Account checks and checkout validation run off the UI thread.
+    fn run(self, check: LaunchCheck, send: impl Fn(Signal) + Send + 'static) -> Result<Launched, String> {
         let mut shells = commit_bird_term::shells();
         let at = shells.iter().position(|s| Some(s.id) == self.shell.as_deref()).unwrap_or(0);
         if shells.is_empty() {
@@ -498,6 +526,10 @@ impl Launch {
         let mut start = Start::new(shell, self.folder);
         if let Some((kind, task)) = self.cli {
             let cli = commit_bird_term::find_cli(term_cli(kind)).ok_or_else(|| format!("{} was not found. Install it, or open a terminal without it.", kind.label()))?;
+            commit_bird_term::verify_subscription(&cli, term_cli(kind), &start.cwd)?;
+            // A shell profile could otherwise inject different API credentials
+            // between the CLI account probe and the task. Plain shells keep theirs.
+            start.clean = true;
             start.run = Some(Run { cli, kind: term_cli(kind), task });
         }
         if let Some(data) = self.place.data() {
@@ -513,6 +545,7 @@ impl Launch {
                 Event::Exited { code, killed } => Signal::Exited(Ended { code, killed }),
             });
         };
+        check.verify(&self.place)?;
         let terminal = Live::start(start, events).map_err(|e| e.to_string())?;
         Ok(Launched { terminal, shell: name, own, review: self.review })
     }
@@ -528,14 +561,16 @@ impl Store {
     }
 
     /// The shell can outlive the CLI. Check both the tab and the actual session before handing off instructions.
-    pub(crate) fn handoff_shell_size(&self, id: &str, session: &Arc<Live>) -> Option<usize> {
+    pub(crate) fn handoff_shell_size(&self, id: &str, session: &Arc<Live>) -> Option<(usize, Cli, PathBuf)> {
         let code = &self.state.workbench.code;
         if self.state.page != Page::Code || self.state.focus_active() || self.state.stealth || code.active.as_deref() != Some(id) {
             return None;
         }
         let tab = code.tab(id)?;
         let entry = self.terminals.live.get(id)?;
-        (matches!(tab.kind, TabKind::Cli(_)) && tab.running && tab.program && Arc::ptr_eq(&entry.terminal, session)).then_some(entry.own)
+        let TabKind::Cli(kind) = tab.kind else { return None };
+        let (folder, _) = self.workbench.as_ref()?.terminal_folder(code, &tab.session).ok()?;
+        (tab.running && tab.program && Arc::ptr_eq(&entry.terminal, session)).then_some((entry.own, term_cli(kind), folder))
     }
 
     /// Calls `draw` when there is new output in this tab, at most 60 times a second, and only
@@ -643,7 +678,14 @@ impl Store {
         let Some(w) = self.workbench.as_ref() else { return };
         let cli = launch.cli.is_some();
         let (run, send) = self.terminals.begin(&tab);
-        let running = w.runtime().spawn_blocking(move || launch.run(send));
+        let state = &self.state.workbench;
+        let session = state.code.tab(&tab).map(|t| t.session.as_str()).unwrap_or_default();
+        let parallel = state.code.folder(session).filter(|f| f.isolated.is_some()).cloned();
+        let heads = launch.review.as_ref().map(|id| super::pair::review_heads(state, session, id)).transpose();
+        let lifetime = Arc::downgrade(&self.terminals.current[&tab].lifetime);
+        let running = w.runtime().spawn_blocking(move || {
+            launch.run(LaunchCheck { lifetime, parallel, heads: heads?.unwrap_or_default() }, send)
+        });
         cx.spawn(async move |this, cx| {
             let result = running.await.unwrap_or_else(|_| Err("It stopped while it was starting.".into()));
             let _ = this.update(cx, |store, cx| store.launched(&tab, run, cli, fresh, result, cx));

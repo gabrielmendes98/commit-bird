@@ -1,6 +1,8 @@
 //! The end of a meeting, the same for every source: it is saved, gets its notes, and then the
 //! draft tickets that were asked for. A transcript from a file is one of the sources.
 mod recovery;
+mod checkpoint;
+pub(crate) use checkpoint::Checkpoint;
 pub(crate) use recovery::{Phase, Work};
 
 use std::path::PathBuf;
@@ -29,19 +31,24 @@ impl Store {
     /// Saves what was said and starts what follows. Every source of a meeting ends here. The
     /// project for the tickets is the one that is chosen now, not when the notes are there.
     pub(crate) fn save_meeting(&mut self, ended: Ended, cx: &mut Context<Self>) -> Result<Meeting, String> {
-        self.archive_meeting(ended, false, cx)
+        self.archive_meeting(ended, false, None, cx)
     }
 
-    pub(crate) fn archive_meeting(&mut self, ended: Ended, defer: bool, cx: &mut Context<Self>) -> Result<Meeting, String> {
+    pub(crate) fn archive_meeting(&mut self, ended: Ended, defer: bool, capture_id: Option<String>, cx: &mut Context<Self>) -> Result<Meeting, String> {
         let Some(s) = self.services.as_mut() else { return Err("Meetings cannot be saved in preview mode.".into()) };
         let meeting = match &ended.past {
             Some((title, end)) => s.history.add_past(title, ended.started, *end, &ended.transcript)?,
-            None => s.history.add(ended.started, &ended.transcript)?,
+            None => match capture_id {
+                Some(id) => s.history.finish_capture(&id, ended.started, now_ms(), &ended.transcript)?,
+                None => s.history.add(ended.started, &ended.transcript)?,
+            },
         };
+        let direct = matches!(ended.extras.source, Source::Listen | Source::Import);
         if let Some(Err(e)) = self.workbench.as_mut().map(|w| w.keep_extras(&mut self.state.workbench, &meeting.id, Some(ended.extras))) {
             self.workbench_message(Message::error(format!("The names in {} could not be saved. {e}", quoted(&meeting.title))), cx);
         }
-        let project = self.plan_auto_tickets(&meeting, ended.workspace.as_deref(), cx).map(|p| p.project);
+        let project = self.plan_auto_tickets(&meeting, ended.workspace.as_deref(), cx).map(|p| p.project)
+            .filter(|id| !direct || self.state.workbench.meeting_project().is_some_and(|p| p.id == *id));
         let saved = self.remember_work(&meeting.id, project);
         self.history_changed(cx);
         if let Err(e) = &saved {
@@ -125,7 +132,7 @@ impl Store {
     /// Reads the file in the background, saves it as a meeting and shows it.
     pub(crate) fn import_transcript(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(s) = self.services.as_ref() else { return self.notify_user("This action is not available in preview mode.", true, cx) };
-        let workspace = self.state.workbench.active().id;
+        let workspace = self.state.workbench.listening_destination().id;
         let reading = s.runtime.spawn_blocking(move || read_transcript(&path, now_ms()));
         cx.spawn(async move |this, cx| {
             let read = reading.await.unwrap_or_else(|_| Err("The file could not be read.".into()));

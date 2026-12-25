@@ -99,6 +99,20 @@ def exercise(a):
             state = step("workspace personal", lambda s: s["activeWorkspace"] == "personal")
             check("changing workspace while paused keeps the original destination",
                   state["session"] and state["listeningWorkspace"] == org)
+            # A failed ownership write must not file the call in Personal.
+            owners = Path(a.path("meeting-workspaces.json"))
+            original = owners.with_suffix(".saved")
+            owners.rename(original)
+            owners.mkdir()
+            before = len(calls)
+            try:
+                state = step("end", lambda s: "Could not save the meeting account" in a.notice(s))
+                check("failed owner write keeps the team recording open and private",
+                      state["session"] and len(state["transcript"]) > 400
+                      and len(list(history.glob("*.json"))) == 2 and len(calls) == before)
+            finally:
+                owners.rmdir()
+                original.rename(owners)
             notes.clear()
             previous_notes = calls.count("notes")
             a.post(0x10, 0, 0, .3)  # WM_CLOSE
@@ -196,6 +210,33 @@ def exercise(a):
                   and not missing.exists() and not progress_path.exists())
             check("old transcript-only meetings never trigger background requests",
                   len(calls) == before and read(legacy_path) == legacy)
+            # Abrupt exit between transcript segments must never dispatch an unfinished call.
+            a.page("meeting")
+            step("capture", lambda s: s["listening"])
+            step("pause", lambda s: not s["listening"] and not s["busy"])
+            step("hear Interrupted meeting with Pat", lambda s: "with Pat" in s["transcript"])
+            checkpoints = Path(a.data) / "interrupted-captures"
+            a.wait(lambda s: any(checkpoints.glob("*.json")))
+            snapshot, = checkpoints.glob("*.json")
+            original = read(snapshot)
+            a.kill()
+            orphan = checkpoints / (str(uuid.uuid4()) + ".json")
+            orphan.write_text(json.dumps(dict(original, owner=str(uuid.uuid4()))), encoding="utf8")
+            a.start()
+            a.page("history")
+            recovered = history / snapshot.name
+            check("abrupt exit keeps the latest words without sending them", recovered.exists()
+                  and read(recovered)["transcript"] == original["transcript"] and len(calls) == before)
+            check("unavailable account cannot expose an interrupted transcript in Personal",
+                  orphan.is_file() and not (history / orphan.name).exists())
+            check("a recovered call waits for explicit retry", not snapshot.exists()
+                  and read(jobs / snapshot.name)["notes"] == "failed")
+            count = len(list(history.glob("*.json")))
+            a.kill()
+            a.start()
+            a.page("history")
+            check("a second restart cannot duplicate or automatically send the call",
+                  len(list(history.glob("*.json"))) == count and len(calls) == before)
         finally:
             notes.set()
             drafts.set()

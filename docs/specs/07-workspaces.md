@@ -4,7 +4,7 @@
 
 ## Starting point
 
-The current app groups projects and meetings into workspaces. Use [workspace removal](13-workspace-removal.md) for the migration and test the workflows below directly through projects and repositories. A successful local workflow does not depend on GitHub sign-in or ticket creation.
+Older profiles group projects and meetings into workspaces. Use [workspace removal](13-workspace-removal.md) for the migration and test the workflows below directly through projects and repositories. A successful local workflow does not depend on GitHub sign-in or ticket creation.
 
 Begin with two disposable projects, one ordinary folder and one Git repository. Repeat with a migrated profile. Use test identities and mock services for write operations. Separate live integration evidence from simulated results.
 
@@ -38,5 +38,7 @@ Use the [Windows runner](../../rust/e2e/run_regression.py) with `notes`, `recap`
 [Recovery](../../rust/docs/MEETINGS.md) · [Workbench](../../rust/docs/WORKBENCH.md) · [Code](../../rust/docs/CODE_PANEL.md) · [Pull requests](../../rust/docs/PULL_REQUESTS.md) · [Voice rooms](../../rust/docs/ROOMS.md)
 
 ## Evidence
+
+[Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

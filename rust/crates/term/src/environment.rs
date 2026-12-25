@@ -49,6 +49,14 @@ fn names_another_account(name: &OsStr) -> bool {
     (name.starts_with("OPENAI_") || name.starts_with("CODEX_")) && !PLACES_OF_CODEX.contains(&name.as_str())
 }
 
+/// The verifier and the coding terminal must see the same personal login.
+pub(crate) fn alternate_auth(name: &OsStr) -> bool {
+    let key = name.to_string_lossy().to_ascii_uppercase();
+    matches!(key.as_str(), "BASH_ENV" | "ENV") || names_another_account(name) || key.starts_with("ANTHROPIC_") ||
+        key.starts_with("CLAUDE_CODE_USE_") || key.starts_with("CLAUDE_CODE_OAUTH_") ||
+        key == "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

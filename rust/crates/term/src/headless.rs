@@ -127,7 +127,7 @@ impl HeadlessRun {
 
     fn execute(&self, answer: &Path, cancel: &Cancel) -> Result<Output, RunError> {
         let args = review_args(self.kind, answer, windows_sandbox());
-        Job { cli: &self.cli, args, cwd: &self.cwd, timeout: self.timeout, output_limit: self.output_limit, input: None, without: Vec::new() }.execute(cancel)
+        Job { cli: &self.cli, args, cwd: &self.cwd, timeout: self.timeout, output_limit: self.output_limit, input: None, without: std::env::vars_os().map(|(n,_)| n).filter(|n| environment::alternate_auth(n)).collect() }.execute(cancel)
     }
 }
 
@@ -145,14 +145,13 @@ pub(crate) struct Job<'a> {
 }
 
 impl Job<'_> {
-    /// When this returns, the CLI and everything it started have ended.
-    pub(crate) fn execute(self, cancel: &Cancel) -> Result<Output, RunError> {
+    fn command(&self) -> Command {
         let mut command = batch(self.cli, &self.args).unwrap_or_else(|| {
             let mut command = Command::new(self.cli);
             command.args(&self.args);
             command
         });
-        for name in environment::not_shared().into_iter().chain(self.without) {
+        for name in environment::not_shared().into_iter().chain(self.without.iter().cloned()) {
             command.env_remove(name);
         }
         #[cfg(target_os = "macos")]
@@ -178,7 +177,12 @@ impl Job<'_> {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
-        let mut running = Running::start(command)?;
+        command
+    }
+
+    /// When this returns, the CLI and everything it started have ended.
+    pub(crate) fn execute(self, cancel: &Cancel) -> Result<Output, RunError> {
+        let mut running = Running::start(self.command())?;
         if let (Some(input), Some(mut stdin)) = (self.input, running.child.stdin.take()) {
             // On its own thread: the CLI can write before it has read everything. Its end closes
             // the pipe, and the end of the CLI ends the thread.
@@ -413,3 +417,7 @@ mod tests {
         }
     }
 }
+
+#[path = "subscription.rs"]
+mod subscription;
+pub use subscription::verify_subscription;

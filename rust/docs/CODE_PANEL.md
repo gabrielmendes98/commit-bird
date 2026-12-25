@@ -1,8 +1,14 @@
 # Code panel
 
-## Workspace controls
+## Personal coding subscriptions
 
-**Code** is always available from the workspace sidebar outside Meeting focus. Use **Ctrl+K** and search for a local project to open its folder directly. **F11** toggles fullscreen and **Shift+F11** hides navigation. These shortcuts work while a terminal has focus.
+Before opening a coding assistant or handing off instructions, Commit Bird checks the selected CLI's signed-in account. Use `codex login` with an eligible paid personal ChatGPT account or `claude auth login` with Claude Pro or Max. If the check fails, confirm the login and connection, then retry. A provider API key alone cannot unlock this path. Meetings, local tickets and ordinary shell tabs are independent of this check.
+
+For a ticket with pair review, confirm the proposed handoff. The app rechecks the checkout and reviewed commit before sending work back to the author. If the branch or commit changed, inspect the changes and refresh the review. CLI approval prompts still require your decision.
+
+## Desktop controls
+
+**Code** is always available from the sidebar outside Meeting focus. Use **Ctrl+K** and search for a local project to open its folder directly. **F11** toggles fullscreen and **Shift+F11** hides navigation. These shortcuts work while a terminal has focus.
 
 Use the two controls beside **+** to place terminals side by side or stack them. Splitting one tab adds a shell. With two or more tabs, the active tab shares the space with another tab in the same session. Click a pane to focus it, drag the divider to resize it and select the active split control to return to one pane.
 

@@ -190,6 +190,8 @@ pub struct Store {
     pub(crate) pending_auto_notes: std::collections::HashSet<String>,
     pub(crate) rewriting_notes: Option<String>,
     pub(crate) failed_notes: std::collections::HashSet<String>,
+    pub(crate) layout_save_blocked: bool,
+    pub(crate) checkpoint: Option<crate::meetings::Checkpoint>,
     pub(crate) recovery: std::collections::BTreeMap<String, crate::meetings::Work>,
     pub workbench: Option<WorkbenchServices>,
     /// The live terminals of the Code page. Not in the state, which is cloned.
@@ -231,6 +233,8 @@ impl Store {
             pending_auto_notes: Default::default(),
             rewriting_notes: None,
             failed_notes: Default::default(),
+            layout_save_blocked: false,
+            checkpoint: None,
             recovery: Default::default(),
             workbench: None,
             terminals: Default::default(),
@@ -503,7 +507,7 @@ impl Store {
                 self.notify_user("Response copied.", false, cx);
             }
             Action::CopyTranscript => {
-                crate::clipboard::copy(self.state.transcript.clone(), cx);
+                crate::clipboard::copy(self.state.transcript.to_string(), cx);
                 self.notify_user("Transcript copied.", false, cx);
             }
             Action::Workbench(action) => self.workbench_action(action, cx),
@@ -780,11 +784,16 @@ impl Store {
     // ---------- session ----------
 
     fn update_transcript(&mut self, segment: &str) {
-        let paused = self.services.as_ref().map(|s| s.paused_transcript.clone()).unwrap_or_default();
-        let heard = [paused.as_str(), segment.trim()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
-        let before = std::mem::replace(&mut self.state.transcript, heard);
-        let marks = std::mem::take(&mut self.state.heard_at);
-        self.state.heard_at = crate::model::heard_marks(marks, &before, &self.state.transcript, commit_bird_core::history::now_ms());
+        let paused = self.services.as_ref().map(|s| s.paused_transcript.as_str()).unwrap_or_default();
+        let segment = segment.trim();
+        let sep = if paused.is_empty() || segment.is_empty() { "" } else { "\n\n" };
+        if self.state.transcript.strip_prefix(paused).and_then(|s| s.strip_prefix(sep)) == Some(segment) {
+            return;
+        }
+        let before = std::mem::replace(&mut self.state.transcript, format!("{paused}{sep}{segment}").into());
+        let marks = Arc::unwrap_or_clone(std::mem::take(&mut self.state.heard_at));
+        self.state.heard_at = crate::model::heard_marks(marks, &before, &self.state.transcript, commit_bird_core::history::now_ms()).into();
+        self.checkpoint_transcript();
     }
 
     /// For the off-screen checks, where nobody speaks.
@@ -806,6 +815,7 @@ impl Store {
         // Pin even the default source so a preferences change cannot switch inputs on resume.
         self.state.meeting_audio = Some(self.state.audio_source());
         self.state.workbench.listening_workspace = Some(self.state.workbench.listening_destination().id);
+        self.checkpoint = Some(crate::meetings::Checkpoint::default());
         self.state.session_started_at = Some(Instant::now());
         self.state.latest_reply.clear();
         self.state.reply_edit = Default::default();
@@ -1004,8 +1014,8 @@ impl Store {
         let paused = self.svc().paused_transcript.clone();
         self.quiet.cancel();
         self.answered_through = if self.state.session_started_at.is_none() { 0 } else { paused.len() };
-        self.state.transcript = if self.state.session_started_at.is_none() { String::new() } else { paused };
-        if self.state.transcript.is_empty() { self.state.heard_at.clear(); }
+        self.state.transcript = if self.state.session_started_at.is_none() { String::new() } else { paused }.into();
+        if self.state.transcript.is_empty() { self.state.heard_at = Default::default(); }
         let auto_answer = self.auto_answer_enabled();
         let (session, mut events) = {
             let _guard = self.svc().runtime.enter();
@@ -1041,7 +1051,7 @@ impl Store {
                         LiveEvent::Activity => return store.heard_activity(cx),
                         LiveEvent::Error(message) => {
                             store.quiet.cancel();
-                            let transcript = store.state.transcript.clone();
+                            let transcript = store.state.transcript.to_string();
                             store.svc().paused_transcript = transcript;
                             store.teardown_capture();
                             store.listening_failed(message, cx);
@@ -1121,7 +1131,7 @@ impl Store {
                 if let Ok(text) = &result {
                     store.update_transcript(text);
                 }
-                let transcript = store.state.transcript.clone();
+                let transcript = store.state.transcript.to_string();
                 store.svc().paused_transcript = transcript;
                 store.state.busy = false;
                 let failed = matches!(&result, Err(e) if e != commit_bird_ai::live::NOT_LISTENING_MESSAGE && e != commit_bird_ai::live::STOPPED_MESSAGE);
@@ -1167,14 +1177,18 @@ impl Store {
         let started = self.svc().session_started_ms.unwrap_or_else(commit_bird_core::history::now_ms);
         if !transcript.is_empty() {
             let workspace = self.state.workbench.listening_workspace.clone();
+            if let Err(e) = self.link_capture_owner() {
+                self.notify_user(format!("Could not save the meeting account. Keep this recording open and retry End. {e}"), true, cx);
+                return false;
+            }
             let ended = crate::meetings::Ended { started, transcript, workspace, ..Default::default() };
             // Avoid sending a request that immediate shutdown would abandon. If
             // terminal confirmation can still be cancelled, process normally.
             let defer = quitting && self.quits_immediately();
-            match self.archive_meeting(ended, defer, cx) {
+            match self.archive_meeting(ended, defer, self.checkpoint.as_ref().map(|c| c.id.clone()), cx) {
                 Ok(meeting) => {
                     if !self.state.heard_at.is_empty() {
-                        let marks = &self.state.heard_at;
+                        let marks = self.state.heard_at.as_slice();
                         let result = self
                             .services
                             .as_ref()
@@ -1194,6 +1208,7 @@ impl Store {
                 }
             }
         }
+        self.close_checkpoint();
         self.svc().session_started_ms = None;
         self.state.session_started_at = None;
         self.state.workbench.listening_workspace = None;
@@ -1207,7 +1222,7 @@ impl Store {
     pub(crate) fn hold_meeting(&mut self, words: &str, cx: &mut Context<Self>) {
         if self.services.is_some() && !self.state.session_open() && !self.state.busy {
             self.begin_session();
-            self.state.transcript = words.to_string();
+            self.state.transcript = words.into();
             self.archive_session(false, cx);
             cx.notify();
         }
@@ -1229,20 +1244,25 @@ impl Store {
     /// `before-quit`: keep a transcript that was never archived.
     pub fn save_on_quit(&mut self) {
         let transcript = self.state.transcript.trim().to_string();
-        let Some(s) = self.services.as_mut() else { return };
-        if self.state.session_started_at.is_none() || transcript.is_empty() {
+        if self.state.session_started_at.is_none() || transcript.is_empty() || self.link_capture_owner().is_err() {
             return;
         }
+        let Some(s) = self.services.as_mut() else { return };
         let started = s.session_started_ms.take().unwrap_or_else(commit_bird_core::history::now_ms);
-        if let Ok(meeting) = s.history.add(started, &transcript) {
+        let saved = match &self.checkpoint {
+            Some(c) => s.history.finish_capture(&c.id, started, commit_bird_core::history::now_ms(), &transcript),
+            None => s.history.add(started, &transcript),
+        };
+        if let Ok(meeting) = saved {
             if !self.state.heard_at.is_empty() {
                 let _ = s
                     .history
                     .time_file(&meeting.id)
-                    .and_then(|file| commit_bird_core::history::write_private_json(&file, &(started, &self.state.heard_at)));
+                    .and_then(|file| commit_bird_core::history::write_private_json(&file, &(started, self.state.heard_at.as_slice())));
             }
             let workspace = self.state.workbench.listening_workspace.clone();
             self.defer_work(&meeting, workspace.as_deref());
+            self.close_checkpoint();
         }
         self.state.session_started_at = None;
         self.state.workbench.listening_workspace = None;

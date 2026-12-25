@@ -68,7 +68,7 @@ pub fn pair_of(w: &WorkbenchState, session: &CodeSession) -> Option<Pair> {
     let newest = of_ticket.first().copied();
     // Compared where the review reads: on the pull request, else the commits on this PC.
     let changed = newest.is_some_and(|review| {
-        trees.iter().zip(tree_names(&trees)).any(|(tree, name)| {
+        review.heads.len() != trees.len() || trees.iter().zip(tree_names(&trees)).any(|(tree, name)| {
             let now = there(tree).or_else(|| here(tree).map(str::to_string));
             now.is_some_and(|now| review.head_of(&name) != Some(now.as_str()))
         })
@@ -108,6 +108,21 @@ pub fn pair_of(w: &WorkbenchState, session: &CodeSession) -> Option<Pair> {
 pub fn open_clis(code: &CodeState, session: &str, kind: CliKind) -> Vec<String> {
     let is_open = |tab: &&Tab| tab.kind == TabKind::Cli(kind) && (tab.starting || (tab.running && tab.program));
     code.tabs_of(session).into_iter().filter(is_open).map(|tab| tab.id.clone()).collect()
+}
+
+pub(super) fn review_heads(w: &WorkbenchState, session: &str, review: &str) -> Result<Vec<(PathBuf, String)>, String> {
+    let session = w.code.session(session).ok_or(SESSION_GONE)?;
+    let ticket = w.all_tickets.iter().find(|t| t.id == session.ticket_id).ok_or(TICKET_GONE)?;
+    let review = w.pulls.reviews.iter().find(|r| r.ticket_id == session.ticket_id && r.id == review)
+        .ok_or("That review is no longer available.")?;
+    let trees = review_trees(ticket, session);
+    if trees.is_empty() || trees.len() != review.heads.len() {
+        return Err("The reviewed repositories changed. Ask for a new review.".into());
+    }
+    trees.iter().zip(tree_names(&trees)).map(|(tree, name)| {
+        let head = review.head_of(&name).ok_or("The review is missing a commit. Review again.")?;
+        Ok((tree.path.clone(), head.to_string()))
+    }).collect()
 }
 
 /// The newest review of a session and who gets it, or why it cannot go now.

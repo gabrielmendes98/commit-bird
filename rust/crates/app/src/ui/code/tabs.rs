@@ -216,7 +216,7 @@ fn review_instructions(store: &Entity<Store>, id: &str, target: &Entity<Terminal
     kit::open_dialog(KEY, window, cx, move |_, cx| {
         let dialog = kit::dialog("Paste these instructions?").width(680.);
         let session = target.read(cx).session().clone();
-        let Some(own) = store.read(cx).handoff_shell_size(&id, &session) else {
+        let Some((own, kind, folder)) = store.read(cx).handoff_shell_size(&id, &session) else {
             return dialog
                 .sentence("The assistant is no longer active. Nothing was pasted.")
                 .done("Close");
@@ -228,12 +228,18 @@ fn review_instructions(store: &Entity<Store>, id: &str, target: &Entity<Terminal
             .on_click(move |_, window, cx| {
                 kit::close_dialog(KEY, window, cx);
                 let (store, id, target, prompt) = (store.clone(), id.clone(), target.clone(), prompt.clone());
-                let (check, original) = (session.clone(), session.clone());
+                let (check, original, folder) = (session.clone(), session.clone(), folder.clone());
                 window
                     .spawn(cx, async move |cx| {
-                        let ready = cx.background_executor().spawn(async move { check.processes().len() > own }).await;
+                        let ready = cx.background_executor().spawn(async move {
+                            let cli = commit_bird_term::find_cli(kind).ok_or_else(|| format!("Install {} and retry.", kind.name()))?;
+                            commit_bird_term::verify_subscription(&cli, kind, &folder)?;
+                            Ok::<_, String>(check.processes().len() > own)
+                        }).await;
                         let _ = cx.update(|_, cx| {
-                            if ready && store.read(cx).handoff_shell_size(&id, &original).is_some() {
+                            if let Err(reason) = ready {
+                                store.update(cx, |s,cx| s.notify_user(reason, true, cx));
+                            } else if ready == Ok(true) && store.read(cx).handoff_shell_size(&id, &original).is_some() {
                                 target.update(cx, |v, cx| v.paste_now(&prompt, cx));
                             } else {
                                 store.update(cx, |s, cx| {

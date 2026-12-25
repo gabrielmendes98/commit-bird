@@ -192,7 +192,7 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
         "meetingAudio": state.audio_source().as_str(),
         "composerMode": fields::select_value(&view.mode_select, cx),
         "askName": meetings::ask_name(view, state, cx),
-        "heardAt": state.heard_at,
+        "heardAt": state.heard_at.as_slice(),
         "said": ps.said.json(),
         "recap": ps.recap.json(ps, cx),
         "historyAnswer": ps.history_answer,

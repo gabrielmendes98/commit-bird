@@ -210,6 +210,7 @@ pub struct WorkbenchState {
     /// Those of every workspace.
     pub all_tickets: Arc<Vec<Ticket>>,
     pub all_projects: Arc<Vec<Project>>,
+    pub(crate) project_names: Arc<BTreeMap<String, String>>,
     /// Personal first. Empty only before the first load, which means Personal alone.
     pub workspaces: Arc<Vec<Workspace>>,
     /// `personal` or a workspace id; empty means Personal.
@@ -619,6 +620,7 @@ impl WorkbenchServices {
         state.all_tickets = Arc::new(tickets);
         state.all_projects = Arc::new(projects);
         state.workspaces = Arc::new(self.workspaces.list());
+        state.project_names = Arc::new(links::labels(state));
         state.meeting_extras = Arc::new(self.extras.entries().clone());
         self.publish_keys(state);
         state.meeting_workspaces = Arc::new(self.meeting_workspaces.entries().map(|(m, w)| (m.to_string(), w.to_string())).collect());
@@ -895,7 +897,7 @@ impl WorkbenchServices {
         }
         let project = project.map(|id| self.projects.get(id)).transpose()?;
         if project.as_ref().is_some_and(|p| p.workspace != self.meeting_workspaces.workspace_of(meeting)) {
-            return Err("That project is not in the workspace of this meeting. Choose one of its projects, or change the workspace of the meeting.".into());
+            return Err("That project belongs to another account. Confirm the new ticket destination first.".into());
         }
         Ok(project)
     }
@@ -942,7 +944,16 @@ impl WorkbenchServices {
             Err(e) => Message::error(failed(e)),
             Ok(mut drafts) => {
                 // The project or its repositories may have changed in the meantime.
-                let project = project.and_then(|id| self.projects.get(id).ok());
+                let project = match project.map(|id| self.projects.get(id)).transpose() {
+                    Ok(Some(p)) if p.workspace != self.meeting_workspaces.workspace_of(&meeting.id) => {
+                        return Message::error(failed("The ticket destination changed. Choose a project and retry.".into()));
+                    }
+                    Err(_) => return Message::error(failed("The project is no longer available. Choose another project and retry.".into())),
+                    Ok(project) => project,
+                };
+                if auto && state.meeting_count(&meeting.id) > 0 {
+                    return Message::info("This meeting already has tickets. No duplicates were created.");
+                }
                 for draft in &mut drafts {
                     draft.repository_ids.retain(|id| project.as_ref().is_some_and(|p| p.repositories.iter().any(|r| &r.id == id)));
                 }
@@ -980,6 +991,7 @@ fn with_stored(mut form: WorkbenchSettings, stored: &WorkbenchSettings) -> Workb
     form.active_workspace = stored.active_workspace.clone();
     form.keep_live_layouts(stored);
     form.auto_tickets = stored.auto_tickets.clone();
+    form.meeting_project = stored.meeting_project.clone();
     form.agent = form.agent.or_else(|| stored.agent.clone());
     form.rooms = form.rooms.or_else(|| stored.rooms.clone());
     form.appearance = form.appearance.or(stored.appearance);
@@ -1131,6 +1143,7 @@ impl Store {
         workbench.code.isolated = std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some();
         workbench.code.find = code::terminals::find_programs;
         workbench.publish(&mut self.state.workbench);
+        links::migrate(&mut workbench, &mut self.state.workbench);
         self.workbench = Some(workbench);
         self.load_workbench_keys();
     }
@@ -1204,8 +1217,15 @@ impl Store {
                 cx.emit(StoreEvent::WorkbenchChanged);
             }
             WorkbenchAction::SetAutoTickets(project) => {
-                let workspace = self.state.workbench.listening_workspace.clone();
-                self.set_auto_project_in(workspace.as_deref(), project.as_deref(), cx);
+                let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return };
+                let state = &mut self.state.workbench;
+                let owner = state.listening_workspace.clone().unwrap_or_else(|| state.active().id);
+                if let Err(e) = w.choose_destination(state, &s.env, &owner, project.as_deref()) {
+                    self.notify_user(e, true, cx);
+                } else {
+                    self.checkpoint_transcript();
+                    cx.emit(StoreEvent::WorkbenchChanged);
+                }
             }
             action if action.is_sharing(&self.state.workbench) => self.shared_action(action, cx),
             action if action.is_people() => self.people_action(action, cx),
@@ -1719,7 +1739,8 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     }
 }
 
-mod auto;
+mod links;
+pub(crate) mod auto;
 pub mod code;
 pub mod people;
 pub mod pulls;

@@ -55,7 +55,7 @@ The overlay shown on the page is drawn with the vendored overlay stylesheet in `
 
 ### GitHub workspace example
 
-The [Switcher](docs/github-workspaces.md) at `#workspaces` uses only [fictional accounts and organizations](src/content/workspaces.ts) with local initials. Keep the demo independent of GitHub, the desktop app, user profiles and avatar caches. The account selector, Add, board switches and replay work offline after the page loads. Reloading clears the selection.
+The [project demo](docs/github-workspaces.md) at `#workspaces` uses fictional GitHub accounts. Select a project to view its board and repository. Following the checkout decision selects its ticket, and Open in Code continues the example. No GitHub request is made.
 
 ### From conversation to code
 

@@ -21,17 +21,21 @@ What somebody said is a paragraph `Name: what was said` in the transcript. Names
 - a name is one short line without a colon, the words are one line, and characters that cannot be seen are taken out;
 - a paragraph belongs to a person only when the name is in `meeting-extras.json`. Nobody can write a line for somebody else by saying "Ana: yes".
 
-## Workspace and recovery
+## Project selection and recovery
 
-**Save to** shows the destination before you start listening. When several workspaces are available, choosing one here also switches the active workspace. A local meeting keeps that choice through pause, resume and changes to the board you are viewing. Imports use the workspace selected when the import begins. Rooms use their own workspace. Meetings stay on this PC.
+Choose a project on **Meeting** before listening, or choose **No tickets**. The account shown in **Save to** stays with that capture through pause, resume and changes to the board you are viewing. During capture you can change the ticket destination within the same account. Imports keep the account selected when the import begins. Rooms keep their own destination. Meetings stay on this PC.
+
+If **End** cannot record the original account, the session stays open. Fix the storage problem and retry **End**.
 
 **End and quit** saves the transcript and records unfinished work locally. When you reopen the app, **Saved meetings** shows progress. An interrupted recap resumes first. Drafts use the project selected when the meeting ended, even if another board is now open. Existing notes and tickets take precedence. A provider failure or a change of AI provider requires **Retry** or **Retry tickets** in the saved meeting. A deliberate stop cancels automatic drafting.
 
-Each unfinished meeting has a small `meeting-recovery/<meeting-id>.json` file with the provider name, project ID and processing states. It is removed after completion or meeting deletion. Existing meetings without a record stay untouched. Recovery begins with an archived transcript and does not restore unsaved audio from a process crash.
+Each unfinished meeting has a small `meeting-recovery/<meeting-id>.json` file with the provider name, project ID and processing states. It is removed after completion or meeting deletion. Existing meetings without a record stay untouched.
+
+During capture the app saves completed transcript segments, timestamps and the destination in the local profile under `interrupted-captures`. After a crash it restores the last written snapshot to **Saved meetings**. Check the transcript and choose **Retry** before generating notes or drafts. The app preserves existing notes and leaves the snapshot out of search if the original account cannot be restored. Recovery cannot reconstruct raw audio or words that had yet to reach disk.
 
 ## Automatic tickets
 
-On the **Meeting** page or in a voice room, choose a project under **When this meeting ends, create tickets for**. Then its end makes draft tickets there. Each workspace remembers its own choice.
+On the **Meeting** page choose a project under **When this meeting ends, create tickets for**. The app remembers this project. If old destinations conflict or the project is missing, automatic drafting waits for a new choice. A voice room keeps its separate preference.
 
 | It does | It never does |
 | --- | --- |

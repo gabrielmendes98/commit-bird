@@ -39,4 +39,6 @@ Run the [desktop checks](../../rust/TESTING.md) with Windows cases `audio`, `lis
 
 ## Evidence
 
+[Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
+
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

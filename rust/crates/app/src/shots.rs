@@ -161,8 +161,8 @@ pub fn base_state() -> AppState {
         latest_reply: String::new(),
         reply_edit: Default::default(),
         saved_answers: Ok(Default::default()),
-        transcript: String::new(),
-        heard_at: vec![],
+        transcript: Default::default(),
+        heard_at: Default::default(),
         listen_problem: String::new(),
         busy: false,
         listening: false,
@@ -380,14 +380,14 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
             s.listening = true;
             s.session_started_at = Some(Instant::now() - Duration::from_secs(754));
             s.transcript = TRANSCRIPT.into();
-            s.heard_at = heard(&s.transcript);
+            s.heard_at = heard(&s.transcript).into();
             ShotWindow::Workspace
         }
         // A longer talk, as it is after some minutes.
         "P03" => {
             s = shot("S07").0;
-            s.transcript = format!("{TRANSCRIPT}\n\nMarco, what do we tell support? I would send a short timeline today, and the long one after the review. The customers who were charged twice have their money back since Wednesday, all but two, and I call those two this afternoon. I also want one page that says what support can answer and what it has to hand over, because last time three people gave three answers. It does not have to be pretty, it has to be there before the weekend.\n\nFine. Then the release stays paused until the retries pass in staging, and we look at it again on Thursday at ten.");
-            s.heard_at = heard(&s.transcript);
+            s.transcript = format!("{TRANSCRIPT}\n\nMarco, what do we tell support? I would send a short timeline today, and the long one after the review. The customers who were charged twice have their money back since Wednesday, all but two, and I call those two this afternoon. I also want one page that says what support can answer and what it has to hand over, because last time three people gave three answers. It does not have to be pretty, it has to be there before the weekend.\n\nFine. Then the release stays paused until the retries pass in staging, and we look at it again on Thursday at ten.").into();
+            s.heard_at = heard(&s.transcript).into();
             ShotWindow::Workspace
         }
         // Meeting focus with a conversation and a setup that does not work: the least room there is.

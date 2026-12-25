@@ -209,11 +209,21 @@ impl MeetingHistory {
 
     /// Record a finished meeting that started at `started_at_ms` and ends now.
     pub fn add(&self, started_at_ms: i64, transcript: &str) -> Result<Meeting, String> {
+        self.finish_capture(&uuid::Uuid::new_v4().to_string(), started_at_ms, now_ms(), transcript)
+    }
+
+    /// The live checkpoint and final history entry share one identifier.
+    /// Writes are serialized by the profile's single desktop instance.
+    pub fn finish_capture(&self, id: &str, started_at_ms: i64, end: i64, transcript: &str) -> Result<Meeting, String> {
+        let file = self.file(id)?;
+        if file.try_exists().map_err(|e| e.to_string())? {
+            return Err("This meeting was already saved.".into());
+        }
         let meeting = Meeting {
-            id: uuid::Uuid::new_v4().to_string(),
+            id: id.to_owned(),
             title: meeting_title(started_at_ms),
             started_at: started_at_ms,
-            ended_at: now_ms(),
+            ended_at: end,
             transcript: js_trim(transcript).to_string(),
             notes: String::new(),
         };

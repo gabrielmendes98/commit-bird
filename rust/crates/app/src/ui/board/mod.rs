@@ -97,6 +97,11 @@ impl BoardView {
                     NO_PROJECT => Filter::NoProject,
                     id => Filter::Project(id.to_string()),
                 };
+                if let Filter::Project(id) = &filter {
+                    let Some(owner) = this.store.read(cx).state.workbench.all_projects.iter()
+                        .find(|p| &p.id == id).map(|p| p.workspace.clone()) else { return };
+                    if !super::desktop::select_owner(&this.store, &owner, cx) { return; }
+                }
                 send(&this.store, WorkbenchAction::SetFilter(filter), cx);
             }),
             // The repositories shown belong to the chosen project.
@@ -166,8 +171,9 @@ fn project_options(w: &WorkbenchState) -> Vec<Opt> {
 }
 
 fn filter_options(w: &WorkbenchState) -> Vec<Opt> {
-    let mut options = vec![Opt::new(FILTER_ALL, "All projects")];
-    options.extend(project_options(w));
+    let all = if w.workspaces.len() > 1 { format!("All in {}", one_line(&w.active().name)) } else { "All projects".to_string() };
+    let mut options = vec![Opt::new(FILTER_ALL, all), Opt::new(NO_PROJECT, "No project")];
+    options.extend(w.all_projects.iter().map(|p| Opt::new(p.id.clone(), w.project_label(p))));
     options
 }
 
@@ -407,7 +413,7 @@ fn header(view: &WorkspaceView, state: &AppState, people: bool, cx: &mut Context
     if let Filter::Project(id) = &w.filter {
         header = header.tool(crate::ui::projects::new_ticket_button(&cx.entity(), id));
     }
-    if w.tickets.is_empty() && !matches!(w.filter, Filter::Project(_)) { header } else { header.tool(div().w(px(200.)).child(kit::select(&view.board.filter).compact().probe("boardFilter"))) }
+    if w.tickets.is_empty() && w.all_projects.is_empty() && !matches!(w.filter, Filter::Project(_)) { header } else { header.tool(div().w(px(200.)).child(kit::select(&view.board.filter).compact().probe("boardFilter"))) }
 }
 
 /// When the oldest of the board repositories was read.

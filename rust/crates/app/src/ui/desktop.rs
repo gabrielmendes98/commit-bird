@@ -221,7 +221,7 @@ enum Command {
 fn current(cx: &App) -> Option<Entity<WorkspaceView>> {
     Some(cx.try_global::<AppWindows>()?.workspace.as_ref()?.1.clone())
 }
-fn select_owner(store: &Entity<Store>, owner: &str, cx: &mut App) -> bool {
+pub(super) fn select_owner(store: &Entity<Store>, owner: &str, cx: &mut App) -> bool {
     let w = &store.read(cx).state.workbench;
     if w.active_workspace == owner { return true; }
     if w.github.work.is_some() || !w.workspaces.iter().any(|w| w.id == owner) {
@@ -239,6 +239,8 @@ fn execute(command: Command, window: &mut Window, cx: &mut App) {
     match command {
         Command::Full => window.toggle_fullscreen(),
         Command::Session(id) => {
+            let Some(owner) = store.read(cx).state.workbench.code.folder(&id).map(|f| f.workspace.clone()) else { return };
+            if !select_owner(&store, &owner, cx) { return; }
             use crate::workbench::{
                 WorkbenchAction,
                 code::{CodeAction, ProjectSession},
@@ -506,16 +508,14 @@ fn palette(window: &mut Window, cx: &mut App) {
             }
             if !state.focus_active() {
                 for p in state.workbench.all_projects.iter() {
-                    let prefix = if state.workbench.all_projects.iter().any(|other| other.id != p.id && other.name == p.name) {
-                        format!("{} / ", state.workbench.workspace(&p.workspace).name)
-                    } else { String::new() };
+                    let name = state.workbench.project_label(p);
                     for r in p.repositories.iter().filter(|r| r.path.is_some()) {
                         let label = if p.repositories.len() > 1 {
-                            format!("{} / {}", p.name, r.name)
+                            format!("{} / {}", name, r.name)
                         } else {
-                            p.name.clone()
+                            name.clone()
                         };
-                        commands.push((format!("Open in Code · {prefix}{label}"), Command::Project(p.id.clone(), r.id.clone())));
+                        commands.push((format!("Open in Code · {label}"), Command::Project(p.id.clone(), r.id.clone())));
                     }
                 }
                 for f in state
@@ -523,11 +523,11 @@ fn palette(window: &mut Window, cx: &mut App) {
                     .code
                     .folders
                     .iter()
-                    .filter(|f| f.workspace == state.workbench.active_workspace)
                 {
-                    if let Some(p) = state.workbench.project(&f.project) {
+                    if let Some(p) = state.workbench.all_projects.iter().find(|p| p.id == f.project && p.workspace == f.workspace) {
+                        let name = state.workbench.project_label(p);
                         let repo = p.repositories.iter().find(|r| p.repositories.len() > 1 && r.id == f.repository);
-                        let label = repo.map(|r| format!("{} / {}", p.name, r.name)).unwrap_or_else(|| p.name.clone());
+                        let label = repo.map(|r| format!("{} / {}", name, r.name)).unwrap_or(name);
                         commands.push((format!("Session · {label} · {}", f.name), Command::Session(f.id.clone())));
                     }
                 }

@@ -4,7 +4,7 @@
 use super::*;
 
 /// What is shorter holds no work that is worth a request.
-const TRANSCRIPT_MIN: usize = 400;
+pub(crate) const TRANSCRIPT_MIN: usize = 400;
 
 /// A saved meeting that waits for its tickets.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,7 +20,8 @@ impl WorkbenchState {
     }
 
     pub fn listening_destination(&self) -> Workspace {
-        self.listening_workspace.as_deref().map_or_else(|| self.active(), |id| self.workspace(id))
+        self.listening_workspace.as_deref().or_else(|| self.meeting_project().map(|p| p.workspace.as_str()))
+            .map_or_else(|| self.active(), |id| self.workspace(id))
     }
 
     /// The project of the active workspace that gets the tickets of the next meetings.
@@ -31,7 +32,7 @@ impl WorkbenchState {
     /// The same of any workspace: a room stays in its own while another one is shown.
     pub fn auto_project_in(&self, workspace: &str) -> Option<&Project> {
         let id = self.settings.auto_tickets.get(workspace)?;
-        self.projects_in(workspace).into_iter().find(|p| p.id == *id)
+        self.all_projects.iter().find(|p| p.workspace == workspace && p.id == *id)
     }
 }
 
@@ -118,6 +119,8 @@ impl Store {
         let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else { return };
         if let Err(e) = w.set_auto_project(&mut self.state.workbench, &s.env, workspace, project) {
             self.notify_user(e, true, cx);
+        } else {
+            self.checkpoint_transcript();
         }
         cx.emit(StoreEvent::WorkbenchChanged);
     }

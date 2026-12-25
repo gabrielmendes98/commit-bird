@@ -1,7 +1,6 @@
 import { accounts, organizations, type Organization } from "@/content/workspaces";
 import { t } from "@/lib/i18n";
 import { Icon } from "./Icon";
-import { CommitBird } from "./CommitBird";
 import { WorkspaceArt, WorkspaceWings } from "./WorkspaceArt";
 
 const copy = (key: string, vars?: Record<string, string>) => t(`site.workspaces.${key}`, vars);
@@ -14,39 +13,7 @@ function Initial({ id, name }: { id: string; name: string }) {
     );
 }
 
-function RailButton({ org }: { org?: Organization }) {
-    const id = org?.id ?? "personal";
-    const name = org?.name ?? copy("personal");
-    return (
-        <button
-            type="button"
-            data-workspace={id}
-            aria-label={copy("show", { name })}
-            aria-pressed={id === "amber"}
-            hidden={!!org && !org.sample}
-        >
-            <Initial id={id} name={name} />
-            <span className="ws-tip" aria-hidden="true">
-                {name}
-            </span>
-        </button>
-    );
-}
-
-function Cards({ org }: { org?: Organization }) {
-    if (!org?.sample)
-        return (
-            <div className="ws-empty">
-                <span data-board>
-                    <Icon name="board" />
-                    {copy("emptyBoard")}
-                </span>
-                <span data-projects>
-                    <Icon name="folder" />
-                    {copy("emptyProjects")}
-                </span>
-            </div>
-        );
+function Cards({ org }: { org: Organization }) {
     const { number, assignee } = org.sample;
     const owner = accounts[assignee].name;
     const project = copy(`${org.id}.project`);
@@ -75,7 +42,7 @@ function Cards({ org }: { org?: Organization }) {
             <div data-projects className="ws-ticket">
                 <div className="ws-meta">
                     <Icon name="folder" />
-                    {org.name}
+                    {org.name}/{copy(`${org.id}.project`).toLowerCase()}
                 </div>
                 <strong>{project}</strong>
                 <div className="ws-owner">
@@ -87,21 +54,20 @@ function Cards({ org }: { org?: Organization }) {
     );
 }
 
-function Workspace({ org }: { org?: Organization }) {
-    const id = org?.id ?? "personal";
+function Project({ org }: { org: Organization }) {
+    const id = org.id;
     return (
         <div
             className="ws-panel"
             data-panel={id}
-            data-account={org?.account}
             hidden={id !== "amber"}
         >
             <header>
-                <Icon name={org ? "organization" : "pc"} />
+                <Icon name="organization" />
                 <div>
-                    <h3>{org?.name ?? copy("personal")}</h3>
+                    <h3>{org.name}</h3>
                     <p>
-                        {org ? `${accounts[org.account].login} · ${copy(org.role)}` : copy("local")}
+                        {accounts[org.account].login} · {copy(org.role)}
                     </p>
                 </div>
             </header>
@@ -120,60 +86,7 @@ function Workspace({ org }: { org?: Organization }) {
             </div>
             <div className="ws-note">
                 <Icon name="check" />
-                <span>{copy(org ? "active" : "personalActive")}</span>
-                <span>{copy("justAdded")}</span>
-            </div>
-        </div>
-    );
-}
-
-function WorkspacePicker() {
-    return (
-        <div
-            className="ws-picker"
-            id="workspace-picker"
-            role="group"
-            aria-labelledby="add-workspace-title"
-            hidden
-        >
-            <h3 id="add-workspace-title">{copy("open")}</h3>
-            <p>{copy("choose")}</p>
-            <label>
-                {copy("account")}
-                <select autoComplete="off">
-                    {Object.entries(accounts).map(([key, account]) => (
-                        <option key={key} value={key}>
-                            {account.login}
-                        </option>
-                    ))}
-                </select>
-            </label>
-            <h4>{copy("orgs")}</h4>
-            <ul>
-                {organizations.map((org) => (
-                    <li key={org.id} data-candidate={org.id} data-account={org.account}>
-                        <Initial id={org.id} name={org.name} />
-                        <div>
-                            {org.name}
-                            <small>{copy(org.role)}</small>
-                        </div>
-                        <button type="button" aria-label={copy("addName", { name: org.name })}>
-                            {copy("add")}
-                        </button>
-                        <span className="ws-added">
-                            <Icon name="check" />
-                            {copy("added")}
-                        </span>
-                    </li>
-                ))}
-            </ul>
-            <div className="ws-picker-foot">
-                <span role="status" hidden>
-                    {copy("all")}
-                </span>
-                <button type="button" data-done>
-                    {copy("done")}
-                </button>
+                <span>{copy("active")}</span>
             </div>
         </div>
     );
@@ -191,22 +104,6 @@ export function WorkspaceSwitcher() {
                         {copy("title")} <em>{copy("accent")}</em>
                     </h2>
                     <p>{copy("body")}</p>
-                    <button
-                        type="button"
-                        className="ws-cta"
-                        aria-expanded="false"
-                        aria-controls="workspace-picker"
-                        hidden
-                    >
-                        <span>
-                            <Icon name="plus" />
-                            {copy("open")}
-                        </span>
-                        <span>
-                            <Icon name="board" />
-                            {copy("back")}
-                        </span>
-                    </button>
                     <small>
                         <Icon name="pc" />
                         {copy("example")}
@@ -217,39 +114,21 @@ export function WorkspaceSwitcher() {
                 </div>
                 <div className="ws-stage">
                     <fieldset className="ws-app" disabled aria-label={copy("example")}>
-                        <div className="ws-window">
-                            <div className="ws-rail" role="group" aria-label={copy("switch")}>
-                                <span className="ws-home">
-                                    <CommitBird />
-                                </span>
-                                <RailButton />
+                        <label className="ws-project-select">
+                            {copy("switch")}
+                            <select defaultValue="amber" autoComplete="off">
                                 {organizations.map((org) => (
-                                    <RailButton key={org.id} org={org} />
+                                    <option key={org.id} value={org.id}>
+                                        {copy(`${org.id}.project`)}
+                                    </option>
                                 ))}
-                                <button
-                                    type="button"
-                                    data-add
-                                    aria-label={copy("open")}
-                                    aria-controls="workspace-picker"
-                                    hidden
-                                >
-                                    <span className="ws-face">
-                                        <Icon name="plus" />
-                                    </span>
-                                </button>
-                                <button type="button" data-reset aria-label={copy("reset")} hidden>
-                                    <Icon name="replay" />
-                                    <span className="ws-tip" aria-hidden="true">
-                                        {copy("reset")}
-                                    </span>
-                                </button>
-                            </div>
-                            <Workspace />
+                            </select>
+                        </label>
+                        <div className="ws-window">
                             {organizations.map((org) => (
-                                <Workspace key={org.id} org={org} />
+                                <Project key={org.id} org={org} />
                             ))}
                         </div>
-                        <WorkspacePicker />
                     </fieldset>
                     <span className="sr-only" role="status"></span>
                 </div>

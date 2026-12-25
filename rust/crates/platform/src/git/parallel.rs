@@ -135,6 +135,11 @@ impl ParallelTree {
         Ok(s)
     }
 
+    /// A restored path alone cannot establish the identity of a linked checkout.
+    pub fn verify_launch(&self, git: &Git, c: &Cancel) -> Result<(), String> {
+        self.verify(git, c, false).map(|_| ())
+    }
+
     pub fn review(&self, git: &Git, parent: &str, c: &Cancel) -> Result<ParallelReview, String> {
         let local = self.verify(git, c, false)?;
         let tip = local.commit.ok_or("The session branch has no commits.")?;
