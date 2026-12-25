@@ -124,39 +124,38 @@ impl WorkbenchServices {
     }
 }
 
-pub(super) fn migrate(service: &mut WorkbenchServices, w: &mut WorkbenchState) {
+/// Check relationships between individually valid format 1 records. Count each
+/// affected record once. Keep historical sessions even after a ticket is removed.
+fn unresolved_links(w: &WorkbenchState) -> usize {
     let owners: BTreeSet<_> = w.workspaces.iter().map(|o| &o.id).collect();
-    let projects: BTreeMap<_, _> = w
-        .all_projects
-        .iter()
-        .map(|p| (&p.id, &p.workspace))
-        .collect();
-    let tickets: BTreeMap<_, _> = w
-        .all_tickets
-        .iter()
-        .map(|t| (&t.id, &t.workspace))
-        .collect();
-    let missing = projects.values().filter(|o| !owners.contains(**o)).count()
-        + w.meeting_workspaces
-            .values()
-            .filter(|o| !owners.contains(*o))
-            .count()
-        + w.all_tickets
-            .iter()
-            .filter(|t| {
-                !owners.contains(&t.workspace)
-                    || t.project_id
-                        .as_ref()
-                        .is_some_and(|id| projects.get(id).copied() != Some(&t.workspace))
-            })
-            .count()
-        + w.code
-            .sessions
-            .iter()
-            .filter(|s| !s.closed && tickets.get(&s.ticket_id).copied() != Some(&s.workspace))
-            .count();
+    let projects: BTreeMap<_, _> = w.all_projects.iter().map(|p| (&p.id, p)).collect();
+    let tickets: BTreeMap<_, _> = w.all_tickets.iter().map(|t| (&t.id, t)).collect();
+    let has_repo = |ticket: &Ticket, repo: &str| {
+        ticket.project_id.as_ref().and_then(|id| projects.get(id)).is_some_and(|p| {
+            p.workspace == ticket.workspace && p.repositories.iter().any(|r| r.id == repo)
+        })
+    };
+    let missing_projects = projects.values().filter(|p| !owners.contains(&p.workspace)).count();
+    let missing_meetings = w.meeting_workspaces.values().filter(|o| !owners.contains(*o)).count();
+    let missing_tickets = w.all_tickets.iter().filter(|t| {
+        !owners.contains(&t.workspace)
+            || t.project_id.as_ref().is_some_and(|id| projects.get(id).is_none_or(|p| p.workspace != t.workspace))
+            || t.repositories.iter().any(|r| !has_repo(t, &r.repository_id))
+    }).count();
+    let missing_sessions = w.code.sessions.iter().filter(|s| {
+        !s.closed && tickets.get(&s.ticket_id).is_none_or(|t| {
+            t.workspace != s.workspace || t.number != s.ticket_number
+                || s.worktrees.iter().any(|tree| !has_repo(t, &tree.repository_id))
+        })
+    }).count();
+    missing_projects + missing_meetings + missing_tickets + missing_sessions
+}
+
+pub(super) fn migrate(service: &mut WorkbenchServices, w: &mut WorkbenchState) {
+    let missing = unresolved_links(w);
     if missing > 0 {
-        service.problems.push(format!("{missing} saved records have unresolved project or account links. Originals were kept. Check Projects before resuming work."));
+        let affected = if missing == 1 { "One saved record has".to_owned() } else { format!("{missing} saved records have") };
+        service.problems.push(format!("{affected} unresolved account, project, repository or ticket links. Originals were kept. Check Projects and Code before resuming work."));
     }
     if w.needs_destination() {
         service.problems.push("Choose a project or No tickets on Meeting. Automatic drafts are paused until you choose.".into());
@@ -169,4 +168,55 @@ pub(super) fn migrate(service: &mut WorkbenchServices, w: &mut WorkbenchState) {
         service.settings.meeting_project = Some(id.clone());
         w.settings.meeting_project = Some(id);
     }
+}
+
+#[core::prelude::v1::test]
+fn migration_detects_moved_repositories_and_reused_ticket_numbers_without_reassigning_them() {
+    use commit_bird_core::workbench::{new_id, sessions::{CodeSession, SessionTree}};
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::new("Checkout");
+    let mut other = Project::new("Checkout");
+    let repo = Repository::new("api");
+    project.repositories.push(repo.clone());
+    other.repositories.push(Repository::new("api"));
+    let mut tickets = TicketStore::new(dir.path());
+    tickets.load().unwrap();
+    let ticket = tickets.add_manual(PERSONAL_WORKSPACE, &project.id, "Fix checkout", "", Some(&repo.id)).unwrap();
+    let tree = SessionTree {
+        repository_id: repo.id.clone(), name: repo.name.clone(), github: None,
+        original: dir.path().join("api"), path: dir.path().join("session/api"), branch: "ticket-1-fix".into(),
+        base_branch: "main".into(), base_commit: "a".repeat(40), no_change: false, pull: None,
+    };
+    let session = CodeSession {
+        id: new_id(), ticket_id: ticket.id.clone(), ticket_number: ticket.number,
+        workspace: ticket.workspace.clone(), folder: dir.path().join("session"),
+        created_at: 1, updated_at: 2, worktrees: vec![tree], author_cli: None, shell: None, closed: false,
+        ticket_file_hash: None, pair_sent: vec![], findings_hash: None,
+    };
+    let mut w = WorkbenchState {
+        workspaces: Arc::new(vec![Workspace::personal()]),
+        all_projects: Arc::new(vec![project.clone(), other.clone()]),
+        all_tickets: Arc::new(vec![ticket.clone()]),
+        ..Default::default()
+    };
+    w.code.sessions = Arc::new(vec![session.clone()]);
+    assert_eq!(unresolved_links(&w), 0);
+    Arc::make_mut(&mut w.code.sessions)[0].ticket_number += 1;
+    assert_eq!(unresolved_links(&w), 1);
+    Arc::make_mut(&mut w.code.sessions)[0] = session.clone();
+
+    // Matching display names and even the correct repository ID in another
+    // project cannot repair links on this ticket or its saved worktree.
+    project.repositories.clear();
+    other.repositories.push(repo);
+    w.all_projects = Arc::new(vec![project, other]);
+    for _ in 0..2 {
+        assert_eq!(unresolved_links(&w), 2);
+        assert_eq!(w.all_tickets[0], ticket);
+        assert_eq!(w.code.sessions[0], session);
+    }
+    Arc::make_mut(&mut w.code.sessions)[0].closed = true;
+    assert_eq!(unresolved_links(&w), 1);
+    w.all_tickets = Arc::new(vec![]);
+    assert_eq!(unresolved_links(&w), 0);
 }
