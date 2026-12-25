@@ -1,6 +1,9 @@
 //! A place to try the stage that only an automated run can open (`trial open` in the commands of
 //! `COMMIT_BIRD_AUTOMATION`): a stand-in for a terminal that draws itself with every frame, next to
 //! controls of the kit. `e2e/hidden_desktop_stage.py` uses it.
+pub(crate) mod frames;
+
+use std::time::Instant;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 
@@ -30,6 +33,7 @@ struct Stub {
     running: bool,
     window_active: bool,
     drawn: usize,
+    sample: Option<frames::Frames>,
     clicks: usize,
     keys: usize,
 }
@@ -39,6 +43,9 @@ impl Render for Stub {
         probe::rendered(Part::Terminal);
         self.drawn += 1;
         self.window_active = window.is_window_active();
+        if let Some(sample) = &mut self.sample {
+            sample.observe(Instant::now(), self.window_active);
+        }
         if self.running {
             window.request_animation_frame();
         }
@@ -99,7 +106,7 @@ pub fn command(what: &str, store: &Entity<Store>, cx: &mut App) {
             let stub = cx.new(|cx: &mut Context<Stub>| {
                 let focus = cx.focus_handle();
                 let told = [cx.on_focus(&focus, window, |this, _, _| this.focused = true), cx.on_blur(&focus, window, |this, _, _| this.focused = false)];
-                Stub { focus, focused: false, _told: told, running: false, window_active: false, drawn: 0, clicks: 0, keys: 0 }
+                Stub { focus, focused: false, _told: told, running: false, window_active: false, sample: None, drawn: 0, clicks: 0, keys: 0 }
             });
             let options = ["one", "two"].map(|name| Opt::new(name, name)).to_vec();
             let select = fields::new_select(options, "one", window, cx);
@@ -125,6 +132,28 @@ pub fn command(what: &str, store: &Entity<Store>, cx: &mut App) {
             bench::command(what, arg, &store, window, cx);
         }
     });
+}
+
+pub(crate) fn begin_sample(cx: &mut App) -> Option<Instant> {
+    let stub = cx.try_global::<Trial>()?.stub.clone();
+    Some(stub.update(cx, |stub, _| {
+        let start = Instant::now();
+        stub.sample = Some(frames::Frames::new(start));
+        start
+    }))
+}
+
+pub(crate) fn end_sample(cx: &mut App) -> Option<serde_json::Value> {
+    let stub = cx.try_global::<Trial>()?.stub.clone();
+    stub.update(cx, |stub, _| {
+        let mut sample = stub.sample.take()?;
+        sample.elapsed_until(Instant::now());
+        Some(serde_json::json!({
+            "inactive": sample.inactive,
+            "gaps": sample.gaps,
+            "maxGapMs": sample.longest.as_secs_f64() * 1000.,
+        }))
+    })
 }
 
 pub fn state(cx: &App) -> serde_json::Value {

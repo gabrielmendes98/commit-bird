@@ -11,6 +11,7 @@ never touched, everything goes through posted window messages or the automation 
 Limits: a hidden desktop has no screen capture. What lies on top is checked by what gets the click.
 usage: python hidden_desktop_stage.py <app.exe> <mock.exe> <workdir> [seconds to count]
 """
+import math
 import ctypes, ctypes.wintypes as wt, json, os, shutil, socket, subprocess, sys, threading, time
 
 app, mock, work = (os.path.abspath(p) for p in sys.argv[1:4])
@@ -54,6 +55,22 @@ results = []
 def check(name, ok, detail=""):
     results.append(bool(ok))
     print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if not ok else ""), flush=True)
+
+
+def read_measurement(result, sample_id, seconds):
+    """Reject stale or shortened samples. Always include delayed frames in elapsed time."""
+    if not result or result["id"] != sample_id or not result.get("frames"):
+        raise RuntimeError("missing render measurement")
+    took = result["seconds"]
+    if not math.isfinite(took) or took < seconds:
+        raise RuntimeError("render measurement ended early")
+    a, b = result["before"], result["after"]
+    if not {"terminal", "workspace", "shell"} <= a.keys() or a.keys() != b.keys():
+        raise RuntimeError("incomplete render counters")
+    delta = {key: b[key] - a[key] for key in a}
+    if min(delta.values()) < 0:
+        raise RuntimeError("render counter reset during measurement")
+    return delta, took, result["frames"]
 
 
 def cpu_sample(process):
@@ -198,17 +215,20 @@ def main():
         check(f"{name}: it shows what a new one shows", kept["probes"] == anew["probes"] and kept["trial"] == {**anew["trial"]}, {k: (v, anew["probes"].get(k)) for k, v in kept["probes"].items() if anew["probes"].get(k) != v})
         return anew
 
+    sample_id = 0
+
     def count(seconds):
-        # State is published about every 100 ms. Match the interval to the actual
-        # counter snapshots, including any delay in the UI thread or file reader.
-        first = state()
+        # The app timestamps both samples and suspends only automation file
+        # I/O for the full interval. Never use a previous measurement.
+        nonlocal sample_id
+        sample_id += 1
+        millis = math.ceil(seconds * 1000)
+        if not 1 <= millis <= 300_000:
+            raise ValueError("render measurement must be between 1 ms and 300 seconds")
+        cmd(f"measure-renders {sample_id} {millis}")
         time.sleep(seconds)
-        last = wait(lambda s: s["renderTime"] - first["renderTime"] >= seconds, 3)
-        took = last["renderTime"] - first["renderTime"]
-        if took < seconds:
-            raise RuntimeError("render snapshot did not advance")
-        a, b = first["renders"], last["renders"]
-        return {k: b[k] - a[k] for k in a}, took
+        last = wait(lambda s: s["renderSample"]["id"] == sample_id, 6)
+        return read_measurement(last.get("renderSample"), sample_id, seconds)
 
     def activate(h):
         # The frame scheduler throttles inactive windows. Only attach queues on
@@ -235,7 +255,7 @@ def main():
 
         # ---- what the drawing of a terminal costs the rest of the window
         settled()
-        idle, took = count(SECONDS)
+        idle, took, _ = count(SECONDS)
         print(f"idle for {took:.1f} s: {idle}", flush=True)
         baseline = state()["renders"]["terminal"]
         cmd("trial run")
@@ -249,11 +269,13 @@ def main():
               ready["trial"]["windowActive"] and ready["renders"]["terminal"] > baseline + 30)
         # A pair of samples avoids polling or profiling during the timed run.
         before = cpu_sample(pi.hProcess)
-        busy, took = count(SECONDS)
+        busy, took, timing = count(SECONDS)
         load = cpu_summary(before, cpu_sample(pi.hProcess))
         print(f"drawing for {took:.1f} s: {busy} ({busy['terminal'] / took:.1f} a second)", flush=True)
         rate = busy["terminal"] / took
-        active = state()["trial"]["windowActive"]
+        active = state()["trial"]["windowActive"] and timing["inactive"] == 0
+        cadence = (f"{timing['gaps']} gaps over 25 ms, max {timing['maxGapMs']:.1f} ms, "
+                   f"{timing['inactive']} inactive frames")
         check(f"the stand-in draws with every frame ({busy['terminal']} in {took:.3f}s, {rate:.2f} fps, active={active})",
               active and rate > 50, busy)
         check("no build of the workspace is caused by it", busy["workspace"] == 0 and idle["workspace"] == 0, (idle, busy))
@@ -318,14 +340,14 @@ def main():
         cmd("page board")
         s = wait(lambda s: s["page"] == "Board" and not s["trial"]["shown"])
         time.sleep(0.5)
-        hidden, took = count(2)
+        hidden, took, _ = count(2)
         check("on another page the terminal is not drawn", not s["trial"]["shown"] and hidden["terminal"] == 0, (s["trial"], hidden))
         cmd("page code")
         wait(lambda s: s["trial"]["shown"])
         # The store changes by itself 9.1 seconds after a message, to take it away.
         time.sleep(max(0, told + 9.6 - time.time()))
         settled()
-        again, took = count(2)
+        again, took, _ = count(2)
         check("back on its page it draws again, alone", again["terminal"] > 50 and again["workspace"] == 0, again)
         cmd("quit")
         kernel32.WaitForSingleObject(wt.HANDLE(pi.hProcess), 3000)
@@ -334,7 +356,7 @@ def main():
         mock_proc.kill()
         user32.CloseDesktop(desktop)
     # The regression runner publishes only failure labels and this summary.
-    print(f"{sum(results)}/{len(results)} checks passed (stand-in {rate:.2f} fps, {load})", flush=True)
+    print(f"{sum(results)}/{len(results)} checks passed (stand-in {rate:.2f} fps, {load}, {cadence})", flush=True)
 
 
 def run_checks():

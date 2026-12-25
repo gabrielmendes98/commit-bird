@@ -34,6 +34,7 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
     cx.spawn(async move |cx| {
         let clock = Instant::now();
         let mut done = 0u64;
+        let mut measurement = None;
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
             // Keep filesystem and JSON encoding work off the render thread.
@@ -41,11 +42,34 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
             let source = commands.clone();
             if let Ok(text) = cx.background_executor().spawn(async move { pending_commands(&source, done) }).await {
                 for line in text.lines() {
+                    use crate::ui::code::trial;
+                    if let Some((id, interval)) = trial::frames::request(line) {
+                        // Suspend the driver, not the window. The normal app loop
+                        // continues without serializing profiles every 100 ms.
+                        if let Some(start) = cx.update(trial::begin_sample) {
+                            let before = crate::ui::probe::renders();
+                            while start.elapsed() < interval {
+                                let left = interval.saturating_sub(start.elapsed());
+                                cx.background_executor().timer(left).await;
+                            }
+                            let elapsed = start.elapsed();
+                            let after = crate::ui::probe::renders();
+                            let frames = cx.update(trial::end_sample);
+                            measurement = Some(serde_json::json!({
+                                "id": id, "seconds": elapsed.as_secs_f64(),
+                                "before": before, "after": after, "frames": frames,
+                            }));
+                        }
+                        continue;
+                    }
                     cx.update(|cx| run(line, &store, cx));
                 }
                 done += text.len() as u64;
             }
-            let snapshot = cx.update(|cx| state_snapshot(&store, notified.get(), clock, cx));
+            let mut snapshot = cx.update(|cx| state_snapshot(&store, notified.get(), clock, cx));
+            if let Some(result) = &measurement {
+                snapshot["renderSample"] = result.clone();
+            }
             let path = dir.join("state.json");
             cx.background_executor().spawn(async move {
                 if let Ok(bytes) = serde_json::to_vec_pretty(&snapshot) {
