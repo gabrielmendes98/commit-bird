@@ -64,6 +64,22 @@ The API first locks the account and its access row, checks subscriptions and any
 
 Every minute a worker claims up to eight due confirmations using five-minute leases. It checks subscription and dependent ownership again. It only removes application records after the identity service reports deletion or an already absent identity. Rows with no retry date are never processed automatically. Review the count of overdue rows and repeated failure messages without exposing identity details. Keep outbound requests disabled on restored databases until the operator has reconciled pending deletions with the authoritative environment.
 
+## Read-only operations check
+
+The [status command](ops/status.py) reads one row from `bird.operational_summary` using psycopg 3. Assign the monitoring login only database connection rights, schema usage and SELECT on that view. Do not grant table access or reuse the API or migration role. Supply connection settings through the monitoring environment using PostgreSQL’s standard PG variables. Hosted checks require a trusted certificate and full hostname verification.
+
+From `service/` run `python -B ops/status.py --environment staging` for a snapshot. Add `--warn-seconds N`, `--warn-stalled N` or `--warn-overdue N` with positive thresholds chosen by the operator. The command returns 0 for a clean check, 1 when a configured threshold is reached or there are deletions requiring manual review, and 2 if the connection or environment check fails. Error output omits connection details. There is no HTTP metrics endpoint.
+
+| Signal | Interpretation and response |
+| --- | --- |
+| Completed and reserved seconds | Current UTC month, limited to retained account records. The threshold uses the sum. Compare with vendor billing separately because rounding, retries and deleted accounts can change actual cost. |
+| Stalled uploads | Incomplete chunks at least two minutes old, excluded from current reservations. Check upstream availability and cleanup if this persists. |
+| Overdue deletions | Confirmed deletions past the next attempt. Check the worker, database and provider. Never print identity responses. |
+| Manual review | A disabled account has no recorded retry date. Reconcile evidence of the request before taking action. |
+| Active sessions | Unexpired access credentials for accounts outside deletion. These are sessions, not unique people. |
+
+The script does not contact a support recipient or install a scheduler. Set thresholds and designate the on-call recipient for each hosted environment before enabling alerts.
+
 ## Verification and recovery
 
 In `service/` run `cargo fmt --check`, `cargo test --locked`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo build --locked`. For the next test set `TEST_DATABASE_URL` to an empty disposable database on loopback. The test binds it to temporary addresses, so allocate a new database each run.

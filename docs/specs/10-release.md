@@ -54,6 +54,8 @@ The [workflow coverage test](../../tests/workflow-coverage.test.cjs) exercises e
 
 ## Evidence
 
+**OPS-08 · Partial.** The [aggregate monitor](../../service/README.md#read-only-operations-check) reports usage, in-flight reservations, stalled uploads, session counts and deletion backlog. The [PostgreSQL drill](../../service/tests/restore.py) verifies thresholds, UTC month boundaries, the output allowlist and unavailable state using restored synthetic data. Live routing, crash reports, downloads, provider costs and payment monitoring still require connected environments and agreed policies.
+
 [Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.
