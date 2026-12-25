@@ -487,7 +487,10 @@ def main():
         s = press("inviteConfirm", lambda s: "dave" in who(s))
         wrote("the confirm sends one invitation with the id of dave, the fixed role and no team", n, ("POST", "orgs/acme/invitations", {"invitee_id": 104, "role": "direct_member", "team_ids": []}))
         ok_if("the panel is closed and the result is said", lambda s: people(s)["confirm"] is None and note(s) == "GitHub sent the invitation to dave for acme." and not people(s)["note"]["error"], s)
-        ok_if("the list was read again and shows it", lambda s: reads(n) == ACME_READS and gh_log()[-1]["method"] == "GET" and who(s) == ["eve@example.com", "erin", "dave"] and not people(s)["stale"], s, reads(n))
+        ok_if("the account, person and seats were checked again and the list shows the result",
+              lambda s: reads(n) == ACME_READS + ["users/dave", "orgs/acme"] + ACME_READS
+              and gh_log()[-1]["method"] == "GET" and who(s) == ["eve@example.com", "erin", "dave"]
+              and not people(s)["stale"], s, reads(n))
         n = len(gh_log())
         s = press("inviteOpen")
         ok_if("the form is empty again: Invite does nothing", lambda s: people(s)["confirm"] is None and len(gh_log()) == n, s)
@@ -545,13 +548,53 @@ def main():
         ok_if("the plan cannot be read: the same honest line", lambda s: seats(s) == "The plan could not be read. An invitation can use a paid seat.", panel("heidi"))
         do("invite-cancel")
 
-        # ================= GitHub says no
+        # ================= confirmations use fresh permissions and the original account
+        panel("heidi")
+        accounts = os.path.join(data, "workspaces.json")
+        n = len(gh_log())
+        os.rename(accounts, accounts + ".saved")
+        try:
+            s = do("invite-understood on" + chr(10) + "invite-confirm",
+                   lambda s: "saved GitHub account" in note(s))
+            ok_if("a missing account file blocks confirmation before even a read",
+                  lambda s: "saved GitHub account" in note(s) and people(s)["confirm"] is None
+                  and len(gh_log()) == n, s)
+        finally:
+            os.rename(accounts + ".saved", accounts)
+        do("load-people", lambda s: not people(s)["stale"])
+        panel("heidi")
+        plan({"name": "team", "seats": 10, "filled_seats": 10})
+        n = len(gh_log())
+        s = do("invite-understood on" + chr(10) + "invite-confirm", lambda s: "details changed" in note(s))
+        ok_if("a changed seat warning requires another review",
+              lambda s: "details changed" in note(s) and not writes(n) and people(s)["confirm"] is None, s)
+        plan({"name": "team", "seats": 10, "filled_seats": 7})
+        panel("heidi")
+        change(lambda st: st["orgs"]["acme"]["members"].update(alice="member"))
+        n = len(gh_log())
+        s = do("invite-understood on" + chr(10) + "invite-confirm", lambda s: not people(s)["mayInvite"])
+        ok_if("losing owner access blocks a confirmed invitation without switching accounts",
+              lambda s: "Only owners of acme can invite" in note(s) and not writes(n)
+              and {c["token_account"] for c in gh_log()[n:] if c["args"][0] == "api"} == {"alice"}, s)
+        change(lambda st: st["orgs"]["acme"]["members"].update(alice="admin"))
+        do("load-people", lambda s: people(s)["mayInvite"])
+        do("cancel-invitation erin", lambda s: people(s)["cancel"])
+        change(lambda st: st["orgs"]["acme"]["members"].update(alice="member"))
+        n = len(gh_log())
+        s = do("cancel-invitation-confirm", lambda s: not people(s)["mayInvite"])
+        ok_if("a demoted owner cannot cancel from a previously opened panel",
+              lambda s: "Only owners of acme can invite" in note(s) and not writes(n)
+              and "erin" in invited(acme()), s)
+        change(lambda st: st["orgs"]["acme"]["members"].update(alice="admin"))
+        do("load-people", lambda s: people(s)["mayInvite"])
         panel("ivan")
         change(lambda st: st["orgs"]["acme"]["members"].update(ivan="member"))
         n = len(gh_log())
-        s = do("invite-understood on" + chr(10) + "invite-confirm", lambda s: "did not happen" in note(s))
-        wrote("somebody joined between the check and the confirm: one try", n, ("POST", "orgs/acme/invitations", {"invitee_id": 109, "role": "direct_member", "team_ids": []}))
-        ok_if("... GitHub refuses it and its reason is shown, the list is read again", lambda s: note(s).startswith("The invitation of ivan to acme did not happen. GitHub refused this:") and "already a part of this organization" in note(s) and people(s)["command"] is None and ("ivan", "Member") in members(s) and "ivan" not in who(s), s)
+        s = do("invite-understood on" + chr(10) + "invite-confirm", lambda s: "is already in acme" in note(s))
+        check("somebody joined before confirmation, so no POST is made", not writes(n), writes(n))
+        ok_if("the membership change is shown in the refreshed list",
+              lambda s: "ivan is already in acme" in note(s) and people(s)["command"] is None
+              and ("ivan", "Member") in members(s) and "ivan" not in who(s), s)
 
         # ---- the scope
         change(lambda st: st.update(scopes={"alice": "gist, read:org, repo"}))
@@ -637,7 +680,9 @@ def main():
         press("cancelInvitation500", lambda s: people(s)["cancel"])
         s = press("cancelConfirm", lambda s: "erin" not in who(s))
         wrote("confirmed: one DELETE of that invitation, without a body", n, ("DELETE", "orgs/acme/invitations/500", None))
-        ok_if("the result is said and the list was read again", lambda s: note(s) == "The invitation of erin to acme was cancelled." and people(s)["cancel"] is None and reads(n) == ACME_READS, s)
+        ok_if("access and invitation were rechecked before cancellation and the list was read after it",
+              lambda s: note(s) == "The invitation of erin to acme was cancelled."
+              and people(s)["cancel"] is None and reads(n) == ACME_READS + ACME_READS, s)
         check("nobody else changed: the same members, teams and other invitations", acme() == {**before, "invitations": [i for i in before["invitations"] if i["id"] != 500]}, acme())
         n = len(gh_log())
         s = do("cancel-invitation 500" + chr(10) + "cancel-invitation-confirm")
@@ -653,9 +698,10 @@ def main():
         do("cancel-invitation eve@example.com", lambda s: people(s)["cancel"])
         change(lambda st: st["orgs"]["acme"].update(invitations=[i for i in st["orgs"]["acme"]["invitations"] if i["id"] != 499]))
         n = len(gh_log())
-        s = do("cancel-invitation-confirm", lambda s: "did not happen" in note(s))
-        wrote("an invitation that was answered meanwhile: one try", n, ("DELETE", "orgs/acme/invitations/499", None))
-        ok_if("... and it says that it may be gone already", lambda s: "It may be gone already: somebody accepted or cancelled it." in note(s) and "eve@example.com" not in who(s), s)
+        s = do("cancel-invitation-confirm", lambda s: "no longer listed" in note(s))
+        check("an invitation that was answered meanwhile gets no DELETE", not writes(n), writes(n))
+        ok_if("the old invitation disappears from the refreshed list",
+              lambda s: "no longer listed" in note(s) and "eve@example.com" not in who(s), s)
 
         # ================= Meeting focus
         panel("kim")
@@ -691,7 +737,9 @@ def main():
         s = do("focus", lambda s: s["focusActive"])
         ok_if("focus lets a write that started finish, and holds its message", lambda s: "mona" in invited(acme()) and s["heldMessages"] == ["GitHub sent the invitation to mona for acme."] and "mona" not in notice(s), s, (s["heldMessages"], notice(s), invited(acme())))
         wrote("... it was sent once", n, ("POST", "orgs/acme/invitations", {"invitee_id": 113, "role": "direct_member", "team_ids": []}))
-        ok_if("... the list is not read during focus and says that it is old", lambda s: reads(n) == [] and people(s)["stale"] and "mona" not in who(s), s, (reads(n), people(s)))
+        ok_if("only the checks before the write ran, and the list says it is old",
+              lambda s: reads(n) == ACME_READS + ["users/mona", "orgs/acme"]
+              and people(s)["stale"] and "mona" not in who(s), s, (reads(n), people(s)))
         s = do("leave-focus", lambda s: not s["focusActive"])
         ok_if("leaving focus says what was sent", lambda s: notice(s) == "While Meeting focus was on: GitHub sent the invitation to mona for acme.", s, notice(s))
         s = do("load-people", lambda s: not people(s)["stale"])

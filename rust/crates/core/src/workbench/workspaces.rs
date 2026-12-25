@@ -231,6 +231,19 @@ impl WorkspaceStore {
         id == PERSONAL_WORKSPACE || self.workspaces.iter().any(|w| w.id == id)
     }
 
+    /// Reopen the saved account without creating a backup or repairing it.
+    /// A duplicate ID may have been rejected when parsing the rest of the
+    /// file. It makes this particular identity ambiguous even if one row fits.
+    pub fn matches_saved(&self, expected: &Workspace) -> bool {
+        if expected.kind == WorkspaceKind::Personal || self.get(&expected.id).as_ref() != Ok(expected) {
+            return false;
+        }
+        let mut saved = Self::new(&self.dir);
+        saved.load_file(false).is_ok()
+            && saved.get(&expected.id).as_ref() == Ok(expected)
+            && !saved.kept.iter().any(|row| row.get("id").and_then(Value::as_str) == Some(expected.id.as_str()))
+    }
+
     /// Adds a workspace and returns it as stored. Nothing changes when it is refused.
     pub fn add(&mut self, workspace: Workspace) -> Result<Workspace, String> {
         let workspace = normalize_workspace(&workspace)?;
@@ -489,8 +502,7 @@ impl MeetingWorkspaces {
     fn same_owner(&self, owners: &WorkspaceStore, owner: &str) -> bool {
         if owner == PERSONAL_WORKSPACE { return true; }
         let Ok(expected) = owners.get(owner) else { return false };
-        let mut known = WorkspaceStore::new(&self.dir);
-        known.load_file(false).is_ok() && known.get(owner).as_ref() == Ok(&expected)
+        owners.dir == self.dir && owners.matches_saved(&expected)
     }
 
     /// A single ticket destination is independent of unrelated malformed
@@ -771,6 +783,31 @@ mod tests {
         fs::write(owners.file(), "broken").unwrap();
         assert!(!ok(&personal, &[&c]));
         assert!(!root.path().join("workspaces.json.bad").exists());
+    }
+
+    #[test]
+    fn a_reviewed_identity_must_still_be_unambiguous_on_disk() {
+        let root = tempfile::tempdir().unwrap();
+        let mut owners = open(root.path());
+        let team = owners.add(ws("acme")).unwrap();
+        let mut other = team.clone();
+        other.account = Some("bob".into());
+        assert!(owners.matches_saved(&team));
+        assert!(!owners.matches_saved(&Workspace::personal()));
+        assert!(!owners.matches_saved(&other));
+        for data in [
+            json!({"workspaces":[other]}).to_string(),
+            json!({"workspaces":[team,other]}).to_string(),
+            json!({"workspaces":[]}).to_string(),
+            "broken".to_string(),
+        ] {
+            fs::write(owners.file(), &data).unwrap();
+            assert!(!owners.matches_saved(&team));
+            assert_eq!(fs::read_to_string(owners.file()).unwrap(), data);
+            assert!(!root.path().join("workspaces.json.bad").exists());
+        }
+        fs::remove_file(owners.file()).unwrap();
+        assert!(!owners.matches_saved(&team));
     }
 
     #[test]

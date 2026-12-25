@@ -6,8 +6,8 @@
 //! - A write is built only from a [`Ready`], which only [`check`] makes: it has just read that
 //!   the account may invite and that the person has no access and no invitation yet. What
 //!   cannot be ruled out is refused.
-//! - The repository invitation is checked again right before it is sent, because on someone
-//!   who has access it would change their permission.
+//! - Invitations and cancellations require fresh access. A different target, recipient,
+//!   seat warning or pending invitation requires a new review.
 //! - Meeting focus can stop a job up to the moment the write starts; the write itself is not
 //!   stopped, and nothing here sends one twice.
 //! - Everything GitHub says is bounded plain text. A login typed by a person reaches a path
@@ -234,11 +234,13 @@ pub struct PeopleState {
 
 /// The repositories known in the projects of the active workspace, `owner/name`.
 pub fn repositories(w: &WorkbenchState) -> Vec<String> {
+    let workspace = w.active();
     let mut names: Vec<String> = Vec::new();
     for project in w.projects.iter() {
+        if project.workspace != workspace.id { continue; }
         let all = project.repositories.iter().filter_map(|r| r.github.as_deref()).chain(project.board_repository.as_deref());
         for name in all {
-            if Repo::new(name).is_ok() && !names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            if repo_matches(&workspace, name) && !names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
                 names.push(name.to_string());
             }
         }
@@ -247,19 +249,31 @@ pub fn repositories(w: &WorkbenchState) -> Vec<String> {
     names
 }
 
+fn repo_matches(workspace: &Workspace, name: &str) -> bool {
+    Repo::new(name).is_ok_and(|repo| {
+        workspace.kind != WorkspaceKind::Owner
+            || workspace.login.as_ref().is_some_and(|owner| repo.owner().eq_ignore_ascii_case(owner))
+    })
+}
+
 /// The place and the account of a workspace. `None`: Personal, or no repository chosen yet.
 pub fn place_of(workspace: &Workspace, repository: &str) -> Option<(Place, String)> {
     let account = workspace.account.clone()?;
     match workspace.kind {
         WorkspaceKind::Personal => None,
         WorkspaceKind::Organization => Some((Place::Organization(workspace.login.clone()?), account)),
-        WorkspaceKind::Owner => Repo::new(repository).ok().map(|_| (Place::Repository(repository.to_string()), account)),
+        WorkspaceKind::Owner => repo_matches(workspace, repository).then(|| (Place::Repository(repository.to_string()), account)),
     }
 }
 
 /// [`place_of`] for the workspace that is shown.
 pub fn place(w: &WorkbenchState) -> Option<(Place, String)> {
-    place_of(&w.active(), &w.people.repository)
+    let target = place_of(&w.active(), &w.people.repository)?;
+    if let Place::Repository(name) = &target.0
+        && !repositories(w).iter().any(|repo| repo.eq_ignore_ascii_case(name)) {
+        return None;
+    }
+    Some(target)
 }
 
 // ---------- the form ----------
@@ -688,6 +702,8 @@ pub enum Outcome {
     Cancelled,
     /// Nothing was sent: the check right before it said why.
     Refused(Note),
+    /// The account file changed. Do not reload under the previous identity.
+    AccountChanged,
     /// Nothing was sent: Meeting focus started first, or a read before it failed.
     NotSent(GhError),
     /// GitHub answered and said no.
@@ -700,10 +716,21 @@ fn failed(error: GhError) -> Outcome {
     if error.write_unknown() { Outcome::Unknown(error) } else { Outcome::Denied(error) }
 }
 
-/// Sends a confirmed invitation, once. `stop` is honoured until the write starts. A repository
-/// invitation is checked again first, because it would change the permission of someone who
-/// got access in the meantime.
-pub fn invite(program: &Path, ready: &Ready, stop: &Cancel) -> Outcome {
+/// Recheck the reviewed facts, including the ID behind a login and any seat warning.
+fn reviewed(ready: &Ready, again: &Ready) -> Result<(), Note> {
+    if ready.id != again.id {
+        return Err(Note::error("The account behind this login changed. Nothing was sent."));
+    }
+    if ready != again {
+        return Err(Note::error("The invitation details changed. Review them again before sending."));
+    }
+    Ok(())
+}
+
+/// Send once, as the reviewed account, after rechecking the current role and recipient.
+pub fn invite(program: &Path, ready: &Ready, stop: &Cancel, current: impl Fn() -> bool) -> Outcome {
+    if stop.is_cancelled() { return Outcome::NotSent(GhError::Cancelled); }
+    if !current() { return Outcome::AccountChanged; }
     let request = match &ready.place {
         Place::Organization(org) => {
             let invitee = match (&ready.who, ready.id) {
@@ -714,18 +741,22 @@ pub fn invite(program: &Path, ready: &Ready, stop: &Cancel) -> Outcome {
             WriteRequest::InviteToOrganization { org: org.clone(), invitee, team: ready.team.as_ref().map(|t| t.id) }
         }
         Place::Repository(full) => {
-            let wanted = Wanted { place: ready.place.clone(), account: ready.account.clone(), who: ready.who.clone(), team: None, permission: ready.permission };
-            match check(program, &wanted, stop) {
-                Err(error) => return Outcome::NotSent(error),
-                Ok(Checked { verdict: Err(note), .. }) => return Outcome::Refused(note),
-                // Another account behind the same login is not who was confirmed.
-                Ok(Checked { verdict: Ok(again), .. }) if again.id != ready.id => return Outcome::Refused(Note::error("The account behind this login changed. Nothing was sent.")),
-                Ok(_) => {}
-            }
             let Who::Login(login) = &ready.who else { return Outcome::NotSent(GhError::Unreadable) };
             WriteRequest::InviteToRepository { repo: full.clone(), login: login.clone(), permission: ready.permission }
         }
     };
+    let wanted = Wanted {
+        place: ready.place.clone(), account: ready.account.clone(), who: ready.who.clone(),
+        team: ready.team.as_ref().map(|t| t.id), permission: ready.permission,
+    };
+    let checked = match check(program, &wanted, stop) {
+        Ok(checked) => checked,
+        Err(error) => return Outcome::NotSent(error),
+    };
+    if let Err(note) = checked.verdict.and_then(|again| reviewed(ready, &again)) {
+        return Outcome::Refused(note);
+    }
+    if !current() { return Outcome::AccountChanged; }
     if stop.is_cancelled() {
         return Outcome::NotSent(GhError::Cancelled);
     }
@@ -736,13 +767,37 @@ pub fn invite(program: &Path, ready: &Ready, stop: &Cancel) -> Outcome {
     }
 }
 
-/// Cancels one pending invitation by its id, once.
-pub fn cancel_invitation(program: &Path, dialog: &CancelDialog, stop: &Cancel) -> Outcome {
+fn still_pending(dialog: &CancelDialog, fresh: &People) -> Result<(), Note> {
+    if fresh.place != dialog.place || fresh.account != dialog.account {
+        return Err(Note::error("The GitHub account or destination changed. Refresh the invitation list."));
+    }
+    if let Some(why) = only_text(fresh) { return Err(Note::error(why)); }
+    match &fresh.pending {
+        Some(Err(error)) => return Err(invitation_note(&dialog.place, &dialog.account, error)),
+        Some(Ok(rows)) => {
+            let mut found = rows.rows.iter().filter(|row| row.id == dialog.pending.id);
+            if found.next() == Some(&dialog.pending) && found.next().is_none() { return Ok(()); }
+        }
+        None => {}
+    }
+    Err(Note::error("The invitation changed or is no longer listed. Refresh and review the pending invitations."))
+}
+
+/// Cancel only the reviewed row and only after another read as the same account.
+pub fn cancel_invitation(program: &Path, dialog: &CancelDialog, stop: &Cancel, current: impl Fn() -> bool) -> Outcome {
+    if stop.is_cancelled() { return Outcome::NotSent(GhError::Cancelled); }
+    if !current() { return Outcome::AccountChanged; }
+    let fresh = match read(program, &dialog.place, &dialog.account, stop) {
+        Ok(fresh) => fresh,
+        Err(error) => return Outcome::NotSent(error),
+    };
+    if let Err(note) = still_pending(dialog, &fresh) { return Outcome::Refused(note); }
     let id = dialog.pending.id;
     let request = match &dialog.place {
         Place::Organization(org) => WriteRequest::CancelOrganizationInvitation { org: org.clone(), id },
         Place::Repository(repo) => WriteRequest::CancelRepositoryInvitation { repo: repo.clone(), id },
     };
+    if !current() { return Outcome::AccountChanged; }
     if stop.is_cancelled() {
         return Outcome::NotSent(GhError::Cancelled);
     }
@@ -758,6 +813,7 @@ pub fn outcome_note(what: &str, place: &Place, account: &str, who: &Who, outcome
         Outcome::Invited => Note::info(format!("GitHub sent the invitation to {} for {}.", who.text(), place.name())),
         Outcome::Added => Note::info(format!("GitHub added {} to {} directly, without an invitation. If they were given access at the same moment, this permission replaced it.", who.text(), place.name())),
         Outcome::Cancelled => Note::info(format!("The invitation of {} to {} was cancelled.", who.text(), place.name())),
+        Outcome::AccountChanged => Note::error(format!("{what} was not sent. The saved GitHub account changed or cannot be read. Reopen the app and review the account.")),
         Outcome::Refused(note) => Note { text: format!("{what} was not sent. {}", note.text), ..note.clone() },
         Outcome::NotSent(GhError::Cancelled) => Note::error(format!("{what} was not sent, because Meeting focus started first.")),
         Outcome::NotSent(error) => Note::error(format!("{what} was not sent. {}", error_text(error))),
@@ -1031,17 +1087,57 @@ mod tests {
     }
 
     #[test]
+    fn confirmation_is_bound_to_the_reviewed_seats_team_visibility_and_recipient() {
+        let team = Team { id: 3, name: "Platform".into() };
+        let ready = Ready::for_test(acme(), login("dave"), Some(team), Permission::Read, Seats::Free, None, None);
+        assert!(reviewed(&ready, &ready).is_ok());
+        for changed in [
+            Ready { account: "bob".into(), ..ready.clone() },
+            Ready { id: Some(201), ..ready.clone() },
+            Ready { team: Some(Team { id: 3, name: "Design".into() }), ..ready.clone() },
+            Ready { seats: Seats::Paid { plan: "Team".into(), used: 8, seats: 10 }, ..ready.clone() },
+        ] {
+            assert!(reviewed(&ready, &changed).is_err());
+        }
+        let repo = Ready::for_test(lib(), login("dave"), None, Permission::Read, Seats::Unknown, Some(false), Some(false));
+        assert!(reviewed(&repo, &Ready { public: Some(true), ..repo.clone() }).is_err());
+        assert!(reviewed(&repo, &Ready { org_owned: Some(true), ..repo.clone() }).is_err());
+        assert!(reviewed(&repo, &Ready { permission: Permission::Write, ..repo.clone() }).is_err());
+    }
+
+    #[test]
+    fn cancellation_needs_fresh_access_and_one_unchanged_row_for_the_same_account() {
+        let dialog = CancelDialog { workspace: "w".into(), place: acme(), account: "alice".into(), pending: invitation(7, login("Dave")) };
+        let fresh = people(acme(), true);
+        assert!(still_pending(&dialog, &fresh).is_ok());
+        assert!(still_pending(&dialog, &people(acme(), false)).is_err());
+        assert!(still_pending(&dialog, &people(lib(), true)).is_err());
+        assert!(still_pending(&dialog, &People { account: "bob".into(), ..fresh.clone() }).is_err());
+        for pending in [
+            None, Some(Err(GhError::NoAccess)), Some(Ok(rows(vec![]))),
+            Some(Ok(rows(vec![invitation(7, login("Alice"))]))),
+            Some(Ok(rows(vec![dialog.pending.clone(), dialog.pending.clone()]))),
+        ] {
+            assert!(still_pending(&dialog, &People { pending, ..fresh.clone() }).is_err());
+        }
+        let absent = Path::new("Z:\\no\\such\\gh.exe");
+        assert_eq!(cancel_invitation(absent, &dialog, &Cancel::new(), || false), Outcome::AccountChanged);
+        let mail = Ready::for_test(acme(), Who::Email("a@b.co".into()), None, Permission::Read, Seats::Free, None, None);
+        assert_eq!(invite(absent, &mail, &Cancel::new(), || false), Outcome::AccountChanged);
+    }
+
+    #[test]
     fn a_panel_of_the_stills_cannot_be_sent() {
         let ready = ready_for_shot("acme-tools", "alice", "dave", Team { id: 3, name: "Platform".into() }, Seats::Unknown);
-        assert_eq!(invite(Path::new("Z:\\no\\such\\gh.exe"), &ready, &Cancel::new()), Outcome::NotSent(GhError::Unreadable));
+        assert_eq!(invite(Path::new("Z:\\no\\such\\gh.exe"), &ready, &Cancel::new(), || true), Outcome::NotSent(GhError::Unreadable));
         // Stopped before the write: nothing starts (the program does not exist, so it would fail).
         let stop = Cancel::new();
         stop.cancel();
         let mail = Ready::for_test(acme(), Who::Email("a@b.co".into()), None, Permission::Read, Seats::Free, None, None);
-        assert_eq!(invite(Path::new("Z:\\no\\such\\gh.exe"), &mail, &stop), Outcome::NotSent(GhError::Cancelled));
+        assert_eq!(invite(Path::new("Z:\\no\\such\\gh.exe"), &mail, &stop, || true), Outcome::NotSent(GhError::Cancelled));
         let cancel = CancelDialog { workspace: "w".into(), place: lib(), account: "alice".into(), pending: invitation(7, login("dave")) };
-        assert_eq!(cancel_invitation(Path::new("Z:\\no\\such\\gh.exe"), &cancel, &stop), Outcome::NotSent(GhError::Cancelled));
-        assert_eq!(cancel_invitation(Path::new("Z:\\no\\such\\gh.exe"), &cancel, &Cancel::new()), Outcome::Denied(GhError::NotInstalled));
+        assert_eq!(cancel_invitation(Path::new("Z:\\no\\such\\gh.exe"), &cancel, &stop, || true), Outcome::NotSent(GhError::Cancelled));
+        assert_eq!(cancel_invitation(Path::new("Z:\\no\\such\\gh.exe"), &cancel, &Cancel::new(), || true), Outcome::NotSent(GhError::NotInstalled));
     }
 
     #[test]
@@ -1051,6 +1147,7 @@ mod tests {
         let octo = Workspace::new(WorkspaceKind::Owner, "octo", "bob", "octo");
         assert_eq!(place_of(&octo, ""), None);
         assert_eq!(place_of(&octo, "octo/../x"), None);
+        assert_eq!(place_of(&octo, "other/lib"), None);
         assert_eq!(place_of(&octo, "octo/lib"), Some((lib(), "bob".into())));
         assert_eq!(place_of(&Workspace::personal(), "octo/lib"), None);
     }

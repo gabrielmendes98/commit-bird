@@ -193,10 +193,11 @@ Membership and invitations are tested against the fake service. No live invitati
 - A write happens only from an open confirm panel, with what that panel shows and nothing else. An invitation also needs the tick "I checked who is invited, and where". The panel closes as the write starts, so a second press finds nothing to send.
 - Only an owner of the organization, or somebody with admin access to the repository, gets the form. Others see who can invite.
 - Somebody who has access or an invitation already is refused in words. What cannot be ruled out (a list that was refused, or is longer than what was read) is refused too. For an organization with a long member list GitHub is asked about the one person.
-- On somebody who has access, a repository invitation would change their permission. So it is checked again right before it is sent, and the id behind the login must be the one that was confirmed. An organization invitation is not checked again: GitHub refuses one for a member, and its reason is shown.
+- On confirmation the app checks the saved identity, reads the current GitHub role, membership and pending invitations, then checks the saved identity again. A different recipient ID, team, seat warning, repository visibility or owner type requires another review. This also guards against changing an existing collaborator's permissions.
+- Cancellation requires the same account, destination and one matching pending invitation. If the account file is missing, ambiguous or changed, reopen the app and review the account. No write is retried automatically.
 - Nobody can be removed, and there is no action that changes the role, team or permission of an existing person (one race of a moment remains, see "Not done in step 4"). An organization invitation always has the role Member and at most one team; a repository invitation has Read, Triage or Write.
 - A write without an answer is said as one that may have reached GitHub, never repeated, and the next read says what the list shows.
-- Meeting focus: no read or write starts (the message is held), a running read is cancelled, also the check right before a repository invitation, and a write that started finishes; its message is held and the list is marked as old instead of being read.
+- Meeting focus stops new calls and cancels reads, including checks before sending or cancelling an invitation. A write already in progress finishes. Its message waits until focus ends and the list is marked as stale.
 
 ### gh (platform)
 Four more variants of `Write`, each from validated values (`Org`, `Repo`, `Login`, a number above 0):

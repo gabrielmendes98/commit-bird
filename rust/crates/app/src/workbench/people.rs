@@ -101,9 +101,9 @@ impl Store {
         w.people.people.as_ref().filter(|p| p.place == place && p.account == account)
     }
 
-    fn people_here(&self, workspace: &str, place: &Place) -> bool {
+    fn people_here(&self, workspace: &str, place: &Place, account: &str) -> bool {
         let w = &self.state.workbench;
-        w.active().id == workspace && people::place(w).is_some_and(|(here, _)| here == *place)
+        w.active().id == workspace && people::place(w).is_some_and(|(here, login)| here == *place && login == account)
     }
 
     fn say(&mut self, note: Note, cx: &mut Context<Self>) {
@@ -129,7 +129,7 @@ impl Store {
             move |program, cancel| people::read(program, &asked, &account, cancel),
             move |store, read, cx| {
                 // The person may have gone to another workspace meanwhile.
-                if !store.people_here(&workspace.id, &shown) {
+                if !store.people_here(&workspace.id, &shown, &read.account) {
                     return;
                 }
                 let said = match &doubt {
@@ -182,7 +182,7 @@ impl Store {
             github::Spot::People,
             move |program, cancel| people::check(program, &wanted, cancel),
             move |store, checked, cx| {
-                if !store.people_here(&workspace, &place) {
+                if !store.people_here(&workspace, &place, &checked.people.account) {
                     return;
                 }
                 store.keep_people(checked.people);
@@ -209,11 +209,17 @@ impl Store {
         if let Err(why) = can_confirm(&dialog, &workspace) {
             return self.workbench_message(Message::error(why), cx);
         }
+        if !self.people_here(&workspace, dialog.ready.place(), dialog.ready.account()) {
+            self.state.workbench.people.dialog = None;
+            return self.workbench_message(Message::error("The GitHub account or destination changed. Review the invitation again."), cx);
+        }
+        let Some(owners) = self.workbench.as_ref().map(|w| w.workspaces.clone()) else { return };
+        let owner = self.state.workbench.active();
         let (sending, sent) = (dialog.ready.clone(), dialog.ready);
         let started = self.gh_start(
             Work::Invite,
             github::Spot::People,
-            move |program, stop| Ok(people::invite(program, &sending, stop)),
+            move |program, stop| Ok(people::invite(program, &sending, stop, || owners.matches_saved(&owner))),
             move |store, outcome, cx| store.invite_done(&workspace, &sent, outcome, cx),
             cx,
         );
@@ -230,7 +236,7 @@ impl Store {
             self.state.workbench.people.sent += 1;
         }
         let doubt = matches!(outcome, Outcome::Unknown(_)).then(|| Doubt::Invited(ready.who().clone()));
-        self.after_write(workspace, ready.place().clone(), note, &outcome, doubt, cx);
+        self.after_write(workspace, (ready.place(), ready.account()), note, &outcome, doubt, cx);
     }
 
     fn open_cancel(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -257,18 +263,21 @@ impl Store {
         if self.state.focus_active() {
             return self.workbench_message(Message::info("Meeting focus is on. GitHub waits until it ends."), cx);
         }
-        if dialog.workspace != self.state.workbench.active().id {
-            return self.workbench_message(Message::error("The workspace changed. Nothing was sent."), cx);
+        if !self.people_here(&dialog.workspace, &dialog.place, &dialog.account) {
+            self.state.workbench.people.cancel = None;
+            return self.workbench_message(Message::error("The GitHub account or destination changed. Refresh the invitation list."), cx);
         }
+        let Some(owners) = self.workbench.as_ref().map(|w| w.workspaces.clone()) else { return };
+        let owner = self.state.workbench.active();
         let sending = dialog.clone();
         let started = self.gh_start(
             Work::Invite,
             github::Spot::People,
-            move |program, stop| Ok(people::cancel_invitation(program, &sending, stop)),
+            move |program, stop| Ok(people::cancel_invitation(program, &sending, stop, || owners.matches_saved(&owner))),
             move |store, outcome, cx| {
                 let note = people::cancel_note(&dialog, &outcome);
                 let doubt = matches!(outcome, Outcome::Unknown(_)).then(|| Doubt::Cancelled(dialog.pending.id, dialog.pending.who.clone()));
-                store.after_write(&dialog.workspace, dialog.place.clone(), note, &outcome, doubt, cx);
+                store.after_write(&dialog.workspace, (&dialog.place, &dialog.account), note, &outcome, doubt, cx);
             },
             cx,
         );
@@ -279,8 +288,8 @@ impl Store {
     }
 
     /// Says what the write did, then reads the list again: it shows the result.
-    fn after_write(&mut self, workspace: &str, place: Place, note: Note, outcome: &Outcome, doubt: Option<Doubt>, cx: &mut Context<Self>) {
-        if !self.people_here(workspace, &place) {
+    fn after_write(&mut self, workspace: &str, (place, account): (&Place, &str), note: Note, outcome: &Outcome, doubt: Option<Doubt>, cx: &mut Context<Self>) {
+        if !self.people_here(workspace, place, account) {
             // Another workspace is shown: only the message, nothing is read for it.
             let message = if note.error { Message::error(note.text) } else { Message::info(note.text) };
             return self.workbench_message(message, cx);
@@ -291,7 +300,7 @@ impl Store {
             return;
         }
         self.state.workbench.people.stale = true;
-        if !self.state.focus_active() {
+        if !matches!(outcome, Outcome::AccountChanged) && !self.state.focus_active() {
             self.load_people(doubt, false, cx);
         }
     }
