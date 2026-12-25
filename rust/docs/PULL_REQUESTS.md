@@ -104,6 +104,14 @@ If a reply was lost, the next press checks the original and edited text. A match
 - The account is the one of the workspace. In Personal the dialog starts with the first account of the CLI that can push to every repository of the ticket, and the person can choose another. Reads in Personal remember which account can see a repository. The active account of the CLI is never changed.
 - The dialog tells about commits by their first lines. A closing word further down in a commit message is not found, so it has no warning.
 
+### Reviewing committed files
+
+Choose **View changes** beside the commit count for a repository. Use the file menu or the previous and next buttons to read each patch. **Back to draft** returns to the same title, base and edited text. Opening or closing the file preview reads local Git objects and makes no GitHub request or push.
+
+For a new draft the comparison starts at the common ancestor with the locally fetched base. The session's original base can use its recorded starting commit when the tracking ref is missing. Fetch any other base before selecting it. For an existing open pull request the comparison starts at its last known published commit. The displayed short commit IDs identify the range. Staged, unstaged and untracked edits are excluded. A partial preview requires checking the full patch in Git.
+
+The app rejects a changed checkout, branch, commit or comparison base. Reopen the draft to review the new range. A changed pull request head also blocks a push. When a push response was lost, a retry can recognize the exact reviewed commit already on the remote.
+
 ### Rechecking a draft
 
 The draft keeps its original ticket, saved account, repository ID, checkout, branch and commit. Reopening the session file under the ticket claim catches a changed destination. Before a push and again before a new draft, the app checks the saved identity, asks GitHub for the selected account’s current write permission and compares the repository name and visibility with the preview. A board reference also requires unchanged board visibility.

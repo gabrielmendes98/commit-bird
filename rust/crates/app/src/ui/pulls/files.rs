@@ -283,13 +283,7 @@ fn head(view: &Entity<PullsView>, f: &FilesView, file: &FileDiff, folded: bool) 
         })
     };
     let (folder, name) = file.path.rsplit_once('/').map_or((String::new(), file.path.clone()), |(folder, name)| (format!("{folder}/"), name.to_string()));
-    let change = match file.change {
-        FileChange::Added => Some(kit::tag("New", Tone::Good)),
-        FileChange::Removed => Some(kit::tag("Deleted", Tone::Bad)),
-        FileChange::Renamed => Some(kit::tag("Renamed", Tone::Plain)),
-        FileChange::Copied => Some(kit::tag("Copied", Tone::Plain)),
-        FileChange::Modified => None,
-    };
+    let change = change_tag(file);
     let from = file.old_path.clone().filter(|old| *old != file.path).map(|old| format!("from {old}"));
     div()
         .flex_none()
@@ -315,6 +309,16 @@ fn head(view: &Entity<PullsView>, f: &FilesView, file: &FileDiff, folded: bool) 
         .when(f.order.len() > 1, |d| d.child(div().flex_none().flex().child(go(false)).child(go(true))))
         .relative()
         .child(probe(format!("shown-{}", file.path)))
+}
+
+pub(super) fn change_tag(file: &FileDiff) -> Option<Div> {
+    match file.change {
+        FileChange::Added => Some(kit::tag("New", Tone::Good)),
+        FileChange::Removed => Some(kit::tag("Deleted", Tone::Bad)),
+        FileChange::Renamed => Some(kit::tag("Renamed", Tone::Plain)),
+        FileChange::Copied => Some(kit::tag("Copied", Tone::Plain)),
+        FileChange::Modified => None,
+    }
 }
 
 #[cfg(test)]

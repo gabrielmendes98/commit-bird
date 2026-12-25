@@ -39,6 +39,8 @@ Use the [Windows runner](../../rust/e2e/run_regression.py) with `notes`, `recap`
 
 ## Evidence
 
+**WORK-07 draft comparison** · In the Windows development checkout, the three `draft_preview_` tests in [the pull request workers](../../rust/crates/app/src/workbench/pulls.rs) passed against temporary Git repositories and a simulated GitHub CLI. They cover selected bases, changed tips, update ranges, excluded local edits, draft preservation and redacted state. [The desktop exercise](../../rust/e2e/hidden_desktop_pulls.py) also opens the file preview and returns to the edited draft. Signed builds and authorized external writes still need separate evidence.
+
 [Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

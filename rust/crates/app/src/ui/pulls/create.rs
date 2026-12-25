@@ -13,12 +13,15 @@ use crate::ui::kit::{self, Tone, icons};
 use crate::workbench::pulls::{CreateDialog, CreateOption, CreatePart, CreateStep, PullSpot, Retry, uncommitted_text};
 use crate::workbench::{PullAction, one_line};
 
+mod preview;
+
 /// The fields of the open dialog.
 pub(super) struct Fields {
     ticket: String,
     title: Entity<InputState>,
     account: SelectBox,
     parts: Vec<PartFields>,
+    preview: Option<preview::Files>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -61,9 +64,10 @@ pub(super) fn follow(p: &mut PullsView, dialog: Option<&CreateDialog>, window: &
                 send(&this.store, PullAction::SetAccount(account), cx);
             }),
         ];
-        p.create = Some(Fields { ticket: dialog.ticket.clone(), title, account, parts: vec![], _subscriptions: subscriptions });
+        p.create = Some(Fields { ticket: dialog.ticket.clone(), title, account, parts: vec![], preview: None, _subscriptions: subscriptions });
     }
     let Some(f) = p.create.as_mut() else { return };
+    preview::follow(f, dialog, window, cx);
     let shown = fields::input_value(&f.title, cx);
     // Too long shows what is left of it: the field always has what is sent.
     if title_of(&shown) != dialog.title || shown.chars().count() > TITLE_MAX {
@@ -151,6 +155,7 @@ fn press(parts: &[(&CreateStep, bool)]) -> Press {
 
 pub(super) fn dialog(view: &Entity<PullsView>, state: &AppState, window: &mut Window, cx: &mut App) {
     let open = state.workbench.pulls.create.is_some() && !state.focus_active();
+    let preview_view = view.clone();
     let view = view.clone();
     kit::dialog_when(open, "pull-create", window, cx, move |window, cx| {
         let room = body_room(window.viewport_size().height);
@@ -167,7 +172,7 @@ pub(super) fn dialog(view: &Entity<PullsView>, state: &AppState, window: &mut Wi
         let dialog = kit::dialog(format!("Create pull request for ticket #{}", d.number))
             .sentence("Push the reviewed commits to each branch. Open pull requests receive the commits. Other branches get a new draft.")
             .width(640.)
-            .body(body(&store, d, f, shared, s.errors.get(&PullSpot::Create).cloned()).min_h(room))
+            .body(body(&view, &store, d, f, shared, s.errors.get(&PullSpot::Create).cloned()).min_h(room))
             .cancel(if matches!(press, Press::Create(_)) && !d.running { "Cancel" } else { "Close" })
             .on_close(move |_, cx| send(&to, PullAction::CloseCreate, cx));
         match press {
@@ -185,6 +190,9 @@ pub(super) fn dialog(view: &Entity<PullsView>, state: &AppState, window: &mut Wi
             _ => dialog,
         }
     });
+    if open && state.workbench.pulls.create.as_ref().is_some_and(|d| d.preview.is_some()) {
+        preview::dialog(preview_view, window, cx);
+    }
 }
 
 /// The press on the main button. A branch that was typed but not read yet is read first, and then
@@ -204,7 +212,7 @@ fn body_room(window: Pixels) -> Pixels {
     (window - px(260.)).clamp(px(120.), px(540.))
 }
 
-fn body(store: &Entity<Store>, d: &CreateDialog, f: &Fields, shared: bool, error: Option<String>) -> Div {
+fn body(view: &Entity<PullsView>, store: &Entity<Store>, d: &CreateDialog, f: &Fields, shared: bool, error: Option<String>) -> Div {
     let locked = d.running || d.checking;
     let error = error.filter(|text| d.problem.as_ref() != Some(text));
     let body = div().flex().flex_col().gap(px(16.)).children(d.problem.clone().into_iter().chain(error).map(|text| kit::banner(Tone::Bad, text)));
@@ -231,7 +239,7 @@ fn body(store: &Entity<Store>, d: &CreateDialog, f: &Fields, shared: bool, error
     )
     .child(option("createTicketText", d.options.include_ticket_text, "Include the ticket text", "The description and the acceptance criteria. They come from a meeting.", CreateOption::TicketText))
     .when(shared, |b| b.child(option("createReference", d.options.include_board_reference, "Name the issue of the ticket", "GitHub then shows the pull request at the issue.", CreateOption::BoardReference)))
-    .children(d.parts.iter().map(|part| repository(store, d, part, f.parts.iter().find(|shown| shown.repository == part.repository))))
+    .children(d.parts.iter().map(|part| repository(view, store, d, part, f.parts.iter().find(|shown| shown.repository == part.repository))))
 }
 
 /// The most commits that are named; the rest is counted.
@@ -250,7 +258,7 @@ fn line(icon: gpui_kit::assets::IconName, color: Rgba, text: Div) -> Div {
 }
 
 /// One repository: where the work goes, what is in it, the text, and how far it is.
-fn repository(store: &Entity<Store>, d: &CreateDialog, part: &CreatePart, shown: Option<&PartFields>) -> Div {
+fn repository(view: &Entity<PullsView>, store: &Entity<Store>, d: &CreateDialog, part: &CreatePart, shown: Option<&PartFields>) -> Div {
     let locked = d.running || d.checking;
     let edits = matches!(part.step, CreateStep::Ready | CreateStep::Failed { .. });
     let name = part.repository.clone();
@@ -264,13 +272,27 @@ fn repository(store: &Entity<Store>, d: &CreateDialog, part: &CreatePart, shown:
         .children(seen)
         .child(div().flex_1().cut().type_small().text_color(t::muted()).child(place))
         .child(step_tag(&part.step));
+    let inspect = part.can_preview().then(|| {
+        let view = view.clone();
+        let name = name.clone();
+        kit::button(SharedString::from(format!("create-changes-{name}")), "View changes")
+            .quiet().disabled(locked).probe(format!("createChanges-{name}"))
+            .on_click(move |_, _, cx| {
+                if !view.update(cx, |p, cx| p.send_base(&name, cx)) {
+                    let store = view.read(cx).store.clone();
+                    send(&store, PullAction::PreviewDraft(name.clone()), cx);
+                }
+            })
+    });
     let commits = (edits && !part.commits.is_empty()).then(|| {
         let more = part.commits.len().saturating_sub(COMMITS_SHOWN);
         div()
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(div().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(plural(part.commits.len(), "commit", "commits")))
+            .child(div().flex().items_center().gap(px(8.))
+                .child(div().flex_1().type_label().font_weight(t::WEIGHT_NAME).text_color(t::text()).child(plural(part.commits.len(), "commit", "commits")))
+                .children(inspect))
             .children(part.commits.iter().take(COMMITS_SHOWN).map(|commit| line(icons::CHECK, t::muted(), div().flex_1().cut().child(commit.clone()))))
             .when(more > 0, |l| l.child(kit::help(format!("and {more} more"))))
     });

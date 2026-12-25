@@ -325,7 +325,7 @@ def main():
             for _ in range(60):
                 left, top, _, height = state()["probes"]["dialog"]
                 _, y = place(name)
-                if name in ("dialogCancel", "createConfirm", "createShow", "postConfirm", "confirmAction") or top + 110 < y < top + height - 110:
+                if name in ("dialogCancel", "draftNext", "draftPrevious", "createConfirm", "createShow", "postConfirm", "confirmAction") or top + 110 < y < top + height - 110:
                     return
                 corner = wt.POINT(int(left + 8), int(top + height / 2))
                 user32.ClientToScreen(workspace_window(), ctypes.byref(corner))
@@ -817,6 +817,7 @@ def main():
         make_ticket(6, "personal", projects["personal"]["id"], ids["personal"])
         make_session(6, "personal", ids["personal"])
         os.makedirs(os.path.join(tree(6, "api"), "src"))
+        open(os.path.join(tree(6, "api"), "src", "more6.txt"), "w").write("draft-line-marker\n")
         commit(6, "api", "src/login6.txt", "fixed\n", "Repair the sign-in form")
         commit(6, "web", "login6.txt", "fixed\n", "Repair the sign-in form")
         github(lambda s: s["repos"]["acme/api"].setdefault("files", {}).update({branch(6): [{"filename": "src/" + name, "status": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+fixed"} for name in ("login6.txt", "more6.txt")]}))
@@ -899,6 +900,18 @@ def main():
         type_text("ZZ9 ")
         s = wait(lambda s: part(s, "web")["edited"], 5)
         ok_if("typing changes the text of one repository", lambda s: part(s, "web")["edited"] and not part(s, "api")["edited"], s)
+        before = len(gh_log())
+        edited = part(s, "web")["body"]
+        s = press("createChanges-api", lambda s: "draftShown-0" in s["probes"])
+        preview = s["pulls"]["create"]["preview"]
+        check("View changes shows the two committed files", preview == {"reading": False, "failed": False, "diff": {"files": 2, "cut": False}}, preview)
+        check("the draft preview keeps paths and lines out of its probes", all(t not in json.dumps([preview, s["probes"]]) for t in ("src/login6.txt", "src/more6.txt", "draft-line-marker")), preview)
+        s = press("draftNext", lambda s: "draftShown-1" in s["probes"])
+        ok_if("Next file shows the second patch", lambda s: "draftShown-1" in s["probes"], s)
+        s = press("draftPrevious", lambda s: "draftShown-0" in s["probes"])
+        ok_if("Previous file returns to the first patch", lambda s: "draftShown-0" in s["probes"], s)
+        s = press("dialogCancel", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["preview"] and "createConfirm" in s["probes"])
+        ok_if("Back to draft preserves edits and the selected base without GitHub calls or pushes", lambda s: part(s, "api")["base"] == "develop" and part(s, "web")["body"] == edited and s["pulls"]["create"]["title"] == "Another title!" and len(gh_log()) == before and len(pushed()) == p, s)
         s = press("createConfirm", lambda s: "create" in s["pulls"]["errors"])
         ok_if("the button does not send before the warnings are ticked", lambda s: "read the warnings" in s["pulls"]["errors"]["create"] and writes(n) == [] and len(pushed()) == p, s)
         for name in NAMES:

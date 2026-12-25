@@ -232,12 +232,22 @@ pub struct CreatePart {
     /// The local target and commit that produced this preview.
     tree: SessionTree,
     origin: Option<GitHubOrigin>,
+    /// Merge base for a draft, or the last published commit for an update.
+    compare_from: String,
     head: String,
     board: Option<String>,
     /// Closed pull requests of this branch that the person was told about.
     closed: Vec<u64>,
     /// Git and the repository were read. Without it, trying again reads them.
     checked: bool,
+}
+
+/// Only the open preview holds a patch. Automation sees counts, never paths or lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DraftPreview {
+    pub repository: String,
+    pub range: String,
+    pub read: Option<Result<Arc<Diff>, String>>,
 }
 
 /// The dialog "Create pull request" of one ticket.
@@ -258,6 +268,7 @@ pub struct CreateDialog {
     /// One title for every repository.
     pub title: String,
     pub parts: Vec<CreatePart>,
+    pub preview: Option<DraftPreview>,
     /// Git and GitHub are being read.
     pub checking: bool,
     /// Why the dialog could not be read in full.
@@ -280,6 +291,20 @@ impl CreatePart {
     /// draft, so its title, body and action must be visible in the preview.
     pub fn updating(&self) -> Option<u64> {
         self.pull.as_ref().filter(|pull| pull.state == PullState::Open).map(|pull| pull.number)
+    }
+
+    pub fn can_preview(&self) -> bool {
+        self.checked && !self.compare_from.is_empty() && !self.head.is_empty()
+            && matches!(self.step, CreateStep::Ready | CreateStep::Failed { .. })
+    }
+
+    fn preview(&self) -> DraftPreview {
+        let label = self.updating().map_or_else(|| self.base.clone(), |n| format!("PR #{n}"));
+        DraftPreview {
+            repository: self.repository.clone(),
+            range: format!("{label} ({:.8}) → {} ({:.8})", self.compare_from, self.branch, self.head),
+            read: None,
+        }
     }
 
     fn change_base(&mut self, base: String) -> String {
@@ -324,6 +349,7 @@ impl CreateDialog {
     /// Takes over what was read. What the person typed stays.
     fn apply(&mut self, ticket: &Ticket, read: Checked) {
         self.checking = false;
+        self.preview = None;
         self.problem = read.problem;
         let same_account = self.problem.is_none() && same(&self.account, &read.account);
         if !read.account.is_empty() || self.account.is_empty() {
@@ -342,7 +368,7 @@ impl CreateDialog {
             if let Some(before) = before {
                 if same_account && part.tree == before.tree && part.origin == before.origin && part.head == before.head && part.place == before.place && part.board == before.board {
                     part.pushed = before.pushed.clone();
-                    part.understood = before.understood && part.base == before.base
+                    part.understood = before.understood && part.base == before.base && part.compare_from == before.compare_from
                         && part.updating() == before.updating() && part.closed == before.closed;
                 }
                 part.warnings = before.warnings.clone();
@@ -385,6 +411,9 @@ impl CreateDialog {
     }
 
     fn check_account(&self) -> Result<(), String> {
+        if self.preview.is_some() {
+            return Err("Return to the draft before sending changes.".into());
+        }
         if self.checking {
             return Err("Wait until the repositories have been read.".into());
         }
@@ -607,6 +636,7 @@ pub struct PostDialog {
 pub enum PullWork {
     /// Reading what the dialog "Create pull request" shows.
     Check,
+    Preview,
     Create,
     List,
     Details,
@@ -619,6 +649,7 @@ impl PullWork {
     pub fn name(self) -> &'static str {
         match self {
             Self::Check => "check",
+            Self::Preview => "preview",
             Self::Create => "create",
             Self::List => "list",
             Self::Details => "details",
@@ -630,7 +661,7 @@ impl PullWork {
 
     /// Reads end when Meeting focus starts. A review is not a read of GitHub: it goes on.
     fn is_read(self) -> bool {
-        matches!(self, Self::Check | Self::List | Self::Details | Self::Changes)
+        matches!(self, Self::Check | Self::Preview | Self::List | Self::Details | Self::Changes)
     }
 }
 
@@ -744,6 +775,8 @@ pub enum PullAction {
     SetBase { repository: String, base: String },
     SetAccount(String),
     Understood { repository: String, on: bool },
+    PreviewDraft(String),
+    ClosePreview,
     /// The press on "Create pull request": pushes and creates, one repository after the other.
     ConfirmCreate,
     /// The press on "Try again" of one repository: only what is left of it.
@@ -916,6 +949,7 @@ fn check_create(program: &Path, git: &Git, job: &CheckJob, cancel: &Cancel) -> C
             repository_id: tree.repository_id.clone(),
             tree: (*tree).clone(),
             origin: None,
+            compare_from: String::new(),
             head: String::new(),
             board: job.board.clone(),
             place: PullPlace { repository: tree.github.clone().unwrap_or_default(), public: None, board_public },
@@ -950,6 +984,18 @@ fn check_create(program: &Path, git: &Git, job: &CheckJob, cancel: &Cancel) -> C
     checked
 }
 
+/// Compare with the locally fetched base. An untouched session can still use
+/// its recorded starting point when the remote-tracking ref is unavailable.
+fn draft_base(git: &Git, tree: &SessionTree, branch: &str, head: &str, cancel: &Cancel) -> Result<String, String> {
+    let tip = match git.origin_branch(&tree.path, branch, cancel).map_err(|e| git_message(&e, tree))? {
+        Some(tip) => tip,
+        None if branch == tree.base_branch => tree.base_commit.clone(),
+        None => return Err("Fetch the selected base branch before previewing this draft.".into()),
+    };
+    git.merge_base(&tree.path, &tip, head, cancel).map_err(|e| git_message(&e, tree))?
+        .ok_or_else(|| "The selected base and this branch have no common commit. Choose another base.".into())
+}
+
 /// One repository of the dialog. `Err` is why nothing can be sent from it.
 fn check_part(gh: &Gh, git: &Git, tree: &SessionTree, account: Option<&str>, rows: &Rows, part: &mut CreatePart, cancel: &Cancel) -> Result<(), String> {
     let name = part.repository.clone();
@@ -978,25 +1024,31 @@ fn check_part(gh: &Gh, git: &Git, tree: &SessionTree, account: Option<&str>, row
     if !tree.is_on_disk() {
         return Err(format!("The folder of {name} is not there any more."));
     }
-    let based = SessionTree { base_branch: part.base.clone(), ..tree.clone() };
-    let work = tree_work(git, &based, cancel).map_err(|e| format!("{name} could not be read. {}", git_message(&e, tree)))?;
-    part.uncommitted = work.status.changed.len() + work.status.untracked.len();
-    if work.status.branch.as_deref() != Some(tree.branch.as_str()) {
+    let status = git.status(&tree.path, false, cancel).map_err(|e| format!("{name} could not be read. {}", git_message(&e, tree)))?;
+    part.uncommitted = status.changed.len() + status.untracked.len();
+    if status.branch.as_deref() != Some(tree.branch.as_str()) {
         return Err(format!("Another branch is checked out in the folder of {name}. Switch it back to {}.", tree.branch));
     }
-    part.commits = work.commits.iter().rev().map(|c| c.subject.clone()).collect();
-    if let Some(pull) = part.pull.clone() {
-        match pull.state {
-            PullState::Closed => part.notes.push(format!("Pull request #{} was closed without a merge. A new one is created.", pull.number)),
-            _ => {
-                // Only what is not in it yet. Without its commit here that cannot be said.
-                let new = if pull.head_sha == work.head { Vec::new() } else { git.log(&tree.path, &pull.head_sha, &work.head, cancel).unwrap_or_default() };
-                part.commits = new.iter().rev().map(|c| c.subject.clone()).collect();
-                if !new.is_empty() {
-                    part.notes.push(format!("Pull request #{} is there. The new commits are pushed to it.", pull.number));
-                }
+    let head = status.commit.ok_or("Commit the changes before opening a draft.")?;
+    let from = match part.pull.as_ref() {
+        Some(pull) if pull.state == PullState::Open => {
+            if pull.head_sha != head && git.merge_base(&tree.path, &pull.head_sha, &head, cancel)
+                .map_err(|e| git_message(&e, tree))?.as_ref() != Some(&pull.head_sha) {
+                return Err("The pull request has other commits. Update the local branch before reviewing it.".into());
             }
+            pull.head_sha.clone()
         }
+        other => {
+            if let Some(pull) = other {
+                part.notes.push(format!("Pull request #{} was closed without a merge. A new one is created.", pull.number));
+            }
+            draft_base(git, tree, &part.base, &head, cancel)?
+        }
+    };
+    let commits = git.log(&tree.path, &from, &head, cancel).map_err(|e| git_message(&e, tree))?;
+    part.commits = commits.into_iter().rev().map(|c| c.subject).collect();
+    if let Some(number) = part.updating() && !part.commits.is_empty() {
+        part.notes.push(format!("Pull request #{number} is there. The new commits are pushed to it."));
     }
     if let Some(row) = repository.and_then(|full| rows.get(&full.to_lowercase()))
         && (!same(&row.full_name, &part.place.repository) || row.public.is_none() || !allowed(row.role).push)
@@ -1008,7 +1060,8 @@ fn check_part(gh: &Gh, git: &Git, tree: &SessionTree, account: Option<&str>, row
         part.notes.push("Git uses your SSH key for the push. The selected GitHub account creates the draft.".into());
     }
     part.origin = Some(origin);
-    part.head = work.head;
+    part.compare_from = from;
+    part.head = head;
     part.checked = true;
     Ok(())
 }
@@ -1022,6 +1075,7 @@ struct PartJob {
     session: String,
     tree: SessionTree,
     origin: Option<GitHubOrigin>,
+    compare_from: String,
     head: String,
     place: PullPlace,
     board: Option<String>,
@@ -1056,6 +1110,7 @@ impl PartJob {
             session: dialog.session.clone(),
             tree: part.tree.clone(),
             origin: part.origin,
+            compare_from: part.compare_from.clone(),
             head: part.head.clone(),
             place: part.place.clone(),
             board: part.board.clone().filter(|_| part.options.include_board_reference),
@@ -1079,6 +1134,13 @@ impl PartJob {
         verify_owner(&self.owners, self.owner.as_ref(), &self.account).map_err(|text| self.stopped(text))
     }
 
+    fn check_base(&self, git: &Git, tree: &SessionTree, cancel: &Cancel) -> Result<(), String> {
+        if self.updating.is_none() && draft_base(git, tree, &self.base, &self.head, cancel)? != self.compare_from {
+            return Err("The base changed. Reopen the draft to review the commits.".into());
+        }
+        Ok(())
+    }
+
     fn check_branch(&self, gh: &Gh, cancel: &Cancel) -> Result<(), StepFail> {
         let repo = &self.place.repository;
         let branch = &self.tree.branch;
@@ -1086,7 +1148,9 @@ impl PartJob {
             .map_err(|error| self.stopped(github::error_text(&error)))?;
         let pulls = pulls_of_branch(&answer.json, repo, branch, now()).map_err(|error| self.stopped(error))?;
         let mut open = pulls.iter().filter(|pull| pull.state == PullState::Open);
-        if answer.truncated || open.next().map(|pull| pull.number) != self.updating || open.next().is_some()
+        let current = open.next();
+        if answer.truncated || current.map(|pull| pull.number) != self.updating || open.next().is_some()
+            || current.is_some_and(|pull| pull.head_sha != self.compare_from && !(self.read_first && pull.head_sha == self.head))
             || pulls.iter().any(|pull| pull.state == PullState::Merged || (pull.state == PullState::Closed && !self.closed.contains(&pull.number)))
         {
             return Err(self.stopped("The pull requests on this branch changed. Reopen the draft to review them before pushing."));
@@ -1151,6 +1215,24 @@ fn claimed_tree(sessions: &mut SessionStore, job: &PartJob) -> Result<SessionTre
     Ok(tree)
 }
 
+/// Compare the exact commits from the dialog. Git reads local objects only.
+/// A branch name alone would let a newer commit change an already open preview.
+fn draft_diff(git: &Git, sessions: &mut SessionStore, job: &PartJob, cancel: &Cancel) -> Result<Arc<Diff>, String> {
+    let tree = claimed_tree(sessions, job).map_err(|failure| failure.text)?;
+    let origin = job.origin.ok_or("Reopen the draft to verify its Git destination.")?;
+    origin.recheck(git, &tree, cancel).map_err(|error| git_message(&error, &tree))?;
+    let status = git.status(&tree.path, false, cancel).map_err(|error| git_message(&error, &tree))?;
+    if status.branch.as_ref() != Some(&tree.branch) || status.commit.as_ref() != Some(&job.head) {
+        return Err("The branch or commit changed. Reopen the draft before reviewing it.".into());
+    }
+    job.check_base(git, &tree, cancel)?;
+    let changes = Changes::Between { from: job.compare_from.clone(), to: job.head.clone() };
+    let patch = git.patch(&tree.path, &changes, cancel).map_err(|error| git_message(&error, &tree))?;
+    let mut diff = parse_diff(patch.text.as_bytes());
+    diff.cut |= patch.cut;
+    Ok(Arc::new(diff))
+}
+
 /// Pushes the branch. After a push without an answer (`read_first`) it asks the remote first.
 /// Returns the commit that is there.
 fn push_part(program: &Path, git: &Git, sessions: &mut SessionStore, job: &PartJob) -> Result<String, StepFail> {
@@ -1181,6 +1263,7 @@ fn push_part(program: &Path, git: &Git, sessions: &mut SessionStore, job: &PartJ
         }
     }
     job.verify_owner()?;
+    job.check_base(git, &tree, &never).map_err(|text| job.stopped(text))?;
     push_reviewed_tree(git, &tree, &job.head, origin, &access, &never).map_err(|error| {
         let said = git_message(&error, &tree);
         if error.push_unknown() {
@@ -1996,6 +2079,12 @@ impl Store {
     fn pull_broke(&mut self, work: PullWork, cx: &mut Context<Self>) {
         let text = "This stopped because of an error in the app. Try again.".to_string();
         let spot = match work {
+            PullWork::Preview => {
+                if let Some(preview) = self.pulls().create.as_mut().and_then(|d| d.preview.as_mut()) {
+                    preview.read = Some(Err(text));
+                }
+                return;
+            }
             PullWork::Check | PullWork::Create => {
                 if let Some(w) = self.workbench.as_mut() {
                     w.pulls.queue.clear();
@@ -2101,7 +2190,19 @@ impl Store {
 
 impl Store {
     pub(super) fn pull_action(&mut self, action: PullAction, cx: &mut Context<Self>) {
+        if self.pulls().create.as_ref().is_some_and(|d| d.preview.is_some())
+            && !matches!(action, PullAction::ClosePreview | PullAction::CloseCreate) {
+            return;
+        }
         match action {
+            PullAction::PreviewDraft(repository) => self.preview_draft(&repository, cx),
+            PullAction::ClosePreview => {
+                self.stop_pulls(|work| work == PullWork::Preview);
+                if let Some(dialog) = self.pulls().create.as_mut() {
+                    dialog.preview = None;
+                }
+                self.pulls_changed(cx);
+            }
             PullAction::OpenCreate(ticket) => self.open_create(&ticket, cx),
             PullAction::SetOption { option, on } => self.edit_create(cx, |d, ticket| d.set_option(ticket, option, on)),
             PullAction::SetTitle(text) => self.edit_create(cx, |d, _| d.title = one_line(&text).chars().take(PULL_TITLE_MAX).collect()),
@@ -2115,7 +2216,7 @@ impl Store {
                 if self.pulls().create.as_ref().is_some_and(|d| d.running) {
                     return self.workbench_message(Message::info(ONE_WRITE), cx);
                 }
-                self.stop_pulls(|work| work == PullWork::Check);
+                self.stop_pulls(|work| matches!(work, PullWork::Check | PullWork::Preview));
                 self.pulls().create = None;
                 self.pulls().errors.remove(&PullSpot::Create);
                 self.pulls_changed(cx);
@@ -2198,6 +2299,29 @@ impl Store {
     fn stop_pulls(&self, stops: impl Fn(PullWork) -> bool) {
         if let Some(w) = self.workbench.as_ref() {
             w.pulls.stop(stops);
+        }
+    }
+
+    /// A preview has its own cancellable read. Closing it preserves the draft
+    /// fields and cannot start a push or replace the diff on the Pulls page.
+    fn preview_draft(&mut self, repository: &str, cx: &mut Context<Self>) {
+        let Some(dialog) = self.pulls().create.as_ref().filter(|d| !d.running && !d.checking) else { return };
+        let Some(preview) = dialog.part(repository).filter(|p| p.can_preview()).map(CreatePart::preview) else { return };
+        let Some((_, data, mut sessions, job)) = self.part_job(repository, false) else { return };
+        if self.pull_start(
+            PullWork::Preview,
+            move |cancel| {
+                let result = git_here(&data).and_then(|git| draft_diff(&git, &mut sessions, &job, cancel));
+                (result, cancel.is_cancelled())
+            },
+            move |store, (result, stopped), _| {
+                if let Some(preview) = store.pulls().create.as_mut().and_then(|d| d.preview.as_mut()) {
+                    preview.read = Some(if stopped { Err("Preview stopped. Return to the draft and try again.".into()) } else { result });
+                }
+            },
+            cx,
+        ) && let Some(dialog) = self.pulls().create.as_mut() {
+            dialog.preview = Some(preview);
         }
     }
 
@@ -3034,6 +3158,10 @@ pub fn pulls_json(w: &WorkbenchState) -> Value {
     json!({
         "create": s.create.as_ref().map(|d| json!({
             "ticket": d.number, "account": d.account, "accounts": d.accounts, "title": d.title,
+            "preview": d.preview.as_ref().map(|p| json!({
+                "reading": p.read.is_none(), "failed": p.read.as_ref().is_some_and(Result::is_err),
+                "diff": p.read.as_ref().and_then(|r| r.as_ref().ok()).map(|d| diff(d)),
+            })),
             "ticketText": d.options.include_ticket_text, "boardReference": d.options.include_board_reference,
             "checking": d.checking, "running": d.running, "problem": d.problem, "parts": d.parts.iter().map(part).collect::<Vec<_>>(),
         })),
@@ -3568,6 +3696,95 @@ mod tests {
         world.change(|s| s.closed = true);
         assert!(world.push(&job).unwrap_err().text.contains("is closed") && world.create(&job).unwrap_err().text.contains("is closed"));
         assert!(world.writes().is_empty());
+    }
+
+    #[test]
+    fn draft_preview_reads_only_committed_changes_and_keeps_the_patch_local() {
+        let world = World::with_work(false);
+        let folder = world.folder("api");
+        world.commit("api", "draft-secret.txt", "DIFF-MARKER\n", "Second change");
+        std::fs::write(folder.join("draft-secret.txt"), "STAGED-MARKER\n").unwrap();
+        world.run(&folder, &["add", "draft-secret.txt"]);
+        std::fs::write(folder.join("login.txt"), "LOCAL-MARKER\n").unwrap();
+        std::fs::write(folder.join("untracked.txt"), "NEW-MARKER\n").unwrap();
+        let mut dialog = world.dialog();
+        let part = dialog.parts.iter_mut().find(|p| p.repository == "api").unwrap();
+        assert!(part.can_preview());
+        part.edited = true;
+        part.body = "A custom draft".into();
+        let mut preview = part.preview();
+        let job = world.job(&dialog, "api", false);
+        let before = world.log().len();
+        let diff = draft_diff(&world.git, &mut world.sessions.clone(), &job, &Cancel::new()).unwrap();
+        assert_eq!(world.log().len(), before);
+        assert_eq!(diff.paths(), ["draft-secret.txt", "login.txt"]);
+        let lines = format!("{diff:?}");
+        assert!(lines.contains("DIFF-MARKER") && !lines.contains("STAGED-MARKER") && !lines.contains("LOCAL-MARKER"));
+        preview.read = Some(Ok(diff));
+        dialog.preview = Some(preview);
+        assert!(dialog.ready().unwrap_err().contains("Return to the draft"));
+        let mut state = WorkbenchState { all_tickets: Arc::new(vec![world.ticket.clone()]), ..Default::default() };
+        state.pulls.create = Some(dialog);
+        let json = pulls_json(&state);
+        assert_eq!(json["create"]["preview"]["diff"], json!({"files": 2, "cut": false}));
+        for private in ["draft-secret.txt", "DIFF-MARKER", "A custom draft"] {
+            assert!(!json.to_string().contains(private));
+        }
+        let mut dialog = state.pulls.create.take().unwrap();
+        dialog.preview = None;
+        assert_eq!(dialog.part("api").unwrap().body, "A custom draft");
+        world.commit("api", "login.txt", "new head\n", "Later");
+        assert!(draft_diff(&world.git, &mut world.sessions.clone(), &job, &Cancel::new()).unwrap_err().contains("commit changed"));
+        assert!(world.writes().is_empty());
+    }
+
+    #[test]
+    fn draft_preview_honors_the_selected_base_and_never_substitutes_a_missing_branch() {
+        let mut world = World::with_work(false);
+        let folder = world.folder("api");
+        world.run(&folder, &["update-ref", "refs/remotes/origin/develop", "HEAD"]);
+        world.commit("api", "second.txt", "next\n", "Second change");
+        let mut dialog = world.dialog();
+        let id = dialog.part("api").unwrap().repository_id.clone();
+        let mut check = world.check_job();
+        check.bases.insert(id.clone(), "develop".into());
+        dialog.apply(&world.ticket, check_create(&world.gh, &world.git, &check, &Cancel::new()));
+        let job = world.job(&dialog, "api", false);
+        assert!(dialog.part("api").unwrap().can_preview());
+        let diff = draft_diff(&world.git, &mut world.sessions.clone(), &job, &Cancel::new()).unwrap();
+        assert_eq!(diff.paths(), ["second.txt"]);
+        world.run(&folder, &["update-ref", "refs/remotes/origin/develop", "HEAD"]);
+        assert!(draft_diff(&world.git, &mut world.sessions.clone(), &job, &Cancel::new()).unwrap_err().contains("base changed"));
+        assert!(world.push(&job).unwrap_err().text.contains("base changed"));
+        assert!(world.run(&world.dir.join("api.git"), &["branch", "--list", BRANCH]).is_empty());
+        check.bases.insert(id, "not-fetched".into());
+        dialog.apply(&world.ticket, check_create(&world.gh, &world.git, &check, &Cancel::new()));
+        let part = dialog.part("api").unwrap();
+        assert!(!part.can_preview());
+        assert!(matches!(&part.step, CreateStep::Failed { text, .. } if text.contains("Fetch the selected base")));
+        assert!(world.writes().is_empty());
+    }
+
+    #[test]
+    fn draft_preview_for_an_update_starts_at_the_published_head() {
+        let mut world = World::with_work(false);
+        world.create_all();
+        world.commit("web", "later.txt", "new work\n", "Follow up");
+        let dialog = world.dialog();
+        let part = dialog.part("web").unwrap();
+        assert!(part.can_preview() && part.updating().is_some());
+        let job = world.job(&dialog, "web", false);
+        let before = world.log().len();
+        let diff = draft_diff(&world.git, &mut world.sessions.clone(), &job, &Cancel::new()).unwrap();
+        assert_eq!(diff.paths(), ["later.txt"]);
+        assert_eq!(world.log().len(), before);
+        // An external push invalidates the preview. A lost answer may still
+        // recover when the published and reviewed commits are identical.
+        world.run(&world.folder("web"), &["push", "--quiet", "origin", BRANCH]);
+        assert!(world.push(&job).unwrap_err().text.contains("before pushing"));
+        assert_eq!(world.push(&world.job(&dialog, "web", true)).unwrap(), job.head);
+        world.change(|s| s.closed = true);
+        assert!(draft_diff(&world.git, &mut world.sessions.clone(), &job, &Cancel::new()).unwrap_err().contains("closed"));
     }
 
     #[test]
