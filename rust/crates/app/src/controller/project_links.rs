@@ -64,6 +64,24 @@ impl ProjectLinks {
         self.links.as_ref()?.get(meeting)
     }
 
+    /// Report missing records during startup without opening transcripts or
+    /// modifying the original assignment. A valid UUID alone does not prove ownership.
+    pub(crate) fn unresolved(
+        &self,
+        history: &commit_bird_core::history::MeetingHistory,
+        valid: impl Fn(&str, &str) -> bool,
+    ) -> usize {
+        self.links.iter().flat_map(|links| links.iter())
+            .filter(|(meeting, project)| !history.contains_file(meeting) || !valid(meeting, project))
+            .count()
+    }
+
+    /// A stale default must not be used after another window changed this meeting.
+    pub(crate) fn still_linked(&self, meeting: &str, project: Option<&str>) -> bool {
+        self.links.is_some() && self.get(meeting).map(String::as_str) == project
+            && read(&self.path).is_some_and(|links| links.get(meeting).map(String::as_str) == project)
+    }
+
     pub(crate) fn set(&mut self, meeting: String, project: Option<String>) -> Result<(), String> {
         let links = self.links.as_ref().ok_or(UNAVAILABLE)?;
         if !is_id(&meeting) || project.as_deref().is_some_and(|id| !is_id(id)) {
@@ -124,12 +142,40 @@ mod tests {
     }
 
     #[test]
+    fn startup_reports_missing_or_moved_destinations_without_changing_other_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = commit_bird_core::history::MeetingHistory::new(dir.path().join("meetings"));
+        let a = history.add(10, "first").unwrap().id;
+        let b = history.add(20, "second").unwrap().id;
+        let (current, moved) = (new_id(), new_id());
+        let mut store = ProjectLinks::load(dir.path());
+        store.set(a.clone(), Some(current.clone())).unwrap();
+        store.set(b.clone(), Some(moved.clone())).unwrap();
+        store.set(new_id(), Some(current.clone())).unwrap();
+        let original = std::fs::read(&store.path).unwrap();
+        for _ in 0..2 {
+            let store = ProjectLinks::load(dir.path());
+            assert_eq!(store.unresolved(&history, |_, project| project == current), 2);
+            assert!(store.still_linked(&b, Some(&moved)));
+            assert_eq!(std::fs::read(&store.path).unwrap(), original);
+        }
+        store.set(b, None).unwrap();
+        assert_eq!(store.unresolved(&history, |_, _| true), 1);
+        assert!(store.still_linked(&a, Some(&current)));
+    }
+
+    #[test]
     fn a_newer_assignment_survives_an_old_window_and_a_failed_cleanup() {
         let dir = tempfile::tempdir().unwrap();
         let (a, first, other) = (new_id(), new_id(), new_id());
         let mut old = ProjectLinks::load(dir.path());
+        assert!(old.still_linked(&a, None));
+        let unlinked = ProjectLinks::load(dir.path());
         old.set(a.clone(), Some(first.clone())).unwrap();
+        assert!(!unlinked.still_linked(&a, None));
         ProjectLinks::load(dir.path()).set(a.clone(), Some(other.clone())).unwrap();
+        assert!(!old.still_linked(&a, Some(&first)));
+        assert!(!old.still_linked(&a, Some(&other)));
         assert_eq!(old.set(a.clone(), None), Err(CHANGED.into()));
         assert_eq!(old.get(&a), Some(&first));
         assert_eq!(ProjectLinks::load(dir.path()).get(&a), Some(&other));

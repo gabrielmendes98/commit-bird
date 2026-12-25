@@ -670,15 +670,12 @@ impl Store {
                 }
             }
             Action::LinkProject(id, project) => {
-                let w = &self.state.workbench;
-                if project
-                    .as_ref()
-                    .is_some_and(|key| !w.projects_in(&w.meeting_workspace(&id)).iter().any(|p| p.id == *key))
-                {
-                    return;
+                let owner = self.state.workbench.meeting_workspace(&id);
+                if self.workbench.as_ref().is_none_or(|w| !w.can_link_meeting(&id, &owner, project.as_deref())) {
+                    return self.notify_user("The meeting account or project changed. Reopen the app and review the link.", true, cx);
                 }
-                if self.svc().history.get(&id).is_err() {
-                    return;
+                if let Err(error) = self.svc().history.get(&id) {
+                    return self.notify_user(error, true, cx);
                 }
                 match self.meeting_projects.set(id, project) {
                     Ok(()) => cx.notify(),

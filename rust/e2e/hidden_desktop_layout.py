@@ -208,6 +208,29 @@ def exercise(a, folder, starts):
         "Both providers and ticket path",
         {"implement-codex", "implement-claude", "copyInstructions", "singleActionTicket"} <= set(a.probes()),
     )
+    # Another window edits the saved link while these instructions are open.
+    links = json.loads(a.read("meeting-projects.json"))
+    try:
+        a.write("meeting-projects.json", {**links, title: "12345678-0000-4000-8000-000000000099"})
+        click("implement-codex")
+        blocked = a.wait(lambda s: "meeting or project changed" in a.notice(s), 5)
+        check(
+            "Changed project keeps instructions available and starts no terminal",
+            "meeting or project changed" in a.notice(blocked)
+            and "implementationInstructions" in blocked["probes"]
+            and blocked["page"] == "History" and count() == 0,
+        )
+        a.key(27)
+        click("implement0")
+        check(
+            "A stale assignment never selects an unrelated checkout",
+            shown("implementationFolder") and "copyInstructions" in a.probes()
+            and not {"implement-codex", "implement-claude"}.intersection(a.probes()),
+        )
+        a.key(27)
+    finally:
+        a.write("meeting-projects.json", links)
+    click("implement0")
     click("implement-codex")
     assert shown("codeTerminal", 15)
     state = a.wait(lambda s: count() >= 1, 25)

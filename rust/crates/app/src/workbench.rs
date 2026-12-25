@@ -175,6 +175,9 @@ pub enum Filter {
 pub struct Working {
     pub meeting_id: String,
     pub meeting_title: String,
+    /// Changing the visible board is fine. Moving this meeting to a different
+    /// account while its draft is being generated requires another review.
+    owner: Workspace,
     /// Started by the end of the meeting, not by a press.
     pub auto: bool,
 }
@@ -926,7 +929,20 @@ impl WorkbenchServices {
         if !self.meeting_owner_current(meeting) {
             return Err("The meeting account changed. Reopen the app and review the ticket destination.".into());
         }
+        if project.as_ref().is_some_and(|p| !self.projects.matches_saved(p)) {
+            return Err("The saved project changed. Reopen the app and review the ticket destination.".into());
+        }
         Ok(project)
+    }
+
+    pub(crate) fn saved_project_current(&self, owner: &Workspace, project: &Project) -> bool {
+        project.workspace == owner.id && self.projects.matches_saved(project)
+            && if owner.id == PERSONAL_WORKSPACE { owner == &Workspace::personal() } else { self.workspaces.matches_saved(owner) }
+    }
+
+    pub(crate) fn can_link_meeting(&self, meeting: &str, owner: &str, project: Option<&str>) -> bool {
+        self.meeting_workspaces.verify_owner(&self.workspaces, meeting, owner)
+            && project.is_none_or(|id| self.projects.get(id).is_ok_and(|p| p.workspace == owner && self.projects.matches_saved(&p)))
     }
 
     fn meeting_owner_current(&self, meeting: &str) -> bool {
@@ -941,6 +957,7 @@ impl WorkbenchServices {
             return Ok(None);
         }
         let project = self.ticket_destination(state, &meeting.id, project, again)?;
+        let owner = self.workspaces.get(self.meeting_workspaces.workspace_of(&meeting.id))?;
         if !commit_bird_core::config::missing_agent_keys(env)?.is_empty() {
             return Err("Add your AI provider key in Settings.".into());
         }
@@ -949,7 +966,7 @@ impl WorkbenchServices {
         let cancel = CancellationToken::new();
         self.cancel = Some(cancel.clone());
         state.last_project = Some(project.as_ref().map(|p| p.id.clone()));
-        state.working = Some(Working { meeting_id: meeting.id.clone(), meeting_title: meeting.title.clone(), auto: false });
+        state.working = Some(Working { meeting_id: meeting.id.clone(), meeting_title: meeting.title.clone(), owner, auto: false });
         Ok(Some(TicketJob {
             meeting: MeetingRef { id: meeting.id.clone(), title: meeting.title.clone() },
             project: project.map(|p| p.id),
@@ -968,19 +985,24 @@ impl WorkbenchServices {
 
     /// Stores the drafts of a finished ticket creation and says what happened.
     fn finish_tickets(&mut self, state: &mut WorkbenchState, meeting: &MeetingRef, project: Option<&str>, stopped: bool, result: Result<Vec<DraftTicket>, String>) -> Message {
-        let auto = state.working.take().is_some_and(|working| working.auto);
+        let pending = state.working.take();
+        let auto = pending.as_ref().is_some_and(|working| working.auto);
         self.cancel = None;
         let failed = |e: String| if auto { format!("Could not create tickets from {}. {e}", quoted(&meeting.title)) } else { format!("Could not create tickets. {e}") };
         let message = match result {
             _ if stopped => Message::info("Ticket creation stopped."),
             Err(e) => Message::error(failed(e)),
             Ok(mut drafts) => {
-                if !self.meeting_owner_current(&meeting.id) {
+                let changed = pending.as_ref().is_some_and(|job| {
+                    job.meeting_id != meeting.id || self.meeting_workspaces.workspace_of(&meeting.id) != job.owner.id
+                        || self.workspaces.get(&job.owner.id).as_ref() != Ok(&job.owner)
+                });
+                if changed || !self.meeting_owner_current(&meeting.id) {
                     return Message::error(failed("The meeting account changed. Review the ticket destination and retry.".into()));
                 }
                 // The project or its repositories may have changed in the meantime.
                 let project = match project.map(|id| self.projects.get(id)).transpose() {
-                    Ok(Some(p)) if p.workspace != self.meeting_workspaces.workspace_of(&meeting.id) => {
+                    Ok(Some(p)) if p.workspace != self.meeting_workspaces.workspace_of(&meeting.id) || !self.projects.matches_saved(&p) => {
                         return Message::error(failed("The ticket destination changed. Choose a project and retry.".into()));
                     }
                     Err(_) => return Message::error(failed("The project is no longer available. Choose another project and retry.".into())),
@@ -1181,6 +1203,16 @@ impl Store {
         links::migrate(&mut workbench, &mut self.state.workbench);
         if let Some(problem) = self.meeting_projects.problem() {
             workbench.problems.push(problem.into());
+        } else {
+            let count = self.meeting_projects.unresolved(&s.history, |meeting, project| {
+                self.state.workbench.linked_meeting_project(meeting, project).is_some()
+            });
+            if count > 0 {
+                workbench.problems.push(format!(
+                    "Could not verify {count} meeting-to-project {}. The originals were kept. Check the links in Saved meetings.",
+                    if count == 1 { "link" } else { "links" }
+                ));
+            }
         }
         self.workbench = Some(workbench);
         self.load_workbench_keys();
@@ -1412,7 +1444,8 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
                 let auto = state.working.as_ref().is_some_and(|a| a.auto);
                 // Revalidate after the provider returns. A move, deletion or manual
                 // draft must not send late results to an unrelated board.
-                let stale = auto && (state.meeting_count(&meeting.id) > 0
+                let gone = store.services.as_ref().is_none_or(|s| s.history.get(&meeting.id).is_err());
+                let stale = gone || auto && (state.meeting_count(&meeting.id) > 0
                     || !store.recovery.contains_key(&meeting.id)
                     || !state.all_projects.iter().any(|p| Some(&p.id) == project.as_ref() && p.workspace == state.meeting_workspace(&meeting.id)));
                 let message = w.finish_tickets(&mut store.state.workbench, &meeting, project.as_deref(), cancel.is_cancelled() || stale, result);

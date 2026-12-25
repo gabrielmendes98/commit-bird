@@ -40,10 +40,10 @@ impl Filters {
             if self.project.is_empty() {
                 return true;
             }
-            let space = w.meeting_workspace(&m.id);
-            w.all_projects.iter().any(|p| p.workspace == space && p.id == self.project)
-                && (s.meeting_projects.get(&m.id) == Some(&self.project)
-                    || w.all_tickets.iter().any(|t| t.meeting_id.as_ref() == Some(&m.id) && t.project_id.as_ref() == Some(&self.project)))
+            w.linked_meeting_project(&m.id, &self.project).is_some_and(|project| {
+                s.meeting_projects.get(&m.id) == Some(&self.project)
+                    || w.all_tickets.iter().any(|t| t.workspace == project.workspace && t.meeting_id.as_ref() == Some(&m.id) && t.project_id.as_ref() == Some(&self.project))
+            })
         })
     }
 }
@@ -142,15 +142,16 @@ pub(super) fn project(store: &Entity<Store>, meeting: &str, cx: &App) -> Option<
     let s = store.read(cx);
     let w = &s.state.workbench;
     let projects = w.projects_in(&w.meeting_workspace(meeting));
-    if projects.is_empty() || s.state.focus_active() {
+    let selected = s.meeting_projects.get(meeting).cloned();
+    if (projects.is_empty() && selected.is_none()) || s.state.focus_active() {
         return None;
     }
     let problem = s.meeting_projects.problem();
-    let selected = s.meeting_projects.get(meeting).cloned();
-    let label = projects
-        .iter()
-        .find(|p| Some(&p.id) == selected.as_ref())
-        .map_or_else(|| "Link project".to_owned(), |p| w.project_label(p));
+    let label = match &selected {
+        Some(id) => w.linked_meeting_project(meeting, id)
+            .map_or_else(|| "Review project link".to_owned(), |p| w.project_label(p)),
+        None => "Link project".to_owned(),
+    };
     let entries = std::iter::once((None, "No project".to_string()))
         .chain(projects.into_iter().map(|p| (Some(p.id.clone()), w.project_label(p))))
         .collect::<Vec<_>>();

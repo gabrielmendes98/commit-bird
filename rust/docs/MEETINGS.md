@@ -27,6 +27,10 @@ Choose a project on **Meeting** before listening, or choose **No tickets**. The 
 
 Selecting a project here leaves the board you are viewing unchanged. If the original account cannot be saved, **End** keeps the session open and a transcript import stays out of search. Fix the storage problem and retry **End** or import the file again. If the saved account changes while drafts are being prepared, the app stops before adding tickets. Check the account and project before retrying.
 
+In **Saved meetings**, use **Review project link** to replace a missing project or choose **No project** to clear an old link. Opening an action item suggests a folder only when one destination matches the meeting account and any saved project. Choose a folder or session yourself if several match. Check the account shown next to the project before moving instructions to another account.
+
+Opening Codex or Claude Code checks the saved meeting, account, project and local folder again. A changed destination leaves the instructions available to copy. Save meeting edits before opening Code. You still review the text before pasting it into your own CLI session.
+
 **End and quit** saves the transcript and records unfinished work locally. When you reopen the app, **Saved meetings** shows progress. An interrupted recap resumes first. Drafts use the project selected when the meeting ended, even if another board is now open. Existing notes and tickets take precedence. A provider failure or a change of AI provider requires **Retry** or **Retry tickets** in the saved meeting. A deliberate stop cancels automatic drafting.
 
 If a required device permission is revoked, recording stops. Restore access and resume recording explicitly. Open **Saved meetings** to retry interrupted notes and draft tickets separately. Restoring permissions or reopening the app leaves those requests paused. Completed notes and existing tickets stay in place. A provider might already have received a request before the interruption.

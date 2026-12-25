@@ -259,16 +259,31 @@ impl MeetingHistory {
         Ok(meeting)
     }
 
-    pub fn get(&self, id: &str) -> Result<Meeting, String> {
+    /// Check links on startup without reading recordings into memory.
+    pub fn contains_file(&self, id: &str) -> bool {
+        self.file(id).is_ok_and(|file| file.symlink_metadata().is_ok_and(|meta| meta.is_file()))
+    }
+
+    fn read_record(&self, id: &str) -> Result<Meeting, String> {
         let file = self.file(id)?;
+        if file.symlink_metadata().is_ok_and(|meta| meta.is_symlink()) {
+            return Err("The meeting file is a link. Check the profile backup.".into());
+        }
         match fs::read(&file) {
-            Ok(bytes) => serde_json::from_str(&String::from_utf8_lossy(&bytes))
-                .map_err(|error| error.to_string()),
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 Err("Meeting is no longer in history.".into())
             }
             Err(error) => Err(error.to_string()),
         }
+    }
+
+    pub fn get(&self, id: &str) -> Result<Meeting, String> {
+        let meeting = self.read_record(id)?;
+        if meeting.id != id {
+            return Err("The meeting ID does not match its file. Check the profile backup.".into());
+        }
+        Ok(meeting)
     }
 
     /// Replace the title (1 to 160 characters) and notes (at most 120,000).
@@ -349,11 +364,19 @@ impl MeetingHistory {
     /// Meetings newest first. `query` is split on whitespace and every term must
     /// occur, case-insensitively, in the title, notes or transcript. Unreadable
     /// files are skipped so the rest of the history stays accessible.
+    /// The legacy inventory preserves the IDs embedded in old recordings.
+    /// Use `list_with` for selectable results and actions.
     pub fn list(&self, query: &str) -> Result<Vec<MeetingListItem>, String> {
-        self.list_with(query, |_| {})
+        self.scan(query, None)
     }
-    /// Gather local action items without reading each recording twice.
+
+    /// Only visit records whose embedded ID resolves to the same file. A copied
+    /// recording cannot redirect an archive action to another meeting.
     pub fn list_with(&self, query: &str, mut visit: impl FnMut(&Meeting)) -> Result<Vec<MeetingListItem>, String> {
+        self.scan(query, Some(&mut visit))
+    }
+
+    fn scan(&self, query: &str, mut visit: Option<&mut dyn FnMut(&Meeting)>) -> Result<Vec<MeetingListItem>, String> {
         if !self.dir.exists() {
             return Ok(Vec::new());
         }
@@ -369,14 +392,19 @@ impl MeetingHistory {
             let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".json")) else {
                 continue;
             };
-            let Ok(meeting) = self.get(id) else { continue };
+            let Ok(meeting) = self.read_record(id) else { continue };
+            if visit.is_some() && meeting.id != id {
+                continue;
+            }
             if !terms.is_empty() {
                 let searchable = format!("{}\n{}\n{}", meeting.title, meeting.notes, meeting.transcript).to_lowercase();
                 if !terms.iter().all(|term| searchable.contains(term)) {
                     continue;
                 }
             }
-            visit(&meeting);
+            if let Some(visit) = &mut visit {
+                visit(&meeting);
+            }
             items.push(MeetingListItem {
                 has_notes: !meeting.notes.is_empty(),
                 line: excerpt(&meeting.notes, &meeting.transcript, &terms),
@@ -416,6 +444,29 @@ mod tests {
         let line = excerpt("## Summary\nRelease", &words, &["checkout", "error"]);
         assert!(line.starts_with('…') && line.contains("Checkout error"));
         assert_eq!(excerpt("## Summary\nRelease", &words, &[]), "Release");
+    }
+
+    #[test]
+    fn a_misfiled_record_cannot_redirect_a_search_or_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = MeetingHistory::new(dir.path());
+        let first = history.add(1000, "First").unwrap();
+        let second = history.add(2000, "Private phrase").unwrap();
+        let file = history.file(&first.id).unwrap();
+        write_private_json(&file, &second).unwrap();
+        let original = fs::read(&file).unwrap();
+        assert!(history.contains_file(&first.id));
+        assert!(!history.contains_file("../outside"));
+        assert!(history.get(&first.id).unwrap_err().contains("ID"));
+        assert!(history.edit(&first.id, "Updated", "notes").is_err());
+        assert!(history.apply_generated_notes(&first, "notes").is_err());
+        let mut seen = vec![];
+        let items = history.list_with("Private phrase", |m| seen.push(m.id.clone())).unwrap();
+        assert_eq!(seen.as_slice(), std::slice::from_ref(&second.id));
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, second.id);
+        assert_eq!(history.get(&second.id).unwrap(), second);
+        assert_eq!(fs::read(file).unwrap(), original);
     }
 
     #[test]

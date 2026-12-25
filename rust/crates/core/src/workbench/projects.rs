@@ -499,6 +499,10 @@ impl ProjectStore {
     /// `projects.json.bad` and reported as an error, so a later save does not destroy
     /// it; the store stays empty.
     pub fn load(&mut self) -> Result<LoadReport, String> {
+        self.load_file(true)
+    }
+
+    fn load_file(&mut self, backup: bool) -> Result<LoadReport, String> {
         self.projects.clear();
         self.kept.clear();
         let file = self.file();
@@ -516,6 +520,7 @@ impl ProjectStore {
             });
         let entries = match entries {
             Ok(entries) => entries,
+            Err(_) if !backup => return Err("The projects file could not be read.".into()),
             Err(_) => {
                 let mut backup = file.as_os_str().to_owned();
                 backup.push(".bad");
@@ -551,6 +556,21 @@ impl ProjectStore {
             }
         }
         Ok(report)
+    }
+
+    /// A review must still match exactly one project on disk. A damaged
+    /// entry with the same ID also makes this destination ambiguous.
+    /// This read never creates backups or changes the live store.
+    pub fn matches_saved(&self, expected: &Project) -> bool {
+        if self.get(&expected.id).as_ref() != Ok(expected)
+            || !self.file().symlink_metadata().is_ok_and(|meta| meta.is_file())
+        {
+            return false;
+        }
+        let mut current = Self::new(&self.dir);
+        current.load_file(false).is_ok()
+            && current.get(&expected.id).as_ref() == Ok(expected)
+            && !current.kept.iter().any(|entry| entry.get("id").and_then(|id| id.as_str()) == Some(expected.id.as_str()))
     }
 
     pub fn list(&self) -> Vec<Project> {
@@ -1104,6 +1124,33 @@ mod tests {
         assert_eq!(store.get(&saved.id).unwrap(), saved);
         let leftovers = fs::read_dir(blocked.path()).unwrap().count();
         assert_eq!(leftovers, 1, "no temporary file is left behind");
+    }
+
+    #[test]
+    fn reviewing_a_saved_project_never_accepts_a_changed_or_ambiguous_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProjectStore::new(dir.path());
+        let saved = store.save(sample_project()).unwrap();
+        assert!(store.matches_saved(&saved));
+        let mut changed = saved.clone();
+        changed.repositories[0].github = Some("other/api".into());
+        assert!(!store.matches_saved(&changed));
+        for entries in [
+            serde_json::json!([changed]),
+            serde_json::json!([saved, saved]),
+            serde_json::json!([saved, {"id": saved.id}]),
+        ] {
+            let data = serde_json::json!({"projects":entries}).to_string();
+            fs::write(store.file(), &data).unwrap();
+            assert!(!store.matches_saved(&saved));
+            assert_eq!(fs::read_to_string(store.file()).unwrap(), data);
+        }
+        fs::write(store.file(), "{not valid").unwrap();
+        assert!(!store.matches_saved(&saved));
+        assert!(!dir.path().join("projects.json.bad").exists());
+        fs::remove_file(store.file()).unwrap();
+        assert!(!store.matches_saved(&saved));
+        assert_eq!(store.get(&saved.id).unwrap(), saved);
     }
 
     #[test]

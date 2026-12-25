@@ -38,6 +38,8 @@ Use **Start without a repository** for an empty project. You can rename a projec
 
 The end of a meeting may make draft tickets, when a project was chosen for it (`MEETINGS.md`). That is all. These always wait for a person: approving a ticket, moving it, publishing or assigning an issue, opening a terminal or a code session, posting a review, a pull request. Automatic drafting waits during Meeting focus. It can resume interrupted requests on restart and skips meetings that already have tickets. A failed request waits for **Retry tickets**. The workspace is stored independently of ticket eligibility. See [Project selection and recovery](MEETINGS.md#project-selection-and-recovery).
 
+Draft requests keep the original meeting account through completion, including requests without a project. Switching the visible board leaves the request alone. Reassigning the meeting, changing its saved account, removing its recording or replacing its project on disk stops late drafts. The account and project checks read the saved files without repairing them. Existing tickets stay with their original project.
+
 A name in a transcript becomes the **suggested owner** of a draft only when it is one of the speakers of that meeting. It is a word on the card. GitHub hears of it only when a person assigns the issue.
 
 ## commit-bird-core `workbench`

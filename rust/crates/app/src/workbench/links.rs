@@ -79,6 +79,14 @@ impl WorkbenchState {
             && self.project_owner(&expected.id).as_ref() == Some(expected)
     }
 
+    /// Only a unique project in the meeting's original account can be its saved default.
+    pub fn linked_meeting_project(&self, meeting: &str, project: &str) -> Option<&Project> {
+        if self.archive_links_unavailable { return None; }
+        let owner = self.project_owner(&self.meeting_workspace(meeting))?;
+        if !self.can_reopen_project(project, &owner) { return None; }
+        self.all_projects.iter().find(|p| p.id == project)
+    }
+
     /// History can point across project owners. Hidden shared tickets remain
     /// in the local store for synchronization but are no longer destinations.
     pub fn visible_ticket(&self, owner: &str, id: &str) -> bool {
@@ -221,6 +229,14 @@ fn project_cards_distinguish_accounts_and_refuse_stale_or_missing_owners() {
     assert_eq!(state.project_card_label(&a), "Checkout · acme as @alice");
     assert_eq!(state.project_card_label(&b), "Checkout · acme as @bob");
     assert_eq!(state.project_card_label(&local), "Docs · Personal");
+    state.meeting_workspaces = Arc::new(BTreeMap::from([("planning".into(), alice.id.clone())]));
+    assert_eq!(state.linked_meeting_project("planning", &a.id), Some(&a));
+    assert!(state.linked_meeting_project("planning", &b.id).is_none());
+    assert!(state.linked_meeting_project("planning", &local.id).is_none());
+    assert_eq!(state.linked_meeting_project("local", &local.id), Some(&local));
+    state.archive_links_unavailable = true;
+    assert!(state.linked_meeting_project("local", &local.id).is_none());
+    state.archive_links_unavailable = false;
     assert!(state.can_reopen_project(&a.id, &alice));
     assert!(state.can_reopen_project(&local.id, &Workspace::personal()));
     assert!(!state.can_reopen_project(&a.id, &bob));

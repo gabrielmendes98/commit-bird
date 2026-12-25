@@ -720,6 +720,51 @@ fn select(w: &mut WorkbenchServices, s: &mut WorkbenchState, id: &str) {
 }
 
 #[test]
+fn changing_the_visible_board_preserves_drafts_but_reassigning_the_meeting_blocks_them() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &["One"]);
+    let owner = add_org(&mut w, &mut s, "acme", "alice");
+    let m = meeting();
+    let job = w.begin_tickets(&mut s, false, &env(), &m, None, false).unwrap().unwrap();
+    select(&mut w, &mut s, PERSONAL_WORKSPACE);
+    let saved = w.finish_tickets(&mut s, &job.meeting, None, false, Ok(vec![draft("Stays personal", &[])]));
+    assert!(!saved.error);
+    assert!(s.tickets.iter().any(|t| t.title == "Stays personal" && t.workspace == PERSONAL_WORKSPACE));
+
+    let m = meeting();
+    let job = w.begin_tickets(&mut s, false, &env(), &m, None, false).unwrap().unwrap();
+    w.perform(&mut s, &env(), &WorkbenchAction::SetMeetingWorkspace {
+        meeting: m.id.clone(), workspace: owner, confirmed: true,
+    }).unwrap();
+    let result = w.finish_tickets(&mut s, &job.meeting, None, false, Ok(vec![draft("Late", &[])]));
+    assert!(result.error && result.text.contains("meeting account changed"));
+    assert_eq!(s.meeting_count(&m.id), 0);
+    assert!(s.working.is_none());
+}
+
+#[test]
+fn a_saved_project_change_blocks_linking_and_new_or_pending_drafts() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let (mut w, _) = board(&dir, &mut s, &["One"]);
+    let mut project = s.projects[0].clone();
+    let m = meeting();
+    assert!(w.can_link_meeting(&m.id, PERSONAL_WORKSPACE, Some(&project.id)));
+    let job = w.begin_tickets(&mut s, false, &env(), &m, Some(&project.id), false).unwrap().unwrap();
+    project.board_repository = Some("other/board".into());
+    let mut external = ProjectStore::new(w.dir.clone());
+    external.load().unwrap();
+    external.save(project.clone()).unwrap();
+    assert!(!w.can_link_meeting(&m.id, PERSONAL_WORKSPACE, Some(&project.id)));
+    let result = w.finish_tickets(&mut s, &job.meeting, job.project.as_deref(), false, Ok(vec![draft("Late", &[])]));
+    assert!(result.error && result.text.contains("destination changed"));
+    assert_eq!(s.meeting_count(&m.id), 0);
+    assert!(w.ticket_destination(&s, &m.id, Some(&project.id), false).is_err());
+    assert!(w.can_link_meeting(&m.id, PERSONAL_WORKSPACE, None));
+}
+
+#[test]
 fn switching_the_saved_owner_before_dispatch_or_completion_blocks_drafts() {
     let dir = TempDir::new();
     let mut s = WorkbenchState::default();
