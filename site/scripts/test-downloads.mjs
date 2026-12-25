@@ -73,7 +73,10 @@ function checkLinks(html, url) {
 
 const source = await render({ version: null, bytes: null, sha256: null });
 checkLinks(source, `${repo}/archive/refs/heads/main.zip`);
-assert.doesNotMatch(source, /Signed installer|Unsigned preview/);
+assert.doesNotMatch(source, /Signed installer|Unsigned preview|Paste your API key/);
+assert.match(source, /Code changes require your own eligible Claude Code or Codex subscription/);
+assert.match(source, /Transcription alone needs no coding subscription/);
+assert.match(source, /Short audio clips go to Commit Bird and its speech provider/);
 const signed = await render(pin);
 checkLinks(signed, `${repo}/releases/download/v9.8.7/CommitBird-9.8.7-Setup.exe`);
 assert.ok(signed.includes(`${repo}/releases/tag/v9.8.7`));

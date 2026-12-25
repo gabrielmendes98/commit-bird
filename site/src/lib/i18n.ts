@@ -38,7 +38,7 @@ const en: Record<string, string> = {
         "Get live answers during your call and a recap when it ends. On Windows, turn a decision into a pull request with Claude Code or Codex.",
     "site.hero.secondary": "Follow a decision",
     "site.hero.facts.systems": "Windows and macOS",
-    "site.hero.facts.key": "Your own API key",
+    "site.hero.facts.key": "Choose your provider",
     "site.hero.facts.account": "No app account",
     "site.hero.stage.label": "Example: the overlay answering a question during a call",
     "site.hero.answer":
@@ -409,7 +409,7 @@ const en: Record<string, string> = {
     "site.download.first":
         "Open Commit Bird and explore a sample call before setting up your microphone.",
     "site.download.firstSource":
-        "In Settings, add your transcription key and choose which audio to capture. You can preview a meeting here first.",
+        "In Settings, choose a speech provider and which audio to capture. You can preview a meeting here first.",
     "site.download.demo": "Preview sample",
     "site.download.done": "Meeting setup",
 
@@ -418,15 +418,15 @@ const en: Record<string, string> = {
     "site.setup.get.source":
         "Build it from source on Windows 10 or 11, or on macOS 13 or later. The steps are on GitHub.",
     "site.setup.get.download":
-        "Download it and run it on Windows 10 or 11. On macOS 13 or later, build it from source.",
+        "Choose Windows or macOS and follow the instructions for your computer.",
     "site.setup.get.commands": "The commands that build and start the app, on Windows and on macOS",
     "site.setup.get.foot": "Get it",
     "site.setup.get.shell": "Terminal",
-    "site.setup.key.title": "Paste your API key",
+    "site.setup.key.title": "Choose your provider",
     "site.setup.key.body":
-        "Use an OpenAI or Groq key for transcription. Choose OpenAI for meeting answers, or sign in to Codex CLI on Windows.",
-    "site.setup.key.kept": "Kept",
-    "site.setup.key.place": "in Credential Manager or macOS Keychain",
+        "Choose transcription only or add an assistant for questions and notes. You can use your own OpenAI or Groq key for speech.",
+    "site.setup.key.kept": "Keys",
+    "site.setup.key.place": "stored in Credential Manager or macOS Keychain",
     "site.setup.start.title": "Start a session",
     "site.setup.start.body":
         "Join your call in any call app, then start a session. On a Mac, press Cmd for Ctrl, and allow recording when macOS asks.",
@@ -435,13 +435,16 @@ const en: Record<string, string> = {
 
     "site.where.title": "Privacy and permissions",
     "site.where.body":
-        "You choose the audio source and when to start listening. Your meeting history is saved locally. Your AI providers process the content you send.",
+        "You choose the audio source and when to start listening. Your meeting history is saved locally. Cloud providers process only the content sent to them. On-device speech keeps transcription audio on your Mac.",
     "site.where.audio.title": "What can the listener hear?",
     "site.where.audio.body":
         "Choose system audio, your microphone or both. System audio can include sounds from other apps. Allow recording when your computer asks. Get everyone’s permission before you start, then pause or stop from the meeting controls.",
     "site.where.accounts.title": "Which accounts do I need?",
     "site.where.accounts.body":
-        "You don’t need a Commit Bird account. For live transcription, use an OpenAI or Groq API key. On Windows you can use your Codex CLI sign-in for meeting answers. Coding uses your own Claude Code or Codex sign-in.",
+        "You can work locally without a Commit Bird account. Use your own OpenAI or Groq key for speech, or choose on-device transcription on a supported Mac. Code changes require your own eligible Claude Code or Codex subscription. Transcription alone needs no coding subscription.",
+    "site.where.beta.title": "How does included transcription work?",
+    "site.where.beta.body":
+        "When beta access is available, sign in to Commit Bird and choose included transcription. Short audio clips go to Commit Bird and its speech provider. Settings shows your remaining time and reset date. If you run out, wait for the reset or choose your own provider. The app never switches providers on its own.",
     "site.where.github.title": "What can reach GitHub and the coding tools?",
     "site.where.github.body":
         "On Windows, connecting GitHub uses the GitHub CLI to list organizations and repositories. Profile pictures are fetched from GitHub and cached locally. Coding tools can read project files and the ticket context you share. You choose when to publish a ticket, create a pull request or post a review.",
@@ -451,11 +454,11 @@ const en: Record<string, string> = {
     "site.where.stays.settings": "Your settings",
     "site.where.stays.key": "Your API key: in Credential Manager or macOS Keychain",
     "site.where.goes.title": "Goes to the AI provider you choose",
-    "site.where.goes.audio": "Short clips of the call’s audio",
+    "site.where.goes.audio": "Short clips when you use cloud transcription",
     "site.where.goes.question":
         "Your question, with the transcript and the documents your mode uses",
     "site.where.goes.screenshot": "A screenshot, only when you ask about your screen",
-    "site.where.goes.notes": "The transcript, when a session ends",
+    "site.where.goes.notes": "The transcript when an assistant generates notes",
     "site.where.back.title": "The provider sends back",
     "site.where.provider.title": "The AI provider you choose",
     "site.where.provider.openai": "OpenAI",
@@ -483,7 +486,7 @@ const en: Record<string, string> = {
     "site.footer.need": "For meetings",
     "site.footer.need.windows": "Windows 10 or 11",
     "site.footer.need.mac": "or macOS 13 or later",
-    "site.footer.need.key": "An OpenAI or Groq key for transcription",
+    "site.footer.need.key": "A speech provider or supported on-device speech",
     "site.footer.need.call": "A call, in any call app",
     "site.footer.consent":
         "Before you start listening, tell everyone on the call and ask for permission.",

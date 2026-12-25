@@ -6,6 +6,19 @@
 
 On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797219280) passed. The separate Apple silicon packaging job timed out in the hosted runner queue twice and the [macOS 15 attempt](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801723497) also had no runner. The [Intel Mac package and launch](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801726742) and [unsigned Windows installer](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797222732) passed. [Local results](account-evidence.md) include the hidden Windows desktop suites. The previews do not establish production signing, notarization or physical-device support.
 
+### Runtime inventory follow-up · `f725dcd`
+
+The [Apple silicon Mac preview](https://github.com/gabrielmendes98/commit-bird/actions/runs/51808619947) passed bundle verification, native launch, settings persistence, stealth transitions and shutdown. The hosted machine reported local speech as unsupported, so the check establishes no live language coverage. The [Windows preview](https://github.com/gabrielmendes98/commit-bird/actions/runs/51808623609) passed installation, shortcut checks, onboarding and removal. Both machines verified Node 22.24.0 and 133 helper packages and each flagged one license entry for review. See [DIST-05](05-distribution.md#evidence).
+
+| Preview file | SHA-256 |
+| --- | --- |
+| Windows x64 unsigned installer | `236fa8524d9a8ead74274a723549f7d0dac25f11a4396239c1765615d42f8fb4` |
+| Apple silicon executable | `affc44075f0d6ad69980259d00261f5d4049faf5c0195c1f4f1d3df1d43911a1` |
+| Apple silicon audio helper | `09a61e74a076ab15d9da9dd1a56f4a65652c7cab6a0680a32b6a45d055c894ba` |
+| Apple silicon speech helper | `6cf7a9dd271db06cf34b5a7f657e185c7d5e96f13acda201251102c975326eb7` |
+
+These hashes identify disposable preview files only. Keep them separate from the signed distribution catalog and website metadata.
+
 ## Scope and versions
 
 Release candidate work based on `main` at `d979e15`. The first cross-platform snapshot is `11506a0`. The handoff checks at `3f7106e` revalidate a staged file before showing it. The Mac packaging retry uses `713f1dc` with separate helper and launch checks. [Mac tests](https://github.com/gabrielmendes98/commit-bird/actions/runs/51628170490) use `28287ad` after correcting a fixture that assumed every Mac already had a speech model. The supplemental macOS 15 check uses `a3bc3cb`. The Windows installer retry uses `992d416` with the same application code, a verified Node archive and the profile recovery test. Release version 0.1.0. Tests use isolated data, fake credentials, local fixtures and temporary repositories. No GitHub invitations, live PRs, published releases or real provider charges are part of this verification.

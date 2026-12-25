@@ -78,7 +78,7 @@ export function WhatGoesWhere() {
                     </div>
                 </div>
                 <div id="permissions" className="privacy-questions">
-                    {["audio", "accounts", "github"].map((topic) => (
+                    {["audio", "accounts", "beta", "github"].map((topic) => (
                         <details key={topic}>
                             <summary>
                                 {t(`site.where.${topic}.title`)}
