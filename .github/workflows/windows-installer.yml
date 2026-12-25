@@ -6,6 +6,7 @@ on:
     paths:
       - 'scripts/commit-bird.nsi'
       - 'scripts/*windows*'
+      - 'tests/windows-profile-fixture.ps1'
       - 'scripts/stage-cursor-helper.cjs'
       - 'scripts/helper-inventory.cjs'
       - 'scripts/check-build.cjs'
@@ -48,6 +49,7 @@ jobs:
           $folder = Join-Path $env:RUNNER_TEMP $name
           if (!(Test-Path -LiteralPath "$folder/LICENSE")) { throw 'No Node license in the archive.' }
           $folder | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: ./tests/windows-profile-fixture.ps1
       - run: npm.cmd ci
       - id: preview_package
         run: node scripts/package-windows.cjs --verify-preview
@@ -95,7 +97,7 @@ jobs:
           if ($env:COMMIT_BIRD_CERT_SHA1) {
             ./scripts/test-windows-installer.ps1 -Installer $installers[0].FullName
           } else {
-            ./scripts/test-windows-installer.ps1 -Installer $installers[0].FullName -UnsignedPreview
+            ./scripts/test-windows-installer.ps1 -Installer $installers[0].FullName -UnsignedPreview -ExerciseReinstall
           }
       - name: Record tool versions and verify tracked files
         if: "!cancelled()"

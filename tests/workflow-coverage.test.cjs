@@ -39,7 +39,7 @@ test("each shipping input triggers the relevant checks even when changed alone",
     ],
     "windows-installer": [
       "scripts/package-windows.cjs", "scripts/test-windows-installer.ps1", "scripts/commit-bird.nsi",
-      "scripts/check-windows-preview.cjs",
+      "scripts/check-windows-preview.cjs", "scripts/windows-profile-fixture.ps1", "tests/windows-profile-fixture.ps1",
       "scripts/sign-windows.cjs", "scripts/stage-cursor-helper.cjs", "scripts/helper-inventory.cjs", "package-lock.json",
       "rust/Cargo.toml", "rust/Cargo.lock", "rust/crates/app/Cargo.toml",
     ],
@@ -76,6 +76,9 @@ test("only the checked unsigned installer can be uploaded from a pull request", 
   const installer = definitions.get("windows-installer");
   const uploads = installer.split("\n      - ").filter(step => step.includes("actions/upload-artifact@"));
   assert.equal(uploads.length, 2);
+  assert.ok(installer.includes("run: ./tests/windows-profile-fixture.ps1"));
+  assert.equal(installer.match(/-ExerciseReinstall/g)?.length, 1);
+  assert.ok(installer.includes("-UnsignedPreview -ExerciseReinstall"));
   assert.match(installer, /- id: preview_package\n        run: node scripts\/package-windows\.cjs --verify-preview\n/);
   assert.match(uploads[0], /^uses: actions\/upload-artifact@/);
   assert.deepEqual(uploads[0].split("\n\n  test:")[0].split("\n").slice(1).map(line => line.trim()).filter(Boolean), [

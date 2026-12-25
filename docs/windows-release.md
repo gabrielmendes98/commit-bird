@@ -36,6 +36,8 @@ The [Windows installer workflow](../.github/workflows/windows-installer.yml) run
 
 Pull requests always use the unsigned path. The preview workflow runs `node scripts/package-windows.cjs --verify-preview`. This replaces sensitive variables with a random test marker in the packager, scans the app, icon and helper tree before compression, and checks the setup file before upload. Only the exact installer version from Cargo is eligible for upload. The guard rejects private configuration files, links and literal marker matches. Run the same command on a clean Windows checkout to reproduce a failed check. Preview verification and signing are separate modes.
 
+On hosted previews, the installer test adds `-ExerciseReinstall` to `-UnsignedPreview`. It requires an absent roaming Commit Bird profile. It tests repair of a missing icon, uninstalls, reinstalls, verifies the installed app again and uninstalls a second time. Four synthetic profile files remain for the disposable runner to discard. Only use this switch in a disposable account. Run `./tests/windows-profile-fixture.ps1` in PowerShell 7.3 or newer to check the fixture alone in a temporary folder.
+
 ## Connect the public release
 
 Publish the exact tested installer in the project's [GitHub Releases](https://github.com/gabrielmendes98/commit-bird/releases) under a stable tag such as `v0.1.0`. Protect published assets from replacement. Keep the version, tag and filename consistent. Confirm permission to use [OpenAI's marks](https://openai.com/brand/) in promotional materials before publishing the page.

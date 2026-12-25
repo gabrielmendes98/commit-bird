@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(ParameterSetName = 'Signed')][string]$Thumbprint = $env:COMMIT_BIRD_CERT_SHA1,
-    [Parameter(ParameterSetName = 'Preview', Mandatory)][switch]$UnsignedPreview
+    [Parameter(ParameterSetName = 'Preview', Mandatory)][switch]$UnsignedPreview,
+    [Parameter(ParameterSetName = 'Preview')][switch]$ExerciseReinstall
 )
 $ErrorActionPreference = 'Stop'
 $setup = Get-Item -LiteralPath $Installer
@@ -44,44 +45,74 @@ foreach ($item in $folder, $shortcut, $key) {
 }
 if (Get-Process -Name commit-bird -ErrorAction SilentlyContinue) { throw 'Commit Bird is already running.' }
 
-Invoke-TestProcess $setup.FullName '/S'
-Assert-Publisher $uninstall
-try {
-    Assert-Publisher $app
-    $entry = Get-ItemProperty -LiteralPath $key
-    if ($entry.DisplayName -cne 'Commit Bird' -or $entry.DisplayVersion -ne $version -or $entry.UninstallString -ne ('"' + $uninstall + '"')) {
-        throw 'Incorrect Windows uninstall entry.'
-    }
-    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-    if ($link.TargetPath -ne $app -or !(Test-Path -LiteralPath (Join-Path $folder 'commit-bird.ico'))) {
-        throw 'Missing Start menu shortcut or application icon.'
-    }
-    $cursor = Join-Path $folder 'cursor-helper'
-    Push-Location -LiteralPath $cursor
+function Test-InstallCycle([bool]$Repair) {
+    Invoke-TestProcess $setup.FullName '/S'
+    Assert-Publisher $uninstall
     try {
-        & (Join-Path $cursor 'node.exe') -e 'const s = require("@cursor/sdk"); if (typeof s.Agent.create !== "function" || !s.JsonlLocalAgentStore) process.exit(1)'
-        if ($LASTEXITCODE -ne 0) { throw 'The packaged Cursor SDK failed to load.' }
-        & (Join-Path $cursor 'node.exe') (Join-Path $PSScriptRoot 'helper-inventory.cjs') $cursor
-        if ($LASTEXITCODE -ne 0) { throw 'Installed runtime inventory failed verification.' }
+        Assert-Publisher $app
+        if ($Repair) {
+            # Only the icon from our own clean installation is removed.
+            $icon = Join-Path $folder 'commit-bird.ico'
+            $original = (Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash
+            Assert-InstallerProfileFixture $fixture
+            Remove-Item -LiteralPath $icon
+            Invoke-TestProcess $setup.FullName '/S'
+            Assert-Publisher $uninstall
+            Assert-Publisher $app
+            if ((Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash -cne $original) {
+                throw 'Repair did not restore the installed icon.'
+            }
+            Assert-InstallerProfileFixture $fixture
+        }
+        $entry = Get-ItemProperty -LiteralPath $key
+        if ($entry.DisplayName -cne 'Commit Bird' -or $entry.DisplayVersion -ne $version -or $entry.UninstallString -ne ('"' + $uninstall + '"')) {
+            throw 'Incorrect Windows uninstall entry.'
+        }
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+        if ($link.TargetPath -ne $app -or !(Test-Path -LiteralPath (Join-Path $folder 'commit-bird.ico'))) {
+            throw 'Missing Start menu shortcut or application icon.'
+        }
+        $cursor = Join-Path $folder 'cursor-helper'
+        Push-Location -LiteralPath $cursor
+        try {
+            & (Join-Path $cursor 'node.exe') -e 'const s = require("@cursor/sdk"); if (typeof s.Agent.create !== "function" || !s.JsonlLocalAgentStore) process.exit(1)'
+            if ($LASTEXITCODE -ne 0) { throw 'The packaged Cursor SDK failed to load.' }
+            & (Join-Path $cursor 'node.exe') (Join-Path $PSScriptRoot 'helper-inventory.cjs') $cursor
+            if ($LASTEXITCODE -ne 0) { throw 'Installed runtime inventory failed verification.' }
+        } finally {
+            Pop-Location
+        }
+        # Fixed sample data. No credentials, microphone or live meeting.
+        $shot = Join-Path $env:TEMP ("commit-bird-" + [guid]::NewGuid() + '.png')
+        Invoke-TestProcess $app "--shot ONBOARD-ASSISTANT --size 960x640 --out `"$shot`""
+        if ((Get-Item -LiteralPath $shot).Length -lt 5000) { throw 'Onboarding failed to render.' }
+        Remove-Item -LiteralPath $shot
+        if ($ExerciseReinstall) { Assert-InstallerProfileFixture $fixture }
     } finally {
-        Pop-Location
+        Invoke-TestProcess $uninstall '/S'
     }
-    # Fixed sample data. No credentials, microphone or live meeting.
-    $shot = Join-Path $env:TEMP ("commit-bird-" + [guid]::NewGuid() + '.png')
-    Invoke-TestProcess $app "--shot ONBOARD-ASSISTANT --size 960x640 --out `"$shot`""
-    if ((Get-Item -LiteralPath $shot).Length -lt 5000) { throw 'Onboarding failed to render.' }
-    Remove-Item -LiteralPath $shot
-} finally {
-    Invoke-TestProcess $uninstall '/S'
+    # NSIS relaunches the uninstaller from a temporary folder.
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        $left = @($folder, $shortcut, $key | Where-Object { Test-Path -LiteralPath $_ })
+        if ($left.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($left.Count) { throw "Uninstall left behind $left" }
+    if ($ExerciseReinstall) { Assert-InstallerProfileFixture $fixture }
 }
-# NSIS relaunches the uninstaller from a temporary folder.
-$deadline = [DateTime]::UtcNow.AddSeconds(30)
-do {
-    $left = @($folder, $shortcut, $key | Where-Object { Test-Path -LiteralPath $_ })
-    if ($left.Count -eq 0) { break }
-    Start-Sleep -Milliseconds 250
-} while ([DateTime]::UtcNow -lt $deadline)
-if ($left.Count) { throw "Uninstall left behind $left" }
+
+if ($ExerciseReinstall) {
+    . (Join-Path $PSScriptRoot 'windows-profile-fixture.ps1')
+    $roaming = [Environment]::GetFolderPath('ApplicationData')
+    if (!$roaming) { throw 'The disposable profile requires a roaming data folder.' }
+    $fixture = New-InstallerProfileFixture (Join-Path $roaming 'Commit Bird')
+    Test-InstallCycle $true
+    Test-InstallCycle $false
+    Write-Host 'Repair and reinstall passed. Both removals preserved four synthetic profile files.'
+} else {
+    Test-InstallCycle $false
+}
 if ((Get-FileHash -LiteralPath $setup.FullName).Hash -ne $digest) { throw 'Installer changed during the test.' }
 if (!$UnsignedPreview) {
     [ordered]@{ version = $version; bytes = $setup.Length; sha256 = $digest; publisher = $Thumbprint } |
