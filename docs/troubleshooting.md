@@ -29,7 +29,17 @@ Included transcription requires a configured Commit Bird service. The repository
 
 Select **Refresh usage** in **Settings → Transcription**. Check the remaining time and UTC reset date. If time runs out, wait for the reset or explicitly choose another supported provider. For an unavailable service, retry after reconnecting. For a rate limit, wait a minute before retrying.
 
-The free beta does not accept payments. If a checkout fails or a payment appears without access, avoid submitting another payment. Confirm the product and account shown on the receipt and use a verified support channel. Provide only the transaction reference and date. Never send card details, credentials or the full receipt. Paid activation and cancellation remain outside this build.
+The same place shows your plan and who pays for it. The free beta sells no plans, so it says that plans aren't available yet. Once the service offers them, choose **Get Plus** or **Get Pro** to pay on a Stripe page in your browser. The plan changes once Stripe confirms the payment. Commit Bird checks this when you come back to the app. If the plan is still missing after a minute, select **Refresh usage**.
+
+| Message | What to do |
+| --- | --- |
+| The last payment for your plan failed | Update your card in **Manage billing**. |
+| Your plan stopped because a payment failed | Open **Manage billing** and check the unpaid invoice. |
+| Your payment isn't finished | Choose the same plan again. It opens the same payment page. |
+| Included transcription is used up | Wait for the reset date or choose another speech provider. This is not a payment problem. |
+| A message about your assistant key or provider quota | Check your own provider account. It is separate from your Commit Bird plan. |
+
+If a checkout fails or a payment appears without access, avoid submitting another payment. Confirm the product and account shown on the receipt and use a verified support channel. Provide only the transaction reference and date. Never send card details, credentials or the full receipt.
 
 Transcription-only setup does not configure an assistant. To use questions or generated notes, check **Settings → AI agent**. Code changes require your own eligible Claude Code or Codex subscription. Check the signed-in provider separately from Commit Bird and GitHub.
 

@@ -295,7 +295,10 @@ impl WorkspaceView {
             if window.is_window_active() {
                 let saved = v.store.read(cx).state.workbench.settings.appearance.unwrap_or_default();
                 crate::sync_theme(saved, cx);
-                v.store.update(cx, |s,cx| s.check_device_access(cx));
+                v.store.update(cx, |s,cx| {
+                    s.check_device_access(cx);
+                    s.returned_from_stripe(cx);
+                });
                 cx.notify();
             }
             if !window.is_window_active() {

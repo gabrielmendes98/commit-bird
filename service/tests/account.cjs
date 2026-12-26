@@ -139,6 +139,25 @@ async function main() {
     await page.getByText("Plans aren't available yet.").waitFor();
     assert.equal(await plans.count(), 0);
     await page.unroute(api + "/v1/plans");
+    for (const [sale, text, offers] of [
+      [
+        { plans: [], manage: true, status: "past_due" },
+        /last payment failed/,
+        0,
+      ],
+      [
+        { plans: ["plus"], manage: true, status: "incomplete" },
+        /payment isn't finished/,
+        1,
+      ],
+    ]) {
+      await answer("/v1/plans", 200, sale);
+      await signIn("web-late");
+      await page.locator("#offer").filter({ hasText: text }).waitFor();
+      assert.equal(await plans.count(), offers);
+      assert.equal(await button("Manage billing").isVisible(), true);
+      await page.unroute(api + "/v1/plans");
+    }
     await signIn("web-late");
     for (const [code, error, text] of [
       [409, "manage_subscription_first", /already have a subscription/],

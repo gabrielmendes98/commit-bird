@@ -26,7 +26,13 @@ const SIGN_IN: &str = "Sign in again in Settings → Transcription. If your acco
 const VAULT: &str = "Unlock your system credential store and retry.";
 const INVALID: &str = "Unexpected account response. Update Commit Bird and retry.";
 
-#[derive(Deserialize, Clone)]
+const UPDATE: &str = "Update Commit Bird before signing in again.";
+const BUSY: &str = "Too many requests. Wait a minute, then retry.";
+
+fn yes() -> bool {
+    true
+}
+#[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Access {
     pub id: Uuid,
@@ -37,19 +43,36 @@ pub struct Access {
     pub included_seconds: u64,
     pub resets_at: DateTime<Utc>,
     pub speech_provider: String,
+    #[serde(default = "yes")]
+    pub billing_owner: bool,
 }
 impl Access {
-    pub fn label(&self) -> String {
-        format!(
-            "{} · {} · {}m {}s left of {} min · Resets {} UTC",
-            self.email,
-            self.plan,
-            self.remaining_seconds / 60,
-            self.remaining_seconds % 60,
-            self.included_seconds / 60,
-            self.resets_at.format("%b %d")
-        )
+    pub fn resets(&self) -> String {
+        self.resets_at.format("%b %d (UTC)").to_string()
     }
+    /// Why included transcription is not available. A failed payment or a
+    /// problem with a personal provider is reported elsewhere.
+    pub fn blocked(&self) -> Option<String> {
+        if self.state != "active" {
+            Some("Included transcription is turned off for this account.".into())
+        } else if self.remaining_seconds == 0 {
+            Some(format!(
+                "Included transcription is used up. It resets on {}.",
+                self.resets()
+            ))
+        } else {
+            None
+        }
+    }
+}
+/// What the account can buy now and the state of its subscription. The service
+/// is updated separately, so every field may be missing.
+#[derive(Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct Billing {
+    pub plans: Vec<String>,
+    pub manage: bool,
+    pub status: Option<String>,
 }
 #[derive(Deserialize)]
 pub struct Session {
@@ -108,11 +131,14 @@ fn random() -> Result<String, String> {
         .map_err(|_| "Unable to start sign-in.")?;
     Ok(B64.encode(raw))
 }
+fn testing() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some()
+}
 fn api_origin() -> Result<String, String> {
     let mut base = option_env!("COMMIT_BIRD_API_ORIGIN")
         .unwrap_or("https://api.commitbird.com")
         .to_string();
-    let testing = cfg!(debug_assertions) && std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some();
+    let testing = testing();
     if testing && let Ok(url) = std::env::var("COMMIT_BIRD_TEST_API") {
         base = url;
     }
@@ -158,6 +184,12 @@ pub fn open(root: PathBuf, vault: Arc<dyn SecretStore>) -> Result<Profile, Strin
     let saved = vault
         .get(&key)
         .map_err(|_| VAULT)?
+        // An isolated test keeps its credentials in memory and needs a way in.
+        .or_else(|| {
+            testing()
+                .then(|| std::env::var("COMMIT_BIRD_TEST_SESSION").ok())
+                .flatten()
+        })
         .map(|s| serde_json::from_str::<Saved>(&s).map_err(|_| VAULT))
         .transpose()?;
     let binding = owner(&root)?;
@@ -217,10 +249,36 @@ pub async fn response<T: serde::de::DeserializeOwned>(
         401=>Err(SIGN_IN.into()),
         403=>Err("No included transcription time remains for this segment. Check your reset date or choose your own provider in Settings.".into()),
         409=>Err("That audio segment was already submitted.".into()),
-        426=>Err("Update Commit Bird before signing in again.".into()),
-        429=>Err("Too many requests. Wait a minute, then retry.".into()),
+        426=>Err(UPDATE.into()),
+        429=>Err(BUSY.into()),
         _=>Err(OFFLINE.into()),
     }
+}
+
+/// The service names the reason for refusing a purchase.
+fn refusal(code: &str) -> &'static str {
+    match code {
+        "billing_not_enabled" => "Plans aren't available yet.",
+        "manage_subscription_first" => {
+            "You already have a subscription. Change it in Manage billing."
+        }
+        "nothing_to_manage" => "There is nothing to manage yet.",
+        "owner_only" => "Someone else pays for this account.",
+        "purchase_in_progress" => {
+            "An earlier payment is still open. Choose the same plan to finish it, or try again later."
+        }
+        "unknown_plan" => "This plan is no longer offered. Choose Refresh usage.",
+        _ => "Payments are unavailable right now. Retry shortly.",
+    }
+}
+/// Only a plain HTTPS address may reach the system browser.
+fn safe_link(raw: &str) -> Option<String> {
+    let url = reqwest::Url::parse(raw).ok()?;
+    (url.scheme() == "https"
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then(|| url.into())
 }
 
 impl Client {
@@ -324,14 +382,69 @@ impl Client {
         *self.access.write().unwrap() = Some(access.clone());
         Ok(())
     }
-    pub async fn update(&self) -> Result<Access, String> {
-        let result = async {
-            let (id, token) = self.token().await?;
-            let access = self.read_access(id, &token).await?;
-            self.accept_access(&access).await?;
-            Ok(access)
+    async fn fetch(&self) -> Result<Access, String> {
+        let (id, token) = self.token().await?;
+        let access = self.read_access(id, &token).await?;
+        self.accept_access(&access).await?;
+        Ok(access)
+    }
+    /// Checks the plan without withdrawing access when the check fails. A lost
+    /// connection after a payment must not stop included transcription.
+    pub async fn look(&self) -> Result<Billing, String> {
+        self.fetch().await?;
+        self.billing().await
+    }
+    pub async fn billing(&self) -> Result<Billing, String> {
+        let (_, token) = self.token().await?;
+        let res = self
+            .http
+            .get(format!("{}/v1/plans", self.base))
+            .bearer_auth(token)
+            .header("x-commit-bird-version", "1")
+            .send()
+            .await
+            .map_err(|_| OFFLINE)?;
+        match res.status().as_u16() {
+            200 => res.json().await.map_err(|_| INVALID.into()),
+            // An older service sells nothing yet.
+            404 => Ok(Billing::default()),
+            _ => Err(OFFLINE.into()),
         }
-        .await;
+    }
+    /// A Stripe page to buy the plan or, without one, to manage billing.
+    pub async fn stripe_link(&self, plan: Option<&str>) -> Result<String, String> {
+        let (_, token) = self.token().await?;
+        let (path, body) = match plan {
+            Some(plan) => ("checkout", serde_json::json!({ "plan": plan })),
+            None => ("portal", serde_json::json!({})),
+        };
+        let res = self
+            .http
+            .post(format!("{}/v1/{path}", self.base))
+            .bearer_auth(token)
+            .header("x-commit-bird-version", "1")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| OFFLINE)?;
+        let status = res.status().as_u16();
+        match status {
+            401 => return Err(SIGN_IN.into()),
+            426 => return Err(UPDATE.into()),
+            429 => return Err(BUSY.into()),
+            _ => {}
+        }
+        let reply: serde_json::Value = res.json().await.unwrap_or_default();
+        if status != 200 {
+            return Err(refusal(reply["error"].as_str().unwrap_or_default()).into());
+        }
+        reply["url"]
+            .as_str()
+            .and_then(safe_link)
+            .ok_or_else(|| INVALID.into())
+    }
+    pub async fn update(&self) -> Result<Access, String> {
+        let result = self.fetch().await;
         if result.is_err() {
             *self.access.write().unwrap() = None;
         }

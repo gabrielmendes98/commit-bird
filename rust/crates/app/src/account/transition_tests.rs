@@ -1,4 +1,4 @@
-use super::{Command::*, Status, Store};
+use super::{Command::*, Status, Store, client::Billing};
 use crate::github::Work;
 use crate::workbench::code::{CloseQuestion, Phase, Setup, Tab, TabKind, TicketMove};
 use crate::workbench::pulls::{PullWork, ReviewRun};
@@ -36,6 +36,31 @@ fn a_profile_choice_and_delete_confirmation_are_single_use() {
     assert!(!account.accepts(Cancel) && !account.accepts(Delete));
     account.finish();
     assert!(account.accepts(ConfirmDelete) && !account.accepts(Delete));
+}
+
+#[test]
+fn only_what_the_service_offers_can_be_bought_once_at_a_time() {
+    let mut account = Status {
+        signed_in: true,
+        ..Status::default()
+    };
+    assert!(!account.accepts(Buy(0)) && !account.accepts(ManageBilling));
+    account.billing = Some(Billing {
+        plans: vec!["plus".into()],
+        ..Billing::default()
+    });
+    assert!(account.accepts(Buy(0)) && !account.accepts(Buy(1)));
+    assert!(!account.accepts(ManageBilling));
+    account.confirming = true;
+    assert!(!account.accepts(Buy(0)));
+    account.begin(Buy(0));
+    assert!(account.paying && !account.changing_profile);
+    assert!(!account.accepts(Buy(0)) && !account.accepts(Cancel));
+    account.finish();
+    account.billing.as_mut().unwrap().manage = true;
+    assert!(!account.paying && account.accepts(ManageBilling));
+    account.signed_in = false;
+    assert!(!account.accepts(Buy(0)) && !account.accepts(ManageBilling));
 }
 
 #[test]

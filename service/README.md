@@ -133,11 +133,11 @@ Every minute a worker claims up to eight due confirmations using five-minute lea
 
 The page uses the same identity and exchange routes as the desktop and proves with PKCE that it started the sign-in. Its session stays in the page's memory. It ends on sign-out and right before the page leaves for Stripe, so nothing is stored in the browser. Signing in or out here leaves the desktop signed in. Resetting the password signs out every device, as it does from the desktop. Coming back means signing in again, and choosing the same plan then continues the open purchase.
 
-`GET /v1/plans` tells the page what to offer, for example `{"plans":["plus","pro"],"manage":false}`. Plans appear in the order of `BIRD_STRIPE_PLANS`. The list is empty without Stripe settings, for an account someone else pays for and for one with a subscription. `manage` is true once the owner has opened checkout. The purchase routes still make the decision.
+`GET /v1/plans` tells the page and the desktop app what to offer, for example `{"plans":["plus","pro"],"manage":false,"status":null}`. Plans appear in the order of `BIRD_STRIPE_PLANS`. The list is empty without Stripe settings, for an account someone else pays for and for one with a subscription. An `incomplete` subscription keeps the list, because choosing the same plan again finishes its first payment. `manage` is true once the owner has opened checkout. `status` is the last stored Stripe status and stays empty for anyone but the billing owner. The purchase routes still make the decision.
 
 ## Checkout and Manage billing
 
-The [account page](#account-page) uses these routes. The desktop app has no button for them yet. Both only return a Stripe link, and nothing the browser does afterwards changes access. The plan changes when Stripe reports a subscription, as described under [billing events](#billing-events).
+The [account page](#account-page) and **Settings → Transcription** in the desktop app use these routes. Both only return a Stripe link, and nothing the browser does afterwards changes access. The plan changes when Stripe reports a subscription, as described under [billing events](#billing-events).
 
 The client sends a plan name and nothing else that counts. The server takes the customer from the session, the price from `BIRD_STRIPE_PLANS` and the return address from `BIRD_ORIGIN`. If a plan has several prices, the first is sold and the others only keep earlier subscribers on their plan.
 

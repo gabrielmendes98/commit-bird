@@ -1028,7 +1028,7 @@ def check_checkout():
         # The account page offers only what this account can do.
         def offer(device):
             return request("/v1/plans", token=device["token"])
-        assert offer(shopper) == {"plans": ["plus", "pro"], "manage": False}
+        assert offer(shopper) == {"plans": ["plus", "pro"], "manage": False, "status": None}
         assert request("/v1/plans", token="x" * 43, expect=401) == {"error": "sign_in_again"}
 
         # Two devices click eight times. Values the client may not choose are ignored.
@@ -1114,6 +1114,10 @@ def check_checkout():
         assert buy(slow) == url
         assert buy(slow, "pro", 409) == "purchase_in_progress"
         assert [p["url"] for p in pages(slow)] == [url]
+        # The same plan stays on offer, because choosing it finishes the payment.
+        deliver(billing_event(name))
+        settled(db, slow, "free", status="incomplete")
+        assert offer(slow) == {"plans": ["plus", "pro"], "manage": True, "status": "incomplete"}
         stripe_subscriptions[name] = [subscription(name, status="incomplete_expired", name="declined")]
         pay(url)
         assert buy(slow, expect=409) == "manage_subscription_first"
@@ -1150,7 +1154,7 @@ def check_checkout():
         print("PASS a customer whose row was busy is checked right after", flush=True)
 
         advance_rate_window()
-        assert offer(shopper) == {"plans": [], "manage": True}
+        assert offer(shopper) == {"plans": [], "manage": True, "status": "active"}
         links = {request("/v1/portal", {}, d["token"])["url"] for d in (shopper, second)}
         assert len(links) == 2
         name = stripe_pages[next(iter(stripe_pages))]["customer"]
@@ -1159,7 +1163,8 @@ def check_checkout():
         db.execute("UPDATE bird.access SET billing_owner=%s WHERE account_id=%s", (stranger["id"], shopper["id"]))
         assert request("/v1/portal", {}, shopper["token"], 403) == {"error": "owner_only"}
         assert buy(shopper, expect=403) == "owner_only"
-        assert offer(shopper) == {"plans": [], "manage": False}
+        # Only the billing owner learns how the payments are going.
+        assert offer(shopper) == {"plans": [], "manage": False, "status": None}
         db.execute("UPDATE bird.access SET billing_owner=account_id WHERE account_id=%s", (shopper["id"],))
     print("PASS only the billing owner opens Manage billing, with a new link each time", flush=True)
 
@@ -1321,7 +1326,7 @@ def check_disabled_billing(binary, env):
         confirm = {"X-Confirm-Delete": "delete-my-account"}
         for path in ("/v1/checkout", "/v1/portal"):
             assert request(path, {"plan": "plus"}, plain["token"], 409, api=other) == {"error": "billing_not_enabled"}
-        assert request("/v1/plans", token=linked["token"], api=other) == {"plans": [], "manage": False}
+        assert request("/v1/plans", token=linked["token"], api=other) == {"plans": [], "manage": False, "status": None}
         # Without Stripe nobody can tell whether a linked customer still pays.
         assert request("/v1/account", None, linked["token"], 409, confirm, "DELETE", other) == {"error": "billing_not_enabled"}
         request("/v1/account", None, plain["token"], 204, confirm, "DELETE", other)

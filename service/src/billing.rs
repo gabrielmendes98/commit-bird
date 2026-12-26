@@ -617,8 +617,11 @@ pub async fn checkout(State(s): State<App>, h: HeaderMap, body: Bytes) -> Result
 pub async fn plans(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let session = s.identify(&h).await?;
     s.limit_account(session).await?;
-    let (linked, subscribed): (bool, bool) = sqlx::query_as(
-        "SELECT customer_ref IS NOT NULL, subscription_ref IS NOT NULL
+    // An unfinished first payment is completed by choosing the same plan again.
+    let (linked, subscribed, status): (bool, bool, Option<String>) = sqlx::query_as(
+        "SELECT customer_ref IS NOT NULL,
+             subscription_ref IS NOT NULL AND billing_status IS DISTINCT FROM 'incomplete',
+             billing_status
          FROM bird.access WHERE account_id=$1",
     )
     .bind(session.account_id)
@@ -629,9 +632,11 @@ pub async fn plans(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         Some(b) if !subscribed => b.offers.iter().map(|(plan, _)| plan.as_str()).collect(),
         _ => Vec::new(),
     };
-    Ok(Json(
-        json!({ "plans": plans, "manage": billing.is_some() && linked }),
-    ))
+    Ok(Json(json!({
+        "plans": plans,
+        "manage": billing.is_some() && linked,
+        "status": billing.and(status),
+    })))
 }
 
 pub async fn portal(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {

@@ -81,7 +81,7 @@ impl Section {
                 "Transcription",
                 icons::AUDIO,
                 "Turns speech into text, on this PC or with a service that gets short pieces of audio.",
-                "account sign in usage included speech provider api key audio source microphone system audio auto-answer language windows macos on-device permissions groq",
+                "account sign in usage plan subscription billing payment included speech provider api key audio source microphone system audio auto-answer language windows macos on-device permissions groq",
             ),
             Self::MeetingAgent => (
                 "meeting-agent",

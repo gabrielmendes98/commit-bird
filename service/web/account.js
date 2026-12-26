@@ -15,6 +15,14 @@ const account = (() => {
       "An earlier payment is still open. Choose the same plan to finish it, or try again later.",
     retry_later: "Too many attempts. Retry in a minute.",
   };
+  const payments = {
+    incomplete:
+      "Your payment isn't finished. Choose the same plan to finish it.",
+    past_due: "The last payment failed. Update your card in Manage billing.",
+    paused: "Your subscription is paused. Check it in Manage billing.",
+    unpaid:
+      "Your plan stopped because a payment failed. Check it in Manage billing.",
+  };
   const title = (plan) => plan.charAt(0).toUpperCase() + plan.slice(1);
   let token = null,
     verifier = "";
@@ -56,13 +64,15 @@ const account = (() => {
     ]);
     part("who").textContent = access.email;
     part("plan").textContent = title(access.plan);
-    part("offer").textContent = sale.plans.length
-      ? "Choose a plan. Stripe shows the price before you pay."
-      : !access.billingOwner
-        ? messages.owner_only
-        : sale.manage
-          ? "Change or cancel your plan in Manage billing."
-          : messages.billing_not_enabled;
+    part("offer").textContent =
+      payments[sale.status] ||
+      (sale.plans.length
+        ? "Choose a plan. Stripe shows the price before you pay."
+        : !access.billingOwner
+          ? messages.owner_only
+          : sale.manage
+            ? "Change or cancel your plan in Manage billing."
+            : messages.billing_not_enabled);
     part("plans").replaceChildren(
       ...sale.plans.map((plan) => {
         const button = document.createElement("button");

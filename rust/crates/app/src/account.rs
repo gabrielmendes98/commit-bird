@@ -3,9 +3,12 @@ pub mod client;
 #[cfg(test)]
 mod transition_tests;
 use crate::controller::Store;
-use client::{Access, Attempt, Client, Login};
+use client::{Access, Attempt, Billing, Client, Login};
 use gpui_kit::Context;
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Default, Debug, Clone)]
@@ -18,6 +21,11 @@ pub struct Status {
     pub label: String,
     pub confirming: bool,
     pub signing: bool,
+    /// A Stripe page was requested and has not opened yet.
+    pub paying: bool,
+    pub access: Option<Access>,
+    /// None until the service has answered.
+    pub billing: Option<Billing>,
     /// Held from the last check of this profile until restart or a failed request.
     pub changing_profile: bool,
 }
@@ -26,6 +34,9 @@ pub struct Status {
 pub enum Command {
     SignIn,
     Refresh,
+    /// The plan at this place in `Status::billing`.
+    Buy(usize),
+    ManageBilling,
     Cancel,
     Open(bool),
     SignOut,
@@ -36,6 +47,9 @@ pub enum Command {
 impl Command {
     pub(crate) fn changes_profile(self) -> bool {
         matches!(self, Self::Open(_) | Self::SignOut | Self::Delete)
+    }
+    fn pays(self) -> bool {
+        matches!(self, Self::Buy(_) | Self::ManageBilling)
     }
 }
 
@@ -52,19 +66,27 @@ impl Status {
             SignOut | ConfirmDelete => self.signed_in && !self.confirming,
             Delete => self.signed_in && self.confirming,
             Refresh => self.signed_in && !self.confirming,
+            Buy(n) => self.offers(|b| n < b.plans.len()),
+            ManageBilling => self.offers(|b| b.manage),
         }
+    }
+
+    fn offers(&self, found: impl Fn(&Billing) -> bool) -> bool {
+        self.signed_in && !self.confirming && self.billing.as_ref().is_some_and(found)
     }
 
     fn begin(&mut self, cmd: Command) {
         self.confirming = false;
         self.busy = true;
         self.signing = matches!(cmd, Command::SignIn);
+        self.paying = cmd.pays();
         self.changing_profile = cmd.changes_profile();
     }
 
     fn finish(&mut self) {
         self.busy = false;
         self.signing = false;
+        self.paying = false;
         self.changing_profile = false;
     }
 }
@@ -75,6 +97,38 @@ pub struct Work {
     pending: Option<Login>,
     cancel: Option<CancellationToken>,
     sequence: u64,
+    /// The Stripe page that opened last. Coming back to the app checks the plan.
+    stripe: Option<Visit>,
+    /// The sequence of the running plan check. An older one ends by itself.
+    watching: Option<u64>,
+}
+
+struct Visit {
+    opened: Instant,
+    /// How many more returns to the app may check the plan. The requests count
+    /// against the same limit as meeting audio.
+    checks: u8,
+}
+const OPENED: &str =
+    "Stripe opened in your browser. Your plan changes here once the payment is confirmed.";
+const UNCHANGED: &str =
+    "No payment has arrived yet. If you paid, choose Refresh usage in a minute.";
+
+enum Done {
+    SignedIn(Login, Access),
+    Usage(Option<Billing>),
+    Stripe(String),
+    Ended,
+}
+
+/// A hidden test writes the address down. It must never open the user's browser.
+fn browse(url: &str, cx: &mut Context<Store>) {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("COMMIT_BIRD_AUTOMATION") {
+        let _ = std::fs::write(std::path::Path::new(&dir).join("opened-url.txt"), url);
+        return;
+    }
+    cx.open_url(url);
 }
 
 pub struct Speech {
@@ -91,8 +145,8 @@ impl commit_bird_ai::live::Transcribe for Speech {
                 _=cancel.cancelled()=>Err("Stopped.".into()),
                 r=self.account.update()=> {
                     let a=r?;
-                    if a.state!="active"||a.remaining_seconds==0{
-                        return Err(format!("Included transcription unavailable. {}. Choose your own speech provider in Settings.",a.label()))
+                    if let Some(reason)=a.blocked(){
+                        return Err(format!("{reason} Choose another speech provider in Settings."))
                     }
                     Ok(())
                 }
@@ -145,9 +199,9 @@ impl Store {
         };
         let state = &mut self.state.account;
         state.signed_in = client.signed_in;
-        if let Some(a) = client.access.read().unwrap().as_ref() {
-            state.active = a.state == "active" && a.remaining_seconds > 0;
-            state.label = format!("{} · {}", a.label(), a.speech_provider);
+        state.access = client.access.read().unwrap().clone();
+        if let Some(a) = &state.access {
+            state.active = a.blocked().is_none();
         } else {
             state.active = false;
             if state.signed_in && state.label.is_empty() {
@@ -247,7 +301,10 @@ impl Store {
                     let _ = req.send().await;
                 });
             }
-            *status = Status::default();
+            *status = Status {
+                billing: status.billing.take(),
+                ..Status::default()
+            };
             self.sync_account();
             cx.notify();
             return;
@@ -269,6 +326,10 @@ impl Store {
             cx.notify();
             return;
         }
+        let plan = match (cmd, &status.billing) {
+            (Buy(n), Some(billing)) => billing.plans.get(n).cloned(),
+            _ => None,
+        };
         let cancel = CancellationToken::new();
         w.cancel = Some(cancel.clone());
         let sign_in = matches!(cmd, SignIn);
@@ -276,7 +337,7 @@ impl Store {
             let _runtime = svc.runtime.enter();
             match Attempt::start(&client) {
                 Ok((attempt, url)) => {
-                    cx.open_url(&url);
+                    browse(&url, cx);
                     Some(attempt)
                 }
                 Err(msg) => return self.notify_user(msg, true, cx),
@@ -291,11 +352,16 @@ impl Store {
             if let Some(attempt)=attempt{
                 return tokio::select! {
                     _=cancel.cancelled()=>Err("Sign-in cancelled.".into()),
-                    r=tokio::time::timeout(std::time::Duration::from_secs(300),attempt.finish(&client))=>r.map_err(|_|"Sign-in expired. Try again.")?.map(Some)
+                    r=tokio::time::timeout(std::time::Duration::from_secs(300),attempt.finish(&client))=>r.map_err(|_|"Sign-in expired. Try again.")?.map(|(login,access)|Done::SignedIn(login,access))
                 }
             }
-            if matches!(cmd,Refresh){client.update().await?;}else{client.end(matches!(cmd,Delete)).await?;}
-            Ok::<_,String>(None)
+            if cmd.pays(){return client.stripe_link(plan.as_deref()).await.map(Done::Stripe);}
+            if matches!(cmd,Refresh){
+                client.update().await?;
+                return Ok(Done::Usage(client.billing().await.ok()));
+            }
+            client.end(matches!(cmd,Delete)).await?;
+            Ok::<_,String>(Done::Ended)
         });
         if cmd.changes_profile() {
             self.invalidate_capture_access();
@@ -318,7 +384,7 @@ impl Store {
                     status.finish();
                 }
                 match result {
-                    Ok(Some((login, access))) => {
+                    Ok(Done::SignedIn(login, access)) => {
                         status.can_link = svc
                             .account
                             .client
@@ -328,13 +394,36 @@ impl Store {
                         status.label = access.email;
                         svc.account.pending = Some(login);
                     }
-                    Ok(None) if matches!(cmd, Refresh) => store.sync_account(),
-                    Ok(None) => {
+                    Ok(Done::Usage(billing)) => {
+                        status.billing = billing;
+                        status.label.clear();
+                        store.sync_account();
+                    }
+                    Ok(Done::Stripe(url)) => {
+                        status.label = match cmd {
+                            Buy(_) => OPENED.into(),
+                            _ => String::new(),
+                        };
+                        svc.account.stripe = Some(Visit {
+                            opened: Instant::now(),
+                            checks: 3,
+                        });
+                        browse(&url, cx);
+                    }
+                    Ok(Done::Ended) => {
                         store.save_sessions();
                         cx.restart();
                     }
+                    // Without a Stripe page the plan and usage stay as they were.
+                    // The offer may be out of date, so look at it again.
+                    Err(msg) if cmd.pays() => {
+                        status.label = msg;
+                        store.check_account_plan(&[0], cx);
+                    }
                     Err(msg) => {
                         status.label = msg;
+                        let client = svc.account.client.as_ref();
+                        status.access = client.and_then(|c| c.access.read().unwrap().clone());
                         status.active = false;
                     }
                 }
@@ -342,5 +431,98 @@ impl Store {
             });
         })
         .detach();
+    }
+
+    /// The workspace is in front again, perhaps after paying in the browser.
+    /// Stripe reports a payment a little later, so look more than once.
+    pub(crate) fn returned_from_stripe(&mut self, cx: &mut Context<Self>) {
+        let visit = self.services.as_ref().and_then(|s| s.account.stripe.as_ref());
+        // A payment page closes after an hour.
+        if visit.is_some_and(|v| v.checks > 0 && v.opened.elapsed() < Duration::from_secs(3600))
+            && self.check_account_plan(&[0, 3, 6], cx)
+            && let Some(svc) = self.services.as_mut()
+            && let Some(visit) = svc.account.stripe.as_mut()
+        {
+            visit.checks -= 1;
+        }
+    }
+
+    /// Looks at the plan after each wait, in seconds, until it changes. A
+    /// failed look keeps the current access. False when one is running already.
+    fn check_account_plan(&mut self, waits: &'static [u64], cx: &mut Context<Self>) -> bool {
+        let status = &self.state.account;
+        if status.busy || !status.signed_in {
+            return false;
+        }
+        let known = |s: &Status| {
+            let plan = s.access.as_ref().map(|a| a.plan.clone());
+            (plan, s.billing.as_ref().and_then(|b| b.status.clone()))
+        };
+        let before = known(status);
+        let Some(svc) = self.services.as_mut() else {
+            return false;
+        };
+        let w = &mut svc.account;
+        let sequence = w.sequence;
+        if w.watching == Some(sequence) {
+            return false;
+        }
+        let Some(client) = w.client.clone() else {
+            return false;
+        };
+        w.watching = Some(sequence);
+        let runtime = svc.runtime.handle().clone();
+        cx.spawn(async move |this, cx| {
+            for wait in waits {
+                cx.background_executor()
+                    .timer(Duration::from_secs(*wait))
+                    .await;
+                let client = client.clone();
+                let found = runtime.spawn(async move { client.look().await }).await;
+                let more = this.update(cx, |store, cx| {
+                    let current = |s: &Store| {
+                        let w = s.services.as_ref().map(|s| &s.account);
+                        w.is_some_and(|w| w.sequence == sequence)
+                    };
+                    if !current(store) {
+                        return false;
+                    }
+                    if let Ok(Ok(billing)) = found {
+                        store.state.account.billing = Some(billing);
+                    }
+                    store.sync_account();
+                    cx.notify();
+                    let changed = known(&store.state.account) != before;
+                    // Keep the reason of a refused purchase on screen.
+                    if changed
+                        && let Some(svc) = store.services.as_mut()
+                        && svc.account.stripe.take().is_some()
+                    {
+                        store.state.account.label.clear();
+                    }
+                    !changed
+                });
+                if !more.unwrap_or(false) {
+                    break;
+                }
+            }
+            let _ = this.update(cx, |store, cx| {
+                let Some(svc) = store.services.as_mut() else {
+                    return;
+                };
+                let w = &mut svc.account;
+                if w.watching != Some(sequence) {
+                    return;
+                }
+                w.watching = None;
+                let label = &mut store.state.account.label;
+                if w.stripe.as_ref().is_some_and(|v| v.checks == 0) && label == OPENED {
+                    *label = UNCHANGED.into();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        true
     }
 }

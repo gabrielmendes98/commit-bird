@@ -1,4 +1,4 @@
-use crate::account::{Command, Status};
+use crate::account::{Command, Status, client::Access};
 use crate::controller::{Action, Store};
 use crate::ui::{kit, workspace::WorkspaceView};
 use gpui_kit::*;
@@ -24,19 +24,80 @@ pub(super) fn manage(view: &WorkspaceView, cmd: Command, cx: &mut App) -> Result
     Ok(())
 }
 
-pub(super) fn panel(state: &Status, act: impl Fn(Command) -> kit::Click) -> Div {
+fn title_case(plan: &str) -> String {
+    let mut letters = plan.chars();
+    letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default()
+}
+
+/// What the account has now, and who pays for it.
+fn facts(access: &Access, status: Option<&str>) -> Vec<(&'static str, String)> {
+    let plan = title_case(&access.plan);
+    let plan = match status {
+        Some("trialing") => format!("{plan}, trial"),
+        Some("past_due") => format!("{plan}, payment failed"),
+        Some("unpaid") => format!("{plan}, stopped after a failed payment"),
+        Some("incomplete") => format!("{plan}, payment not finished"),
+        Some("paused") => format!("{plan}, subscription paused"),
+        _ => plan,
+    };
+    let mut rows = vec![("Signed in as", access.email.clone()), ("Plan", plan)];
+    if !access.billing_owner {
+        rows.push(("Paid by", "Another account".into()));
+    } else if status.is_some() {
+        rows.push(("Paid by", "You".into()));
+    }
+    rows.push((
+        "Included transcription",
+        format!(
+            "{}m {}s left of {} min. Resets on {}.",
+            access.remaining_seconds / 60,
+            access.remaining_seconds % 60,
+            access.included_seconds / 60,
+            access.resets()
+        ),
+    ));
+    rows.push(("Transcribed by", access.speech_provider.clone()));
+    rows
+}
+
+/// A payment that needs the user, and where to fix it.
+fn payment_problem(status: Option<&str>) -> Option<&'static str> {
+    match status? {
+        "past_due" => {
+            Some("The last payment for your plan failed. Update your card in Manage billing.")
+        }
+        "unpaid" => {
+            Some("Your plan stopped because a payment failed. Check it in Manage billing.")
+        }
+        "incomplete" => {
+            Some("Your payment isn't finished. Choose the same plan to finish it.")
+        }
+        "paused" => Some("Your subscription is paused. Check it in Manage billing."),
+        _ => None,
+    }
+}
+
+/// `plans` adds the plan and billing buttons. First-run setup leaves them out.
+pub(super) fn panel(state: &Status, plans: bool, act: impl Fn(Command) -> kit::Click) -> Div {
     use Command::*;
     let mut row = div().flex().flex_wrap().gap(px(8.));
     let button = |id: &'static str, label: &'static str, cmd| {
         kit::button(id, label).raised().probe(id).on_click(act(cmd))
     };
-    let mut panel = div().flex().flex_col().gap(px(8.)).mb(px(12.));
+    let mut panel = div().flex().flex_col().gap(px(8.)).mb(px(24.));
+    let mut buy = div().flex().flex_wrap().gap(px(8.));
+    let mut offer = None;
     let title;
     let message;
     if state.busy {
         title = "Commit Bird account";
         message = if state.signing {
             "Finish signing in in your browser, then come back here."
+        } else if state.paying {
+            "Opening Stripe in your browser…"
         } else {
             "Checking your account…"
         };
@@ -74,7 +135,32 @@ pub(super) fn panel(state: &Status, act: impl Fn(Command) -> kit::Click) -> Div 
             .child(button("accountDeleteConfirm", "Delete permanently", Delete));
     } else if state.signed_in {
         title = "Commit Bird account";
-        message = "Included transcription sends meeting audio to Commit Bird and its speech provider. Sign out to switch profiles. Save edits before restarting.";
+        message = "Included transcription sends meeting audio to Commit Bird and its speech provider. On every plan, code changes need your own Claude Code or Codex subscription. Sign out to switch profiles. Save edits before restarting.";
+        if let Some(billing) = state.billing.as_ref().filter(|_| plans) {
+            for (n, plan) in billing.plans.iter().enumerate() {
+                let id = SharedString::from(format!("accountBuy:{plan}"));
+                buy = buy.child(
+                    kit::button(id.clone(), format!("Get {}", title_case(plan)))
+                        .primary()
+                        .probe(id)
+                        .on_click(act(Buy(n))),
+                );
+            }
+            if billing.manage {
+                buy = buy.child(button("accountBilling", "Manage billing", ManageBilling));
+            }
+            offer = if !billing.plans.is_empty() {
+                Some("Plans open in your browser. Stripe shows the price before you pay.")
+            } else if billing.manage {
+                Some("Change or cancel your plan, update your card and find invoices in Manage billing.")
+            } else if state.access.as_ref().is_some_and(|a| a.billing_owner) {
+                Some("Plans aren't available yet.")
+            } else {
+                None
+            };
+        } else if plans && state.access.is_some() {
+            offer = Some("Plans could not be loaded. Choose Refresh usage to try again.");
+        }
         row = row
             .child(button("accountRefresh", "Refresh usage", Refresh))
             .child(button("accountSignOut", "Sign out and restart", SignOut))
@@ -85,8 +171,62 @@ pub(super) fn panel(state: &Status, act: impl Fn(Command) -> kit::Click) -> Div 
         row = row.child(button("accountSignIn", "Sign in or create account", SignIn).primary());
     }
     panel = panel.child(div().font_weight(crate::theme::WEIGHT_NAME).child(title));
+    if let Some(access) = state.access.as_ref().filter(|_| !state.confirming) {
+        let status = state.billing.as_ref().and_then(|b| b.status.as_deref());
+        let rows = facts(access, status).into_iter().map(|(name, value)| {
+            div()
+                .flex()
+                .gap(px(12.))
+                .child(kit::help(name).flex_none().w(px(170.)))
+                .child(kit::help(value).flex_1().text_color(crate::theme::strong()))
+        });
+        panel = panel.child(div().flex().flex_col().gap(px(4.)).children(rows));
+        let problems = payment_problem(status).map(str::to_owned);
+        for problem in problems.into_iter().chain(access.blocked()) {
+            panel = panel.child(kit::banner(kit::Tone::Warn, problem));
+        }
+    }
     if !state.label.is_empty() {
         panel = panel.child(kit::help(state.label.clone()));
     }
+    if let Some(offer) = offer {
+        panel = panel.child(buy).child(kit::help(offer));
+    }
     panel.child(kit::help(message)).child(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn the_plan_names_its_payer_and_what_to_do_about_a_payment() {
+        let mut access: Access = serde_json::from_value(serde_json::json!({
+            "id":uuid::Uuid::nil(), "email":"alice@example.test", "plan":"plus", "state":"active",
+            "remainingSeconds":1625, "includedSeconds":1800, "speechProvider":"Example",
+            "resetsAt":"2027-01-01T00:00:00Z", "billingOwner":true
+        }))
+        .unwrap();
+        let find = |access: &Access, status, name| {
+            let mut rows = facts(access, status).into_iter();
+            rows.find(|r| r.0 == name).map(|r| r.1)
+        };
+        assert_eq!(find(&access, Some("active"), "Plan").unwrap(), "Plus");
+        assert_eq!(find(&access, Some("active"), "Paid by").unwrap(), "You");
+        assert_eq!(find(&access, None, "Paid by"), None);
+        assert_eq!(
+            find(&access, None, "Included transcription").unwrap(),
+            "27m 5s left of 30 min. Resets on Jan 01 (UTC)."
+        );
+        for status in ["past_due", "unpaid", "paused", "incomplete"] {
+            assert_ne!(find(&access, Some(status), "Plan").unwrap(), "Plus");
+            assert!(payment_problem(Some(status)).is_some(), "{status}");
+        }
+        for status in [None, Some("active"), Some("trialing"), Some("new_status")] {
+            assert_eq!(payment_problem(status), None);
+        }
+        access.billing_owner = false;
+        assert_eq!(find(&access, None, "Paid by").unwrap(), "Another account");
+    }
 }

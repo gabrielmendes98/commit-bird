@@ -233,6 +233,14 @@ async fn desktop_session() {
         .unwrap();
     assert_eq!(text, "local sample");
     assert_eq!(client.update().await.unwrap().remaining_seconds, 1);
+    let offer = client.billing().await.unwrap();
+    assert_eq!((offer.plans, offer.manage), (vec!["plus".into(), "pro".into()], false));
+    let first = client.stripe_link(Some("plus")).await.unwrap();
+    assert_eq!(client.stripe_link(Some("plus")).await.unwrap(), first);
+    assert!(client.look().await.unwrap().manage);
+    assert_ne!(client.stripe_link(None).await.unwrap(), first);
+    let refused = client.stripe_link(Some("unlisted")).await.unwrap_err();
+    assert_eq!(refused, refusal("unknown_plan"));
     client.end(false).await.unwrap();
     assert!(!boot().client.signed_in);
 }
@@ -315,6 +323,94 @@ async fn late_usage_reply_cannot_restore_access_after_logout() {
     assert!(client.access.read().unwrap().is_none());
     assert!(vault.get(&client.key).unwrap().is_none());
     assert_eq!(client.token().await.unwrap_err(), SIGN_IN);
+}
+
+async fn reply(listener: &TcpListener, expected: &str, status: &str, body: serde_json::Value) {
+    let body = body.to_string();
+    let mut socket = receive(listener, expected).await;
+    let reply = format!(
+        "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    socket.write_all(reply.as_bytes()).await.unwrap();
+}
+
+#[tokio::test]
+async fn refused_or_unsafe_purchases_open_nothing_and_say_why() {
+    let root = tempfile::tempdir().unwrap();
+    let (client, listener, _) = local_session(root.path(), Default::default()).await;
+    let json = |raw: &str| serde_json::from_str::<serde_json::Value>(raw).unwrap();
+    let paid = r#"{"url":"https://checkout.stripe.test/c/1"}"#;
+    for (status, body, expected) in [
+        ("200 OK", paid, Ok("https://checkout.stripe.test/c/1")),
+        ("200 OK", r#"{"url":"http://checkout.stripe.test/"}"#, Err(INVALID)),
+        ("200 OK", r#"{"url":"file:///C:/Windows/notepad.exe"}"#, Err(INVALID)),
+        ("200 OK", r#"{"url":"https://stripe.com@evil.test/"}"#, Err(INVALID)),
+        ("200 OK", "{}", Err(INVALID)),
+        ("401 Unauthorized", r#"{"error":"sign_in_again"}"#, Err(SIGN_IN)),
+        ("429 Too Many Requests", "{}", Err(BUSY)),
+        (
+            "409 Conflict",
+            r#"{"error":"purchase_in_progress"}"#,
+            Err(refusal("purchase_in_progress")),
+        ),
+        (
+            "403 Forbidden",
+            r#"{"error":"owner_only"}"#,
+            Err("Someone else pays for this account."),
+        ),
+        ("503 Service Unavailable", "{}", Err(refusal(""))),
+    ] {
+        let (got, ()) = tokio::join!(
+            client.stripe_link(Some("plus")),
+            reply(&listener, "POST /v1/checkout ", status, json(body))
+        );
+        assert_eq!(got.as_deref().map_err(String::as_str), expected);
+    }
+    let (portal, ()) = tokio::join!(
+        client.stripe_link(None),
+        reply(&listener, "POST /v1/portal ", "200 OK", json(paid))
+    );
+    assert!(portal.is_ok());
+}
+
+#[tokio::test]
+async fn a_failed_look_after_paying_keeps_included_transcription() {
+    let root = tempfile::tempdir().unwrap();
+    let (client, listener, id) = local_session(root.path(), Default::default()).await;
+    // An older service sends neither the billing owner nor a list of plans.
+    let session = serde_json::json!({"access":{
+        "id":id, "email":"test@example.test", "plan":"free", "state":"active",
+        "remainingSeconds":10, "includedSeconds":30, "speechProvider":"fixture",
+        "resetsAt":Utc::now()
+    }});
+    let service = async {
+        reply(&listener, "GET /v1/session ", "200 OK", session).await;
+        reply(&listener, "GET /v1/plans ", "404 Not Found", ().into()).await;
+        reply(&listener, "GET /v1/session ", "429 Too Many", ().into()).await;
+    };
+    let user = async {
+        assert_eq!(client.look().await.unwrap(), Billing::default());
+        assert_eq!(client.look().await.unwrap_err(), BUSY);
+        assert!(client.access.read().unwrap().as_ref().unwrap().billing_owner);
+    };
+    tokio::join!(user, service);
+}
+
+#[test]
+fn unavailable_transcription_names_its_own_cause() {
+    let access = |state: &str, left: u64| {
+        serde_json::from_value::<Access>(serde_json::json!({
+            "id":Uuid::new_v4(), "email":"test@example.test", "plan":"plus", "state":state,
+            "remainingSeconds":left, "includedSeconds":30, "speechProvider":"fixture",
+            "resetsAt":"2027-01-01T00:00:00Z", "billingOwner":true
+        }))
+        .unwrap()
+    };
+    assert_eq!(access("active", 1).blocked(), None);
+    let used_up = access("active", 0).blocked().unwrap();
+    assert!(used_up.contains("used up") && used_up.contains("Jan 01 (UTC)"));
+    assert!(access("disabled", 9).blocked().unwrap().contains("turned off"));
 }
 
 #[tokio::test]
