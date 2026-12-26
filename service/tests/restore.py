@@ -94,6 +94,14 @@ def check_outage(env):
                 time.sleep(.1)
         else:
             raise AssertionError("Restored API failed to start")
+        # This server has no Stripe settings, so billing events stay disabled.
+        client = HTTPConnection("127.0.0.1", int(env["PORT"]), timeout=8)
+        try:
+            client.request("POST", "/v1/stripe/events", b"{}", {"Stripe-Signature": "t=0,v1=0"})
+            response = client.getresponse()
+            assert (response.status, json.loads(response.read())) == (409, {"error": "billing_not_enabled"})
+        finally:
+            client.close()
         # The target was created by this process. Disconnect only this API's
         # sessions in that target, leaving the test server and source online.
         admin.execute("ALTER DATABASE " + after + " ALLOW_CONNECTIONS false")
