@@ -23,7 +23,7 @@ fn codex(account: &Value, limits: &Value) -> bool {
     let plan = &account["account"]["planType"];
     account["requiresOpenaiAuth"] == true
         && account["account"]["type"] == "chatgpt"
-        && matches!(plan.as_str(), Some("plus" | "pro" | "proLite" | "go"))
+        && matches!(plan.as_str(), Some("plus" | "pro" | "proLite" | "prolite" | "go"))
         && limits["rateLimits"]["planType"] == *plan
 }
 
@@ -117,6 +117,16 @@ pub fn verify_subscription(cli: &Path, kind: Cli, cwd: &Path) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_accepts_both_pro_lite_spellings_only_with_matching_limits() {
+        for plan in ["prolite", "proLite"] {
+            let user = json!({"account":{"type":"chatgpt","planType":plan},"requiresOpenaiAuth":true});
+            assert!(codex(&user, &json!({"rateLimits":{"planType":plan}})));
+            assert!(!codex(&user, &json!({"rateLimits":{"planType":"plus"}})));
+            assert!(!codex(&user, &Value::Null));
+        }
+    }
 
     #[test]
     fn requires_personal_login_and_current_plan() {
