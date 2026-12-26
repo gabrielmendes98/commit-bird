@@ -1,4 +1,5 @@
 mod auth;
+mod billing;
 mod config;
 mod speech;
 
@@ -158,13 +159,13 @@ async fn session(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         json!({"version":1,"expiresAt":session.expires,"access":s.access(session).await?,"signOut":"/v1/logout"}),
     ))
 }
-async fn billing(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
+async fn purchase(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
     let session = s.identify(&h).await?;
     if !session.billing_owner {
         return Err(Failure(StatusCode::FORBIDDEN, "owner_only"));
     }
     s.limit_account(session).await?;
-    Err(Failure(StatusCode::CONFLICT, "billing_not_enabled"))
+    Err(billing::DISABLED)
 }
 async fn guard(State(s): State<App>, mut req: Request, next: Next) -> Result<Response> {
     let path = req.uri().path();
@@ -276,8 +277,12 @@ fn routes(s: App) -> Router {
         .route("/v1/access", get(session))
         .route("/v1/logout", post(auth::logout))
         .route("/v1/account", axum::routing::delete(auth::delete))
-        .route("/v1/checkout", post(billing))
-        .route("/v1/portal", post(billing))
+        .route("/v1/checkout", post(purchase))
+        .route("/v1/portal", post(purchase))
+        .route(
+            "/v1/stripe/events",
+            post(billing::events).layer(DefaultBodyLimit::max(256 * 1024)),
+        )
         .route(
             "/v1/transcriptions",
             post(speech::transcribe).layer(DefaultBodyLimit::max(1_920_044)),
@@ -385,6 +390,7 @@ async fn main() {
             }
         }
     });
+    tokio::spawn(billing::run(state.clone()));
     let cleanup = state.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(300));

@@ -2,6 +2,7 @@
 import base64
 import concurrent.futures as futures
 import hashlib
+import hmac
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -15,6 +16,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -34,6 +36,12 @@ unblock = threading.Event()
 upload_pending = threading.Event()
 delete_failed = False
 deleted_ids = []
+stripe_subscriptions = {}
+stripe_calls = []
+stripe_status = 200
+stripe_hold = threading.Event()
+stripe_waiting = threading.Event()
+stripe_release = threading.Event()
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -46,6 +54,28 @@ class Provider(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def do_GET(self):
+        # Only the subscription list exists. The reply is fixed before any wait,
+        # so a held request returns what Stripe knew when it was asked.
+        url = urllib.parse.urlsplit(self.path)
+        query = dict(urllib.parse.parse_qsl(url.query))
+        assert url.path == "/stripe/v1/subscriptions" and "status" not in query
+        assert self.headers["Authorization"] == "Bearer rk_test_marker"
+        assert self.headers["Stripe-Version"] == "2026-12-16.endive"
+        customer = query["customer"]
+        status = stripe_status
+        found = [s for s in stripe_subscriptions.get(customer, []) if s["status"] != "canceled"]
+        start = next((i + 1 for i, s in enumerate(found) if s["id"] == query.get("starting_after")), 0)
+        size = int(query["limit"])
+        reply = json.loads(json.dumps({"object": "list", "data": found[start:start + size],
+                                       "has_more": len(found) > start + size}))
+        stripe_calls.append(customer)
+        if stripe_hold.is_set():
+            stripe_hold.clear()
+            stripe_waiting.set()
+            stripe_release.wait(8)
+        self.reply(reply if status == 200 else {"error": {"message": "private-marker"}}, status)
 
     def do_POST(self):
         data = self.rfile.read(int(self.headers["Content-Length"]))
@@ -110,14 +140,14 @@ def port():
         return sock.getsockname()[1]
 
 
-def request(path, data=None, token=None, expect=200, headers=None, method=None):
+def request(path, data=None, token=None, expect=200, headers=None, method=None, api=None):
     h = {"Origin": origin, "Content-Type": "application/json"}
     if token:
         h["Authorization"] = "Bearer " + token
     h.update(headers or {})
     if data is not None and not isinstance(data, bytes):
         data = json.dumps(data).encode()
-    req = urllib.request.Request(origin + path, data, h, method=method)
+    req = urllib.request.Request((api or origin) + path, data, h, method=method)
     try:
         result = urllib.request.urlopen(req, timeout=10)
     except urllib.error.HTTPError as e:
@@ -189,6 +219,14 @@ def check_commands(binary, env):
     run(2, "--check-config", settings=staging,
         BIRD_DATABASE_URL=staging["BIRD_DATABASE_URL"] + "&ssl-mode=disable")
     run(2, "--check-config", settings=staging, BIRD_DATABASE_URL=offline)
+    for name in ("KEY", "WEBHOOK_SECRET", "PLANS"):
+        run(2, "--check-config", **{"BIRD_STRIPE_" + name: ""})
+    unset = {"BIRD_STRIPE_" + name: "" for name in ("KEY", "WEBHOOK_SECRET", "PLANS")}
+    run(0, "--check-config", **unset)
+    run(2, "--check-config", BIRD_STRIPE_KEY="rk_live_marker")
+    run(2, "--check-config", BIRD_STRIPE_PLANS="marker")
+    run(2, "--check-config", settings=staging, BIRD_ENV="production")
+    run(0, "--check-config", settings=staging, BIRD_ENV="production", BIRD_STRIPE_KEY="rk_live_marker")
     run(3, "--check-database", BIRD_DATABASE_URL=offline)
     run(0, "--check-config")
     print("PASS offline configuration, invalid command, connection and redaction checks", flush=True)
@@ -223,6 +261,11 @@ def check_commands(binary, env):
             run(4, "--serve-only")
         finally:
             db.execute("ALTER TABLE bird.sessions RENAME COLUMN missing_id TO session_id")
+        db.execute("ALTER TABLE bird.access RENAME COLUMN billing_check_at TO missing_check")
+        try:
+            run(4, "--check-database")
+        finally:
+            db.execute("ALTER TABLE bird.access RENAME COLUMN missing_check TO billing_check_at")
         db.execute("ALTER TABLE bird.chunks RENAME TO missing_chunks")
         try:
             run(4, "--check-database")
@@ -606,6 +649,283 @@ def check_interrupted_uploads():
     print("PASS two-device last unit, interrupted upload settlement, refund and stale retry", flush=True)
 
 
+def subscription(customer, status="active", created=1, price="price_plus", name="sub"):
+    return {"id": f"{name}_{customer}", "object": "subscription", "status": status, "created": created,
+            "customer": customer, "livemode": False, "items": {"data": [{"price": {"id": price}}]}}
+
+
+def billing_event(customer, kind="customer.subscription.updated", **changes):
+    # Larger than the default request limit. Only the ID, type and customer count.
+    event = {"id": "evt_" + secrets.token_hex(12), "object": "event", "type": kind, "livemode": False,
+             "account": None, "created": int(time.time()),
+             "data": {"object": {"customer": customer, "status": "active", "padding": "private-marker" * 1000}}}
+    return dict(event, **changes)
+
+
+def signature(body, secret="whsec_marker", at=None):
+    at = int(time.time()) if at is None else at
+    return f"t={at},v1=" + hmac.new(secret.encode(), b"%d." % at + body, hashlib.sha256).hexdigest()
+
+
+def deliver(event, expect=204, header=None, api=None):
+    body = event if isinstance(event, bytes) else json.dumps(event).encode()
+    headers = {"Stripe-Signature": signature(body) if header is None else header}
+    return request("/v1/stripe/events", body, expect=expect, headers=headers, api=api)
+
+
+def support(expected, *args):
+    import psycopg
+    info = psycopg.conninfo.conninfo_to_dict(os.environ["TEST_DATABASE_URL"])
+    names = {"host": "PGHOST", "port": "PGPORT", "user": "PGUSER", "password": "PGPASSWORD", "dbname": "PGDATABASE"}
+    run = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve().parents[1]/"ops"/"billing.py"),
+                          "--environment", "local", *args], text=True, capture_output=True, timeout=12,
+                         env=dict(os.environ, **{names[k]: str(v) for k, v in info.items() if k in names}))
+    assert run.returncode == expected and not run.stderr, (args, run.returncode, run.stderr)
+    assert "@" not in run.stdout and "marker" not in run.stdout
+    return json.loads(run.stdout)
+
+
+def customer(db, name, **fields):
+    device = request("/v1/exchange", grant(name + "@fixture.test"))
+    # A linked customer is due at once. Postpone that so only events cause checks.
+    db.execute("UPDATE bird.access SET customer_ref=%s, billing_check_at=now()+interval '1 day' "
+               "WHERE account_id=%s", ("cus_" + name, device["id"]))
+    stripe_subscriptions["cus_" + name] = [subscription("cus_" + name, **fields)] if fields else []
+    return device
+
+
+def settled(db, device, plan, problem=None, status=None, attempts=None):
+    for _ in range(160):
+        row = db.execute("SELECT plan, billing_problem, billing_status, billing_check_at>now(), billing_attempts "
+                         "FROM bird.access WHERE account_id=%s", (device["id"],)).fetchone()
+        waiting = db.execute("SELECT count(*) FROM bird.events WHERE account_id=%s AND processed IS NULL",
+                             (device["id"],)).fetchone()[0]
+        if row[:4] == (plan, problem, status, True) and (problem or not waiting) and attempts in (None, row[4]):
+            break
+        time.sleep(.05)
+    else:
+        raise AssertionError(("Billing did not settle", plan, problem, status, row, waiting))
+    db.execute("UPDATE bird.rates SET expires=now()-interval '1 second'")
+    access = request("/v1/access", token=device["token"])["access"]
+    # A subscription never disables free features or replaces coding access.
+    assert (access["plan"], access["state"], access["coding"]) == (plan, "active", "personal_subscription")
+
+
+def check_billing_events():
+    global stripe_status
+    import psycopg
+    advance_rate_window()
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        buyer = customer(db, "buyer")
+        second = request("/v1/exchange", grant("buyer@fixture.test"))
+
+        def traces():
+            return db.execute("SELECT (SELECT count(*) FROM bird.events), (SELECT sum(count) FROM bird.rates), "
+                              "(SELECT max(xmin::text::bigint) FROM bird.access)").fetchone()
+
+        # Nothing is stored or fetched for a request Stripe did not sign.
+        event = billing_event("cus_buyer")
+        body = json.dumps(event).encode()
+        now = int(time.time())
+        before, calls = traces(), len(stripe_calls)
+        for header in ("", "marker", signature(body, "whsec_other"), signature(body + b" "),
+                       signature(body, at=now - 400), signature(body, at=now + 400),
+                       signature(body).replace("v1=", "v0="), signature(body).split(",")[1]):
+            assert deliver(event, 400, header) == {"error": "invalid_request"}
+        request("/v1/stripe/events", body, expect=400)
+        request("/v1/stripe/events", expect=405)
+        deliver(b"x" * (256 * 1024 + 1), 413)
+        # Signed, but not something this account can act on.
+        for bad in (b"not json", dict(event, id="cus_1"), dict(event, livemode=True), dict(event, type=None)):
+            deliver(bad, 400)
+        for ignored in (billing_event("cus_other_product"), dict(event, account="acct_seller"),
+                        dict(event, type="payment_intent.succeeded"), billing_event(None)):
+            deliver(ignored)
+        time.sleep(.3)
+        assert traces() == before and len(stripe_calls) == calls
+        print("PASS billing signature, age, size, mode, seller and other-product events leave no trace", flush=True)
+
+        # Eight simultaneous deliveries of one purchase change access once.
+        stripe_subscriptions["cus_buyer"] = [subscription("cus_buyer")]
+        rolled = signature(body, "whsec_previous") + ",v1=" + signature(body).split("v1=")[1]
+        with futures.ThreadPoolExecutor(8) as pool:
+            for sent in [pool.submit(deliver, event, 204, rolled) for _ in range(8)]:
+                sent.result()
+        settled(db, buyer, "plus", status="active")
+        settled(db, second, "plus", status="active")
+        before, calls = traces(), len(stripe_calls)
+        deliver(event)
+        time.sleep(.3)
+        assert traces() == before and len(stripe_calls) == calls == 1
+        assert db.execute("SELECT kind, account_id::text FROM bird.events WHERE event_id=%s",
+                          (event["id"],)).fetchall() == [(event["type"], buyer["id"])]
+        confirm = {"X-Confirm-Delete": "delete-my-account"}
+        request("/v1/account", token=buyer["token"], method="DELETE", headers=confirm, expect=409)
+
+        # Cancellation arrives first. The older renewal cannot restore access.
+        stripe_subscriptions["cus_buyer"][0]["status"] = "canceled"
+        deliver(billing_event("cus_buyer", "customer.subscription.deleted"))
+        settled(db, buyer, "free")
+        deliver(billing_event("cus_buyer", "invoice.paid", created=now - 3600))
+        settled(db, second, "free")
+        assert db.execute("SELECT subscription_ref FROM bird.access WHERE account_id=%s",
+                          (buyer["id"],)).fetchone() == (None,)
+        print("PASS repeated purchase, two devices, cancellation and late renewal", flush=True)
+
+        current = subscription("cus_buyer", name="again", created=5)
+        stripe_subscriptions["cus_buyer"].append(current)
+        for status, plan in [("incomplete", "free"), ("trialing", "plus"), ("active", "plus"), ("past_due", "plus"),
+                             ("unpaid", "free"), ("active", "plus"), ("paused", "free")]:
+            current["status"] = status
+            deliver(billing_event("cus_buyer"))
+            settled(db, buyer, plan, status=status)
+        current.update(status="active", items={"data": [{"price": {"id": "price_pro"}}]})
+        deliver(billing_event("cus_buyer"))
+        settled(db, buyer, "pro", status="active")
+        # A price or status this build does not know keeps the current plan.
+        current["items"]["data"][0]["price"]["id"] = "price_unknown"
+        deliver(billing_event("cus_buyer"))
+        settled(db, buyer, "pro", "unknown_price", "active")
+        current.update(status="invented", items={"data": [{"price": {"id": "price_pro"}}]})
+        deliver(billing_event("cus_buyer"))
+        settled(db, buyer, "pro", "unexpected_reply", "active")
+        current["status"] = "active"
+        stripe_subscriptions["cus_buyer"].append(subscription("cus_buyer", name="twice", created=6))
+        deliver(billing_event("cus_buyer"))
+        settled(db, buyer, "pro", "duplicate_subscription", "active")
+        # The paid subscription sits behind a page of abandoned attempts.
+        stripe_subscriptions["cus_buyer"] = [
+            subscription("cus_buyer", "incomplete_expired", i, name=f"try{i}") for i in range(23)] + [current]
+        calls = len(stripe_calls)
+        deliver(billing_event("cus_buyer"))
+        settled(db, buyer, "pro", status="active")
+        assert len(stripe_calls) == calls + 3
+        print("PASS subscription states, plan change, unknown price or status, duplicates and paging", flush=True)
+
+        for tries, (code, problem) in enumerate([(500, "stripe_unavailable"), (429, "stripe_unavailable"),
+                                                 (401, "stripe_access_denied"), (404, "customer_rejected")], 1):
+            stripe_status = code
+            try:
+                deliver(billing_event("cus_buyer", "customer.subscription.deleted"))
+                settled(db, buyer, "pro", problem, "active", tries)
+            finally:
+                stripe_status = 200
+            wait = db.execute("SELECT billing_check_at-now() FROM bird.access WHERE account_id=%s",
+                              (buyer["id"],)).fetchone()[0].total_seconds()
+            assert 0 <= 60 * 2 ** (tries - 1) - wait < 20
+        assert support(1, "--account", buyer["id"])["billing_problem"] == "customer_rejected"
+        deliver(billing_event("cus_buyer"))
+        settled(db, buyer, "pro", status="active")
+        assert support(0, "--event", event["id"])["account_id"] == buyer["id"]
+        assert support(1, "--event", "evt_unknown") == {"error": "not_found"}
+        assert support(1, "--account", str(uuid.uuid4())) == {"error": "not_found"}
+        print("PASS failed checks keep the plan, wait longer each time and recover", flush=True)
+
+        # Once the subscription ends, deletion works and removes the event IDs.
+        stripe_subscriptions["cus_buyer"] = []
+        deliver(billing_event("cus_buyer", "customer.subscription.deleted"))
+        settled(db, buyer, "free")
+        request("/v1/account", token=buyer["token"], method="DELETE", headers=confirm, expect=204)
+        assert not db.execute("SELECT 1 FROM bird.events WHERE event_id=%s", (event["id"],)).fetchone()
+        deliver(event)
+        assert not db.execute("SELECT 1 FROM bird.events WHERE event_id=%s", (event["id"],)).fetchone()
+        print("PASS deletion after cancellation removes billing events and late deliveries stay out", flush=True)
+
+
+def check_billing_races(binary, env):
+    import psycopg
+    advance_rate_window()
+    other = f"http://127.0.0.1:{port()}"
+    p = subprocess.Popen([binary, "--serve-only"], env=dict(env, PORT=other.rsplit(":", 1)[1]),
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        for _ in range(100):
+            try:
+                request("/ready", expect=204, api=other)
+                break
+            except urllib.error.URLError:
+                time.sleep(.1)
+        with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+            racer = customer(db, "racer", status="active")
+
+            def hold():
+                stripe_waiting.clear()
+                stripe_release.clear()
+                stripe_hold.set()
+                deliver(billing_event("cus_racer"))
+                assert stripe_waiting.wait(5)
+                stripe_subscriptions["cus_racer"][0]["status"] = "canceled"
+
+            # The first server holds a paid reply while the second one handles
+            # the cancellation. The older reply finishes last and is discarded.
+            hold()
+            deliver(billing_event("cus_racer", "customer.subscription.deleted"), api=other)
+            settled(db, racer, "free")
+            version = db.execute("SELECT xmin::text FROM bird.access WHERE account_id=%s", (racer["id"],)).fetchone()
+            stripe_release.set()
+            time.sleep(.5)
+            assert db.execute("SELECT xmin::text FROM bird.access WHERE account_id=%s",
+                              (racer["id"],)).fetchone() == version
+            settled(db, racer, "free")
+        p.terminate()
+        assert b"marker" not in p.communicate(timeout=10)[0]
+        with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+            # On one server, a cancellation during a check causes another check.
+            stripe_subscriptions["cus_racer"][0]["status"] = "active"
+            calls = len(stripe_calls)
+            hold()
+            deliver(billing_event("cus_racer", "customer.subscription.deleted"))
+            stripe_release.set()
+            settled(db, racer, "free")
+            assert len(stripe_calls) == calls + 2
+    finally:
+        stripe_hold.clear()
+        stripe_release.set()
+        if p.poll() is None:
+            p.kill()
+            p.communicate()
+    print("PASS a slow older reply loses to a newer one across servers and within one", flush=True)
+
+
+def prepare_billing_recovery():
+    global stripe_status
+    import psycopg
+    advance_rate_window()
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        retried = customer(db, "retried", status="active")
+        missed = customer(db, "missed")
+        stripe_status = 503
+        deliver(billing_event("cus_retried"))
+        settled(db, retried, "free", "stripe_unavailable")
+    return retried, missed
+
+
+def schedule_billing_recovery(devices):
+    # The server is stopped here, so only its next start can act on these.
+    global stripe_status
+    import psycopg
+    retried, missed = devices
+    stripe_status = 200
+    report = support(1, "--account", retried["id"], "--retry")
+    assert report["retry_requested"] and report["events"][0]["processed"] is None
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as db:
+        # Stripe canceled this one, but no event about it ever arrived.
+        db.execute("UPDATE bird.access SET plan='plus', subscription_ref='sub_lost', billing_status='active', "
+                   "billing_check_at=now()-interval '1 second' WHERE account_id=%s", (missed["id"],))
+
+
+def check_billing_recovery(devices):
+    import psycopg
+    retried, missed = devices
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        settled(db, retried, "plus", status="active")
+        settled(db, missed, "free")
+        hours = db.execute("SELECT extract(epoch FROM billing_check_at-now())/3600 FROM bird.access "
+                           "WHERE account_id=%s", (missed["id"],)).fetchone()[0]
+        assert 23.9 < hours <= 24
+    print("PASS requested retry after restart and daily repair of a missed cancellation", flush=True)
+
+
 def prepare_rollover():
     import psycopg
     device = request("/v1/exchange", grant("rollover@fixture.test"))
@@ -760,7 +1080,9 @@ if __name__ == "__main__":
                    BIRD_ORIGIN=origin,BIRD_DATABASE_URL=os.environ["TEST_DATABASE_URL"],
                    BIRD_SUPABASE_URL="http://127.0.0.1:"+str(server.server_port),
                    BIRD_SUPABASE_PUBLISHABLE_KEY="public-marker",BIRD_SUPABASE_SECRET_KEY="admin-marker",
-                   BIRD_INCLUDED_SECONDS="2", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE="12")
+                   BIRD_INCLUDED_SECONDS="2", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE="12",
+                   BIRD_STRIPE_KEY="rk_test_marker", BIRD_STRIPE_WEBHOOK_SECRET="whsec_marker",
+                   BIRD_STRIPE_PLANS="price_plus=plus,price_pro=pro")
         check_commands(binary, env)
         p = subprocess.Popen([binary],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         try:
@@ -779,6 +1101,8 @@ if __name__ == "__main__":
                 check_limits_and_errors()
                 check_speech_revocation()
                 check_interrupted_uploads()
+                check_billing_events()
+                check_billing_races(binary, env)
             if os.getenv("CB_BROWSER_CONTRACT"):
                 advance_rate_window()
                 subprocess.run(["node", str(Path(__file__).with_name("browser.cjs"))],
@@ -791,12 +1115,15 @@ if __name__ == "__main__":
             if os.getenv("CB_DB_FAULTS"):
                 uid = prepare_interrupted_deletion()
                 rollover = prepare_rollover()
+                billing = prepare_billing_recovery()
                 p.terminate()
                 logs = p.communicate(timeout=10)[0]
                 assert b"marker" not in logs and b"user@" not in logs
+                schedule_billing_recovery(billing)
                 p = subprocess.Popen([binary, "--serve-only"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 check_restart_recovery(uid)
                 check_rollover(rollover)
+                check_billing_recovery(billing)
             assert subprocess.run([binary],env=dict(env,BIRD_ORIGIN="http://127.0.0.1:11111"),
                                   timeout=10, capture_output=True).returncode == 4
             print("PASS database environment mismatch rejected",flush=True)

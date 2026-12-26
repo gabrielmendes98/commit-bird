@@ -26,7 +26,7 @@ Use the same compiled API image for each step. With no arguments the API still a
 
 1. Run `commit-bird-api --check-config` with the runtime environment. This validates settings without a database connection, provider request, listener or worker. It cannot confirm that credentials work. The database URL must include a host, with no host overrides in its query. Use a nonzero port.
 2. Back up the dedicated database and verify the proposed changes work with the currently deployed API. Run one `commit-bird-api --migrate-only` job with the migration role. Use a direct or session connection with `public` as the first schema. This initializes an empty database or upgrades a matching one, verifies the result and exits. Stop for review if an existing schema has lost its binding.
-3. Run `commit-bird-api --check-database` with the runtime role. This read-only check compares environment, issuer, origin, migration versions, success flags and checksums. It checks for missing application tables, the session ID and password recovery columns and the operations view. It does not verify every column, grant or constraint. Keep the migration files at LF line endings as [configured](.gitattributes). Investigate any mismatch against the deployed build and backup before proceeding.
+3. Run `commit-bird-api --check-database` with the runtime role. This read-only check compares environment, issuer, origin, migration versions, success flags and checksums. It checks for missing application tables, the session ID, password recovery and billing check columns and the operations view. It does not verify every column, grant or constraint. Keep the migration files at LF line endings as [configured](.gitattributes). Investigate any mismatch against the deployed build and backup before proceeding.
 4. Start `commit-bird-api --serve-only` with the full runtime environment. It repeats the database check before starting workers or accepting requests. Give this role schema usage, read access to `public._sqlx_migrations` and `bird.environment`, and the required application table permissions. Keep schema ownership and DDL with the migration job.
 5. Check health and readiness, sign in through the browser and exercise the current and oldest supported desktops before updating the site. Verify the public downloads and callbacks again after the site change. Test payment flows in Stripe test mode once enabled. Keep the previous image, site and backup available.
 
@@ -47,7 +47,8 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 | Access | `GET /v1/session` or `/v1/access` returns version, expiry, logout path and access. Example below. |
 | Speech | `POST /v1/transcriptions` with `Content-Type: audio/wav`, UUID `Idempotency-Key` and two-letter `X-Audio-Language`. Send a canonical 16 kHz mono 16-bit PCM WAV of at most 60 seconds. Returns `{"text":"…","access":{…}}`. |
 | Deletion | `DELETE /v1/account` with `X-Confirm-Delete: delete-my-account` disables the account, revokes other sessions, deletes the Supabase identity and removes the application record and dependent rows. A failed provider call leaves access disabled. A confirmed deletion can retry even after logout or a server restart. An active subscription reference or responsibility for another account’s billing returns 409. Export local work first. |
-| Billing | Authenticated owner requests to `POST /v1/checkout` and `POST /v1/portal` return 409 with `billing_not_enabled`. Other owners receive 403. No purchase, payment event or redirect is created during the free beta. |
+| Billing | Authenticated owner requests to `POST /v1/checkout` and `POST /v1/portal` return 409 with `billing_not_enabled`. Other owners receive 403. No purchase or redirect is created during the free beta. |
+| Billing events | Stripe posts signed events to `POST /v1/stripe/events`. Without Stripe settings the route returns 409. See [billing events](#billing-events). |
 
 ```json
 {
@@ -126,11 +127,57 @@ The API first locks the account and its access row, checks subscriptions and any
 
 Every minute a worker claims up to eight due confirmations using five-minute leases. It checks subscription and dependent ownership again. It only removes application records after the identity service reports deletion or an already absent identity. Rows with no retry date are never processed automatically. Review the count of overdue rows and repeated failure messages without exposing identity details. Keep outbound requests disabled on restored databases until the operator has reconciled pending deletions with the authoritative environment.
 
+## Billing events
+
+Checkout and the billing portal remain disabled. This part keeps an account's plan in step with Stripe once purchases exist. It is off until `BIRD_STRIPE_KEY`, `BIRD_STRIPE_WEBHOOK_SECRET` and `BIRD_STRIPE_PLANS` are all set. A partial set, or a key from the wrong mode, stops startup. Production needs a live key and every other environment needs a test key.
+
+Create the Stripe endpoint with snapshot payloads and API version `2026-12-16.endive`. Send it `customer.subscription.created`, `updated`, `deleted`, `paused` and `resumed`, plus `invoice.paid` and `invoice.payment_failed`. Use a restricted key that can only read subscriptions.
+
+1. The API checks the [signature](https://docs.stripe.com/webhooks) on the raw body, a five-minute age limit and the test or live mode. A rejected request writes nothing.
+2. It stores the event ID, type, account and time in one statement that also marks the customer as due, then returns 204. A repeated ID changes nothing. The event body is never stored.
+3. A worker asks Stripe for that customer's current subscriptions and derives the plan from the reply. The event's own contents never change access, so a late or reordered delivery cannot restore a canceled plan. A slow reply loses to one from a later check, including on another server.
+
+| Stripe reports | Result |
+| --- | --- |
+| `active`, `trialing` or `past_due` | The plan for its price in `BIRD_STRIPE_PLANS` |
+| `unpaid`, `paused` or `incomplete` | `free`. The subscription still blocks account deletion. |
+| `canceled`, `incomplete_expired` or no subscription | `free`, and the subscription reference is removed |
+| Two paid subscriptions | The older one sets the plan. Support sees `duplicate_subscription`. |
+| An unknown price or status, or no usable reply | The current plan stays and the check is retried |
+
+Keeping access while a payment is `past_due` is a working choice until D4 sets the policy. A plan never changes `state`, which gates the free features, and never replaces the personal coding subscription.
+
+Failed checks retry after one minute, then double the wait up to six hours. Every linked customer is also checked once a day, which repairs a missed event. Events for an unknown customer or a connected seller account return 204 and leave no record, because another product can share the Stripe account. The future checkout must save `customer_ref` before it opens Stripe. A newly linked customer is checked within a minute.
+
+Event IDs stay until the account is deleted. D6 decides whether they expire sooner.
+
+### Paid but still locked
+
+Ask for the account ID or a Stripe event ID, never for payment or meeting details. From `service/` run:
+
+```text
+python -B ops/billing.py --environment staging --account <account ID>
+python -B ops/billing.py --environment staging --event evt_… --retry
+```
+
+The report shows the plan, Stripe references, last and next check, any problem and the ten latest events. An event without a `processed` date is still waiting. `--retry` requests a check within a minute and cannot set a plan. The command returns 0 when nothing is waiting, 1 when something needs attention or was not found, and 2 if the connection or environment check fails.
+
+Give this login SELECT on `bird.environment`, `bird.access` and `bird.events`, and UPDATE on the `billing_check_at` column of `bird.access` only.
+
+| Problem | Next step |
+| --- | --- |
+| `not_found` | The event belongs to an unknown customer. Check that the account has the right `customer_ref`. |
+| `unknown_price` | Add the price to `BIRD_STRIPE_PLANS` and restart. |
+| `duplicate_subscription` | Cancel and refund the extra subscription in Stripe. |
+| `customer_rejected` | Check the customer in the same Stripe account and mode. |
+| `stripe_access_denied` | Check the key and its permission to read subscriptions. |
+| `stripe_unavailable`, `unexpected_reply` | Check Stripe's status, then compare its reply with the pinned API version. |
+
 ## Read-only operations check
 
 The [status command](ops/status.py) reads one row from `bird.operational_summary` using psycopg 3. Assign the monitoring login only database connection rights, schema usage and SELECT on that view. Do not grant table access or reuse the API or migration role. Supply connection settings through the monitoring environment using PostgreSQL’s standard PG variables. Hosted checks require a trusted certificate and full hostname verification.
 
-From `service/` run `python -B ops/status.py --environment staging` for a snapshot. Add `--warn-seconds N`, `--warn-stalled N` or `--warn-overdue N` with positive thresholds chosen by the operator. The command returns 0 for a clean check, 1 when a configured threshold is reached or there are deletions requiring manual review, and 2 if the connection or environment check fails. Error output omits connection details. There is no HTTP metrics endpoint.
+From `service/` run `python -B ops/status.py --environment staging` for a snapshot. Add `--warn-seconds N`, `--warn-stalled N` or `--warn-overdue N` with positive thresholds chosen by the operator. The command returns 0 for a clean check, 1 when a configured threshold is reached or there are deletions or billing checks requiring review, and 2 if the connection or environment check fails. Error output omits connection details. There is no HTTP metrics endpoint.
 
 | Signal | Interpretation and response |
 | --- | --- |
@@ -138,6 +185,7 @@ From `service/` run `python -B ops/status.py --environment staging` for a snapsh
 | Stalled uploads | Incomplete chunks at least two minutes old, excluded from current reservations. Check upstream availability and cleanup if this persists. |
 | Overdue deletions | Confirmed deletions past the next attempt. Check the worker, database and provider. Never print identity responses. |
 | Manual review | A disabled account has no recorded retry date. Reconcile evidence of the request before taking action. |
+| Billing problems | Accounts whose last Stripe check failed or needs a decision. Look each one up with the [support command](#paid-but-still-locked). |
 | Active sessions | Unexpired access credentials for accounts outside deletion. These are sessions, not unique people. |
 
 The script does not contact a support recipient or install a scheduler. Set thresholds and designate the on-call recipient for each hosted environment before enabling alerts.

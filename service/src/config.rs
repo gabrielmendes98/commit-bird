@@ -19,9 +19,26 @@ pub struct Config {
     pub seconds: i64,
     pub requests: i32,
     pub proxy: bool,
+    pub billing: Option<billing::Billing>,
 }
 fn setting(name: &str) -> Result<String> {
     var(name).ok().filter(|s| !s.trim().is_empty()).ok_or(BAD)
+}
+// All three settings belong together. With none of them billing stays off.
+fn stripe(live: bool, endpoint: String) -> Result<Option<billing::Billing>> {
+    let [key, secret, plans] = [
+        "BIRD_STRIPE_KEY",
+        "BIRD_STRIPE_WEBHOOK_SECRET",
+        "BIRD_STRIPE_PLANS",
+    ]
+    .map(|name| setting(name).ok());
+    match (key, secret, plans) {
+        (None, None, None) => Ok(None),
+        (Some(key), Some(secret), Some(plans)) => {
+            billing::Billing::new(key, secret, &plans, endpoint, live).map(Some)
+        }
+        _ => Err(BAD),
+    }
 }
 fn origin(raw: String, local: bool) -> Result<String> {
     let url = reqwest::Url::parse(&raw).map_err(|_| BAD)?;
@@ -105,8 +122,14 @@ impl Config {
         if public == admin {
             return Err(BAD);
         }
+        let stripe_api = if provider == "fixture" {
+            format!("{}/stripe", binding.issuer)
+        } else {
+            "https://api.stripe.com".into()
+        };
         Ok((
             Self {
+                billing: stripe(binding.environment == "production", stripe_api)?,
                 public,
                 admin,
                 provider,
@@ -149,6 +172,9 @@ pub async fn verify_schema(db: &PgPool, cfg: &Binding) -> Result<()> {
         ) AND EXISTS (
             SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('bird.accounts')
             AND attname='sign_in_after' AND NOT attisdropped AND atttypid='timestamptz'::regtype
+        ) AND EXISTS (
+            SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('bird.access')
+            AND attname='billing_check_at' AND attnotnull AND NOT attisdropped AND atttypid='timestamptz'::regtype
         ) FROM unnest(ARRAY[
             'bird.accounts','bird.access','bird.events','bird.grants','bird.sessions',
             'bird.rates','bird.chunks','bird.operational_summary'

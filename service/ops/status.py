@@ -21,7 +21,7 @@ def collect(db, environment, warn_seconds=None, warn_stalled=None, warn_overdue=
         cursor.execute("""
             SELECT environment, observed_at, completed_seconds, reserved_seconds,
                    stalled_uploads, pending_deletions, overdue_deletions, manual_review,
-                   active_sessions FROM bird.operational_summary WHERE environment = %s
+                   active_sessions, billing_problems FROM bird.operational_summary WHERE environment = %s
         """, (environment,))
         data = cursor.fetchone()
     if data is None:
@@ -36,6 +36,8 @@ def collect(db, environment, warn_seconds=None, warn_stalled=None, warn_overdue=
         warnings.append("overdue_deletions")
     if data["manual_review"]:
         warnings.append("deletions_need_review")
+    if data["billing_problems"]:
+        warnings.append("billing_needs_review")
     return {**data, "warnings": warnings}
 
 

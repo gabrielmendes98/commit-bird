@@ -147,9 +147,11 @@ def check_monitor(db, name, uid):
     assert warned["pending_deletions"] == 1
     assert set(warned) == {"environment", "observed_at", "completed_seconds", "reserved_seconds",
                             "stalled_uploads", "pending_deletions", "overdue_deletions",
-                            "manual_review", "active_sessions", "warnings"}
+                            "manual_review", "active_sessions", "billing_problems", "warnings"}
     db.execute("UPDATE bird.accounts SET deletion_retry_at=NULL WHERE id=%s", (uid,))
     assert report(1, *env)["warnings"] == ["deletions_need_review"]
+    db.execute("UPDATE bird.access SET billing_problem='stripe_unavailable' WHERE account_id=%s", (uid,))
+    assert report(1, *env)["warnings"] == ["deletions_need_review", "billing_needs_review"]
     assert str(uid) not in json.dumps(warned) and "synthetic" not in json.dumps(warned)
     print("PASS aggregate-only operational report, UTC usage and threshold signals")
 
@@ -180,6 +182,10 @@ try:
                 src.execute(migration.read_text())
         src.execute("INSERT INTO bird.chunks VALUES(%s,%s,1,date_trunc('month', now() AT TIME ZONE 'UTC')::date,now(),true)",(uid,uuid.uuid4()))
         assert counts(src) == [1,1,1,1]
+        # An event from the first schema keeps its processed date and has no account.
+        assert src.execute("SELECT processed IS NOT NULL AND account_id IS NULL "
+                           "FROM bird.events").fetchone() == (True,)
+        src.execute("INSERT INTO bird.events(event_id,kind,account_id) VALUES('pending','fixture',%s)", (uid,))
         assert src.execute("SELECT count(DISTINCT session_id) FROM bird.sessions").fetchone() == (2,)
         backup={}
         for table in tables:
@@ -195,6 +201,7 @@ try:
             assert counts(dst)==counts(src)
             assert dst.execute("SELECT count(*) FROM bird.sessions").fetchone() == (0,)
             assert dst.execute("SELECT billing_owner FROM bird.access").fetchone()[0]==uid
+            assert dst.execute("SELECT account_id FROM bird.events WHERE processed IS NULL").fetchall() == [(uid,)]
         print("PASS populated upgrade, rollback and isolated restore in %.3fs"%(time.monotonic()-start))
         subprocess.run([binary, "--check-database"], env=env, check=True, timeout=15)
         check_outage(env)
