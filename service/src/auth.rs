@@ -288,17 +288,35 @@ pub async fn delete(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
         return Err(BAD);
     }
     let credential = bearer(&h)?;
+    let (account, started): (Uuid, bool) = sqlx::query_as(
+        "SELECT a.id, a.deleting FROM bird.sessions s JOIN bird.accounts a ON s.account_id=a.id
+         WHERE token=$1 AND expires>now() AND valid_until>now()",
+    )
+    .bind(&credential)
+    .fetch_optional(&s.db)
+    .await?
+    .ok_or(AUTH)?;
+    let lock = if started {
+        None
+    } else {
+        billing::before_deletion(&s, account).await?
+    };
     let mut tx = s.db.begin().await?;
-    let (id,paid):(Uuid,bool)=sqlx::query_as("SELECT a.id, x.subscription_ref IS NOT NULL FROM bird.sessions s JOIN bird.accounts a ON s.account_id=a.id JOIN bird.access x ON x.account_id=a.id WHERE token=$1 AND expires>now() AND valid_until>now() FOR UPDATE OF a,x")
-        .bind(&credential).fetch_optional(&mut *tx).await?.ok_or(AUTH)?;
+    let (id,paid,safe):(Uuid,bool,bool)=sqlx::query_as("SELECT a.id, x.subscription_ref IS NOT NULL, a.deleting OR ($2 IS NULL AND x.customer_ref IS NULL) OR COALESCE(x.billing_lock=$2 AND x.billing_lock>now(),false) FROM bird.sessions s JOIN bird.accounts a ON s.account_id=a.id JOIN bird.access x ON x.account_id=a.id WHERE token=$1 AND expires>now() AND valid_until>now() FOR UPDATE OF a,x")
+        .bind(&credential).bind(lock).fetch_optional(&mut *tx).await?.ok_or(AUTH)?;
     let shared: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM bird.access WHERE billing_owner=$1 AND account_id<>$1)",
     )
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
-    if paid || shared {
-        return Err(Failure(StatusCode::CONFLICT, "manage_subscription_first"));
+    if paid || shared || !safe {
+        drop(tx);
+        if let Some(until) = lock {
+            billing::unlock(&s, id, until).await;
+            billing::recheck(&s, id).await?;
+        }
+        return Err(if safe { billing::SUBSCRIBED } else { DOWN });
     }
     sqlx::query("UPDATE bird.accounts SET deleting=true, deletion_retry_at=now()+interval '5 minutes' WHERE id=$1")
         .bind(id)

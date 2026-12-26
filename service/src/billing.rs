@@ -7,7 +7,14 @@ use tokio::sync::Notify;
 // Pinned so that an account-wide upgrade in Stripe cannot change the replies.
 const API_VERSION: &str = "2026-12-16.endive";
 const TOLERANCE_SECONDS: u64 = 300;
+// Stripe accepts 30 minutes to a day. Stay clear of the lower limit.
+const PAGE_SECONDS: i64 = 3600;
+const GET: reqwest::Method = reqwest::Method::GET;
+const POST: reqwest::Method = reqwest::Method::POST;
 pub const DISABLED: Failure = Failure(StatusCode::CONFLICT, "billing_not_enabled");
+pub const SUBSCRIBED: Failure = Failure(StatusCode::CONFLICT, "manage_subscription_first");
+const UNEXPECTED: &str = "unexpected_reply";
+type Reply<T> = std::result::Result<T, &'static str>;
 
 pub struct Billing {
     key: String,
@@ -15,6 +22,8 @@ pub struct Billing {
     endpoint: String,
     live: bool,
     plans: HashMap<String, String>,
+    // What a new customer of each plan buys. Other prices only keep their plan.
+    offers: HashMap<String, String>,
     wake: Notify,
 }
 
@@ -36,6 +45,7 @@ impl Billing {
             return Err(BAD);
         }
         let mut prices = HashMap::new();
+        let mut offers = HashMap::new();
         for pair in plans.split(',') {
             let (price, plan) = pair.trim().split_once('=').ok_or(BAD)?;
             if !price.starts_with("price_")
@@ -46,6 +56,7 @@ impl Billing {
             {
                 return Err(BAD);
             }
+            offers.entry(plan.into()).or_insert_with(|| price.into());
         }
         Ok(Self {
             key,
@@ -53,6 +64,7 @@ impl Billing {
             endpoint,
             live,
             plans: prices,
+            offers,
             wake: Notify::new(),
         })
     }
@@ -223,12 +235,47 @@ fn decide(mut found: Vec<Subscription>, plans: &HashMap<String, String>) -> Outc
     }
 }
 
-async fn subscriptions(
+// One request to Stripe. The caller sees a fixed word for every failure, never
+// Stripe's own text.
+async fn stripe(
     s: &Service,
     billing: &Billing,
-    customer: &str,
-) -> std::result::Result<Vec<Subscription>, &'static str> {
-    const UNEXPECTED: &str = "unexpected_reply";
+    method: reqwest::Method,
+    path: &str,
+    params: &[(&str, &str)],
+    once: Option<String>,
+) -> Reply<Value> {
+    let mut url =
+        reqwest::Url::parse_with_params(&format!("{}/v1/{path}", billing.endpoint), params)
+            .map_err(|_| UNEXPECTED)?;
+    let form = url.query().unwrap_or_default().to_owned();
+    if method == reqwest::Method::POST {
+        url.set_query(None);
+    }
+    let mut req = s
+        .http
+        .request(method.clone(), url)
+        .timeout(Duration::from_secs(10))
+        .bearer_auth(&billing.key)
+        .header("stripe-version", API_VERSION);
+    if method == reqwest::Method::POST {
+        req = req
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(form);
+    }
+    if let Some(key) = once {
+        req = req.header("idempotency-key", key);
+    }
+    let res = req.send().await.map_err(|_| "stripe_unavailable")?;
+    match res.status().as_u16() {
+        200 => provider_json(res).await.map_err(|_| UNEXPECTED),
+        400 | 402 | 404 => Err("stripe_rejected"),
+        401 | 403 => Err("stripe_access_denied"),
+        _ => Err("stripe_unavailable"),
+    }
+}
+
+async fn subscriptions(s: &Service, billing: &Billing, customer: &str) -> Reply<Vec<Subscription>> {
     let mut found: Vec<Subscription> = Vec::new();
     for _ in 0..10 {
         let mut query = vec![("customer", customer), ("limit", "10")];
@@ -236,26 +283,12 @@ async fn subscriptions(
             query.push(("starting_after", &last.id));
         }
         // Stripe omits canceled subscriptions unless they are requested.
-        let url = reqwest::Url::parse_with_params(
-            &format!("{}/v1/subscriptions", billing.endpoint),
-            &query,
-        )
-        .map_err(|_| UNEXPECTED)?;
-        let res = s
-            .http
-            .get(url)
-            .bearer_auth(&billing.key)
-            .header("stripe-version", API_VERSION)
-            .send()
+        let page = stripe(s, billing, GET, "subscriptions", &query, None)
             .await
-            .map_err(|_| "stripe_unavailable")?;
-        match res.status().as_u16() {
-            200 => {}
-            400 | 404 => return Err("customer_rejected"),
-            401 | 403 => return Err("stripe_access_denied"),
-            _ => return Err("stripe_unavailable"),
-        }
-        let page = provider_json(res).await.map_err(|_| UNEXPECTED)?;
+            .map_err(|problem| match problem {
+                "stripe_rejected" => "customer_rejected",
+                other => other,
+            })?;
         for value in page["data"].as_array().ok_or(UNEXPECTED)? {
             found.push(Subscription::read(value, customer, billing.live).ok_or(UNEXPECTED)?);
         }
@@ -264,6 +297,356 @@ async fn subscriptions(
         }
     }
     Err(UNEXPECTED)
+}
+
+struct Page {
+    id: String,
+    url: String,
+    price: String,
+}
+
+impl Page {
+    fn read(value: &Value, customer: &str, live: bool) -> Option<Self> {
+        if value["customer"].as_str()? != customer
+            || value["livemode"].as_bool()? != live
+            || value["status"].as_str()? != "open"
+        {
+            return None;
+        }
+        Some(Self {
+            id: value["id"].as_str()?.into(),
+            url: link(value)?,
+            price: value["metadata"]["price"]
+                .as_str()
+                .unwrap_or_default()
+                .into(),
+        })
+    }
+}
+
+fn link(value: &Value) -> Option<String> {
+    let url = value["url"].as_str()?;
+    url.starts_with("https://").then(|| url.into())
+}
+
+// Close every open checkout page except one for this price, and return that
+// one. A page that closes by itself in the meantime was either paid or has
+// expired. The subscription check that follows tells the two apart.
+async fn close_pages(
+    s: &Service,
+    billing: &Billing,
+    customer: &str,
+    keep: Option<&str>,
+) -> Reply<Option<Page>> {
+    for _ in 0..3 {
+        let query = [("customer", customer), ("status", "open"), ("limit", "100")];
+        let reply = stripe(s, billing, GET, "checkout/sessions", &query, None).await?;
+        if reply["has_more"].as_bool() != Some(false) {
+            return Err(UNEXPECTED);
+        }
+        let mut kept = None;
+        let mut closed = false;
+        for value in reply["data"].as_array().ok_or(UNEXPECTED)? {
+            let page = Page::read(value, customer, billing.live).ok_or(UNEXPECTED)?;
+            if kept.is_none() && keep == Some(page.price.as_str()) {
+                kept = Some(page);
+                continue;
+            }
+            let path = format!("checkout/sessions/{}/expire", page.id);
+            match stripe(s, billing, POST, &path, &[], None).await {
+                Ok(_) | Err("stripe_rejected") => closed = true,
+                Err(problem) => return Err(problem),
+            }
+        }
+        // Look again after closing anything, so nothing payable is left behind.
+        if !closed {
+            return Ok(kept);
+        }
+    }
+    Err("page_still_open")
+}
+
+// Read the open pages first. A payment that finishes between the two requests
+// then shows up as a subscription instead of slipping through.
+async fn settle(
+    s: &Service,
+    billing: &Billing,
+    account: Uuid,
+    customer: &str,
+    keep: Option<&str>,
+) -> Result<Option<Page>> {
+    let page = close_pages(s, billing, customer, keep)
+        .await
+        .map_err(unavailable)?;
+    let found = subscriptions(s, billing, customer)
+        .await
+        .map_err(unavailable)?;
+    if decide(found, &billing.plans).subscription.is_none() {
+        return Ok(page);
+    }
+    if page.is_some() {
+        close_pages(s, billing, customer, None)
+            .await
+            .map_err(unavailable)?;
+    }
+    recheck(s, account).await?;
+    Err(SUBSCRIBED)
+}
+
+// The stored subscription may be out of date in either direction.
+pub async fn recheck(s: &Service, account: Uuid) -> Result<()> {
+    if let Some(billing) = &s.cfg.billing {
+        sqlx::query("UPDATE bird.access SET billing_check_at=now() WHERE account_id=$1")
+            .bind(account)
+            .execute(&s.db)
+            .await?;
+        billing.wake.notify_one();
+    }
+    Ok(())
+}
+
+fn unavailable(problem: &'static str) -> Failure {
+    eprintln!("Billing request needs attention: {problem}.");
+    DOWN
+}
+
+// Wait briefly for another checkout or deletion of this account. The end of
+// the lock also identifies its holder. It must outlast the work it protects.
+async fn lock(s: &Service, account: Uuid) -> Result<DateTime<Utc>> {
+    for _ in 0..40 {
+        let (alive, until): (bool, Option<DateTime<Utc>>) = sqlx::query_as(
+            "WITH taken AS (
+                 UPDATE bird.access SET billing_lock=now()+interval '1 minute'
+                 WHERE account_id=$1 AND (billing_lock IS NULL OR billing_lock<=now())
+                 AND EXISTS(SELECT 1 FROM bird.accounts WHERE id=$1 AND NOT deleting)
+                 RETURNING billing_lock
+             )
+             SELECT EXISTS(SELECT 1 FROM bird.accounts WHERE id=$1 AND NOT deleting),
+                 (SELECT billing_lock FROM taken)",
+        )
+        .bind(account)
+        .fetch_one(&s.db)
+        .await?;
+        match until {
+            Some(until) => return Ok(until),
+            None if !alive => return Err(AUTH),
+            None => tokio::time::sleep(Duration::from_millis(200)).await,
+        }
+    }
+    Err(Failure(StatusCode::CONFLICT, "purchase_in_progress"))
+}
+
+pub async fn unlock(s: &Service, account: Uuid, until: DateTime<Utc>) {
+    let freed = sqlx::query(
+        "UPDATE bird.access SET billing_lock=NULL WHERE account_id=$1 AND billing_lock=$2",
+    )
+    .bind(account)
+    .bind(until)
+    .execute(&s.db)
+    .await;
+    if freed.is_err() {
+        eprintln!("Billing lock could not be released early.");
+    }
+}
+
+async fn within<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(Duration::from_secs(40), work)
+        .await
+        .unwrap_or(Err(DOWN))
+}
+
+async fn customer(s: &Service, account: Uuid) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT customer_ref FROM bird.access WHERE account_id=$1")
+            .bind(account)
+            .fetch_one(&s.db)
+            .await?,
+    )
+}
+
+async fn open_checkout(
+    s: &Service,
+    billing: &Billing,
+    account: Uuid,
+    price: &str,
+    until: DateTime<Utc>,
+) -> Result<String> {
+    let id = account.to_string();
+    let customer = match customer(s, account).await? {
+        Some(customer) => customer,
+        None => {
+            // Repeating the key returns the same customer if a reply was lost.
+            let made = stripe(
+                s,
+                billing,
+                POST,
+                "customers",
+                &[("metadata[account_id]", &id)],
+                Some(format!("commit-bird-customer-{id}")),
+            )
+            .await
+            .map_err(unavailable)?;
+            let made = made["id"]
+                .as_str()
+                .filter(|c| c.starts_with("cus_"))
+                .ok_or_else(|| unavailable(UNEXPECTED))?;
+            // Save the customer before anything can be paid, so that no event
+            // about it can arrive for an unknown account.
+            let saved = sqlx::query(
+                "UPDATE bird.access SET customer_ref=$2
+                 WHERE account_id=$1 AND customer_ref IS NULL AND billing_lock=$3",
+            )
+            .bind(account)
+            .bind(made)
+            .bind(until)
+            .execute(&s.db)
+            .await?;
+            if saved.rows_affected() != 1 {
+                return Err(DOWN);
+            }
+            made.to_owned()
+        }
+    };
+    let page = settle(s, billing, account, &customer, Some(price)).await?;
+    let url = match page {
+        Some(page) => page.url,
+        None => {
+            let back = format!("{}/billing", s.binding.origin);
+            let ends = (Utc::now().timestamp() + PAGE_SECONDS).to_string();
+            let made = stripe(
+                s,
+                billing,
+                POST,
+                "checkout/sessions",
+                &[
+                    ("mode", "subscription"),
+                    ("customer", &customer),
+                    ("client_reference_id", &id),
+                    ("line_items[0][price]", price),
+                    ("line_items[0][quantity]", "1"),
+                    ("metadata[price]", price),
+                    ("expires_at", &ends),
+                    ("success_url", &back),
+                    ("cancel_url", &back),
+                ],
+                None,
+            )
+            .await
+            .map_err(unavailable)?;
+            Page::read(&made, &customer, billing.live)
+                .ok_or_else(|| unavailable(UNEXPECTED))?
+                .url
+        }
+    };
+    // Once the page has expired its outcome is final. Check then, even if an
+    // earlier check finds nothing.
+    sqlx::query(
+        "UPDATE bird.access SET checkout_until=now()+$2*interval '1 second',
+             billing_check_at=least(billing_check_at,now()+$2*interval '1 second')
+         WHERE account_id=$1",
+    )
+    .bind(account)
+    .bind((PAGE_SECONDS + 60) as f64)
+    .execute(&s.db)
+    .await?;
+    Ok(url)
+}
+
+async fn owner(s: &Service, h: &HeaderMap) -> Result<Uuid> {
+    let session = s.identify(h).await?;
+    if !session.billing_owner {
+        return Err(Failure(StatusCode::FORBIDDEN, "owner_only"));
+    }
+    s.limit_account(session).await?;
+    if s.cfg.billing.is_none() {
+        return Err(DISABLED);
+    }
+    // Every request here leads to several more at Stripe.
+    s.limit(&format!("billing:{}", session.account_id), 10)
+        .await?;
+    Ok(session.account_id)
+}
+
+#[derive(serde::Deserialize)]
+struct Purchase {
+    plan: String,
+}
+
+pub async fn checkout(State(s): State<App>, h: HeaderMap, body: Bytes) -> Result<Json<Value>> {
+    let account = owner(&s, &h).await?;
+    let wanted: Purchase = serde_json::from_slice(&body).map_err(|_| BAD)?;
+    let billing = s.cfg.billing.as_ref().ok_or(DISABLED)?;
+    let price = billing
+        .offers
+        .get(&wanted.plan)
+        .cloned()
+        .ok_or(Failure(StatusCode::BAD_REQUEST, "unknown_plan"))?;
+    // Finish even if the caller hangs up, so a second click finds the result
+    // instead of a lock that nobody holds.
+    let s = s.clone();
+    let url = tokio::spawn(async move {
+        let billing = s.cfg.billing.as_ref().ok_or(DISABLED)?;
+        let until = lock(&s, account).await?;
+        let url = within(open_checkout(&s, billing, account, &price, until)).await;
+        unlock(&s, account, until).await;
+        url
+    })
+    .await
+    .map_err(|_| DOWN)??;
+    Ok(Json(json!({ "url": url })))
+}
+
+pub async fn portal(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    let account = owner(&s, &h).await?;
+    let billing = s.cfg.billing.as_ref().ok_or(DISABLED)?;
+    let customer = customer(&s, account)
+        .await?
+        .ok_or(Failure(StatusCode::CONFLICT, "nothing_to_manage"))?;
+    let back = format!("{}/billing", s.binding.origin);
+    let made = stripe(
+        &s,
+        billing,
+        POST,
+        "billing_portal/sessions",
+        &[("customer", &customer), ("return_url", &back)],
+        None,
+    )
+    .await
+    .map_err(unavailable)?;
+    if made["customer"].as_str() != Some(&customer) {
+        return Err(unavailable(UNEXPECTED));
+    }
+    let url = link(&made).ok_or_else(|| unavailable(UNEXPECTED))?;
+    Ok(Json(json!({ "url": url })))
+}
+
+// An account must not disappear while someone can still pay for it. Close the
+// open pages and ask Stripe about subscriptions, because the stored one is
+// missing until the first event has been handled. On success the lock stays, so
+// that a waiting checkout sees the deletion instead of a free lock.
+pub async fn before_deletion(s: &Service, account: Uuid) -> Result<Option<DateTime<Utc>>> {
+    let Some(billing) = &s.cfg.billing else {
+        // Without Stripe settings nobody can tell whether this customer pays.
+        return match customer(s, account).await? {
+            Some(_) => Err(DISABLED),
+            None => Ok(None),
+        };
+    };
+    let until = lock(s, account).await?;
+    let clear = within(async {
+        match customer(s, account).await? {
+            Some(customer) => settle(s, billing, account, &customer, None)
+                .await
+                .map(|_| ()),
+            None => Ok(()),
+        }
+    })
+    .await;
+    if let Err(problem) = clear {
+        unlock(s, account, until).await;
+        return Err(problem);
+    }
+    Ok(Some(until))
 }
 
 #[derive(sqlx::FromRow)]
@@ -307,7 +690,21 @@ async fn reconcile(s: &Service, billing: &Billing) -> Result<()> {
         )
         .fetch_optional(&s.db)
         .await?;
-        let Some(claim) = claim else { return Ok(()) };
+        let Some(claim) = claim else {
+            // The claim skips a customer whose row is being changed right now.
+            // Look again instead of leaving that customer to the next tick.
+            let skipped: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM bird.access
+                 WHERE customer_ref IS NOT NULL AND billing_check_at<=now())",
+            )
+            .fetch_one(&s.db)
+            .await?;
+            if !skipped {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            continue;
+        };
         let outcome = match subscriptions(s, billing, &claim.customer_ref).await {
             Ok(found) => decide(found, &billing.plans),
             Err(problem) => Outcome {
@@ -340,7 +737,8 @@ async fn record(s: &Service, claim: &Claim, outcome: Outcome) -> Result<()> {
              plan=COALESCE($7,plan), billing_problem=$8,
              billing_attempts=CASE WHEN $9 THEN 0 ELSE billing_attempts+1 END,
              billing_check_at=CASE WHEN billing_check_at<>$3 THEN billing_check_at
-                 WHEN $9 THEN now()+interval '1 day'
+                 WHEN $9 THEN least(now()+interval '1 day',
+                     CASE WHEN checkout_until>now() THEN checkout_until END)
                  ELSE now()+least(interval '6 hours',
                      interval '1 minute'*power(2,least(billing_attempts,9))) END
          WHERE account_id=$1 AND billing_revision=$2",
@@ -378,7 +776,7 @@ mod tests {
         Billing::new(
             "rk_test_example".into(),
             "whsec_example".into(),
-            "price_a=plus, price_b=pro",
+            "price_a=plus, price_b=pro, price_old=plus",
             String::new(),
             false,
         )
@@ -421,6 +819,37 @@ mod tests {
             format!("t=1700000000,v1=é{}", &SIGNATURE[2..]),
         ] {
             assert!(!b.signed(&bad, body, 1_700_000_000), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_plan_sells_its_first_price_and_keeps_the_others() {
+        let b = billing();
+        assert_eq!(b.offers["plus"], "price_a");
+        assert_eq!(b.offers["pro"], "price_b");
+        assert_eq!(b.offers.len(), 2);
+        assert_eq!(b.plans["price_old"], "plus");
+    }
+
+    #[test]
+    fn only_open_pages_of_this_customer_are_offered() {
+        let reply = json!({"id":"cs_1","status":"open","customer":"cus_1","livemode":false,
+            "url":"https://checkout.example/1","metadata":{"price":"price_a"}});
+        let read = |field: &str, value: Value| {
+            let mut changed = reply.clone();
+            changed[field] = value;
+            Page::read(&changed, "cus_1", false)
+        };
+        assert_eq!(read("id", "cs_1".into()).unwrap().price, "price_a");
+        assert_eq!(read("metadata", json!({})).unwrap().price, "");
+        for (field, value) in [
+            ("status", json!("complete")),
+            ("customer", json!("cus_2")),
+            ("livemode", json!(true)),
+            ("url", Value::Null),
+            ("url", json!("http://checkout.example/1")),
+        ] {
+            assert!(read(field, value).is_none(), "{field}");
         }
     }
 

@@ -42,6 +42,15 @@ stripe_status = 200
 stripe_hold = threading.Event()
 stripe_waiting = threading.Event()
 stripe_release = threading.Event()
+stripe_customers = {}
+stripe_pages = {}
+stripe_keys = {}
+stripe_requests = []
+# One upcoming request, by name: wait before replying, or lose the reply.
+stripe_pause = {}
+stripe_lost = set()
+stripe_guard = threading.Lock()
+stripe_conflicts = []
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -60,10 +69,13 @@ class Provider(BaseHTTPRequestHandler):
         # so a held request returns what Stripe knew when it was asked.
         url = urllib.parse.urlsplit(self.path)
         query = dict(urllib.parse.parse_qsl(url.query))
-        assert url.path == "/stripe/v1/subscriptions" and "status" not in query
-        assert self.headers["Authorization"] == "Bearer rk_test_marker"
-        assert self.headers["Stripe-Version"] == "2026-12-16.endive"
+        self.check_stripe()
         customer = query["customer"]
+        if url.path == "/stripe/v1/checkout/sessions":
+            assert query == {"customer": customer, "status": "open", "limit": "100"}
+            return self.stripe("pages", {"object": "list", "has_more": False, "data": [
+                p for p in stripe_pages.values() if p["customer"] == customer and p["status"] == "open"]})
+        assert url.path == "/stripe/v1/subscriptions" and "status" not in query
         status = stripe_status
         found = [s for s in stripe_subscriptions.get(customer, []) if s["status"] != "canceled"]
         start = next((i + 1 for i, s in enumerate(found) if s["id"] == query.get("starting_after")), 0)
@@ -77,8 +89,81 @@ class Provider(BaseHTTPRequestHandler):
             stripe_release.wait(8)
         self.reply(reply if status == 200 else {"error": {"message": "private-marker"}}, status)
 
+    def check_stripe(self):
+        assert self.headers["Authorization"] == "Bearer rk_test_marker"
+        assert self.headers["Stripe-Version"] == "2026-12-16.endive"
+
+    def stripe(self, name, value, code=200):
+        # Fix the reply first. A held request answers with what was true then.
+        value, code = json.loads(json.dumps(value)), code if stripe_status == 200 else stripe_status
+        stripe_requests.append(name)
+        held = stripe_pause.pop(name, None)
+        if held:
+            held[0].set()
+            held[1].wait(8)
+        if name in stripe_lost:
+            stripe_lost.discard(name)
+            self.close_connection = True
+            return self.connection.shutdown(socket.SHUT_RDWR)
+        self.reply(value if code == 200 else {"error": {"message": "private-marker"}}, code)
+
+    def post_stripe(self, path, data):
+        self.check_stripe()
+        assert self.headers["Content-Type"] == "application/x-www-form-urlencoded" or not data
+        form = dict(urllib.parse.parse_qsl(data.decode(), strict_parsing=True)) if data else {}
+        assert "@" not in str(form) and "marker" not in str(form)
+        if stripe_status != 200:
+            return self.stripe(path, {})
+        if path == "customers":
+            key = self.headers["Idempotency-Key"]
+            assert set(form) == {"metadata[account_id]"} and form["metadata[account_id]"] in key
+            with stripe_guard:
+                made = {"id": "cus_" + secrets.token_hex(8), "object": "customer"}
+                sent, made = stripe_keys.setdefault(key, (form, made))
+                stripe_customers[made["id"]] = form["metadata[account_id]"]
+            return self.stripe(path, made if sent == form else {}, 200 if sent == form else 400)
+        if path == "checkout/sessions":
+            assert set(form) == {"mode", "customer", "client_reference_id", "line_items[0][price]",
+                                 "line_items[0][quantity]", "metadata[price]", "expires_at", "success_url", "cancel_url"}
+            assert form["mode"] == "subscription" and form["line_items[0][quantity]"] == "1"
+            assert form["line_items[0][price]"] == form["metadata[price]"]
+            assert form["success_url"] == form["cancel_url"] == origin + "/billing"
+            assert 1800 < int(form["expires_at"]) - time.time() <= 86400
+            customer = form["customer"]
+            assert stripe_customers[customer] == form["client_reference_id"]
+            # Nothing may be payable before the account knows its customer, and
+            # never two pages, or a page next to a subscription.
+            import psycopg
+            with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as db:
+                assert db.execute("SELECT 1 FROM bird.access WHERE customer_ref=%s AND account_id=%s",
+                                  (customer, form["client_reference_id"])).fetchone()
+            with stripe_guard:
+                taken = [p for p in stripe_pages.values() if p["customer"] == customer and p["status"] == "open"]
+                if taken or any(s["status"] != "canceled" for s in stripe_subscriptions.get(customer, [])):
+                    stripe_conflicts.append(customer)
+                name = "cs_test_" + secrets.token_hex(8)
+                page = stripe_pages[name] = {
+                    "id": name, "object": "checkout.session", "customer": customer, "livemode": False,
+                    "status": "open", "url": "https://checkout.stripe.test/c/" + name,
+                    "metadata": {"price": form["metadata[price]"]}}
+            return self.stripe(path, page)
+        if path == "billing_portal/sessions":
+            assert set(form) == {"customer", "return_url"} and form["return_url"] == origin + "/billing"
+            return self.stripe(path, {"id": "bps_1", "customer": form["customer"],
+                                      "url": "https://billing.stripe.test/p/" + secrets.token_hex(8)})
+        kind, name, action = path.rsplit("/", 2)
+        assert (kind, action, form) == ("checkout/sessions", "expire", {})
+        with stripe_guard:
+            page = stripe_pages[name]
+            open_page = page["status"] == "open"
+            if open_page:
+                page.update(status="expired", url=None)
+        self.stripe("expire", page, 200 if open_page else 400)
+
     def do_POST(self):
-        data = self.rfile.read(int(self.headers["Content-Length"]))
+        data = self.rfile.read(int(self.headers["Content-Length"] or 0))
+        if self.path.startswith("/stripe/v1/"):
+            return self.post_stripe(self.path.removeprefix("/stripe/v1/"), data)
         if self.path == "/audio/transcriptions":
             assert self.headers["Authorization"] == "Bearer speech-marker"
             assert b"expected-marker" in data and b"user@" not in data and b"private-" not in data
@@ -887,6 +972,298 @@ def check_billing_races(binary, env):
     print("PASS a slow older reply loses to a newer one across servers and within one", flush=True)
 
 
+def pay(url):
+    with stripe_guard:
+        page = next(p for p in stripe_pages.values() if p["url"] == url)
+        assert page["status"] == "open"
+        page.update(status="complete", url=None)
+        stripe_subscriptions.setdefault(page["customer"], []).append(
+            subscription(page["customer"], price=page["metadata"]["price"]))
+
+
+def buy(device, plan="plus", expect=200, **extra):
+    reply = request("/v1/checkout", dict(extra, plan=plan), device["token"], expect)
+    return reply["url"] if expect == 200 else reply["error"]
+
+
+def pages(device, status="open"):
+    return [p for p in stripe_pages.values() if stripe_customers[p["customer"]] == device["id"] and p["status"] == status]
+
+
+def account(name):
+    advance_rate_window()
+    return request("/v1/exchange", grant(name + "@fixture.test"))
+
+
+def pause(name):
+    stripe_pause[name] = held = (threading.Event(), threading.Event())
+    return held
+
+
+def remove(device, expect):
+    return request("/v1/account", token=device["token"], method="DELETE", expect=expect,
+                   headers={"X-Confirm-Delete": "delete-my-account"})
+
+
+def check_checkout():
+    import psycopg
+    shopper, second, stranger = account("shopper"), account("shopper"), account("stranger")
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        before = len(stripe_requests)
+        for body in ({}, [], {"plan": None}, {"price": "price_plus"}):
+            assert request("/v1/checkout", body, shopper["token"], 400) == {"error": "invalid_request"}
+        for plan in ("free", "price_plus", "PLUS", ""):
+            assert buy(shopper, plan, 400) == "unknown_plan"
+        assert request("/v1/portal", {}, stranger["token"], 409) == {"error": "nothing_to_manage"}
+        assert len(stripe_requests) == before and not stripe_customers
+
+        # Two devices click eight times. Values the client may not choose are ignored.
+        advance_rate_window()
+        with futures.ThreadPoolExecutor(8) as pool:
+            urls = {c.result() for c in [
+                pool.submit(buy, device, price="price_pro", customer="cus_other", success_url="https://elsewhere.test")
+                for device in (shopper, second) * 4]}
+        assert len(urls) == len(pages(shopper)) == len(stripe_pages) == len(stripe_customers) == 1
+        plus = urls.pop()
+        assert pages(shopper)[0]["metadata"] == {"price": "price_plus"}
+        # The return page needs no session and changes nothing.
+        page = request("/billing?plan=pro")
+        assert b"return to Commit Bird" in page and b"<script" not in page
+        # A check while the page is open does not postpone the one that follows it.
+        deliver(billing_event(pages(shopper)[0]["customer"], "invoice.upcoming"))
+        settled(db, shopper, "free")
+        minutes = db.execute("SELECT extract(epoch FROM billing_check_at-now())/60 FROM bird.access WHERE account_id=%s",
+                             (shopper["id"],)).fetchone()[0]
+        assert 55 < minutes < 62, minutes
+
+        # Another plan replaces the page. Simultaneous choices leave one.
+        advance_rate_window()
+        pro = buy(second, "pro")
+        assert pro != plus and [p["url"] for p in pages(shopper)] == [pro] and len(pages(shopper, "expired")) == 1
+        with futures.ThreadPoolExecutor(6) as pool:
+            for call in [pool.submit(buy, shopper, plan) for plan in ("plus", "pro") * 3]:
+                call.result()
+        assert len(pages(shopper)) == 1 and not stripe_conflicts
+        print("PASS repeated clicks on two devices share one page and a plan change replaces it", flush=True)
+
+        # The customer paid but closed the browser, and no event has arrived.
+        advance_rate_window()
+        pay(buy(shopper))
+        assert buy(second, "pro", 409) == buy(second, expect=409) == "manage_subscription_first"
+        settled(db, second, "plus", status="active")
+        assert not pages(shopper) and not stripe_conflicts
+
+        # A payment that finishes while another device changes the plan wins.
+        racer = account("late-payer")
+        url = buy(racer)
+        waiting, release = pause("pages")
+        with futures.ThreadPoolExecutor(1) as pool:
+            change = pool.submit(buy, racer, "pro", 409)
+            assert waiting.wait(5)
+            pay(url)
+            release.set()
+            assert change.result() == "manage_subscription_first"
+        settled(db, racer, "plus", status="active")
+        # A subscription made elsewhere also closes a page that is still open.
+        gifted = account("gifted")
+        buy(gifted)
+        name = pages(gifted)[0]["customer"]
+        stripe_subscriptions[name] = [subscription(name, price="price_pro")]
+        buy(gifted, expect=409)
+        settled(db, gifted, "pro", status="active")
+        assert not pages(gifted) and not stripe_conflicts
+        print("PASS a finished payment blocks a second purchase before its event arrives", flush=True)
+
+        # The worker wakes while another statement holds the row of a due customer.
+        busy, waker = account("busy"), account("waker")
+        for device in (busy, waker):
+            buy(device)
+        with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as other:
+            pay(pages(busy)[0]["url"])
+            other.execute("UPDATE bird.access SET billing_check_at=now() WHERE account_id=%s", (busy["id"],))
+            other.commit()
+            other.execute("SELECT 1 FROM bird.access WHERE account_id=%s FOR UPDATE", (busy["id"],))
+            name = pages(waker)[0]["customer"]
+            pay(pages(waker)[0]["url"])
+            deliver(billing_event(name, "customer.subscription.created"))
+            settled(db, waker, "plus", status="active")
+            time.sleep(.5)
+        settled(db, busy, "plus", status="active")
+        print("PASS a customer whose row was busy is checked right after", flush=True)
+
+        advance_rate_window()
+        links = {request("/v1/portal", {}, d["token"])["url"] for d in (shopper, second)}
+        assert len(links) == 2
+        name = stripe_pages[next(iter(stripe_pages))]["customer"]
+        assert request("/v1/portal", {"customer": name, "id": shopper["id"]}, stranger["token"], 409) == {"error": "nothing_to_manage"}
+        assert request("/v1/portal", {}, "x" * 43, 401) == {"error": "sign_in_again"}
+        db.execute("UPDATE bird.access SET billing_owner=%s WHERE account_id=%s", (stranger["id"], shopper["id"]))
+        assert request("/v1/portal", {}, shopper["token"], 403) == {"error": "owner_only"}
+        assert buy(shopper, expect=403) == "owner_only"
+        db.execute("UPDATE bird.access SET billing_owner=account_id WHERE account_id=%s", (shopper["id"],))
+    print("PASS only the billing owner opens Manage billing, with a new link each time", flush=True)
+
+
+def check_checkout_failures():
+    global stripe_status
+    unlucky, other = account("unlucky"), account("other-buyer")
+    before = len(stripe_customers)
+    # Stripe did the work but the reply was lost. The next click finds it.
+    stripe_lost.add("customers")
+    buy(unlucky, expect=503)
+    stripe_lost.add("checkout/sessions")
+    buy(unlucky, expect=503)
+    made = [p["url"] for p in pages(unlucky)]
+    assert [buy(unlucky)] == made and len(stripe_customers) == before + 1
+    try:
+        for code in (400, 401, 429, 500):
+            stripe_status = code
+            advance_rate_window()
+            buy(unlucky, expect=503)
+            request("/v1/portal", {}, unlucky["token"], 503)
+    finally:
+        stripe_status = 200
+    advance_rate_window()
+    import psycopg
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        # The browser goes away in the middle. The purchase still completes.
+        shy = account("shy")
+        waiting, release = pause("checkout/sessions")
+        call = HTTPConnection(origin.removeprefix("http://"), timeout=5)
+        call.request("POST", "/v1/checkout", json.dumps({"plan": "plus"}),
+                     {"Authorization": "Bearer " + shy["token"], "Content-Type": "application/json"})
+        assert waiting.wait(5)
+        call.close()
+        time.sleep(.3)
+        release.set()
+        started = time.time()
+        assert buy(shy) == pages(shy)[0]["url"] and time.time() - started < 4
+        # A stopped server left its lock behind.
+        db.execute("UPDATE bird.access SET billing_lock=now()+interval '1 second' WHERE account_id=%s", (unlucky["id"],))
+        assert [buy(unlucky)] == made and not stripe_conflicts
+        for _ in range(9):
+            buy(unlucky)
+        assert buy(unlucky, expect=429) == "retry_later"
+        buy(other)
+        assert db.execute("SELECT count(*) FROM bird.access WHERE billing_lock IS NOT NULL").fetchone() == (0,)
+    print("PASS lost replies, Stripe outages, an abandoned lock and repeated requests stay safe", flush=True)
+
+
+def check_deletion_and_checkout():
+    global stripe_status, delete_failed
+    import psycopg
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        def exists(device):
+            return bool(db.execute("SELECT 1 FROM bird.accounts WHERE id=%s", (device["id"],)).fetchone())
+
+        leaver = account("leaver")
+        buy(leaver)
+        try:
+            stripe_status = 500
+            remove(leaver, 503)
+        finally:
+            stripe_status = 200
+        assert request("/v1/session", token=leaver["token"])["access"]["id"] == leaver["id"]
+        remove(leaver, 204)
+        assert not exists(leaver) and not pages(leaver)
+
+        # Paid a moment ago. The stored state still says there is no plan.
+        payer = account("payer")
+        url = buy(payer)
+        db.execute("UPDATE bird.access SET billing_check_at=now()+interval '1 day' WHERE account_id=%s", (payer["id"],))
+        pay(url)
+        assert remove(payer, 409) == {"error": "manage_subscription_first"}
+        settled(db, payer, "plus", status="active")
+
+        with futures.ThreadPoolExecutor(2) as pool:
+            # The payment finishes while the deletion is asking Stripe.
+            hasty = account("hasty")
+            url = buy(hasty)
+            waiting, release = pause("pages")
+            gone = pool.submit(remove, hasty, 409)
+            assert waiting.wait(5)
+            pay(url)
+            release.set()
+            gone.result()
+            settled(db, hasty, "plus", status="active")
+
+            # Someone else holds the lock by the time Stripe has answered.
+            slow = account("slow")
+            buy(slow)
+            waiting, release = pause("pages")
+            gone = pool.submit(remove, slow, 503)
+            assert waiting.wait(5)
+            db.execute("UPDATE bird.access SET billing_lock=now()+interval '5 minutes' WHERE account_id=%s", (slow["id"],))
+            release.set()
+            gone.result()
+            db.execute("UPDATE bird.access SET billing_lock=NULL WHERE account_id=%s", (slow["id"],))
+            assert request("/v1/session", token=slow["token"])["access"]["id"] == slow["id"]
+            remove(slow, 204)
+
+            # A checkout is running. The deletion waits and closes its page.
+            for step in ("customers", "checkout/sessions"):
+                early = account("early-" + step.split("/")[0])
+                waiting, release = pause(step)
+                bought = pool.submit(buy, early)
+                assert waiting.wait(5)
+                gone = pool.submit(remove, early, 204)
+                time.sleep(.5)
+                assert exists(early) and not gone.done()
+                release.set()
+                bought.result()
+                gone.result()
+                assert not exists(early) and not pages(early) and len(pages(early, "expired")) == 1
+
+            # A deletion is running. A checkout on another device stays out.
+            late, device = account("late"), account("late")
+            buy(late)
+            waiting, release = pause("expire")
+            # The identity provider fails, so the account stays half deleted.
+            delete_failed = True
+            gone = pool.submit(remove, late, 503)
+            assert waiting.wait(5)
+            bought = pool.submit(buy, device, "pro", 401)
+            time.sleep(.5)
+            assert not bought.done()
+            release.set()
+            gone.result()
+            assert bought.result() == "sign_in_again" and exists(late)
+            delete_failed = False
+            remove(late, 204)
+            assert not exists(late) and not pages(late) and len(pages(late, "expired")) == 1
+        assert not stripe_conflicts
+    print("PASS no account disappears while its checkout can be paid or was just paid", flush=True)
+
+
+def check_disabled_billing(binary, env):
+    import psycopg
+    linked, plain = account("linked"), account("plain")
+    buy(linked)
+    other = f"http://127.0.0.1:{port()}"
+    off = {k: v for k, v in env.items() if not k.startswith("BIRD_STRIPE_")}
+    p = subprocess.Popen([binary, "--serve-only"], env=dict(off, PORT=other.rsplit(":", 1)[1]),
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        for _ in range(100):
+            try:
+                request("/ready", expect=204, api=other)
+                break
+            except urllib.error.URLError:
+                time.sleep(.1)
+        before = len(stripe_requests)
+        confirm = {"X-Confirm-Delete": "delete-my-account"}
+        for path in ("/v1/checkout", "/v1/portal"):
+            assert request(path, {"plan": "plus"}, plain["token"], 409, api=other) == {"error": "billing_not_enabled"}
+        # Without Stripe nobody can tell whether a linked customer still pays.
+        assert request("/v1/account", None, linked["token"], 409, confirm, "DELETE", other) == {"error": "billing_not_enabled"}
+        request("/v1/account", None, plain["token"], 204, confirm, "DELETE", other)
+        assert len(stripe_requests) == before
+    finally:
+        p.terminate()
+        assert b"marker" not in p.communicate(timeout=10)[0]
+    print("PASS without Stripe settings nothing can be bought and linked accounts stay", flush=True)
+
+
 def prepare_billing_recovery():
     global stripe_status
     import psycopg
@@ -1018,9 +1395,9 @@ def check():
     assert a["id"] != b["id"]
     at = a["token"]
     assert request("/v1/session?account=" + b["id"], token=at)["access"]["id"] == a["id"]
-    request("/v1/checkout", {}, at, 409)
+    request("/v1/checkout", {}, at, 400)
     request("/v1/portal", {}, at, 409)
-    print("PASS identity, PKCE, replay, account boundaries and disabled billing", flush=True)
+    print("PASS identity, PKCE, replay and account boundaries", flush=True)
     updated = request("/v1/refresh", {"refresh": a["refresh"]})
     request("/v1/refresh", {"refresh": a["refresh"]}, expect=401)
     request("/v1/session", token=at, expect=401)
@@ -1103,6 +1480,10 @@ if __name__ == "__main__":
                 check_interrupted_uploads()
                 check_billing_events()
                 check_billing_races(binary, env)
+                check_checkout()
+                check_checkout_failures()
+                check_deletion_and_checkout()
+                check_disabled_billing(binary, env)
             if os.getenv("CB_BROWSER_CONTRACT"):
                 advance_rate_window()
                 subprocess.run(["node", str(Path(__file__).with_name("browser.cjs"))],

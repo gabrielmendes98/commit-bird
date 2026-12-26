@@ -38,6 +38,19 @@ async function main() {
       if (url.pathname === "/v1/identity") requests.push(req.postDataJSON());
       return route.continue();
     });
+    await page.goto(api + "/billing?session_id=ignored");
+    const heading = page.getByRole("heading", { level: 1 });
+    assert.equal(await heading.innerText(), "You can return to Commit Bird");
+    assert.equal(
+      await page.evaluate(
+        () =>
+          getComputedStyle(document.querySelector("main")).borderRadius ===
+            "20px" &&
+          document.documentElement.scrollWidth <= innerWidth &&
+          !document.querySelector("a, button, form, script"),
+      ),
+      true,
+    );
     await page.goto(api + "/authorize");
     assert.equal(await page.locator("form").isVisible(), false);
     const email = page.locator("[name=email]");

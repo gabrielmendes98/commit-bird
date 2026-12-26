@@ -159,14 +159,6 @@ async fn session(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         json!({"version":1,"expiresAt":session.expires,"access":s.access(session).await?,"signOut":"/v1/logout"}),
     ))
 }
-async fn purchase(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
-    let session = s.identify(&h).await?;
-    if !session.billing_owner {
-        return Err(Failure(StatusCode::FORBIDDEN, "owner_only"));
-    }
-    s.limit_account(session).await?;
-    Err(billing::DISABLED)
-}
 async fn guard(State(s): State<App>, mut req: Request, next: Next) -> Result<Response> {
     let path = req.uri().path();
     if path.starts_with("/v1/")
@@ -277,8 +269,12 @@ fn routes(s: App) -> Router {
         .route("/v1/access", get(session))
         .route("/v1/logout", post(auth::logout))
         .route("/v1/account", axum::routing::delete(auth::delete))
-        .route("/v1/checkout", post(purchase))
-        .route("/v1/portal", post(purchase))
+        .route("/v1/checkout", post(billing::checkout))
+        .route("/v1/portal", post(billing::portal))
+        .route(
+            "/billing",
+            get(|| async { Html(include_str!("../web/billing.html")) }),
+        )
         .route(
             "/v1/stripe/events",
             post(billing::events).layer(DefaultBodyLimit::max(256 * 1024)),

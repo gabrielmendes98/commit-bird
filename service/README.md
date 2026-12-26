@@ -46,8 +46,8 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 | Refresh and sign-out | `POST /v1/refresh` with `{"refresh":"…"}` rotates both credentials. The access window is 15 minutes, bounded by the original 30-day session. `POST /v1/logout` revokes that device. Offline sign-out removes the local credential. A disconnected server session expires on its existing schedule. |
 | Access | `GET /v1/session` or `/v1/access` returns version, expiry, logout path and access. Example below. |
 | Speech | `POST /v1/transcriptions` with `Content-Type: audio/wav`, UUID `Idempotency-Key` and two-letter `X-Audio-Language`. Send a canonical 16 kHz mono 16-bit PCM WAV of at most 60 seconds. Returns `{"text":"…","access":{…}}`. |
-| Deletion | `DELETE /v1/account` with `X-Confirm-Delete: delete-my-account` disables the account, revokes other sessions, deletes the Supabase identity and removes the application record and dependent rows. A failed provider call leaves access disabled. A confirmed deletion can retry even after logout or a server restart. An active subscription reference or responsibility for another account’s billing returns 409. Export local work first. |
-| Billing | Authenticated owner requests to `POST /v1/checkout` and `POST /v1/portal` return 409 with `billing_not_enabled`. Other owners receive 403. No purchase or redirect is created during the free beta. |
+| Deletion | `DELETE /v1/account` with `X-Confirm-Delete: delete-my-account` disables the account, revokes other sessions, deletes the Supabase identity and removes the application record and dependent rows. A failed provider call leaves access disabled. A confirmed deletion can retry even after logout or a server restart. A subscription or responsibility for another account’s billing returns 409. An account that has opened checkout is also [checked with Stripe](#checkout-and-manage-billing) first. | Export local work first. |
+| Billing | `POST /v1/checkout` with `{"plan":"plus"}` and `POST /v1/portal` return `{"url":"https://…"}` to open in a browser. Only the billing owner may call them. Others receive 403. Without Stripe settings both return 409 with `billing_not_enabled`. See [checkout](#checkout-and-manage-billing). |
 | Billing events | Stripe posts signed events to `POST /v1/stripe/events`. Without Stripe settings the route returns 409. See [billing events](#billing-events). |
 
 ```json
@@ -85,12 +85,12 @@ A rejected request returns a status and a short JSON error. For example, an unsu
 
 | Status | Example error codes | Client action |
 | --- | --- | --- |
-| 400, 422 | `invalid_request` | Check the JSON fields, origin or audio format. |
+| 400, 422 | `invalid_request`, `unknown_plan` | Check the JSON fields, plan name, origin or audio format. |
 | 401 | `sign_in_again`, `check_details_or_request_new_code` | Start a new sign-in or request a fresh code. |
 | 403 | `owner_only`, `allowance_exhausted` | Check billing ownership or the UTC reset time. |
 | 404, 405 | `unknown_route`, `method_not_allowed` | Check the endpoint and HTTP method. |
 | 408, 503 | `request_timeout`, `temporarily_unavailable` | Check connectivity and reuse the same ID for an interrupted segment. |
-| 409 | `already_submitted`, `billing_not_enabled`, `manage_subscription_first` | Avoid resubmitting completed work. Resolve any ownership or subscription issue before deletion. |
+| 409 | `already_submitted`, `billing_not_enabled`, `manage_subscription_first`, `purchase_in_progress`, `nothing_to_manage` | Avoid resubmitting completed work. Open Manage billing for an existing subscription, and resolve any ownership or subscription issue before deletion. Retry a purchase in progress after a few seconds. `nothing_to_manage` means the account never opened checkout. |
 | 413, 415 | `request_too_large`, `unsupported_media_type` | Keep JSON at or below 8 KiB and use `application/json`. Speech uses `audio/wav` with a 1,920,044 byte maximum. |
 | 426 | `update_desktop` | Update the app before retrying. |
 | 429 | `retry_later` | Observe the `Retry-After: 60` header. |
@@ -127,11 +127,34 @@ The API first locks the account and its access row, checks subscriptions and any
 
 Every minute a worker claims up to eight due confirmations using five-minute leases. It checks subscription and dependent ownership again. It only removes application records after the identity service reports deletion or an already absent identity. Rows with no retry date are never processed automatically. Review the count of overdue rows and repeated failure messages without exposing identity details. Keep outbound requests disabled on restored databases until the operator has reconciled pending deletions with the authoritative environment.
 
+## Checkout and Manage billing
+
+The app and the website have no button for these routes yet. Both only return a Stripe link, and nothing the browser does afterwards changes access. The plan changes when Stripe reports a subscription, as described under [billing events](#billing-events).
+
+The client sends a plan name and nothing else that counts. The server takes the customer from the session, the price from `BIRD_STRIPE_PLANS` and the return address from `BIRD_ORIGIN`. If a plan has several prices, the first is sold and the others only keep earlier subscribers on their plan.
+
+`POST /v1/checkout` does the following:
+
+1. It locks the account's billing for up to a minute, across all servers. A second click waits up to eight seconds, then receives `purchase_in_progress`. If a server stops, the lock ends by itself. No database transaction stays open while Stripe responds.
+2. It creates the Stripe customer once, with only the account ID attached, and saves it. Stripe asks the buyer for an email address.
+3. It reads the open payment pages, then the subscriptions. The order matters: a payment that finishes in between shows up as a subscription. Any subscription that has not ended returns `manage_subscription_first`, closes open pages and starts a plan check.
+4. It returns the open page for the same plan, closes pages for other plans, or creates a new page that expires after one hour.
+
+A plan check also runs just after the page expires, in case the event about a payment never arrives.
+
+`POST /v1/portal` returns a new short-lived link for the account's own customer each time. Set up the portal in the Stripe Dashboard first: allow card updates, invoices, cancellation and changes between the sold prices. Both flows return to `GET /billing`, a fixed page that asks the user to go back to Commit Bird.
+
+Each account can make 10 of these requests per minute. If Stripe is unavailable or refuses a request, the client receives `temporarily_unavailable` and the server log names the reason without customer details.
+
+**Account deletion.** Deleting an account takes the same lock, closes its open payment pages and asks Stripe for subscriptions. A subscription returns `manage_subscription_first`, even if its event has not arrived. If Stripe cannot answer, nothing is deleted. If the Stripe settings were removed after an account opened checkout, deletion returns `billing_not_enabled` until they are restored. The customer record stays in Stripe until D6 decides how long to keep it.
+
+Stripe's documentation does not name the exact restricted-key permissions for these calls. Confirm them in a sandbox: customers, checkout sessions and portal sessions need write access, subscriptions need read access.
+
 ## Billing events
 
-Checkout and the billing portal remain disabled. This part keeps an account's plan in step with Stripe once purchases exist. It is off until `BIRD_STRIPE_KEY`, `BIRD_STRIPE_WEBHOOK_SECRET` and `BIRD_STRIPE_PLANS` are all set. A partial set, or a key from the wrong mode, stops startup. Production needs a live key and every other environment needs a test key.
+This part keeps an account's plan in step with Stripe. It is off, together with checkout and Manage billing, until `BIRD_STRIPE_KEY`, `BIRD_STRIPE_WEBHOOK_SECRET` and `BIRD_STRIPE_PLANS` are all set. A partial set, or a key from the wrong mode, stops startup. Production needs a live key and every other environment needs a test key.
 
-Create the Stripe endpoint with snapshot payloads and API version `2026-12-16.endive`. Send it `customer.subscription.created`, `updated`, `deleted`, `paused` and `resumed`, plus `invoice.paid` and `invoice.payment_failed`. Use a restricted key that can only read subscriptions.
+Create the Stripe endpoint with snapshot payloads and API version `2026-12-16.endive`. Send it `customer.subscription.created`, `updated`, `deleted`, `paused` and `resumed`, plus `invoice.paid` and `invoice.payment_failed`. The restricted key needs to read subscriptions, and to create what [checkout and Manage billing](#checkout-and-manage-billing) use.
 
 1. The API checks the [signature](https://docs.stripe.com/webhooks) on the raw body, a five-minute age limit and the test or live mode. A rejected request writes nothing.
 2. It stores the event ID, type, account and time in one statement that also marks the customer as due, then returns 204. A repeated ID changes nothing. The event body is never stored.
@@ -147,7 +170,7 @@ Create the Stripe endpoint with snapshot payloads and API version `2026-12-16.en
 
 Keeping access while a payment is `past_due` is a working choice until D4 sets the policy. A plan never changes `state`, which gates the free features, and never replaces the personal coding subscription.
 
-Failed checks retry after one minute, then double the wait up to six hours. Every linked customer is also checked once a day, which repairs a missed event. Events for an unknown customer or a connected seller account return 204 and leave no record, because another product can share the Stripe account. The future checkout must save `customer_ref` before it opens Stripe. A newly linked customer is checked within a minute.
+Failed checks retry after one minute, then double the wait up to six hours. Every linked customer is also checked once a day, which repairs a missed event. Events for an unknown customer or a connected seller account return 204 and leave no record, because another product can share the Stripe account. Checkout saves `customer_ref` before anything can be paid, so events about a purchase always find their account.
 
 Event IDs stay until the account is deleted. D6 decides whether they expire sooner.
 
@@ -170,7 +193,7 @@ Give this login SELECT on `bird.environment`, `bird.access` and `bird.events`, a
 | `unknown_price` | Add the price to `BIRD_STRIPE_PLANS` and restart. |
 | `duplicate_subscription` | Cancel and refund the extra subscription in Stripe. |
 | `customer_rejected` | Check the customer in the same Stripe account and mode. |
-| `stripe_access_denied` | Check the key and its permission to read subscriptions. |
+| `stripe_access_denied` | Check the key and its permissions. |
 | `stripe_unavailable`, `unexpected_reply` | Check Stripe's status, then compare its reply with the pinned API version. |
 
 ## Read-only operations check
