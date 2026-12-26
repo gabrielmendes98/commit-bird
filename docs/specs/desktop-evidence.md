@@ -10,6 +10,14 @@ The stage passed 48/49. It drew 472 frames in 10.011 seconds at 47.15 fps. The p
 
 Five isolated Rust tests passed. Python replay preserved the failed rate, reported missing and zero counters separately and rejected eight invalid samples. The ten-second test still requires more than 50 fps and zero workspace or shell rebuilds. The cause of the slowdown remains open pending a hosted run with the new measurements.
 
+### Invitation stopped by Meeting focus · 26 December 2026
+
+[Windows on 6580794](https://github.com/gabrielmendes98/commit-bird/actions/runs/51963540159) passed 273 of 276 People checks. An invitation went out before Meeting focus could stop it. The app was not at fault. The [fake GitHub](../../rust/crates/mock/src/gh_state.rs) dropped a state change whenever Windows refused to replace a file that the test was reading. The planned slow answer then stayed armed, so the test waited for it after the invitation had already been sent.
+
+Holding the state file open for 1.2 seconds at that step in a copy of the [People test](../../rust/e2e/hidden_desktop_people.py) produced the same three failures locally. The hosted run kept no details, so this is the likely cause there and not a proven one. With a reader that held the file for 4 ms at a time, the old fake lost 60 of 400 changes and the new one lost none. It now retries for two seconds and answers with an error if the change still cannot be saved. A [regression test](../../rust/crates/mock/tests/gh_state.rs) covers a short read, a kept issue and a read that outlasts the wait.
+
+On Windows with the app built from 6580794, the People test passed all 276 checks with the file held open and all 276 without. GitHub passed 143 and pull requests 222. Run one copy of the People test at a time: it registers real Windows shortcuts, and two copies block each other. A hosted run with this change is still open.
+
 ## Free beta check · 25 December 2026
 
 On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797219280) passed. The separate Apple silicon packaging job timed out in the hosted runner queue twice and the [macOS 15 attempt](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801723497) also had no runner. The [Intel Mac package and launch](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801726742) and [unsigned Windows installer](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797222732) passed. [Local results](account-evidence.md) include the hidden Windows desktop suites. The previews do not establish production signing, notarization or physical-device support.

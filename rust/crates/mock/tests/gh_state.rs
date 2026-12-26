@@ -438,6 +438,43 @@ fn fault(method: &str, path: &str, phase: &str, kind: &str, times: i64) -> Value
     json!({"method": method, "path": path, "phase": phase, "kind": kind, "times": times})
 }
 
+/// The Python test scripts read the state while the app works, and Windows does not replace a file
+/// that somebody opened like that.
+#[test]
+#[cfg(windows)]
+fn a_change_survives_a_reader_or_is_reported_as_lost() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const READ_AND_WRITE_BUT_NOT_DELETE: u32 = 1 | 2;
+    let w = World::seeded(|s| s["faults"] = json!([fault("GET", ISSUES, "before", "http500", 1)]));
+    let read_for = |ms| {
+        let file = std::fs::OpenOptions::new().read(true).share_mode(READ_AND_WRITE_BUT_NOT_DELETE).open(w.file("state.json")).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            drop(file);
+        })
+    };
+    let count = || w.state()["repos"]["acme/board"]["issues"].as_array().unwrap().len();
+    let before = count();
+
+    let reader = read_for(400);
+    assert_eq!(w.get("alice", ISSUES).status, 500);
+    reader.join().unwrap();
+    assert_eq!(w.state()["faults"][0]["times"], 0, "the fault is used up");
+
+    let reader = read_for(400);
+    assert_eq!(w.post("alice", ISSUES, json!({"title": "kept"})).status, 201);
+    reader.join().unwrap();
+    assert_eq!(count(), before + 1);
+
+    // Longer than the fake waits: the change is lost, and the answer says so.
+    let reader = read_for(4000);
+    let r = w.post("alice", ISSUES, json!({"title": "lost"}));
+    assert_eq!((r.status, &r.body["message"]), (500, &json!("fake gh: the state was not saved")));
+    reader.join().unwrap();
+    assert_eq!(count(), before + 1);
+    assert!(std::fs::read_dir(w.dir.path()).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+}
+
 #[test]
 fn faults_before_and_after() {
     let w = World::seeded(|s| {

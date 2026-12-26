@@ -1,7 +1,8 @@
 //! Stateful mode of `commit-bird-fake-gh` (on with `FAKE_GH_STATE=<json file>`): issues here,
 //! people in `gh_people`, pull requests in `gh_pulls`; the
 //! format is documented in the module doc of [`crate::gh`]. Every call takes a lock file,
-//! reads the whole state, acts, writes it back through a temp file and unlocks.
+//! reads the whole state, acts, writes it back through a temp file and unlocks. A change that
+//! cannot be saved is answered with a 500, never with success.
 
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -135,11 +136,21 @@ fn lock(file: &str) -> Option<Lock> {
     }
 }
 
-fn save(file: &str, state: &Value) {
+/// Replaces the state file. Windows refuses that while a test script has the file open to read it,
+/// so it is tried again for two seconds, well below the age at which the lock counts as stale.
+/// False when the change is not on the disk.
+fn save(file: &str, state: &Value) -> bool {
     let tmp = format!("{file}.{}.tmp", std::process::id());
-    if std::fs::write(&tmp, state.to_string()).is_ok() && std::fs::rename(&tmp, file).is_err() {
+    let start = Instant::now();
+    let mut saved = std::fs::write(&tmp, state.to_string()).is_ok();
+    while saved && std::fs::rename(&tmp, file).is_err() {
+        saved = start.elapsed() < Duration::from_secs(2);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if !saved {
         let _ = std::fs::remove_file(&tmp);
     }
+    saved
 }
 
 /// `2026-01-01T00:00:00Z` plus `clock` seconds.
@@ -631,8 +642,10 @@ pub fn handle(file: &str, account: &str, method: &str, target: &str, inm: Option
     let before = st.clone();
     let query = target.split_once('?').map_or("", |(_, q)| q);
     let out = run(&mut st, &Ctx { account, query, inm, body }, method, target);
-    if st != before {
-        save(file, &st);
+    // An answer from a state that was not kept would send the caller on as if it had happened.
+    if st != before && !save(file, &st) {
+        let (s, h, b) = msg(500, "fake gh: the state was not saved");
+        return Some(Outcome::Resp(s, h, b));
     }
     out
 }
