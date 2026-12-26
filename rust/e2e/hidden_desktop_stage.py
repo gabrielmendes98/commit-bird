@@ -75,14 +75,25 @@ def read_measurement(result, sample_id, seconds, clock_only=False):
     timing = result["frames"]
     if not clock_only and timing["observations"] != delta["terminal"]:
         raise RuntimeError("terminal counter disagrees with observed frames")
-    return delta, took, timing
+    return delta, took, {**timing, "compositor": result.get("compositor")}
+
+
+def desktop_summary(timing, seconds):
+    """Desktop-wide counters, independent of the terminal pass criterion."""
+    desktop = timing.get("compositor")
+    if not desktop:
+        return "DWM unavailable"
+    hz = desktop["nominalHz"]
+    refreshes = desktop["refreshes"] / seconds
+    frames = desktop["frames"] / seconds
+    return f"DWM {hz:.2f} Hz nominal, {refreshes:.2f} refreshes/s, {frames:.2f} frames/s"
 
 
 def clock_summary(delta, took, timing):
     """Frame opportunities while paused. Never adjust the active rate or the pass threshold."""
     hz = timing["observations"] / took
     return (f"paused clock {hz:.2f} Hz in {took:.2f}s, {timing['gaps']} gaps over 25 ms, "
-            f"{timing['inactive']} inactive ticks, {delta['terminal']} terminal redraws")
+            f"{timing['inactive']} inactive ticks, {delta['terminal']} terminal redraws, {desktop_summary(timing, took)}")
 
 
 def cpu_sample(process):
@@ -292,7 +303,7 @@ def main():
         rate = busy["terminal"] / took
         active = state()["trial"]["windowActive"] and timing["inactive"] == 0
         cadence = (f"{timing['gaps']} gaps over 25 ms, max {timing['maxGapMs']:.1f} ms, "
-                   f"{timing['inactive']} inactive frames")
+                   f"{timing['inactive']} inactive frames, {desktop_summary(timing, took)}")
         check(f"the stand-in draws with every frame ({busy['terminal']} in {took:.3f}s, {rate:.2f} fps, active={active})",
               active and rate > 50, busy)
         check("no build of the workspace is caused by it", busy["workspace"] == 0 and idle["workspace"] == 0, (idle, busy))

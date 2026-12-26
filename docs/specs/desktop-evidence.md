@@ -2,6 +2,14 @@
 
 [APP acceptance criteria](01-desktop.md) · [WORK acceptance criteria](07-workspaces.md) · [Update and recovery drill](../desktop-updates.md)
 
+## Windows rendering and PR drafts · 26 December 2026
+
+[Windows on 2c08928](https://github.com/gabrielmendes98/commit-bird/actions/runs/51864169948/job/160345870857) passed 1,115 Rust tests with two opt-in skips. The layout exercise passed 58/58, including a saved project changing during action review. The PR exercise stopped after a file preview stayed open. [The dialog fix](07-workspaces.md#evidence) passed 38 focused desktop checks locally.
+
+The stage passed 48/49. It drew 472 frames in 10.011 seconds at 47.15 fps. The paused window received 44.00 callbacks per second. Both samples stayed active. The [automation driver](../../rust/crates/app/src/automation.rs) now reads [Windows compositor counters](../../rust/crates/app/src/ui/code/trial/compositor.rs) just outside each timed interval. The summary shows desktop refreshes and composed frames separately from the app measurements. These counters cover the desktop as a whole. A reset, unavailable counter or change of refresh rate discards the comparison.
+
+Five isolated Rust tests passed. Python replay preserved the failed rate, reported missing and zero counters separately and rejected eight invalid samples. The ten-second test still requires more than 50 fps and zero workspace or shell rebuilds. The cause of the slowdown remains open pending a hosted run with the new measurements.
+
 ## Free beta check · 25 December 2026
 
 On `c4ed82f` the [Windows and macOS test jobs](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797219280) passed. The separate Apple silicon packaging job timed out in the hosted runner queue twice and the [macOS 15 attempt](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801723497) also had no runner. The [Intel Mac package and launch](https://github.com/gabrielmendes98/commit-bird/actions/runs/51801726742) and [unsigned Windows installer](https://github.com/gabrielmendes98/commit-bird/actions/runs/51797222732) passed. [Local results](account-evidence.md) include the hidden Windows desktop suites. The previews do not establish production signing, notarization or physical-device support.

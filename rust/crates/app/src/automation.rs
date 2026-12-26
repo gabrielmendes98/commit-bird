@@ -47,6 +47,7 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
                     if let Some((id, interval, source)) = trial::frames::request(line) {
                         // Suspend the driver, not the window. The normal app loop
                         // continues without serializing profiles every 100 ms.
+                        let desktop = trial::compositor::snapshot();
                         if let Some(start) = cx.update(|cx| trial::begin_sample(source, cx)) {
                             let before = crate::ui::probe::renders();
                             while start.elapsed() < interval {
@@ -56,9 +57,11 @@ pub fn start(store: Entity<Store>, cx: &mut App) {
                             let elapsed = start.elapsed();
                             let after = crate::ui::probe::renders();
                             let frames = cx.update(trial::end_sample);
+                            let compositor = trial::compositor::delta(desktop, trial::compositor::snapshot());
                             measurement = Some(serde_json::json!({
                                 "id": id, "seconds": elapsed.as_secs_f64(),
                                 "clockOnly": source == trial::frames::Source::Clock,
+                                "compositor": compositor,
                                 "before": before, "after": after, "frames": frames,
                             }));
                         }
