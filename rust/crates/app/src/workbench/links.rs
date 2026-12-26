@@ -57,7 +57,7 @@ impl WorkbenchState {
         Some(found.clone())
     }
 
-    fn project_owner_label(&self, owner: &str) -> String {
+    pub(crate) fn project_owner_label(&self, owner: &str) -> String {
         match self.project_owner(owner) {
             Some(Workspace { account: Some(account), login: Some(login), .. }) => format!("{login} as @{account}"),
             Some(_) => "Personal".into(),

@@ -36,7 +36,7 @@ fn direct_code_uses_the_chosen_folder_without_a_ticket_or_git() {
     let mut w = WorkbenchServices::new(temp.path().join("data"));
     let mut state = WorkbenchState::default();
     let env = Env::new();
-    w.perform(&mut state, &env, &WorkbenchAction::CreateFrom(ProjectSource::Local(folder.clone()))).unwrap();
+    w.perform(&mut state, &env, &WorkbenchAction::CreateFrom { owner: Workspace::personal(), source: ProjectSource::Local(folder.clone()) }).unwrap();
     let p = state.projects[0].clone();
     let repo = &p.repositories[0].id;
     assert!(w.choose_project(&mut state, &p.id, &new_id()).is_err());
@@ -46,7 +46,7 @@ fn direct_code_uses_the_chosen_folder_without_a_ticket_or_git() {
     assert!(state.code.ticket.is_none() && state.code.current().is_none() && state.code.setup.is_none());
     assert!(state.all_tickets.is_empty() && state.code.sessions.is_empty());
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
-    w.perform(&mut state, &env, &WorkbenchAction::CreateFrom(ProjectSource::Github("acme/Remote".into()))).unwrap();
+    w.perform(&mut state, &env, &WorkbenchAction::CreateFrom { owner: Workspace::personal(), source: ProjectSource::Github("acme/Remote".into()) }).unwrap();
     let remote = state.projects.iter().find(|x| x.id != p.id).unwrap().clone();
     assert!(w.choose_project(&mut state, &remote.id, &remote.repositories[0].id).is_err());
     assert!(w.choose_project(&mut state, &remote.id, repo).is_err());

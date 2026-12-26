@@ -67,7 +67,7 @@ pub enum WorkbenchAction {
     MoveTicket { id: String, status: TicketStatus },
     DeleteTicket(String),
     CreateProject(String),
-    CreateFrom(ProjectSource),
+    CreateFrom { owner: Workspace, source: ProjectSource },
     RenameProject { id: String, name: String },
     RemoveProject(String),
     /// `owner/name` or a GitHub address of the repository that will hold the board.
@@ -695,10 +695,25 @@ impl WorkbenchServices {
         self.projects.save_in(project, &self.workspaces)
     }
 
-    fn create_project(&mut self, mut project: Project) -> Result<Done, String> {
-        project.workspace = self.active_id();
+    fn create_project(&mut self, env: &Env, owner: &Workspace, source: &ProjectSource) -> Result<Done, String> {
+        if !source.accepts(owner) {
+            return Err("Choose the GitHub owner in the repository link.".into());
+        }
+        let mut project = source.project()?;
+        if owner != &Workspace::personal() && !self.workspaces.matches_saved(owner) {
+            return Err("This GitHub connection changed. Check the account in Settings and reopen New project.".into());
+        }
+        project.workspace = owner.id.clone();
         let project = self.save_project(project)?;
-        Ok(Done { notice: Some("Project created.".into()), created_project: Some(project.id) })
+        // A refused project must leave the previous board selected. Once the
+        // project exists, a failed preference write must not invite a retry.
+        let mut notice = "Project created.".to_string();
+        if self.active_id() != owner.id
+            && self.save_workbench_settings(env, |s| s.active_workspace = Some(owner.id.clone())).is_err()
+        {
+            notice = "Project created. Could not update the selected board. Open the project from its card.".into();
+        }
+        Ok(Done { notice: Some(notice), created_project: Some(project.id) })
     }
 
     fn save_workbench_settings(&mut self, env: &Env, change: impl FnOnce(&mut WorkbenchSettings)) -> Result<(), String> {
@@ -780,8 +795,11 @@ impl WorkbenchServices {
                 self.tickets.delete(id)?;
                 Done::told("Ticket deleted.")
             }
-            WorkbenchAction::CreateProject(name) => self.create_project(Project::new(name)),
-            WorkbenchAction::CreateFrom(source) => self.create_project(source.project()?),
+            WorkbenchAction::CreateProject(name) => {
+                let owner = self.workspaces.get(&self.active_id())?;
+                self.create_project(env, &owner, &ProjectSource::Empty(name.clone()))
+            }
+            WorkbenchAction::CreateFrom { owner, source } => self.create_project(env, owner, source),
             WorkbenchAction::RenameProject { id, name } => {
                 let mut project = self.projects.get(id)?;
                 project.name = name.clone();
@@ -1072,6 +1090,7 @@ fn unreadable_projects(count: usize) -> String {
 /// remote board also needs the full repository key for unambiguous API calls.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectSource {
+    Empty(String),
     Local(PathBuf),
     Github(String),
 }
@@ -1096,8 +1115,18 @@ impl ProjectSource {
         Some(Self::Github(address))
     }
 
+    /// Personal projects can store any GitHub URL. A connected board
+    /// must belong to the selected organization or repository owner.
+    pub fn accepts(&self, owner: &Workspace) -> bool {
+        let Self::Github(full) = self else { return true };
+        owner == &Workspace::personal() || full.split_once('/').is_some_and(|(login, _)| {
+            owner.login.as_deref().is_some_and(|expected| expected.eq_ignore_ascii_case(login))
+        })
+    }
+
     pub fn name(&self) -> &str {
         match self {
+            Self::Empty(name) => name,
             Self::Local(path) => path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
             Self::Github(full) => full.rsplit('/').next().unwrap_or_default(),
         }
@@ -1107,6 +1136,7 @@ impl ProjectSource {
         let mut project = Project::new(self.name());
         let mut repo = Repository::new(&project.name);
         match self {
+            Self::Empty(_) => return Ok(project),
             Self::Local(folder) => {
                 if !folder.is_absolute() || !folder.is_dir() {
                     return Err("Choose an existing project folder on this PC.".into());

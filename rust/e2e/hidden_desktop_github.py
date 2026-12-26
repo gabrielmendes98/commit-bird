@@ -474,9 +474,101 @@ def main():
         step("page board", lambda s: s["page"] == "Board")
         check("adding never changed the active account of gh", all(c["args"][:2] != ["auth", "switch"] for c in gh_log("workbench")) and not any(c["refused"] for c in gh_log("workbench")), "")
 
-        # ---- projects and repositories with roles, in the organization workspace
-        step_check("switching to the organization", "workspace acme", lambda s: s["workspaceLine"] == "Organization acme, as alice" and s["tickets"] == [] and s["projects"] == [])
-        step_check("a project is made in it", "add-project Acme app", lambda s: [p["name"] for p in s["projects"]] == ["Acme app"] and s["projects"][0]["workspace"] == s["activeWorkspace"])
+        # ---- choose an owner before it has any project cards
+        def project_dialog(login):
+            cmd("page projects")
+            s = wait(lambda s: "newProject" in s["probes"] and "dialog" not in s["probes"] and not gh(s)["work"])
+            previous = s["activeWorkspace"]
+            position, owner = next((i, w) for i, w in enumerate(s["workspaces"]) if w["login"] == login)
+            click(*middle("newProject"))
+            wait(lambda s: "projectOwner" in s["probes"] and "projectGithub" in s["probes"])
+            click(*middle("projectOwner"))
+            row = f"selectOption{position}"
+            wait(lambda s: row in s["probes"])
+            click(*middle(row))
+            s = wait(lambda s: row not in s["probes"] and "projectOwner" in s["probes"])
+            check("Choosing " + login + " leaves the current board in place",
+                  previous != owner["id"] and s["activeWorkspace"] == previous)
+            return previous, owner["id"]
+
+        def first_project(login, name):
+            before = len(gh_log("workbench"))
+            _, owner = project_dialog(login)
+            click(*middle("projectEmpty"))
+            wait(lambda s: "projectName" in s["probes"] and "projectOwner" in s["probes"])
+            click(*middle("projectName"))
+            type_text(name)
+            click(*middle("saveProjectName"))
+            s = wait(lambda s: "projectName" not in s["probes"] and s["activeWorkspace"] == owner)
+            check(name + " opens under the chosen login without a GitHub request",
+                  s["activeWorkspace"] == owner and [(p["name"], p["workspace"]) for p in s["projects"]] == [(name, owner)]
+                  and not s["tickets"] and not gh(s)["boardChecks"] and len(gh_log("workbench")) == before)
+            return s
+
+        previous, _ = project_dialog("acme")
+        click(*middle("projectGithub"))
+        type_text("bob/site")
+        click(*middle("saveProjectName"))
+        s = state()
+        check("The link names a different owner so no project is saved",
+              "projectGithub" in s["probes"] and s["activeWorkspace"] == previous and not s["allProjects"])
+        click(*middle("dialogCancel"))
+        s = wait(lambda s: "projectGithub" not in s["probes"])
+        check("Cancel keeps the previous board", s["activeWorkspace"] == previous and not s["allProjects"])
+
+        # Change the saved login while the dialog still shows Alice.
+        # Restore the synthetic profile so the same valid link can be retried.
+        previous, acme = project_dialog("acme")
+        click(*middle("projectGithub"))
+        type_text("Acme/Checkout")
+        connections = os.path.join(data, "workspaces.json")
+        with open(connections, "rb") as f:
+            original = f.read()
+        changed = json.loads(original)
+        next(row for row in changed["workspaces"] if row["id"] == acme)["account"] = "bob"
+        try:
+            with open(connections, "w", encoding="utf8") as f:
+                json.dump(changed, f)
+            click(*middle("saveProjectName"))
+            s = wait(lambda s: "GitHub connection changed" in notice(s))
+            check("A changed saved login blocks creation and keeps the typed link",
+                  "GitHub connection changed" in notice(s) and "projectGithub" in s["probes"]
+                  and s["activeWorkspace"] == previous and not s["allProjects"])
+        finally:
+            with open(connections, "wb") as f:
+                f.write(original)
+        click(*middle("saveProjectName"))
+        s = wait(lambda s: "projectGithub" not in s["probes"] and s["activeWorkspace"] == acme)
+        check("The original account saves the same link once with the full board address",
+              s["activeWorkspace"] == acme and len(s["allProjects"]) == 1
+              and [(p["workspace"], p["boardRepository"]) for p in s["projects"]] == [(acme, "Acme/Checkout")])
+        # The New project button moves from the header to the empty page.
+        step("remove-first-project", lambda s: not s["allProjects"] and "dialog" not in s["probes"]
+             and not any(key.startswith("projectReady-") for key in s["probes"]))
+        step("page board", lambda s: s["page"] == "Board" and "newProject" not in s["probes"])
+
+        # Exercise the older blank-project path from the opposite account.
+        s = first_project("bob", "Bob tools")
+        check("Bob uses his own connection", s["workspaceLine"] == "Owner bob, as bob")
+
+        def open_card(login):
+            cmd("page projects")
+            s = wait(lambda s: "newProject" in s["probes"] and not gh(s)["work"])
+            owner = next(w["id"] for w in s["workspaces"] if w["login"] == login)
+            with open(os.path.join(data, "projects.json"), encoding="utf8") as f:
+                stored = json.load(f)
+            rows = stored["projects"] if isinstance(stored, dict) else stored
+            key, = [p["id"] for p in rows if p["workspace"] == owner]
+            ready, switch = "projectReady-" + key, "openProject-" + key
+            if s["activeWorkspace"] != owner:
+                reveal(switch)
+                click(*middle(switch))
+            s = wait(lambda s: s["activeWorkspace"] == owner and ready in s["probes"])
+            check("The saved project card opens for " + login, ready in s["probes"] and s["activeWorkspace"] == owner)
+            return s
+
+        s = first_project("acme", "Acme app")
+        check("Acme uses Alice's connection", s["workspaceLine"] == "Organization acme, as alice")
         since = len(gh_log("workbench"))
         s = step_check("Add from GitHub lists the repositories of that owner with roles", "repositories-open", lambda s: gh(s)["repositories"] and not gh(s)["repositories"]["loading"], detail=lambda s: gh(s))
         rows = gh(s)["repositories"]["rows"]
@@ -530,9 +622,9 @@ def main():
         step_check("a public one is shown as public", "board-repository acme/oss-site", lambda s: s["projects"][0]["boardRepository"] == "acme/oss-site")
         step_check("... with the warning", "refresh-access", lambda s: gh(s)["boardChecks"].get("Acme app") == "Public. Tickets shared there would be visible to everyone.", detail=lambda s: gh(s))
 
-        # ---- the other workspace, the other account
-        step_check("switching to bob's workspace", "workspace bob", lambda s: s["workspaceLine"] == "Owner bob, as bob" and s["projects"] == [] and gh(s)["boardChecks"] == {})
-        step_check("a project is made there", "add-project Bob tools", lambda s: [p["name"] for p in s["projects"]] == ["Bob tools"])
+        # ---- return to the other login through its saved project
+        s = open_card("bob")
+        check("Bob's project has no stale board checks", not gh(s)["boardChecks"] and s["workspaceLine"] == "Owner bob, as bob")
         since = len(gh_log("workbench"))
         s = step_check("its repositories are read as bob and only bob's", "repositories-open", lambda s: gh(s)["repositories"] and not gh(s)["repositories"]["loading"], detail=lambda s: gh(s))
         check("... bob's token for bob's list", api_paths("workbench", since) == [("user/repos", "bob")] and [r["name"] for r in gh(s)["repositories"]["rows"]] == ["bob/site", "bob/tools"], (api_paths("workbench", since), gh(s)["repositories"]))
@@ -558,7 +650,8 @@ def main():
         step_check("that workspace leaves again, the other three stay", "remove-workspace globex", lambda s: [w["name"] for w in s["workspaces"]] == ["Personal", "acme", "bob"], detail=lambda s: s["workspaces"])
 
         # ---- tickets stay in their workspace
-        step_check("the organization again", "workspace acme", lambda s: s["activeWorkspace"] != "personal" and [p["name"] for p in s["projects"]] == ["Acme app"])
+        s = open_card("acme")
+        check("Acme opens with its original project", [p["name"] for p in s["projects"]] == ["Acme app"])
         cmd("page history")
         wait(lambda s: s["page"] == "History" and s["meetings"])
         step_check("a meeting is given to the organization", "meeting-workspace acme", lambda s: s["meetingWorkspaces"] and notice(s).startswith("New tickets for this meeting go to Organization acme") and "stays on this device" in notice(s), detail=lambda s: (s["meetingWorkspaces"], s["notice"]))
@@ -571,7 +664,8 @@ def main():
         step("create-tickets again", lambda s: s["workbenchWorking"])
         s = wait(lambda s: not s["workbenchWorking"] and s["tickets"], 60)
         check("new tickets of that meeting are Personal, the others untouched", len(s["tickets"]) == 3 and s["allTicketCount"] == 6 and s["openCount"] == 3 and sum(t["workspace"] == "personal" for t in s["ticketWorkspaces"]) == 3, (s["tickets"], s["ticketWorkspaces"]))
-        step_check("the organization still has its own three", "workspace acme", lambda s: len(s["tickets"]) == 3 and s["openCount"] == 3 and all(t["project"] == "Acme app" for t in s["tickets"]))
+        s = open_card("acme")
+        check("the organization still has its own three", len(s["tickets"]) == 3 and s["openCount"] == 3 and all(t["project"] == "Acme app" for t in s["tickets"]))
 
         # ---- Ask AI uses one explicitly chosen account independently of the board
         step_check("the newest meeting goes to the organization", "meeting-workspace acme;confirmed", lambda s: len(s["meetingWorkspaces"]) == 1)
@@ -610,8 +704,7 @@ def main():
         check("with nothing assigned and Personal active the request is byte for byte the first one", again is not None and again == base, (again, base))
 
         # ---- errors next to the action
-        cmd("workspace acme")
-        wait(lambda s: s["activeWorkspace"] != "personal")
+        open_card("acme")
         stop()
         start("restricted")
         since = len(gh_log("restricted"))
@@ -667,8 +760,7 @@ def main():
 
         # ---- removing a workspace
         step_check("a workspace with projects is refused, in the store's words", "remove-workspace acme", lambda s: "still used by 1 project(s) and 3 ticket(s)" in notice(s) and s["notice"]["error"] and len(s["workspaces"]) == 3, detail=lambda s: s["notice"])
-        cmd("workspace bob")
-        wait(lambda s: s["workspaceLine"].startswith("Owner bob"))
+        open_card("bob")
         step_check("... also one with only a project", "remove-workspace bob", lambda s: "still used by 1 project(s) and 0 ticket(s)" in notice(s) and len(s["workspaces"]) == 3)
         step_check("the project goes first", "remove-first-project", lambda s: s["projects"] == [])
         step_check("then the workspace, and Personal is shown", "remove-workspace bob", lambda s: len(s["workspaces"]) == 2 and s["activeWorkspace"] == "personal" and notice(s) == "Workspace removed: Owner bob.", detail=lambda s: (s["workspaces"], s["notice"]))

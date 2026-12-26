@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use commit_bird_core::text::{js_len, js_trim};
 use commit_bird_core::workbench::tickets::{DESCRIPTION_MAX, TITLE_MAX};
-use commit_bird_core::workbench::{FoundRepository, Project, Readiness, Repository, WorkbenchSettings};
+use commit_bird_core::workbench::{FoundRepository, Project, Readiness, Repository, WorkbenchSettings, Workspace, PERSONAL_WORKSPACE};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -51,6 +51,10 @@ pub struct ProjectsView {
     workspace: String,
     open: Open,
     naming: Option<Naming>,
+    // Keep the login shown when the dialog opened, including owners that
+    // have no projects yet. An ID alone cannot detect a changed login.
+    owners: Vec<Workspace>,
+    owner: fields::SelectBox,
     name: Entity<InputState>,
     folder: Entity<InputState>,
     remote: Entity<InputState>,
@@ -80,6 +84,8 @@ impl ProjectsView {
             workspace: state.workbench.active_workspace.clone(),
             open: Open::First,
             naming: None,
+            owners: Vec::new(),
+            owner: fields::new_select(Vec::new(), "", window, cx),
             name: fields::new_input("", "Project name", false, window, cx),
             folder: fields::new_input("", "Choose a folder or paste its path", false, window, cx),
             remote: fields::new_input("", "https://github.com/example/checkout", false, window, cx),
@@ -110,6 +116,7 @@ impl ProjectsView {
         };
         vec![
             redraw(&self.name, window, cx),
+            cx.subscribe_in(&self.owner, window, |_, _, _: &fields::Picked, _, cx| cx.notify()),
             redraw(&self.ticket_title, window, cx),
             cx.subscribe_in(&self.ticket_description, window, |_, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) { cx.notify(); }
@@ -241,20 +248,33 @@ pub fn reload(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<Works
 }
 
 pub fn project_created(v: &mut WorkspaceView, id: &str, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    reload(v, window, cx);
     v.projects.naming = None;
     for input in [&v.projects.remote, &v.projects.folder] {
         input.update(cx, |i, cx| i.set_value("", window, cx));
     }
-    open(v, Open::Project(id.to_string()), window, cx);
+    if v.store.read(cx).state.workbench.project(id).is_some() {
+        open(v, Open::Project(id.to_string()), window, cx);
+    }
+}
+
+fn selected_owner(v: &WorkspaceView, cx: &App) -> Option<Workspace> {
+    let id = fields::select_value(&v.projects.owner, cx);
+    let selected = v.projects.owners.iter().find(|o| o.id == id)?;
+    v.store.read(cx).state.workbench.project_owner(&id).filter(|current| current == selected)
 }
 
 /// What the dialog with the name would store: nothing for an empty or unchanged name.
 fn name_to_save(v: &WorkspaceView, cx: &App) -> Option<WorkbenchAction> {
     let name = fields::input_value(&v.projects.name, cx);
+    let create = |source: ProjectSource| {
+        let owner = selected_owner(v, cx)?;
+        source.accepts(&owner).then_some(WorkbenchAction::CreateFrom { owner, source })
+    };
     match v.projects.naming.clone()? {
-        Naming::From(origin) => selected_source(&v.projects, origin, cx).map(WorkbenchAction::CreateFrom),
+        Naming::From(origin) => create(selected_source(&v.projects, origin, cx)?),
         _ if name.trim().is_empty() => None,
-        Naming::New => Some(WorkbenchAction::CreateProject(name)),
+        Naming::New => create(ProjectSource::Empty(name)),
         Naming::Rename(id) => {
             let same = v.store.read(cx).state.workbench.project(&id).is_none_or(|p| p.name == name.trim());
             (!same).then_some(WorkbenchAction::RenameProject { id, name })
@@ -264,6 +284,18 @@ fn name_to_save(v: &WorkspaceView, cx: &App) -> Option<WorkbenchAction> {
 
 fn save_name(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
     if let Some(action) = name_to_save(v, cx) {
+        if let WorkbenchAction::CreateFrom { owner, .. } = &action {
+            let w = &v.store.read(cx).state.workbench;
+            let switching = owner.id != w.active_workspace;
+            if switching && w.github.work.is_some() {
+                v.store.update(cx, |s, cx| s.notify_user("Wait for GitHub to finish before changing accounts.", false, cx));
+                return;
+            }
+            if unsaved(v, cx) || (switching && v.has_unsaved_edits(None, cx)) {
+                v.store.update(cx, |s, cx| s.notify_user("Save or discard your edits before creating a project.", false, cx));
+                return;
+            }
+        }
         send(&v.store, action, cx);
     }
 }
@@ -289,9 +321,16 @@ fn name(v: &mut WorkspaceView, naming: Naming, window: &mut Window, cx: &mut Con
     cx.notify();
 }
 
-/// "New project", from the header and from the menu of the workspace.
+/// Choosing an owner here does not change the board until the project is saved.
 pub fn new_project(v: &mut WorkspaceView, window: &mut Window, cx: &mut Context<WorkspaceView>) {
-    let local = v.store.read(cx).state.workbench.is_personal();
+    let w = &v.store.read(cx).state.workbench;
+    let local = w.is_personal();
+    let active = if local { PERSONAL_WORKSPACE.to_string() } else { w.active_workspace.clone() };
+    let mut owners = vec![Workspace::personal()];
+    owners.extend(w.workspaces.iter().filter(|o| o.id != PERSONAL_WORKSPACE).filter_map(|o| w.project_owner(&o.id)));
+    let options = owners.iter().map(|o| fields::Opt::new(o.id.clone(), w.project_owner_label(&o.id))).collect();
+    v.projects.owners = owners;
+    fields::set_select(&v.projects.owner, Some(options), &active, window, cx);
     name(v, Naming::From(if local { Origin::Folder } else { Origin::Github }), window, cx);
 }
 
@@ -818,13 +857,25 @@ fn name_dialog(view: &WorkspaceView, window: &mut Window, cx: &mut Context<Works
         let new = !matches!(view.projects.naming, Some(Naming::Rename(_)));
         let (e_save, e_close) = (entity.clone(), entity.clone());
         let dialog = kit::dialog(if new { "New project" } else { "Rename project" });
+        let owner = selected_owner(view, cx);
+        let account = || {
+            let show = new && (view.projects.owners.len() > 1 || owner.is_none());
+            show.then(|| div().flex().flex_col().gap(px(6.))
+                .child(kit::select(&view.projects.owner).label("Project owner and account").probe("projectOwner"))
+                .when(owner.is_none(), |d| d.child(kit::banner(Tone::Warn, "Account unavailable. Choose a project owner or check GitHub accounts in Settings."))))
+        };
         let dialog = if let Some(Naming::From(origin)) = view.projects.naming {
             let local = origin == Origin::Folder;
             let p = &view.projects;
             let input = if local { &p.folder } else { &p.remote };
             let source = selected_source(p, origin, cx);
-            let error = (source.is_none() && !fields::input_value(input, cx).trim().is_empty()).then_some(
-                if local { "Enter a full folder path." } else { "Paste a link to a GitHub repository." });
+            let error = if source.as_ref().zip(owner.as_ref()).is_some_and(|(s, o)| !s.accepts(o)) {
+                Some("Choose the owner in this link or connect it in GitHub accounts.")
+            } else if source.is_none() && !fields::input_value(input, cx).trim().is_empty() {
+                Some(if local { "Enter a full folder path." } else { "Paste a link to a GitHub repository." })
+            } else {
+                None
+            };
             let field = kit::text_field(input).error(error).probe(if local { "projectFolder" } else { "projectGithub" });
             let (choose, empty) = (entity.clone(), entity.clone());
             let controls = div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(field))
@@ -832,6 +883,7 @@ fn name_dialog(view: &WorkspaceView, window: &mut Window, cx: &mut Context<Works
                     .on_click(move |_, _, cx| browse(choose.clone(), cx))));
             dialog.body(div().flex().flex_col().gap(px(14.))
                 .child(source_tabs(&entity, origin, true))
+                .children(account())
                 .child(kit::labelled(if local { "Project folder" } else { "GitHub repository" }, controls)
                     .help(if local { "Use the folder already on this PC. The board stays local." }
                         else { "The repository also hosts the board. Nothing downloads or publishes when you create the project." }))
@@ -843,7 +895,9 @@ fn name_dialog(view: &WorkspaceView, window: &mut Window, cx: &mut Context<Works
                     })))))
                 .focus_first(input.read(cx).focus_handle(cx))
         } else {
-            dialog.body(kit::text_field(&view.projects.name).label("Project name").probe("projectName"))
+            dialog.body(div().flex().flex_col().gap(px(14.))
+                .children(account())
+                .child(kit::text_field(&view.projects.name).label("Project name").probe("projectName")))
                 .focus_first(view.projects.name.read(cx).focus_handle(cx))
         };
         dialog

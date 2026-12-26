@@ -509,13 +509,13 @@ fn one_source_creates_a_complete_personal_project_or_nothing() {
     let mut s = app().workbench;
     let mut w = services(&dir, &mut s);
     let missing = ProjectSource::Local(dir.0.join("gone"));
-    assert!(w.perform(&mut s, &env(), &WorkbenchAction::CreateFrom(missing)).is_err());
+    assert!(w.perform(&mut s, &env(), &WorkbenchAction::CreateFrom { owner: Workspace::personal(), source: missing }).is_err());
     assert!(s.projects.is_empty());
     let path = clone_of(&dir, "My Checkout", "https://github.com/another/ignored.git");
     let local = ProjectSource::local(&format!("\"{}\"", path.display())).unwrap();
-    w.perform(&mut s, &env(), &WorkbenchAction::CreateFrom(local)).unwrap();
+    w.perform(&mut s, &env(), &WorkbenchAction::CreateFrom { owner: Workspace::personal(), source: local }).unwrap();
     let remote = ProjectSource::github("https://github.com/Acme/Checkout.git?ref=test").unwrap();
-    w.perform(&mut s, &env(), &WorkbenchAction::CreateFrom(remote)).unwrap();
+    w.perform(&mut s, &env(), &WorkbenchAction::CreateFrom { owner: Workspace::personal(), source: remote }).unwrap();
     let _reloaded = services(&dir, &mut s);
     assert_eq!(s.projects.len(), 2);
     let local = s.projects.iter().find(|p| p.name == "My Checkout").unwrap();
@@ -717,6 +717,39 @@ fn add_org(w: &mut WorkbenchServices, s: &mut WorkbenchState, login: &str, accou
 
 fn select(w: &mut WorkbenchServices, s: &mut WorkbenchState, id: &str) {
     w.perform(s, &env(), &WorkbenchAction::SelectWorkspace(id.into())).unwrap();
+}
+
+#[test]
+fn a_first_project_binds_to_the_chosen_connection_even_when_another_is_active() {
+    let dir = TempDir::new();
+    let mut s = WorkbenchState::default();
+    let mut w = services(&dir, &mut s);
+    let acme = add_org(&mut w, &mut s, "acme", "alice");
+    let other = add_org(&mut w, &mut s, "other", "bob");
+    let owner = s.project_owner(&acme).unwrap();
+    let create = |owner, url: &str| WorkbenchAction::CreateFrom {
+        owner, source: ProjectSource::github(url).unwrap(),
+    };
+    assert!(w.perform(&mut s, &env(), &create(owner.clone(), "other/wrong")).is_err());
+    let mut changed = owner.clone();
+    changed.account = Some("bob".into());
+    assert!(w.perform(&mut s, &env(), &create(changed, "acme/wrong")).is_err());
+    assert!(s.all_projects.is_empty());
+    assert_eq!(s.active_workspace, other);
+    let action = create(owner.clone(), "Acme/Checkout");
+    let file = w.workspaces.file();
+    let original = std::fs::read(&file).unwrap();
+    std::fs::write(&file, b"{}").unwrap();
+    assert!(w.perform(&mut s, &env(), &action).is_err());
+    assert!(s.all_projects.is_empty());
+    assert_eq!(s.active_workspace, other);
+    std::fs::write(&file, original).unwrap();
+    let id = w.perform(&mut s, &env(), &action).unwrap().created_project.unwrap();
+    let _reloaded = services(&dir, &mut s);
+    assert_eq!(s.active_workspace, acme);
+    assert_eq!(s.projects.len(), 1);
+    assert!(s.can_reopen_project(&id, &owner));
+    assert_eq!(s.projects[0].board_repository.as_deref(), Some("Acme/Checkout"));
 }
 
 #[test]
