@@ -34,6 +34,7 @@ icons! {
     MOVE = Move;
     STEALTH = EyeOff;
     DESKTOP = Monitor;
+    APPEARANCE = Palette;
     // Things to do
     ADD = Plus;
     CLOSE = X;

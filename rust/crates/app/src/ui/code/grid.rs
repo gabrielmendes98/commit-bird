@@ -476,8 +476,11 @@ mod tests {
 
     #[test]
     fn changing_theme_invalidates_the_drawn_rows_once() {
+        let mut system = crate::SystemPalette::default();
+        system.observe(Some(false));
+        t::set_appearance(t::Appearance::Dark);
         let mut grid = Grid::new(measures());
-        for appearance in [t::Appearance::White, t::Appearance::Auto, t::Appearance::Dark] {
+        for appearance in [t::Appearance::White, t::Appearance::Dark] {
             grid.rows = keep(Vec::new(), &[row("still running")], |_| Drawn::default());
             t::set_appearance(appearance);
             assert!(grid.refresh_inks());
@@ -488,6 +491,17 @@ mod tests {
             assert!(!grid.refresh_inks());
             every_text_colour_can_be_read();
         }
+        // Switching from Dark to Auto on a dark system keeps the cached rows.
+        grid.rows = keep(Vec::new(), &[row("still running")], |_| Drawn::default());
+        t::set_appearance(system.resolve(t::Appearance::Auto));
+        assert!(!grid.refresh_inks());
+        assert_eq!(grid.rows.len(), 1);
+        system.observe(Some(true));
+        t::set_appearance(system.resolve(t::Appearance::Auto));
+        assert!(grid.refresh_inks());
+        assert!(grid.rows.is_empty());
+        assert!(!grid.refresh_inks());
+        t::set_appearance(t::Appearance::default());
     }
 
     #[test]

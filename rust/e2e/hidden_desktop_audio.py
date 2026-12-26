@@ -16,8 +16,16 @@ def exercise(a):
         if not a.click(name):
             raise AssertionError(name)
 
+    def settings_checks():
+        click("userSettings")
+        click("settings:meeting")
+        assert shown("quickCheck", "meetingPrep")
+
     a.start()
-    check("empty meeting keeps one-click listening", shown("capture", "quickCheck", "meetingPrep", "meetingAudio"))
+    check("empty meeting prioritizes the two start actions and source", shown("capture", "startInterview", "meetingAudio")
+          and not {"quickCheck", "meetingPrep"}.intersection(a.probes()))
+    check("new toolbar keeps focus, overlay and Settings", shown("userSettings", "userWidget", "userFocus"))
+    settings_checks()
     original = a.state()["settings"]["AUDIO_SOURCE"]
     click("meetingPrep")
     check("optional prep opens before listening", shown("chooseBoth", "chooseMic", "chooseSystem", "audioTest"))
@@ -36,17 +44,19 @@ def exercise(a):
     click("audioSystemDevice")
     click("audioSystemDevice:0")
     click("closePrep")
-    check("same meeting uses both without changing defaults", shown("quickCheck") and a.state()["meetingAudio"] == "both"
+    check("same meeting uses both without changing defaults", shown("meetingAudio") and a.state()["meetingAudio"] == "both"
           and a.state()["settings"]["AUDIO_SOURCE"] == original)
+    settings_checks()
     click("quickCheck")
     check("quick check keeps the start button", shown("capture", "audioTest", "micWave", "systemWave", "closeCheck"))
     click("meetingPrep")
     check("detailed setup uses the same selection", shown("closePrep", "micWave", "systemWave"))
     a.key(0x1B)
-    check("escape returns to meeting", shown("quickCheck") and "audioTest" not in a.probes())
+    check("escape returns to meeting", shown("meetingAudio") and "audioTest" not in a.probes())
+    settings_checks()
     click("quickCheck")
     click("closeCheck")
-    check("collapsing quick check restores the composer", shown("conversation", "quickCheck"))
+    check("collapsing quick check restores the composer", shown("conversation", "meetingAudio"))
     check("no session, transcript or saved audio", not a.state()["listening"] and not os.listdir(a.path("meetings")))
 
 

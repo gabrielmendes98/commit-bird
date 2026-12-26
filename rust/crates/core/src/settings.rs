@@ -210,7 +210,7 @@ pub fn validate_settings_for(input: &Value, platform: Platform) -> Result<Env, S
         result.insert((*key).to_string(), value.to_string());
     }
     let value = |key: &str| result[key].as_str();
-    if !["openai", "cursor", "codex"].contains(&value("AGENT_PROVIDER")) {
+    if !["openai", "cursor", "codex", "claude"].contains(&value("AGENT_PROVIDER")) {
         return Err("Choose a supported agent provider.".into());
     }
     if !["auto", "macos", "openai", "groq", "included"].contains(&value("STT_PROVIDER")) {
@@ -407,7 +407,7 @@ pub fn public_settings(env: &Env) -> PublicSettings {
     if current("AGENT_MODEL").is_none_or(str::is_empty) {
         match agent_provider.as_str() {
             "cursor" => values.insert("AGENT_MODEL", "composer-2.5"),
-            "codex" => values.insert("AGENT_MODEL", crate::config::CODEX_DEFAULT_MODEL),
+            "codex" | "claude" => values.insert("AGENT_MODEL", crate::config::CODEX_DEFAULT_MODEL),
             _ => {}
         }
     }

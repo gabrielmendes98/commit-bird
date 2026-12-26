@@ -39,7 +39,7 @@ const PLACES_OF_CODEX: [&str; 3] = ["CODEX_HOME", "CODEX_SQLITE_HOME", "CODEX_CA
 /// The names that would make Codex use a key, an account or a service other than the one the
 /// person signed in to. An answer in a meeting must not be paid with an API key by surprise.
 pub(crate) fn of_another_account() -> Vec<OsString> {
-    std::env::vars_os().map(|(name, _)| name).filter(|name| names_another_account(name)).collect()
+    std::env::vars_os().map(|(name, _)| name).filter(|name| alternate_auth(name)).collect()
 }
 
 fn names_another_account(name: &OsStr) -> bool {

@@ -14,7 +14,7 @@ use std::time::Duration;
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
 use crate::ui::{home::Waveform, kit, workspace::WorkspaceView};
-pub(super) use screen::{check_wave, header, launchers, live_panel, prep, quick};
+pub(super) use screen::{check_wave, header, launchers, live_panel, prep, quick, repair};
 
 const KINDS: [CaptureDevice; 2] = [Microphone, System];
 pub(super) const DEFAULT_DEVICE: &str = if cfg!(target_os = "macos") { "System default" } else { "Windows default" };
@@ -295,7 +295,7 @@ pub(super) fn follow(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
     let s = &v.store.read(cx).state;
     let live = s.listening;
     let away = s.page != Page::Meeting || s.stealth || s.workbench.room.active().is_some() || s.workbench.agent.run.is_some();
-    let leaving_check = v.audio.panel == Panel::Quick && (s.chat_active || !s.conversation.is_empty());
+    let leaving_check = v.audio.panel == Panel::Quick && s.chat_active;
     let changed = v.audio.source.is_some_and(|source| s.audio_source() != source);
     if v.audio.live != live {
         let move_to_tray = live && v.audio.to_tray;
@@ -523,6 +523,11 @@ fn act(cx: &Context<WorkspaceView>, event: Event) -> kit::Click {
     let view = cx.entity().downgrade();
     Box::new(move |_, _, cx| {
         let _ = view.update(cx, |v, cx| {
+            if matches!(event, Event::Open(Panel::Quick | Panel::Prep)) && v.store.read(cx).state.page == Page::Settings {
+                if v.has_unsaved_edits(Some(Page::Meeting), cx) { return; }
+                Store::dispatch(&v.store, Action::OpenPage(Page::Meeting), cx);
+                if v.store.read(cx).state.page != Page::Meeting { return; }
+            }
             change(v, event.clone(), cx);
             cx.notify();
         });

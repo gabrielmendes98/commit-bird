@@ -93,6 +93,7 @@ fn keep(view: Entity<TerminalView>, size: Option<(f32, f32)>, ours: bool, cx: &m
         let event = match event {
             TerminalEvent::Cursor(inside) => format!("cursor {inside}"),
             TerminalEvent::AskPaste { lines, .. } => format!("paste {lines}"),
+            TerminalEvent::SuggestedName(_) => "session title".into(),
             TerminalEvent::Tab(key) => format!("{key:?}"),
         };
         cx.global_mut::<Bench>().events.push(event);

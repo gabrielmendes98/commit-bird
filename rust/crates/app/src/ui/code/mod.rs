@@ -30,6 +30,7 @@ mod changes;
 mod local;
 mod grid;
 mod keys;
+mod prompt;
 mod page;
 pub(crate) mod pair;
 mod questions;

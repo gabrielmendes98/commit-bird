@@ -1,6 +1,6 @@
 # The main window
 
-Choose **Light**, **Dark** or **Auto** under **Settings → Desktop → Theme**. Auto follows the system palette. Selecting a preview changes the draft. **Save settings** applies it and **Reset** discards it. In `workbench-settings.json`, both `white` and `light` select Light. The legacy `original` value, unrecognized values and missing preferences resolve to Dark. Auto stays saved as `auto` across palette changes. It follows the Windows app color mode independently of the taskbar, or the Mac app appearance. If the system value is unavailable, Auto keeps the last known palette or starts in Dark and checks again. If saving the theme fails, fix file access and choose **Save settings** again to retry the same selection.
+Choose **Light**, **Dark** or **Auto** under **Settings → Appearance → Theme**. Auto follows the system palette. Selecting a preview changes the draft. **Save settings** applies it and **Reset** discards it. In `workbench-settings.json`, both `white` and `light` select Light. The legacy `original` value, unrecognized values and missing preferences resolve to Dark. Auto stays saved as `auto` across palette changes. It follows the Windows app color mode independently of the taskbar, or the Mac app appearance. If the system value is unavailable, Auto keeps the last known palette or starts in Dark and checks again. If saving the theme fails, fix file access and choose **Save settings** again to retry the same selection.
 
 The [Commit Bird identity guide](../../brand/commit-bird/index.html) contains the source artwork and exports. Use the small drawing for the 18 px title mark and the tray, including their high-density renditions. Permission setup uses the square tile. Interface icons come from Lucide (ISC licence, shipped with gpui-kit) or are drawn in code.
 
@@ -20,15 +20,15 @@ The [Commit Bird workspace guide](../../docs/commit-bird-workspace.md) shows the
 
 | Role | Light | Dark |
 |---|---|---|
-| Title bar and sidebar | #F3F1F5 | #202125 |
-| Page | #FFFFFF | #2B2C30 |
-| Panel | #FAF9FB | #323338 |
-| Card | #FFFFFF | #393A40 |
-| Body text | #2C2331 | #EDEDF0 |
-| Primary control | #560E61 | #FFC35A |
-| Text on a primary control | #FFFFFF | #171417 |
+| Title bar and sidebar | #F3F1F5 | #161117 |
+| Page | #FFFFFF | #201B22 |
+| Panel | #FAF9FB | #28222B |
+| Card | #FFFFFF | #302831 |
+| Body text | #2C2331 | #F3EDF4 |
+| Primary control | #560E61 | #FFAD00 |
+| Text on a primary control | #FFFFFF | #321339 |
 
-Use `on_brand()` for text and symbols on the primary control. Green indicates success and red indicates danger in every appearance. Test contrast across both palettes when changing a role. Set `COMMIT_BIRD_SHOT_THEME` to `white`, `dark` or `auto` with `--shot SET:desktop` to check the selector using sample data.
+Use `on_brand()` for text and symbols on the primary control. Green indicates success and red indicates danger in every appearance. Test contrast across both palettes when changing a role. Set `COMMIT_BIRD_SHOT_THEME` to `white`, `dark` or `auto` with `--shot SET:appearance` to check the selector using sample data.
 
 All sizes are logical pixels.
 
@@ -72,9 +72,10 @@ If a permission is revoked, Commit Bird stops capture and keeps the confirmed tr
 
 Back and Forward follow the main window’s visits. Opening a new destination after Back replaces the forward path. Save or discard outstanding edits before using the arrows. Opening an existing terminal tab from history does not submit instructions.
 
-### Session panel and user panel
-- Session panel, only while a session is open: "Listening" in green (or "Paused", "Recording") with the clock, the page it belongs to, and two icon buttons: Pause or Resume, End. Same place and size as a call panel.
-- User panel: round picture with a status mark (the GitHub picture with initials as a fallback, or a computer on a neutral circle when no account is connected), the name ("This PC", or the account of the workspace) and the status line ("Ready when you are", "Commit Bird is working"), then icon buttons: Meeting focus, Floating widget, Settings.
+### Meeting controls and sidebar toolbar
+- A running meeting shows its state, timer, pause or resume button and end button above the toolbar.
+- The fixed 48 px toolbar shows the bird and a short status, or the connected GitHub identity. Meeting focus, the floating widget and Settings remain directly accessible.
+- Start listening, Start Interview and the source selector stay on the idle meeting screen. Repeat the audio tests from Settings → Meeting and overlay → Audio checks. An audio error also offers a shortcut to device setup.
 
 ### GitHub pictures
 

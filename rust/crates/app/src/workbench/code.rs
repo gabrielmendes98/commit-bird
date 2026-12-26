@@ -343,6 +343,9 @@ pub struct ProjectFolder {
     pub id: String,
     #[serde(default = "project_sessions::main_name")]
     pub name: String,
+    /// Only new unnamed project sessions opt in. Older layouts and explicit names stay intact.
+    #[serde(default)]
+    pub auto_name: bool,
     #[serde(default)]
     pub preferred: bool,
     #[serde(default)]
@@ -941,7 +944,7 @@ impl WorkbenchServices {
             None => {
                 let id = commit_bird_core::workbench::new_id();
                 code.folders.push(ProjectFolder {
-                    id: id.clone(), name: project_sessions::main_name(), preferred: true, isolated: None,
+                    id: id.clone(), name: "New session".into(), auto_name: true, preferred: true, isolated: None,
                     workspace: p.workspace, project: p.id, repository: repository.into(),
                     folder, shell: self.settings.shell.clone(),
                 });

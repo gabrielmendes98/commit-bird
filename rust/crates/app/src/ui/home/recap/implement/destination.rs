@@ -135,7 +135,7 @@ mod tests {
         let folder = destinations(&w).remove(0);
         assert!(folder.current(&w));
         let session = ProjectFolder {
-            id: "first".into(), name: "Main".into(), preferred: true, isolated: None,
+            id: "first".into(), name: "Main".into(), auto_name: false, preferred: true, isolated: None,
             workspace: p.workspace.clone(), project: p.id.clone(), repository: p.repositories[0].id.clone(),
             folder: folder.path.clone(), shell: None,
         };

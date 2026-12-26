@@ -50,6 +50,7 @@ pub enum Section {
     Shortcuts,
     OverlayShortcuts,
     Stealth,
+    Appearance,
     Desktop,
     Updates,
     Github,
@@ -66,7 +67,7 @@ const GROUPS: &[(&str, &[Section])] = &[
         Section::Rooms,
         Section::Meeting,
     ]),
-    ("App", &[Section::Shortcuts, Section::OverlayShortcuts, Section::Stealth, Section::Desktop, Section::Updates]),
+    ("App", &[Section::Appearance, Section::Shortcuts, Section::OverlayShortcuts, Section::Stealth, Section::Desktop, Section::Updates]),
     ("Development", &[Section::Github, Section::People, Section::Code]),
 ];
 
@@ -74,7 +75,7 @@ impl Section {
     /// Short name for the checks, its name, icon and sentence, and the settings in it for the search.
     fn about(self) -> (&'static str, &'static str, IconName, &'static str, &'static str) {
         match self {
-            Self::Agent => ("agent", "AI agent", icons::AGENT, "Writes your answers and meeting notes. Changes count once you save them.", "provider model api key openai cursor codex cli sign in"),
+            Self::Agent => ("agent", "AI agent", icons::AGENT, "Writes your answers and meeting notes. Changes count once you save them.", "provider model api key openai cursor codex claude code cli sign in"),
             Self::Transcription => (
                 "transcription",
                 "Transcription",
@@ -96,7 +97,7 @@ impl Section {
                 "Every project has a voice room for your team, on a server of your own. One of you can take the notes for everybody.",
                 "livekit server address api key secret passphrase encryption voice call talk microphone headphones guest pass name",
             ),
-            Self::Meeting => ("meeting", "Meeting and overlay", icons::WIDGET, "The floating reply panel, and what Meeting focus hides.", "opacity appearance meeting focus shortcut repository folders board"),
+            Self::Meeting => ("meeting", "Meeting and overlay", icons::WIDGET, "Check your audio, adjust the overlay and manage Meeting focus.", "opacity audio microphone speakers quick check device check meeting setup focus shortcut repository folders board"),
             Self::Shortcuts => ("shortcuts", "Shortcuts", icons::KEYBOARD, "Click a shortcut, then press the new keys.", "keyboard keys hotkey session screen improve new chat screenshot stealth"),
             Self::OverlayShortcuts => (
                 "overlay-shortcuts",
@@ -116,7 +117,8 @@ impl Section {
                 },
                 "screen-share protection hide dock menu bar",
             ),
-            Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Choose a theme and how the app opens on this PC.", "overlay display screen monitor open at login start theme appearance color colour light dark auto system white original commit bird icon"),
+            Self::Appearance => ("appearance", "Appearance", icons::APPEARANCE, "Choose how Commit Bird looks across all windows.", "theme mode color colour light dark auto system white original commit bird icon"),
+            Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Choose the overlay display and how the app starts.", "overlay display screen monitor open at login start"),
             Self::Updates => ("updates", "Updates", icons::INFO, "Check for a new version and read release notes. Downloads start only when you choose.", "about install upgrade version download release diagnostics support export"),
             Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your GitHub sign-in on this PC and stores no password. It changes nothing there by itself.", "connect owner repository gh cli sign in"),
             Self::People => ("members", "Members", icons::MEMBERS, "Review collaborators and invite people to a connected project.", "people invite invitation team role collaborators"),
@@ -180,13 +182,13 @@ impl Navigation {
     }
 
     /// Notes the page that is open, for the way back. True when the shells and CLIs come on the
-    /// screen: by opening Settings or the section, by choosing Codex (`codex`) as the agent, or
+    /// screen: by opening Settings or the section, by choosing a CLI as the agent, or
     /// because Meeting focus ended.
-    pub fn follow(&mut self, page: Page, focus: bool, codex: bool) -> bool {
+    pub fn follow(&mut self, page: Page, focus: bool, cli: bool) -> bool {
         if page != Page::Settings {
             self.back = page;
         }
-        let section = self.section == Section::Code || (codex && self.section == Section::Agent);
+        let section = self.section == Section::Code || (cli && self.section == Section::Agent);
         let shows = page == Page::Settings && section && !focus;
         let before = std::mem::replace(&mut self.shows_programs, shows);
         shows && !before
@@ -350,7 +352,8 @@ impl WorkspaceView {
                 Section::Shortcuts => shortcuts::section(self, shortcuts::SHORTCUTS, cx),
                 Section::OverlayShortcuts => shortcuts::section(self, shortcuts::OVERLAY_SHORTCUTS, cx),
                 Section::Stealth => stealth::section(self, state),
-                Section::Desktop => desktop::section(self, cx),
+                Section::Appearance => desktop::appearance(self, cx),
+                Section::Desktop => desktop::section(self),
                 Section::Updates => updates::section(self, state),
                 Section::Github => github::settings_section(self, state),
                 Section::People => people::settings_section(self, state, &entity, cx),
@@ -403,7 +406,7 @@ mod tests {
     #[test]
     fn every_section_is_in_the_navigation_once_and_the_search_finds_its_settings() {
         let ids: std::collections::BTreeSet<_> = sections().map(|s| s.about().0).collect();
-        let count = if crate::agents::CAN_SEND_AGENT { 13 } else { 12 };
+        let count = if crate::agents::CAN_SEND_AGENT { 14 } else { 13 };
         assert_eq!((sections().count(), ids.len()), (count, count));
         let found = |query: &str| sections().filter(|s| s.found(query)).map(Section::name).collect::<Vec<_>>();
         assert_eq!(found("").len(), count);
@@ -417,7 +420,9 @@ mod tests {
         }
         assert_eq!(found("livekit"), ["Rooms"]);
         assert_eq!(found("codex"), ["AI agent", "Code and reviews"]);
-        assert_eq!(found("theme"), ["Desktop"]);
+        assert_eq!(found("theme"), ["Appearance"]);
+        assert_eq!(found("dark mode"), ["Appearance"]);
+        assert_eq!(found("claude"), ["AI agent", "Code and reviews"]);
         assert!(found("nothing like it").is_empty());
         assert_eq!(Section::named("members"), Some(Section::People));
     }

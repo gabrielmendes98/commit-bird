@@ -1,4 +1,4 @@
-//! One answer of Codex for the meeting assistant, without a terminal and without any tool: see
+//! One CLI answer for the meeting assistant, without a terminal and without any tool: see
 //! [`crate::cli::meeting_args`]. What was said, asked and seen goes in over stdin and in picture
 //! files of a folder of its own, never in a command line. Nothing here writes a log, and an
 //! error never carries a text of the CLI, which could repeat what was said.
@@ -11,6 +11,8 @@ use serde_json::Value;
 
 use crate::cli::{meeting_args, windows_sandbox};
 use crate::environment::of_another_account;
+use crate::Cli;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use crate::headless::{Cancel, Job, RunError, read_answer};
 
 /// Characters Codex takes in one message: 1,048,576. A little stays for its own.
@@ -19,9 +21,9 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// The kinds of items in the events of Codex that say that a tool did something.
 const TOOLS: [&str; 4] = ["command_execution", "file_change", "mcp_tool_call", "web_search"];
 
-/// A question for Codex with everything it needs to know.
+/// One meeting question for a local CLI.
 pub struct MeetingRun {
-    /// From [`crate::find_cli`] for [`crate::Cli::Codex`].
+    /// From [`crate::find_cli`] for the chosen CLI.
     pub cli: PathBuf,
     /// The instructions and the content.
     pub text: String,
@@ -58,21 +60,28 @@ pub enum MeetingError {
 
 impl std::fmt::Display for MeetingError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::NotInstalled => "Codex was not found on this PC. Install it, then check again in Settings.",
-            Self::SignedOut => "Codex is not signed in. Open Codex, sign in, then try again.",
-            Self::Model => "Codex cannot use the model in Settings with this account. Choose another one.",
-            Self::Unsupported => "This version of Codex is too old for the assistant. Update Codex, then try again.",
-            Self::Limit => "The usage limit of your Codex plan is reached. Try again later, or choose another provider in Settings.",
-            Self::TooLong => "This is too long for one question to Codex.",
-            Self::BadImage => "The screenshot could not be read, so Codex was not asked.",
-            Self::TimedOut => "Codex took too long and was stopped.",
-            Self::Cancelled => "The question was stopped.",
-            Self::TooLarge => "Codex gave too much output and was stopped.",
-            Self::UsedTool => "Codex used a tool, which it must not do here, so its answer was dropped.",
-            Self::NoAnswer => "Codex gave no answer. Try again.",
-            Self::Failed => "Codex could not answer. Check your connection and that Codex works by itself, then try again.",
-        })
+        f.write_str(&self.message_for(Cli::Codex))
+    }
+}
+
+impl MeetingError {
+    pub fn message_for(self, cli: Cli) -> String {
+        let name = cli.name();
+        match self {
+            Self::NotInstalled => format!("{name} was not found on this PC. Install it, then check again in Settings."),
+            Self::SignedOut => format!("{name} is not signed in. Open {name}, sign in, then try again."),
+            Self::Model => format!("{name} cannot use the model in Settings with this account. Choose another one."),
+            Self::Unsupported => format!("This version of {name} is too old for the assistant. Update {name}, then try again."),
+            Self::Limit => format!("The usage limit of your {name} plan is reached. Try again later, or choose another provider in Settings."),
+            Self::TooLong => format!("This is too long for one question to {name}."),
+            Self::BadImage => format!("The screenshot could not be read, so {name} was not asked."),
+            Self::TimedOut => format!("{name} took too long and was stopped."),
+            Self::Cancelled => "The question was stopped.".into(),
+            Self::TooLarge => format!("{name} gave too much output and was stopped."),
+            Self::UsedTool => format!("{name} used a tool, which it must not do here, so its answer was dropped."),
+            Self::NoAnswer => format!("{name} gave no answer. Try again."),
+            Self::Failed => format!("{name} could not answer. Check your connection and that {name} works by itself, then try again."),
+        }
     }
 }
 
@@ -86,6 +95,11 @@ impl MeetingRun {
     /// Asks Codex and waits for the answer: call it from a worker. When this returns, Codex and
     /// everything it started have ended, and the files of the question are gone.
     pub fn run(&self, cancel: &Cancel) -> Result<String, MeetingError> {
+        self.run_for(Cli::Codex, cancel)
+    }
+
+    /// Run the selected CLI using its local sign-in, with no access to project tools.
+    pub fn run_for(&self, kind: Cli, cancel: &Cancel) -> Result<String, MeetingError> {
         if cancel.is_cancelled() {
             return Err(MeetingError::Cancelled);
         }
@@ -102,14 +116,36 @@ impl MeetingRun {
         if self.images.iter().any(|image| !image.starts_with(PNG)) {
             return Err(MeetingError::BadImage);
         }
-        let files = MeetingFiles::new(&self.images).map_err(|_| MeetingError::Failed)?;
+        let claude = kind == Cli::ClaudeCode;
+        let files = MeetingFiles::new(if claude { &[] } else { &self.images }).map_err(|_| MeetingError::Failed)?;
+        let (args, input) = if claude {
+            // A single user message over stdin keeps meeting text and screenshots out of
+            // command lines. Safe mode skips user customizations but keeps the CLI login.
+            let mut args: Vec<std::ffi::OsString> = [
+                "-p", "--safe-mode", "--input-format", "stream-json", "--output-format", "stream-json",
+                "--verbose", "--no-session-persistence", "--permission-mode", "dontAsk",
+                "--strict-mcp-config", "--disallowedTools", "mcp__*", "--tools", "",
+            ].into_iter().map(Into::into).collect();
+            if let Some(model) = &self.model {
+                args.extend(["--model".into(), model.into()]);
+            }
+            let mut content = vec![serde_json::json!({"type":"text","text":self.text})];
+            content.extend(self.images.iter().map(|png| serde_json::json!({
+                "type":"image","source":{"type":"base64","media_type":"image/png","data":STANDARD.encode(png)}
+            })));
+            let message = serde_json::json!({"type":"user","message":{"role":"user","content":content}});
+            (args, format!("{message}
+").into_bytes())
+        } else {
+            (meeting_args(files.answer(), &files.images, self.model.as_deref(), windows_sandbox()), self.text.as_bytes().to_vec())
+        };
         let job = Job {
             cli: &self.cli,
-            args: meeting_args(files.answer(), &files.images, self.model.as_deref(), windows_sandbox()),
+            args,
             cwd: &files.work,
             timeout: self.timeout,
             output_limit: self.output_limit,
-            input: Some(self.text.clone().into_bytes()),
+            input: Some(input),
             without: of_another_account(),
         };
         let output = job.execute(cancel).map_err(|error| match error {
@@ -120,6 +156,9 @@ impl MeetingRun {
             _ => MeetingError::Failed,
         })?;
         let events: Vec<Value> = output.stdout.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice(line).ok()).collect();
+        if claude {
+            return claude_result(&events, output.success, &output.errors);
+        }
         if events.iter().any(used_a_tool) {
             return Err(MeetingError::UsedTool);
         }
@@ -134,6 +173,21 @@ impl MeetingRun {
     }
 }
 
+fn claude_result(events: &[Value], success: bool, errors: &str) -> Result<String, MeetingError> {
+    if events.iter().any(|event| event.pointer("/message/content").and_then(Value::as_array)
+        .is_some_and(|blocks| blocks.iter().any(|b| matches!(b["type"].as_str(), Some("tool_use" | "server_tool_use"))))) {
+        return Err(MeetingError::UsedTool);
+    }
+    let result = events.iter().rev().find(|e| e["type"] == "result");
+    if !success || result.is_some_and(|e| e["is_error"] != false || e["subtype"] != "success") {
+        let detail = result.and_then(|e| e["result"].as_str()).unwrap_or_default();
+        return Err(why(events, &format!("{errors}
+{detail}")));
+    }
+    result.and_then(|e| e["result"].as_str()).map(str::trim).filter(|s| !s.is_empty())
+        .map(String::from).ok_or(MeetingError::NoAnswer)
+}
+
 fn used_a_tool(event: &Value) -> bool {
     let kind = event.pointer("/item/type").and_then(Value::as_str).unwrap_or_default();
     event["type"] == "item.completed" && TOOLS.contains(&kind)
@@ -146,9 +200,9 @@ fn why(events: &[Value], errors: &str) -> MeetingError {
     text.push_str(errors);
     let text = text.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| text.contains(word));
-    if has(&["not logged in", "codex login", "401 unauthorized", "sign in again", "log in again"]) {
+    if has(&["not logged in", "please run /login", "authentication_error", "codex login", "401 unauthorized", "sign in again", "log in again"]) {
         MeetingError::SignedOut
-    } else if has(&["unknown configuration field", "unexpected argument", "unrecognized"]) {
+    } else if has(&["unknown configuration field", "unknown option", "unexpected argument", "unrecognized"]) {
         MeetingError::Unsupported
     } else if has(&["usage limit", "rate limit", "quota"]) {
         MeetingError::Limit

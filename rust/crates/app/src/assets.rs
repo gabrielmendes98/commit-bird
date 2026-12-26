@@ -6,20 +6,25 @@ use crate::theme::{Appearance, appearance};
 macro_rules! commit_bird_bytes {
     ($mode:expr, $file:literal) => {{
         let png: &'static [u8] = match $mode {
-            Appearance::Auto => include_bytes!(concat!("../../../../brand/commit-bird/icons/", $file)),
             Appearance::White => include_bytes!(concat!("../../../../brand/commit-bird/icons/white/", $file)),
-            Appearance::Dark => include_bytes!(concat!("../../../../brand/commit-bird/icons/dark/", $file)),
+            Appearance::Dark | Appearance::Auto => include_bytes!(concat!("../../../../brand/commit-bird/icons/", $file)),
         };
         png
     }};
 }
 
-// Cache by both file and appearance. Switching back reuses the same GPUI image.
+// Auto resolves to Light or Dark before rendering. Cache just the two sets of artwork.
+type Artwork = [OnceLock<Arc<Image>>; 2];
+
+fn artwork_index(mode: Appearance) -> usize {
+    usize::from(mode == Appearance::White)
+}
+
 macro_rules! commit_bird {
     ($mode:expr, $file:literal) => {{
-        static IMAGES: [OnceLock<Arc<Image>>; 3] = [const { OnceLock::new() }; 3];
+        static IMAGES: Artwork = [const { OnceLock::new() }; 2];
         let choice = $mode;
-        IMAGES[choice as usize].get_or_init(|| {
+        IMAGES[artwork_index(choice)].get_or_init(|| {
             Arc::new(Image::from_bytes(ImageFormat::Png, commit_bird_bytes!(choice, $file).to_vec()))
         }).clone()
     }};
@@ -27,13 +32,12 @@ macro_rules! commit_bird {
 
 /// The untiled mark for the Meeting page and overlay, using the same colors as the app tiles.
 pub fn brand_bird() -> Arc<Image> {
-    static BIRDS: [OnceLock<Arc<Image>>; 3] = [const { OnceLock::new() }; 3];
+    static BIRDS: Artwork = [const { OnceLock::new() }; 2];
     let choice = appearance();
-    BIRDS[choice as usize].get_or_init(|| {
+    BIRDS[artwork_index(choice)].get_or_init(|| {
         let master = include_str!("../../../../brand/commit-bird/bird.svg");
         let svg = match choice {
-            Appearance::Auto => master.to_owned(),
-            Appearance::Dark => master.replace("#FFAD00", "#FFC35A"),
+            Appearance::Dark | Appearance::Auto => master.to_owned(),
             Appearance::White => master.replace("#FFAD00", "#D46B00").replace("#FFF2DC", "#3F0248"),
         };
         Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
@@ -41,9 +45,9 @@ pub fn brand_bird() -> Arc<Image> {
 }
 
 pub fn commit_bird_wordmark() -> Arc<Image> {
-    static MARKS: [OnceLock<Arc<Image>>; 3] = [const { OnceLock::new() }; 3];
+    static MARKS: Artwork = [const { OnceLock::new() }; 2];
     let choice = appearance();
-    MARKS[choice as usize].get_or_init(|| {
+    MARKS[artwork_index(choice)].get_or_init(|| {
         let svg = if choice == Appearance::White {
             include_bytes!("../../../../brand/commit-bird/wordmark.svg").as_slice()
         } else {

@@ -52,6 +52,8 @@ pub(super) fn section(view: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div 
             .control(crate::ui::onboarding::resume(cx).disabled(view.settings_changed(&view.store.read(cx).state, cx)
                 || view.store.read(cx).state.session_open() || !view.store.read(cx).state.conversation.is_empty()))
             .width(super::CONTROL))
+        .child(kit::settings_row("Audio checks", "Test levels or choose input and output devices before listening.")
+            .control(crate::ui::audio::launchers(view, cx)).width(super::CONTROL))
         .child(kit::settings_row("Floating overlay", "Choose a layout for the floating window. Changes apply immediately.")
             .control(picker).width(super::CONTROL))
         .child(

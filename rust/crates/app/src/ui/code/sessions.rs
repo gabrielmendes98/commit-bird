@@ -79,12 +79,13 @@ fn edit(store: &Entity<Store>, id: &str, rename: bool, window: &mut Window, cx: 
                 let Some(Ok((parent, base))) = check.borrow().clone() else { return };
                 ProjectSession::Isolate {
                     from: id.clone(),
+                    auto_name: value.trim().is_empty(),
                     name,
                     parent,
                     base,
                 }
             } else {
-                ProjectSession::Create { from: id.clone(), name }
+                ProjectSession::Create { from: id.clone(), name, auto_name: value.trim().is_empty() }
             };
             kit::close_dialog(EDIT, window, cx);
             dispatch(&store, action, cx);
@@ -169,7 +170,7 @@ fn edit(store: &Entity<Store>, id: &str, rename: bool, window: &mut Window, cx: 
                     .child(div().type_heading().text_color(t::strong()).child(title))
                     .child(kit::small(if rename { f.path() } else { &f.folder }.display().to_string()))
                     .child(field)
-                    .when(!rename, |d| d.child(modes))
+                    .when(!rename, |d| d.child(kit::small("Leave the name blank to use your first coding request.")).child(modes))
                     .child(kit::help(hint)),
             )
             .action(

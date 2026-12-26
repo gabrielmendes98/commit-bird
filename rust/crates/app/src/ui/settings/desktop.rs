@@ -54,13 +54,17 @@ fn themes(view: &WorkspaceView, system: Appearance) -> Div {
     div().w_full().flex().gap(px(12.)).children(options)
 }
 
-pub(super) fn section(view: &WorkspaceView, cx: &App) -> Div {
-    let f = &view.settings;
+pub(super) fn appearance(view: &WorkspaceView, cx: &App) -> Div {
     let system = crate::system_palette(cx);
     super::rows()
         .child(kit::section_title("Theme").mb(px(12.)))
         .child(themes(view, system))
         .child(kit::help(if system == Appearance::White { "Auto follows your system (currently Light). Save to apply across all windows." } else { "Auto follows your system (currently Dark). Save to apply across all windows." }).mt(px(8.)).mb(px(18.)))
+}
+
+pub(super) fn section(view: &WorkspaceView) -> Div {
+    let f = &view.settings;
+    super::rows()
         .child(kit::settings_row("Overlay display", "The screen the floating overlay opens on.").control(kit::select(&f.display)).width(super::CONTROL))
         .child(
             kit::settings_row("Open at login", "Starts Commit Bird when you sign in.")

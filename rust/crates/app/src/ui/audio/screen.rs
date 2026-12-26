@@ -250,11 +250,22 @@ fn tray(v: &WorkspaceView, s: &AppState, cx: &Context<WorkspaceView>) -> Div {
     panel.child(device(v, s, Microphone, false, cx)).child(kit::divider()).child(device(v, s, System, false, cx)).child(banner)
 }
 
-pub(in crate::ui) fn launchers(cx: &Context<WorkspaceView>) -> Div {
-    row()
-        .gap(px(3.))
-        .child(button("quickCheck", "Quick check", Event::Open(Panel::Quick), cx).quiet().icon(icons::MODES))
-        .child(button("meetingPrep", "Device check", Event::Open(Panel::Prep), cx).quiet().icon(icons::SETTINGS))
+pub(in crate::ui) fn launchers(view: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div {
+    let s = &view.store.read(cx).state;
+    let blocked = if s.session_open() || s.workbench.room.active().is_some() || s.busy || s.chat_active {
+        Some("Finish the current session or request first.")
+    } else if view.settings_changed(s, cx) {
+        Some("Save or reset your settings first.")
+    } else {
+        None
+    };
+    row().flex_wrap()
+        .child(button("quickCheck", "Quick check", Event::Open(Panel::Quick), cx).raised().blocked(blocked))
+        .child(button("meetingPrep", "Device check", Event::Open(Panel::Prep), cx).raised().blocked(blocked))
+}
+
+pub(in crate::ui) fn repair(cx: &Context<WorkspaceView>) -> kit::Button {
+    button("meetingPrep", "Check devices", Event::Open(Panel::Prep), cx).raised().icon(icons::SETTINGS)
 }
 
 pub(in crate::ui) fn header(v: &WorkspaceView, s: &AppState, cx: &Context<WorkspaceView>) -> kit::Button {
@@ -419,7 +430,7 @@ pub(in crate::ui) fn prep(v: &WorkspaceView, s: &AppState, window: &Window, cx: 
     } else {
         "OpenAI"
     };
-    let agent = match s.setting("AGENT_PROVIDER").as_str() { "codex" => "Codex CLI", "cursor" => "Cursor", _ => "OpenAI API" };
+    let agent = match s.setting("AGENT_PROVIDER").as_str() { "codex" => "Codex CLI", "claude" => "Claude Code", "cursor" => "Cursor", _ => "OpenAI API" };
     let providers = row()
         .child(kit::icon(icons::TRANSCRIPT, 16.))
         .child(kit::help("Transcription"))

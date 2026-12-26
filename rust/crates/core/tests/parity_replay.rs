@@ -61,6 +61,36 @@ struct Allowed {
 const ALLOWED: &[Allowed] = &[
     Allowed {
         fixture: "agent_config",
+        case: "readAgentConfig: unknown provider",
+        port: Port::Error("Unknown AGENT_PROVIDER \"anthropic\". Choose openai, cursor, codex or claude."),
+        reason: "The desktop also lists both supported CLI assistants in the error.",
+    },
+    Allowed {
+        fixture: "agent_config",
+        case: "missingAgentKeys: unknown provider",
+        port: Port::Error("Unknown AGENT_PROVIDER \"anthropic\". Choose openai, cursor, codex or claude."),
+        reason: "The desktop also lists both supported CLI assistants in the error.",
+    },
+    Allowed {
+        fixture: "agent_config",
+        case: "missingKeys (env.ts, process.env): invalid agent provider throws",
+        port: Port::Error("Unknown AGENT_PROVIDER \"bad\". Choose openai, cursor, codex or claude."),
+        reason: "The desktop also lists both supported CLI assistants in the error.",
+    },
+    Allowed {
+        fixture: "agent_config",
+        case: "readAgentConfig: removed provider claude",
+        port: Port::Output(r#"{"provider":"claude","apiKey":"","model":""}"#),
+        reason: "The desktop uses the signed-in Claude Code CLI and its default model.",
+    },
+    Allowed {
+        fixture: "agent_config",
+        case: "missingAgentKeys: removed provider claude",
+        port: Port::Output("[]"),
+        reason: "The Claude Code CLI uses its own sign-in.",
+    },
+    Allowed {
+        fixture: "agent_config",
         case: "missingKeys (env.ts, process.env): invalid stt provider throws",
         port: Port::Error("Unknown STT_PROVIDER \"bad\". Choose auto, macos, openai, groq, or included."),
         reason: "The desktop now offers included transcription alongside the original providers.",

@@ -89,6 +89,7 @@ impl Store {
         &mut self,
         source: ProjectFolder,
         name: String,
+        auto_name: bool,
         parent: String,
         base: String,
         cx: &mut Context<Self>,
@@ -105,6 +106,7 @@ impl Store {
         let session = ProjectFolder {
             id: id.clone(),
             name: name.trim().to_owned(),
+            auto_name,
             preferred: false,
             isolated: Some(Isolation {
                 path: tree.path().to_owned(),

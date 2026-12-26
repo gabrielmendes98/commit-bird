@@ -43,9 +43,9 @@ Configuration comes from a `.env` file in the working directory or next to the e
 
 | Key | Meaning |
 | --- | --- |
-| `AGENT_PROVIDER` | `openai`, `cursor` (Cursor SDK helper), or `codex` for the Codex CLI on this computer with its own sign-in |
+| `AGENT_PROVIDER` | `openai`, `cursor` (Cursor SDK helper), `codex` or `claude` (installed CLI with its own sign-in) |
 | `AGENT_MODEL` | e.g. `gpt-4.1-mini`, `gpt-6.2-sol`, or its paid tiers `gpt-6.2-sol-fast` and `gpt-6.2-sol-ultrafast` |
-| `AGENT_API_KEY` | OpenAI or Cursor key; not used with `codex` |
+| `AGENT_API_KEY` | Key for OpenAI or Cursor only |
 | `STT_PROVIDER` | `openai`, `groq`, or `macos` for local SpeechAnalyzer on a supported Mac |
 | `STT_PROVIDER_API_KEY` | key for the cloud transcription service; unnecessary with macOS on-device speech |
 | `AUTO_ANSWER` | `on` answers interview questions about 1.2 s after the speaker stops (System audio, in an interview template or a custom mode) |
@@ -57,17 +57,14 @@ The Cursor SDK helper runs only for requests to Cursor. It uses a temporary work
 
 Go to **Projects**, expand the project and select **Open in Code**. Choose a folder if there are several. **Start Codex**, **Start Claude Code** and **New terminal** work in that folder. Changes affect its current files and branch. No ticket, meeting or Git setup is required. A GitHub-only project needs a local folder first.
 
-Use **New ticket** for optional tracking, or **View board** to see the project's tickets. To isolate edits in a separate Git worktree, open an approved ticket in Code. See [Code sessions](docs/CODE_PANEL.md).
+Use **New ticket** for optional tracking, or **View board** to see the project's tickets. Empty session names use a short title from the first suitable coding request. Type your own name to keep it. Select **New session → Isolated workspace** to work in a separate Git worktree. See [Code sessions](docs/CODE_PANEL.md).
 
-### Codex as the assistant
+### Meeting assistant and audio
 
-**Settings → AI agent → Codex CLI** answers questions, screenshots, notes and tickets with the Codex you are signed in to, under its plan and without an API key. The default is still OpenAI. Leave the model on "Chosen by Codex", or name one your plan has (`AGENT_MODEL`; `cli-default` is the first).
+**Choose your assistant** offers Claude Code when detected, alongside Codex CLI and OpenAI API. You can also switch under **Settings → AI agent**. For either CLI, sign in with that tool and leave the model set to its default (`cli-default`) or select a model your account supports.
 
-- An answer comes as a whole, after about 5 to 10 seconds. OpenAI with a key shows it word by word.
-- Codex runs once for each answer, with all its tools off: it runs no command, opens no file and reaches no connected service. The app passes the text and the pictures, and removes them afterwards.
-- When Codex is missing, signed out or out of quota, the app says so. It never asks another provider instead.
-- Speech still needs its own provider and key.
-- It is separate from **Code and reviews**, where you choose the CLI that works on tickets.
+- Each request sends the supplied context and attachments to the selected provider. The CLI runs with coding tools disabled and returns the complete answer. A failed request stays with the selected provider.
+- Configure speech separately in **Settings → Transcription**. To repeat an audio test, open **Settings → Meeting and overlay → Audio checks** and choose **Quick check** or **Device check**.
 
 ### The program for voice rooms
 
@@ -91,7 +88,7 @@ Switch it on under **Settings → Code and reviews → Pair programming**. It is
 
 ### Appearance
 
-Open **Settings → Desktop → Theme**, choose **White**, **Original** or **Dark**, then select **Save settings**. Dark is the default. The workspace, overlay, terminal and Commit Bird icons update together. See the [Commit Bird brand guide](../brand/commit-bird/index.html) for the logo and downloadable artwork.
+Open **Settings → Appearance → Theme**, choose **Light** (White), **Dark** (Original) or **Auto** (follow the system), then select **Save settings**. Dark is the default. The workspace, overlay, terminal and Commit Bird icons update together. See the [Commit Bird brand guide](../brand/commit-bird/index.html) for the logo and downloadable artwork.
 
 ### Meeting layouts
 

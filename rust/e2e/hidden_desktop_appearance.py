@@ -28,7 +28,7 @@ def main():
 
         def desktop():
             a.page("settings")
-            click("settings:desktop")
+            click("settings:appearance")
             items = {"themeDark", "themeLight", "themeAuto"}
             probes = a.wait(lambda s: items <= set(s["probes"]))["probes"]
             check("Light, Dark and Auto are visible", items <= set(probes))
@@ -59,12 +59,12 @@ def main():
                 check("Save and apply " + button,
                       saved() == value and applied(state, value) and "saveSettings" not in state["probes"],
                       (saved(), state.get("palette")))
-            a.kill()
-            a.start()
-            desktop()
-            click("themeAuto")
-            check("Auto survives restart without dirtying Settings",
-                  saved() == "auto" and applied(a.state(), "auto") and "saveSettings" not in a.probes())
+                a.kill()
+                a.start()
+                desktop()
+                click(button)
+                check(button + " survives restart without dirtying Settings",
+                      saved() == value and applied(a.state(), value) and "saveSettings" not in a.probes())
         finally:
             a.close()
 

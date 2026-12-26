@@ -129,11 +129,18 @@ def exercise(a, folder, log):
 
     main = current()
     check(
-        "First project opens a Main session without a ticket",
-        sessions()[0]["name"] == "Main" and not a.state()["allTicketCount"],
+        "First project opens an unnamed session without a ticket",
+        sessions()[0]["name"] == "New session" and not a.state()["allTicketCount"],
     )
     click("projectStart-codex")
     running(1)
+    a.type("Could you please fix checkout retries?")
+    check("draft text does not name the session", sessions()[0]["name"] == "New session")
+    a.key(13)
+    check("Codex first request names the project session", sessions()[0]["name"] == "Fix checkout retries", sessions())
+    a.type("Now test the result")
+    a.key(13)
+    check("Later messages preserve the title", sessions()[0]["name"] == "Fix checkout retries")
     click("codeAdd")
     click("menuNewTerminal")
     assert shown("codeTab2")
@@ -142,7 +149,7 @@ def exercise(a, folder, log):
     first_tabs = [t["id"] for t in a.state()["code"]["tabs"]]
     click("newSubSession")
     click("sessionName")
-    a.type("mAIN")
+    a.type("fix checkout retries")
     click("saveSession")
     check("Duplicate names are rejected", shown("sessionName") and len(sessions()) == 1)
     ctrl("A")
@@ -169,6 +176,9 @@ def exercise(a, folder, log):
           and len(starts()) == 1 and [tab["id"] for tab in a.state()["code"]["tabs"]] == first_tabs)
     click("projectStart-claude")
     code = running(2)
+    a.type("Review checkout code")
+    a.key(13)
+    check("User-provided names are preserved", sessions()[-1]["name"] == "Review")
     check(
         "The two tools run in the same folder in separate sessions",
         [s["cli"] for s in starts()] == ["codex", "claude"]
@@ -253,7 +263,7 @@ def exercise(a, folder, log):
     check(
         "Restart restores the empty session and stopped tabs",
         current() == empty
-        and [f["name"] for f in sessions()] == ["Main", "Refactor", "Session 2"]
+        and [f["name"] for f in sessions()] == ["Fix checkout retries", "Refactor", "Session 2"]
         and len(starts()) == 2
         and len(a.state()["code"]["tabs"]) == 3
         and not any(t["running"] for t in a.state()["code"]["tabs"]),
@@ -285,6 +295,13 @@ def exercise(a, folder, log):
         and not (folder / ".git").exists()
         and not state["allTicketCount"],
     )
+    click("subSession-" + empty)
+    click("projectStart-claude")
+    running(5)
+    a.type("Fix checkout retries")
+    a.key(13)
+    check("Claude names an empty shared session and avoids a collision",
+          sessions()[-1]["name"] == "Fix checkout retries 2", sessions())
     # End the remaining session normally before deleting the disposable checkout.
     # A hard kill can leave the Windows shell holding its working directory briefly.
     a.cmd("quit")

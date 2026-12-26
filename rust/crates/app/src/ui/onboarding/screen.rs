@@ -73,20 +73,32 @@ fn key(o: &Onboarding, state: &AppState, step: Step, label: &'static str, id: &'
 }
 
 fn assistant(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) -> Div {
-    let codex = o.codex_selected();
+    use AssistantChoice::*;
+    let selected = o.selected();
     let desc = match o.codex {
-        Some(true) => "Detected on this PC. Use your existing Codex sign-in.",
+        Some(true) => "Detected. Use your Codex sign-in.",
         Some(false) => "Install Codex and sign in to use it here.",
-        None => "Checking this PC for Codex…",
+        None => "Checking for Codex…",
     };
-    col().gap(px(11.)).child(heading("Choose your assistant", "Your assistant answers questions and writes meeting notes."))
-        .child(choice("setupCodex", "Codex CLI", desc, icons::Mark::Codex, codex, Event::ChooseCodex(true), cx))
-        .child(choice("setupOpenAI", "OpenAI API", "Connect with your own OpenAI key.", icons::LOCK, !codex, Event::ChooseCodex(false), cx))
-        .when(!codex, |d| d.child(key(o, state, Assistant, "OpenAI API key", "setupAgentKey")))
-        .when(codex && o.codex == Some(false), |d| d.child(button("checkCodex", "Check again", Event::Detect, cx).icon(icons::REFRESH)))
+    col().gap(px(10.)).child(heading("Choose your assistant", "Your assistant answers questions and writes meeting notes."))
+        .child(choice("setupCodex", "Codex CLI", desc, icons::Mark::Codex, selected == Codex, Event::ChooseAssistant(Codex), cx))
+        .when(o.claude == Some(true) || selected == Claude, |d| {
+            let desc = match o.claude {
+                Some(true) => "Detected. Use your Claude Code sign-in.",
+                Some(false) => "Install Claude Code and sign in to use it here.",
+                None => "Checking for Claude Code…",
+            };
+            d.child(choice("setupClaude", "Claude Code", desc, icons::AGENT, selected == Claude, Event::ChooseAssistant(Claude), cx))
+        })
+        .child(choice("setupOpenAI", "OpenAI API", "Connect with your own OpenAI key.", icons::LOCK, selected == OpenAi, Event::ChooseAssistant(OpenAi), cx))
+        .when(selected == OpenAi, |d| d.child(key(o, state, Assistant, "OpenAI API key", "setupAgentKey")))
+        .when(o.codex == Some(false) || o.claude == Some(false), |d| d.child(button("checkCodex", "Check again", Event::Detect, cx).icon(icons::REFRESH)))
         .child(button("setupSkipAssistant", "Continue with transcription only", Event::SkipAssistant, cx).quiet())
-        .child(note(if codex { "Codex uses your own account. You can set up an assistant later." }
-            else { "Your key goes into the system credential store. The first request checks access." }))
+        .child(note(match selected {
+            Claude => "Claude Code uses your own account. Meeting requests have no coding tools.",
+            Codex => "Codex uses your own account. You can set up an assistant later.",
+            OpenAi => "Your key goes into the system credential store. The first request checks access.",
+        }))
 }
 
 fn transcription(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) -> Div {
@@ -140,6 +152,7 @@ fn audio_label(source: AudioSource) -> &'static str {
 pub(super) fn details(s: &AppState, step: Step) -> &'static str {
     match step {
         Assistant if !s.agent_ready && s.setting("STT_PROVIDER") == "included" => "Set up later",
+        Assistant if s.setting("AGENT_PROVIDER") == "claude" => "Claude Code",
         Assistant if s.setting("AGENT_PROVIDER") == "codex" => "Codex CLI",
         Assistant if s.setting("AGENT_PROVIDER") == "cursor" => "Cursor",
         Assistant => "OpenAI API",
@@ -184,7 +197,7 @@ fn form(v: &WorkspaceView, step: Step, state: &AppState, cx: &Context<WorkspaceV
         _ if edit => "Save",
         _ => "Save and continue",
     };
-    let unavailable = step == Assistant && o.codex_selected() && o.codex != Some(true);
+    let unavailable = step == Assistant && !o.available();
     let save = button("setupNext", label, next, cx).large().disabled(state.busy || unavailable);
     let footer = row().pt(px(16.)).border_t_1().border_color(t::divider())
         .when(edit || step != Assistant, |d| d.child(button("setupBack", if edit { "Overview" } else { "Back" }, Event::Back, cx).quiet().icon(icons::BACK)))
@@ -208,7 +221,9 @@ fn checklist(o: &Onboarding, s: &AppState, cx: &Context<WorkspaceView>) -> Div {
         let ready = o.ready(s, step);
         let desc = match step {
             _ if ready => details(s, step),
-            Assistant if o.codex == Some(true) => "Codex CLI detected on this PC",
+            Assistant if o.codex == Some(true) && o.claude == Some(true) => "Codex and Claude Code detected",
+            Assistant if o.claude == Some(true) => "Claude Code detected",
+            Assistant if o.codex == Some(true) => "Codex CLI detected",
             Assistant => "Choose your AI provider",
             Transcription => "Choose a transcription service",
             _ => "Choose and test your audio",

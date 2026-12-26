@@ -1,5 +1,4 @@
-//! The floating box over the foot of the rail and the sidebar: the session, while one is open, and
-//! the user panel. It never scrolls away.
+//! A fixed toolbar below navigation. Active calls keep their controls just above it.
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -8,7 +7,7 @@ use crate::controller::{Action, Store};
 use crate::github::Connection;
 use crate::model::{AppState, Page};
 use crate::theme::{self as t, TypeStyles as _};
-use crate::ui::kit::{self, Status, icons};
+use crate::ui::kit::{self, icons};
 use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::WorkbenchAction;
@@ -23,23 +22,21 @@ pub(super) fn height(state: &AppState) -> Pixels {
 pub(super) fn panels(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
     div()
         .absolute()
-        .left(t::FLOAT)
-        .bottom(t::FLOAT)
-        // From 8 px of the window to 8 px of the page: 311.
-        .w(crate::ui::desktop::nav() + px(1.) - t::FLOAT * 2.)
+        .left(px(0.))
+        .bottom(px(0.))
+        .w(crate::ui::desktop::nav())
         .flex()
         .flex_col()
-        .rounded(t::RADIUS_8)
-        .bg(t::panel())
-        .border_1()
-        .border_color(t::border_panel())
+        .bg(t::chrome())
+        .border_t_1()
+        .border_color(t::divider())
         .occlude()
         .children(super::room::panel(view, state))
         .when(state.session_open(), |d| d.child(session(view, state)))
-        .child(user(view, state, place))
+        .child(toolbar(view, state, place))
 }
 
-/// Where the call panel is in a chat app: what runs, how long, and how to pause or end it.
+/// Active capture, elapsed time and transport controls.
 pub(super) fn session(view: &WorkspaceView, state: &AppState) -> Div {
     let (word, color, sign) = match (state.listening, state.live) {
         (true, true) => ("Listening", t::green_text(), icons::AUDIO),
@@ -76,7 +73,6 @@ pub(super) fn session(view: &WorkspaceView, state: &AppState) -> Div {
         .border_b_1()
         .border_color(t::divider())
         .child(
-            // The words lead to the meeting, like the name of the channel of a call.
             kit::with_tip(div().id("session-open"), "session-open", tip)
                 .relative()
                 .flex_1()
@@ -93,7 +89,6 @@ pub(super) fn session(view: &WorkspaceView, state: &AppState) -> Div {
                 .hover(|s| s.bg(t::hover()))
                 .active(|s| s.bg(t::hover_strong()))
                 .on_click(move |_, _, cx| Store::dispatch(&store, Action::OpenPage(Page::Meeting), cx))
-                // The same circle and the same place as the picture of the person under it.
                 .child(div().size(px(32.)).flex_none().flex().items_center().justify_center().rounded_full().bg(if state.listening { t::tag(t::green()) } else { t::secondary_raised() }).child(kit::icon(sign, 16.).text_color(color)))
                 .child(
                     div()
@@ -110,7 +105,7 @@ pub(super) fn session(view: &WorkspaceView, state: &AppState) -> Div {
         .child(end.danger().disabled(state.busy).probe("sessionEnd").on_click(act(view, Action::EndSession)))
 }
 
-fn user(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
+fn toolbar(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
     let w = &state.workbench;
     // The account of the workspace, or the one gh uses when a place has none.
     let connected = || match &w.github.connection {
@@ -118,24 +113,33 @@ fn user(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
         _ => None,
     };
     let account = w.active().account.clone().filter(|_| place == Place::Workspace).or_else(connected);
-    let (status, words) = if state.busy {
-        (Status::Working, "Commit Bird is working")
-    } else if state.listening {
-        (Status::Live, "In a meeting")
+    let (label, ink) = if state.busy {
+        ("Working", t::link())
+    } else if state.session_open() {
+        use commit_bird_core::AudioSource;
+        let source = match state.audio_source() {
+            AudioSource::Both => "Mic + system",
+            AudioSource::Microphone => "Mic",
+            AudioSource::System => "System",
+        };
+        (source, t::help())
     } else if w.room.active().is_some() {
-        (Status::Live, "In a room")
+        ("In a room", t::green_text())
     } else if state.focus_active() {
-        (Status::Quiet, "Meeting focus is on")
+        ("Focus", t::link())
+    } else if view.onboarding.showing(state) || !state.agent_ready || !state.transcription_ready() {
+        ("Setup", t::muted())
     } else {
-        if view.onboarding.showing(state) || !state.agent_ready || !state.transcription_ready() {
-            (Status::Quiet, "Setup in progress")
-        } else {
-            (Status::Ready, "Ready when you are")
-        }
+        ("Ready", t::help())
     };
-    let picture = match &account {
-        Some(login) => kit::avatar(login.clone(), 32.).github(),
-        None => kit::avatar("This PC", 32.).icon(icons::DESKTOP),
+    let identity = div().flex_1().min_w_0().flex().items_center().gap(px(8.));
+    let identity = if let Some(login) = account {
+        kit::with_tip(identity.id("toolbar-account"), "toolbar-account", kit::Tip::new(login.clone()).line(label))
+            .child(kit::avatar(login.clone(), 22.).github())
+            .child(div().cut().type_label().text_color(ink).child(login)).into_any_element()
+    } else {
+        identity.child(img(crate::assets::brand_bird()).size(px(22.)).flex_none())
+            .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(ink).child(label)).into_any_element()
     };
     let focus = kit::icon_button("user-focus", icons::FOCUS, if state.focus_active() { "Leave Meeting focus" } else { "Meeting focus" })
         .shortcut(w.focus_hotkey.clone())
@@ -158,23 +162,17 @@ fn user(view: &WorkspaceView, state: &AppState, place: Place) -> Div {
     div()
         .flex_none()
         .w_full()
-        .h(t::USER_PANEL - px(2.))
+        .h(t::USER_PANEL - px(1.))
         .relative()
         .child(probe("userPanel"))
-        .pl(px(11.))
-        .pr(px(7.))
+        .pl(px(16.))
+        .pr(px(9.))
         .flex()
         .items_center()
-        .gap(px(8.))
-        .child(picture.status(status, t::panel()))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(div().cut().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(account.unwrap_or_else(|| "This PC".into())))
-                .child(div().cut().type_small().text_color(t::help()).child(words)),
-        )
-        .child(div().flex_none().flex().gap(px(4.)).child(focus).child(widget).child(settings))
+        .gap(px(4.))
+        .child(identity)
+        .child(focus)
+        .child(widget)
+        .child(div().flex_none().w(px(1.)).h(px(16.)).mx(px(3.)).bg(t::border()))
+        .child(settings)
 }

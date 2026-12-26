@@ -106,12 +106,22 @@ fn codex_needs_no_key_and_never_gets_a_paid_tier() {
 }
 
 #[test]
+fn claude_uses_the_cli_account_and_its_model() {
+    let values = env(&[("AGENT_PROVIDER", "Claude"), ("AGENT_MODEL", "cli-default")]);
+    let config = read_agent_config(&values).unwrap();
+    assert_eq!(config.provider, AgentProviderKind::Claude);
+    assert_eq!(config.provider.as_str(), "claude");
+    assert_eq!(config.model, "");
+    assert!(missing_agent_keys(&values).unwrap().is_empty());
+}
+
+#[test]
 fn removed_and_unknown_providers_are_rejected() {
     for provider in ["openai-compatible", "typo"] {
         let error = read_agent_config(&env(&[("AGENT_PROVIDER", provider)])).unwrap_err();
         assert_eq!(
             error,
-            format!("Unknown AGENT_PROVIDER \"{provider}\". Choose openai or cursor.")
+            format!("Unknown AGENT_PROVIDER \"{provider}\". Choose openai, cursor, codex or claude.")
         );
         assert!(missing_agent_keys(&env(&[("AGENT_PROVIDER", provider)])).is_err());
     }

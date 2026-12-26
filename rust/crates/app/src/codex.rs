@@ -1,4 +1,4 @@
-//! Codex as the meeting assistant: the provider that asks the CLI of the person instead of a
+//! Codex or Claude Code as the meeting assistant: the provider that asks the CLI of the person instead of a
 //! service with a key. The run itself, without any tool, is [`commit_bird_term::MeetingRun`].
 //!
 //! The answer comes as a whole at the end, so `on_text` is called once. An error never leads to
@@ -78,7 +78,8 @@ impl Drop for StopOnDrop {
     }
 }
 
-pub struct CodexProvider {
+pub struct CliProvider {
+    kind: Cli,
     /// `None`: the model Codex uses by itself.
     model: Option<String>,
     /// `None`: look for it at every question, as it can be installed or updated meanwhile.
@@ -87,10 +88,10 @@ pub struct CodexProvider {
     runs: Arc<Runs>,
 }
 
-impl CodexProvider {
+impl CliProvider {
     /// An empty `model` is the one Codex uses by itself.
-    pub fn new(model: &str) -> Self {
-        Self { model: (!model.is_empty()).then(|| model.to_string()), program: None, disposed: CancellationToken::new(), runs: ALL.clone() }
+    pub fn new(kind: Cli, model: &str) -> Self {
+        Self { kind, model: (!model.is_empty()).then(|| model.to_string()), program: None, disposed: CancellationToken::new(), runs: ALL.clone() }
     }
 
     async fn ask(&self, request: &AgentRequest) -> Result<String, String> {
@@ -98,22 +99,23 @@ impl CodexProvider {
         let _stop = StopOnDrop(stop.clone());
         let listed = Listed::new(&self.runs, &id, &stop);
         let (request, model, program) = (request.clone(), self.model.clone(), self.program.clone());
+        let kind = self.kind;
         let run = tokio::task::spawn_blocking(move || {
             let _listed = listed;
             let images = request.images.iter().map(|image| image.bytes().ok_or(MeetingError::BadImage)).collect::<Result<_, _>>()?;
-            let cli = program.or_else(|| find_cli(Cli::Codex)).ok_or(MeetingError::NotInstalled)?;
-            MeetingRun { cli, text: message(&request, &id), images, model, timeout: TIMEOUT, output_limit: OUTPUT_LIMIT }.run(&stop)
+            let cli = program.or_else(|| find_cli(kind)).ok_or(MeetingError::NotInstalled)?;
+            MeetingRun { cli, text: message(&request, &id), images, model, timeout: TIMEOUT, output_limit: OUTPUT_LIMIT }.run_for(kind, &stop)
         });
         match run.await {
             Ok(Ok(answer)) => Ok(answer.trim().to_string()),
             Ok(Err(MeetingError::Cancelled)) => Err(ABORTED_MESSAGE.into()),
-            Ok(Err(error)) => Err(error.to_string()),
-            Err(_) => Err(MeetingError::Failed.to_string()),
+            Ok(Err(error)) => Err(error.message_for(kind)),
+            Err(_) => Err(MeetingError::Failed.message_for(kind)),
         }
     }
 }
 
-impl AgentProvider for CodexProvider {
+impl AgentProvider for CliProvider {
     fn answer<'a>(&'a self, request: &'a AgentRequest, on_text: &'a mut (dyn FnMut(&str) + Send), cancel: CancellationToken) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             if cancel.is_cancelled() || self.disposed.is_cancelled() {
@@ -137,7 +139,7 @@ impl AgentProvider for CodexProvider {
     }
 }
 
-/// The one message Codex gets. It has no place for instructions of ours beside its own, so the
+/// The message the CLI gets. It has no place for instructions of ours beside its own, so the
 /// content stands between two lines with a name nobody in the meeting can know.
 fn message(request: &AgentRequest, id: &str) -> String {
     let mut text = format!(
@@ -160,8 +162,8 @@ mod tests {
     use super::*;
     use commit_bird_ai::request::ImageInput;
 
-    fn provider(program: PathBuf) -> CodexProvider {
-        CodexProvider { program: Some(program), runs: Arc::default(), ..CodexProvider::new("") }
+    fn provider(program: PathBuf) -> CliProvider {
+        CliProvider { program: Some(program), runs: Arc::default(), ..CliProvider::new(Cli::Codex, "") }
     }
 
     fn request(text: Option<&str>, images: usize) -> AgentRequest {
@@ -192,6 +194,34 @@ mod tests {
         let picture = message(&request(None, 1), "id-1");
         assert!(picture.contains("The picture of this message") && !picture.contains("id-1"));
         assert!(!message(&request(Some(""), 0), "id-1").contains("id-1"));
+    }
+
+    #[tokio::test]
+    async fn claude_meeting_uses_stdin_no_tools_and_no_session_files() {
+        let work = folder("claude");
+        let Some(built) = fake(&work, &serde_json::json!({"steps":[{"answer":"A short answer"}]})) else {
+            return println!("skipped: commit-bird-fake-cli is not built");
+        };
+        let program = work.join(format!("claude{}", std::env::consts::EXE_SUFFIX));
+        std::fs::rename(built, &program).unwrap();
+        let mut provider = provider(program);
+        provider.kind = Cli::ClaudeCode;
+        let answer = provider.answer(&request(Some("Private meeting"), 1), &mut |_| {}, CancellationToken::new()).await.unwrap();
+        assert_eq!(answer, "A short answer");
+        let log = std::fs::read_to_string(work.join("fake-cli-log.jsonl")).unwrap();
+        let start: serde_json::Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
+        let args = start["args"].as_array().unwrap();
+        for flag in ["--no-session-persistence", "--strict-mcp-config", "--safe-mode"] {
+            assert!(args.iter().any(|v| v == flag));
+        }
+        assert!(args.windows(2).any(|w| w[0] == "--tools" && w[1] == ""));
+        assert!(!start["args"].to_string().contains("Private meeting"));
+        let sent: serde_json::Value = serde_json::from_str(start["stdin"].as_str().unwrap()).unwrap();
+        let parts = &sent["message"]["content"];
+        assert!(parts[0]["text"].as_str().unwrap().contains("Private meeting"));
+        assert_eq!(parts[1]["source"]["media_type"], "image/png");
+        assert!(parts[1]["source"]["data"].as_str().unwrap().starts_with("iVBOR"));
+        let _ = std::fs::remove_dir_all(work);
     }
 
     #[tokio::test]
@@ -228,7 +258,7 @@ mod tests {
         assert!(start["stdin"].as_str().unwrap().contains("\nQuando?\n") && !start["args"].to_string().contains("Quando"), "{start}");
         // Now it hangs. Every way to give a question up ends the program.
         std::fs::write(work.join("fake-cli-scenario.json"), r#"{"steps": [{"wait_ms": 600000}]}"#).unwrap();
-        let ended = |codex: Arc<CodexProvider>| async move {
+        let ended = |codex: Arc<CliProvider>| async move {
             let begin = Instant::now();
             while !codex.runs.live().is_empty() {
                 assert!(begin.elapsed() < Duration::from_secs(10), "it still runs");

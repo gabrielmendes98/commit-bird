@@ -38,9 +38,9 @@ def main():
             a.env.update(COMMIT_BIRD_AGENT_BASE_URL=a.base, MEETING_AGENT_API_KEY=KEY)
             a.start()
             a.page("meeting")
-            s = a.wait(lambda s: "quickCheck" in s["probes"])
+            s = a.wait(lambda s: "meetingAudio" in s["probes"])
             check("start screen keeps local listening and hides meeting agents",
-                  {"capture", "quickCheck", "meetingPrep"} <= s["probes"].keys() and "sendAgent" not in s["probes"])
+                  {"capture", "meetingAudio", "startInterview"} <= s["probes"].keys() and "sendAgent" not in s["probes"])
             a.cmd("agent-send " + MEET % "good")
             a.page("settings")
             s = a.wait(lambda s: "settings:agent" in s["probes"])

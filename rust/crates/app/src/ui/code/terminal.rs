@@ -43,6 +43,7 @@ const CONTEXT: &str = "Terminal";
 /// What the page has to know or to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TerminalEvent {
+    SuggestedName(String),
     /// The grid got or lost the keyboard.
     Cursor(bool),
     /// Several lines wait to be pasted. [`ask_paste`] asks, and [`TerminalView::paste_now`] sends.
@@ -68,6 +69,7 @@ pub struct TerminalView {
     place: Bounds<Pixels>,
     /// What an accent or an input method shows before it is text.
     composing: String,
+    first_prompt: Option<super::prompt::FirstPrompt>,
     /// The pointer while the left button is down.
     drag: Option<Point<Pixels>>,
     scrolls: Option<Task<()>>,
@@ -115,8 +117,10 @@ impl TerminalView {
         };
         let output = store.update(cx, |store, _| store.on_terminal_output(tab, draw));
         let starts = store.read(cx).state.workbench.code.tab(tab).map(|tab| tab.name.clone()).unwrap_or_default();
+        let auto_name = store.read(cx).state.workbench.code.unnamed_cli_folder(tab).is_some();
         view.update(cx, |view, _| {
             view._output = Some(output);
+            view.first_prompt = auto_name.then(Default::default);
             view.starts(starts);
         });
         let says = {
@@ -127,6 +131,9 @@ impl TerminalView {
         let (store, tab) = (store.clone(), tab.to_owned());
         cx.observe_release(&view, move |_, cx| gone(false, cx)).detach();
         cx.subscribe(&view, move |_, event, cx| {
+            if let TerminalEvent::SuggestedName(title) = event {
+                store.update(cx, |s, cx| s.name_project_session(&tab, title, cx));
+            }
             if let TerminalEvent::Cursor(inside) = event {
                 says(*inside, cx);
                 if *inside && store.read(cx).state.workbench.code.active.as_ref() != Some(&tab) {
@@ -138,6 +145,9 @@ impl TerminalView {
         answer_paste(&view, window, cx);
         Some(view)
     }
+
+    /// A CLI can return to its shell or another tab can name the session.
+    pub(super) fn stop_naming(&mut self) { self.first_prompt = None; }
 
     /// The view of a session alone. Whoever makes it calls [`Self::output`].
     pub fn new(session: Arc<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -163,6 +173,7 @@ impl TerminalView {
             size: (0, 0),
             place: Bounds::default(),
             composing: String::new(),
+            first_prompt: None,
             drag: None,
             scrolls: None,
             wheel: 0.,
@@ -264,7 +275,11 @@ impl TerminalView {
         match keys::route(press, event.prefer_character_input, copies) {
             Route::Text | Route::Pass => return,
             Route::Key(key, held) => {
-                self.session.key(key, held);
+                if self.session.key(key, held)
+                    && let Some(title) = self.first_prompt.as_mut().and_then(|prompt| prompt.key(key, held)) {
+                    self.first_prompt = None;
+                    cx.emit(TerminalEvent::SuggestedName(title));
+                }
             }
             Route::Copy => self.copy(cx),
             Route::Paste => self.paste(cx),
@@ -298,7 +313,7 @@ impl TerminalView {
 
     /// The person said yes.
     pub fn paste_now(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.session.paste(text);
+        if self.session.paste(text) && let Some(prompt) = &mut self.first_prompt { prompt.append(text); }
         self.touched();
         self.output(cx);
     }
@@ -616,7 +631,7 @@ impl EntityInputHandler for TerminalView {
             cx.notify();
         }
         if !text.is_empty() {
-            self.session.write(text.as_bytes());
+            if self.session.write(text.as_bytes()) && let Some(prompt) = &mut self.first_prompt { prompt.append(text); }
             self.touched();
             self.output(cx);
         }

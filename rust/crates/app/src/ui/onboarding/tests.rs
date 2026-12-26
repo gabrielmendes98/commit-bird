@@ -74,16 +74,16 @@ fn local_recognition_and_saved_cloud_keys_are_independent() {
 fn cursor_provider_is_recognized_as_ready_and_labelled_in_onboarding() {
     let mut state = fresh();
     state.settings.insert("AGENT_PROVIDER".into(), "cursor".into());
-    assert!(!assistant_ready(&state, None));
+    assert!(!assistant_ready(&state, None, None));
     assert_eq!(screen::details(&state, Assistant), "Cursor");
     state.agent_ready = true;
-    assert!(assistant_ready(&state, None));
+    assert!(assistant_ready(&state, None, None));
     state.settings.insert("AGENT_PROVIDER".into(), "openai".into());
-    assert!(assistant_ready(&state, None));
+    assert!(assistant_ready(&state, None, None));
     assert_eq!(screen::details(&state, Assistant), "OpenAI API");
     state.settings.insert("AGENT_PROVIDER".into(), "codex".into());
-    assert!(!assistant_ready(&state, Some(false)));
-    assert!(assistant_ready(&state, Some(true)));
+    assert!(!assistant_ready(&state, Some(false), None));
+    assert!(assistant_ready(&state, Some(true), None));
     assert_eq!(screen::details(&state, Assistant), "Codex CLI");
 }
 
@@ -100,4 +100,18 @@ fn included_speech_requires_only_its_own_signed_in_allowance() {
     assert!(state.transcription_ready());
     assert!(!state.local_transcription());
     assert_eq!(screen::details(&state, Transcription), "Commit Bird");
+}
+
+#[test]
+fn claude_detection_is_independent_of_codex() {
+    use AssistantChoice::*;
+    assert_eq!(AssistantChoice::preferred(Some(false), Some(true)), Claude);
+    assert_eq!(AssistantChoice::preferred(Some(true), Some(true)), Codex);
+    assert_eq!(AssistantChoice::preferred(Some(false), Some(false)), OpenAi);
+    let mut state = fresh();
+    state.settings.insert("AGENT_PROVIDER".into(), "claude".into());
+    assert_eq!(AssistantChoice::configured(&state), Some(Claude));
+    assert!(assistant_ready(&state, None, Some(true)));
+    assert!(!assistant_ready(&state, Some(true), Some(false)));
+    assert_eq!(screen::details(&state, Assistant), "Claude Code");
 }

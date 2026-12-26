@@ -1,5 +1,4 @@
-//! "AI agent": the service that answers, its model and its key. Codex has no key here: it uses its
-//! own sign-in, and the page shows whether it is on this PC.
+//! Assistant settings. Each CLI uses its own sign-in and shows installation status.
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -17,6 +16,7 @@ pub fn agent_models(provider: &str) -> Vec<(&'static str, &'static str, Option<&
             ("composer-2.5", "Composer 2.5 (Default)", Some("Uses Composer through your Cursor account.")),
             ("auto", "Automatic", Some("Cursor chooses a model for each request.")),
         ],
+        "claude" => vec![(CODEX_DEFAULT_MODEL, "Chosen by Claude Code (Default)", Some("Use the model selected in Claude Code."))],
         "codex" => vec![(CODEX_DEFAULT_MODEL, "Chosen by Codex (Default)", Some("The model Codex uses by itself."))],
         _ => vec![
             ("gpt-6.2-sol", "GPT-6.2 Sol · Recommended", Some("Good for meeting help, follow-ups and technical questions.")),
@@ -45,36 +45,38 @@ pub fn model_hint(provider: &str, model: &str) -> String {
     let custom = model == "__custom__";
     let hint = agent_models(provider).into_iter().find(|(id, _, _)| *id == model).and_then(|(_, _, h)| h);
     let hint = hint.unwrap_or(if custom { "Enter a model ID of your provider." } else { "An older model." });
-    format!("{hint} Availability depends on your {}.", if provider == "codex" { "Codex plan" } else { "API account" })
+    format!("{hint} Availability depends on your {}.", match provider { "codex" => "Codex plan", "claude" => "Claude Code account", _ => "API account" })
 }
 
 pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
     let f = &view.settings;
     let provider = fields::select_value(&f.provider, cx);
     let model = fields::select_value(&f.model, cx);
-    let codex = provider == "codex";
+    let cli = match provider.as_str() {
+        "codex" => Some(CliKind::Codex),
+        "claude" => Some(CliKind::Claude),
+        _ => None,
+    };
     let form = super::fields()
         .child(kit::select(&f.provider).label("Provider"))
         .child(super::field(kit::select(&f.model).label("Model").probe("modelSelect"), model_hint(&provider, &model)))
         .when(model == "__custom__", |d| d.child(kit::text_field(&f.custom_model).label("Provider model ID")))
-        .when(!codex, |d| d.child(super::field(super::key::key_field(&f.agent_key, "API key", state.has_agent_key, "agentKey"), super::key_help(state.has_agent_key))));
-    div().child(form).when(codex, |d| d.child(account(view, state)))
+        .when(cli.is_none(), |d| d.child(super::field(super::key::key_field(&f.agent_key, "API key", state.has_agent_key, "agentKey"), super::key_help(state.has_agent_key))));
+    div().child(form).children(cli.map(|kind| account(view, state, kind)))
 }
 
-/// What stands in the place of the key when Codex answers.
-fn account(view: &WorkspaceView, state: &AppState) -> Div {
-    super::part("Codex on this PC")
-        .child(super::code::tools(view, state, &[CliKind::Codex]))
-        .child(
-            div()
-                .mt(px(16.))
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(kit::help("Codex uses its own sign-in, so no API key is needed. If you have not signed in yet, open Codex once and do it there. Answers count against your Codex plan and come all at once, after some seconds."))
-                .child(kit::help("Your questions, the conversation, screenshots and the files you add go to OpenAI under that account. Codex gets no tools here: it cannot run commands or open your files."))
-                .child(kit::help("Cloud transcription needs its own key under Transcription.")),
-        )
+fn account(view: &WorkspaceView, state: &AppState, kind: CliKind) -> Div {
+    let (title, company) = match kind {
+        CliKind::Claude => ("Claude Code on this device", "Anthropic"),
+        CliKind::Codex => ("Codex on this device", "OpenAI"),
+    };
+    let name = kind.label();
+    super::part(title)
+        .child(super::code::tools(view, state, &[kind]))
+        .child(div().mt(px(16.)).flex().flex_col().gap(px(8.))
+            .child(kit::help(format!("Sign in to {name} once to use your account here. Answers arrive all at once and count toward your plan.")))
+            .child(kit::help(format!("Your questions, conversation and attachments go to {company}. Coding tools are disabled for meeting requests.")))
+            .child(kit::help("Set up transcription separately under Transcription.")))
 }
 
 #[cfg(test)]

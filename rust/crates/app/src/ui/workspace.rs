@@ -462,7 +462,7 @@ impl Render for WorkspaceView {
             }, Position { offset: self.main_scroll.offset(), list });
         }
         self.shell.follow(state.page);
-        if self.settings.place.follow(state.page, state.focus_active(), self.settings.model_provider == "codex") {
+        if self.settings.place.follow(state.page, state.focus_active(), matches!(self.settings.model_provider.as_str(), "codex" | "claude")) {
             // Looks for them once, in the background.
             let store = self.store.clone();
             cx.defer(move |cx| store.update(cx, |store, cx| store.code_opened(cx)));

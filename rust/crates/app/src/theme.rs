@@ -23,16 +23,17 @@ thread_local! {
 pub fn appearance() -> Appearance { APPEARANCE.get() }
 pub fn set_appearance(value: Appearance) { APPEARANCE.set(value); }
 
-fn choose(mode: Appearance, white: u32, original: u32, dark: u32) -> Rgba {
+// SystemPalette resolves Auto before rendering. Fall back to the original plum
+// palette if a caller has no system reading yet.
+fn choose(mode: Appearance, white: u32, dark: u32) -> Rgba {
     rgb(match mode {
         Appearance::White => white,
-        Appearance::Auto => original,
-        Appearance::Dark => dark,
+        Appearance::Dark | Appearance::Auto => dark,
     })
 }
 
-fn tone(white: u32, original: u32, dark: u32) -> Rgba {
-    choose(appearance(), white, original, dark)
+fn tone(white: u32, dark: u32) -> Rgba {
+    choose(appearance(), white, dark)
 }
 
 fn soft(white: f32, dark: f32) -> Rgba {
@@ -40,21 +41,21 @@ fn soft(white: f32, dark: f32) -> Rgba {
 }
 
 // Surfaces also supply the previews, without changing the active theme.
-pub fn chrome_for(mode: Appearance) -> Rgba { choose(mode, 0xf3f1f5, 0x161117, 0x202125) }
-pub fn page_for(mode: Appearance) -> Rgba { choose(mode, 0xffffff, 0x201b22, 0x2b2c30) }
-pub fn brand_for(mode: Appearance) -> Rgba { choose(mode, 0x560e61, 0xffad00, 0xffc35a) }
+pub fn chrome_for(mode: Appearance) -> Rgba { choose(mode, 0xf3f1f5, 0x161117) }
+pub fn page_for(mode: Appearance) -> Rgba { choose(mode, 0xffffff, 0x201b22) }
+pub fn brand_for(mode: Appearance) -> Rgba { choose(mode, 0x560e61, 0xffad00) }
 pub fn chrome() -> Rgba { chrome_for(appearance()) }
 pub fn page() -> Rgba { page_for(appearance()) }
-pub fn panel() -> Rgba { tone(0xfaf9fb, 0x28222b, 0x323338) }
-pub fn card() -> Rgba { tone(0xffffff, 0x302831, 0x393a40) }
-pub fn menu() -> Rgba { tone(0xffffff, 0x352d37, 0x3d3e44) }
-pub fn toast() -> Rgba { tone(0xf6f3f8, 0x382f39, 0x404147) }
+pub fn panel() -> Rgba { tone(0xfaf9fb, 0x28222b) }
+pub fn card() -> Rgba { tone(0xffffff, 0x302831) }
+pub fn menu() -> Rgba { tone(0xffffff, 0x352d37) }
+pub fn toast() -> Rgba { tone(0xf6f3f8, 0x382f39) }
 pub fn input() -> Rgba { if appearance() == Appearance::White { rgb(0xffffff) } else { at(0, 0.16) } }
-pub fn rail_button() -> Rgba { tone(0xe6e2eb, 0x251e29, 0x34353b) }
-pub fn secondary() -> Rgba { tone(0xedeaf0, 0x39303c, 0x404147) }
+pub fn rail_button() -> Rgba { tone(0xe6e2eb, 0x251e29) }
+pub fn secondary() -> Rgba { tone(0xedeaf0, 0x39303c) }
 pub fn secondary_raised() -> Rgba { soft(0.08, 0.07) }
-pub fn secondary_fill_hover() -> Rgba { tone(0xe1dce6, 0x463a48, 0x4a4b52) }
-pub fn secondary_fill_pressed() -> Rgba { tone(0xd8d1de, 0x504455, 0x53545c) }
+pub fn secondary_fill_hover() -> Rgba { tone(0xe1dce6, 0x463a48) }
+pub fn secondary_fill_pressed() -> Rgba { tone(0xd8d1de, 0x504455) }
 pub fn secondary_raised_hover() -> Rgba { soft(0.13, 0.12) }
 pub fn secondary_raised_pressed() -> Rgba { soft(0.18, 0.16) }
 pub fn scrim() -> Rgba { at(0x09050c, if appearance() == Appearance::White { 0.36 } else { 0.72 }) }
@@ -67,54 +68,54 @@ pub fn divider() -> Rgba { soft(0.12, 0.085) }
 pub fn message_hover() -> Rgba { soft(0.04, 0.04) }
 pub fn border() -> Rgba { soft(0.21, 0.15) }
 pub fn border_panel() -> Rgba { soft(0.12, 0.06) }
-pub fn focus_ring() -> Rgba { tone(0x791b83, 0xffce73, 0xffd994) }
+pub fn focus_ring() -> Rgba { tone(0x791b83, 0xffce73) }
 pub fn input_focus() -> Rgba { brand() }
-pub fn scroll_thumb() -> Rgba { tone(0x8e8494, 0x867989, 0x96979f) }
+pub fn scroll_thumb() -> Rgba { tone(0x8e8494, 0x867989) }
 pub fn button_edge() -> Rgba { soft(0.09, 0.08) }
 pub fn transparent() -> Rgba { at(0, 0.) }
 pub fn shadow() -> Rgba { at(0, if appearance() == Appearance::White { 0.14 } else { 0.24 }) }
 
 // Text
-pub fn strong() -> Rgba { tone(0x24182a, 0xfff9f0, 0xfafafa) }
-pub fn text() -> Rgba { tone(0x2c2331, 0xf3edf4, 0xededf0) }
-pub fn help() -> Rgba { tone(0x514857, 0xc7bbc9, 0xbbbbc4) }
-pub fn muted() -> Rgba { tone(0x615969, 0xb8abbc, 0xb0b1ba) }
-pub fn listed_name() -> Rgba { tone(0x44394b, 0xd2c7d5, 0xceced4) }
-pub fn placeholder() -> Rgba { tone(0x6f6575, 0xb3a6b7, 0xb0b1ba) }
-pub fn link() -> Rgba { tone(0x692274, 0xffc353, 0xffc35a) }
+pub fn strong() -> Rgba { tone(0x24182a, 0xfff9f0) }
+pub fn text() -> Rgba { tone(0x2c2331, 0xf3edf4) }
+pub fn help() -> Rgba { tone(0x514857, 0xc7bbc9) }
+pub fn muted() -> Rgba { tone(0x615969, 0xb8abbc) }
+pub fn listed_name() -> Rgba { tone(0x44394b, 0xd2c7d5) }
+pub fn placeholder() -> Rgba { tone(0x6f6575, 0xb3a6b7) }
+pub fn link() -> Rgba { tone(0x692274, 0xffc353) }
 pub fn link_button() -> Rgba { link() }
-pub fn link_button_hover() -> Rgba { tone(0x3f0248, 0xffdd95, 0xffdda1) }
+pub fn link_button_hover() -> Rgba { tone(0x3f0248, 0xffdd95) }
 pub fn on_fill() -> Rgba { rgb(0xffffff) }
-pub fn on_brand() -> Rgba { tone(0xffffff, 0x321339, 0x171417) }
+pub fn on_brand() -> Rgba { tone(0xffffff, 0x321339) }
 
 // Accents
 pub fn brand() -> Rgba { brand_for(appearance()) }
-pub fn brand_hover() -> Rgba { tone(0x681d74, 0xffc24d, 0xffd386) }
-pub fn brand_pressed() -> Rgba { tone(0x3f0248, 0xe39b0b, 0xe6a542) }
-pub fn brand_disabled() -> Rgba { tone(0x986ca0, 0x987340, 0x917247) }
-pub fn green_text() -> Rgba { tone(0x10613c, 0x77d49c, 0x73d49c) }
-pub fn green() -> Rgba { tone(0x187649, 0x51bb81, 0x51bb81) }
+pub fn brand_hover() -> Rgba { tone(0x681d74, 0xffc24d) }
+pub fn brand_pressed() -> Rgba { tone(0x3f0248, 0xe39b0b) }
+pub fn brand_disabled() -> Rgba { tone(0x986ca0, 0x987340) }
+pub fn green_text() -> Rgba { tone(0x10613c, 0x77d49c) }
+pub fn green() -> Rgba { tone(0x187649, 0x51bb81) }
 pub fn save() -> Rgba { rgb(0x087843) }
 pub fn save_hover() -> Rgba { rgb(0x006c37) }
 pub fn save_pressed() -> Rgba { rgb(0x00592d) }
-pub fn yellow() -> Rgba { tone(0x945700, 0xffbb39, 0xfdb833) }
-pub fn yellow_text() -> Rgba { tone(0x794500, 0xffbf60, 0xffbc53) }
+pub fn yellow() -> Rgba { tone(0x945700, 0xffbb39) }
+pub fn yellow_text() -> Rgba { tone(0x794500, 0xffbf60) }
 pub fn red() -> Rgba { rgb(0xc92a38) }
 pub fn red_hover() -> Rgba { rgb(0xb3262f) }
 pub fn red_pressed() -> Rgba { rgb(0x971f28) }
-pub fn red_text() -> Rgba { tone(0xa01222, 0xff908f, 0xff908c) }
+pub fn red_text() -> Rgba { tone(0xa01222, 0xff908f) }
 pub fn offline() -> Rgba { muted() }
 pub fn switch_off() -> Rgba { soft(0.25, 0.19) }
 pub fn switch_off_hover() -> Rgba { soft(0.32, 0.25) }
 pub fn switch_off_pressed() -> Rgba { soft(0.38, 0.31) }
-pub fn off_edge() -> Rgba { tone(0x776c7f, 0x978b9c, 0xa1a2ab) }
+pub fn off_edge() -> Rgba { tone(0x776c7f, 0x978b9c) }
 pub fn mention() -> Rgba { Rgba { a: 0.14, ..brand() } }
 pub fn code() -> Rgba { soft(0.045, 0.04) }
-pub fn code_border() -> Rgba { tone(0xd9d4de, 0x504253, 0x515258) }
+pub fn code_border() -> Rgba { tone(0xd9d4de, 0x504253) }
 pub fn code_comment() -> Rgba { muted() }
-pub fn code_string() -> Rgba { tone(0x005d84, 0x9ecbff, 0x9ecbff) }
-pub fn code_number() -> Rgba { tone(0x844207, 0xf0b673, 0xf0b673) }
-pub fn code_keyword() -> Rgba { tone(0x702b9f, 0xd6b3ff, 0xc3a6ff) }
+pub fn code_string() -> Rgba { tone(0x005d84, 0x9ecbff) }
+pub fn code_number() -> Rgba { tone(0x844207, 0xf0b673) }
+pub fn code_keyword() -> Rgba { tone(0x702b9f, 0xd6b3ff) }
 pub fn close_hover() -> Rgba { rgb(0xc42b1c) }
 
 /// A wash of an accent behind a banner or a mark.
@@ -152,7 +153,7 @@ pub const HEADER: Pixels = px(48.);
 pub const PEOPLE: Pixels = px(264.);
 pub const PEOPLE_FROM: Pixels = px(1100.);
 pub const COMPOSER: Pixels = px(56.);
-pub const USER_PANEL: Pixels = px(56.);
+pub const USER_PANEL: Pixels = px(48.);
 /// The gap between a floating panel and the edge of the window.
 pub const FLOAT: Pixels = px(8.);
 pub const RAIL_BUTTON: Pixels = px(44.);
@@ -238,7 +239,7 @@ pub fn o_ink() -> Rgba { text() }
 pub fn o_muted() -> Rgba { help() }
 pub fn o_accent() -> Rgba { link() }
 pub fn o_line() -> Rgba { divider() }
-pub fn o_card_top() -> Rgba { tone(0xffffff, 0x352d37, 0x3d3e44) }
+pub fn o_card_top() -> Rgba { tone(0xffffff, 0x352d37) }
 pub fn o_card_bottom() -> Rgba { panel() }
 pub fn o_card_border() -> Rgba { border() }
 pub fn o_backdrop() -> Rgba { chrome() }
@@ -267,6 +268,21 @@ mod tests {
         let light = |c: Rgba| 0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b) + 0.05;
         let (a, b) = (light(a), light(b));
         a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn previews_match_the_original_plum_and_white_palettes() {
+        for (mode, sidebar, surface, accent) in [
+            (Appearance::Dark, 0x161117, 0x201b22, 0xffad00),
+            (Appearance::White, 0xf3f1f5, 0xffffff, 0x560e61),
+        ] {
+            set_appearance(mode);
+            assert_eq!([chrome(), page(), brand()], [sidebar, surface, accent].map(rgb));
+            assert_eq!([chrome_for(mode), page_for(mode), brand_for(mode)], [chrome(), page(), brand()]);
+            assert_eq!(o_backdrop(), chrome());
+            assert_eq!(o_card_bottom(), panel());
+        }
+        set_appearance(Appearance::default());
     }
 
     #[test]

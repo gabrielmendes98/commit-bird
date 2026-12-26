@@ -134,7 +134,7 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
         header.line = format!("Device check · {}", state.workbench.listening_destination().name).into();
         return Frame::new(header, audio::prep(view, state, window, cx));
     }
-    if !messages && !state.session_open() && view.audio.panel == Panel::Quick {
+    if !state.session_open() && view.audio.panel == Panel::Quick {
         header.line = format!("Save to {}", state.workbench.listening_destination().name).into();
         let input = composer(view, state, ask_first(view, state, cx), wide, cx);
         return Frame::new(header, audio::quick(view, state, window, cx)).foot(Some(super::foot(view, input, cx)));
@@ -516,9 +516,9 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
     } else if !state.listen_problem.is_empty() {
         ("Check your audio", "Choose an audio source and try listening again.")
     } else if !state.live {
-        ("Listen in the background", "Record a clip and pause to transcribe it. No bot joins your call.")
+        ("Record a clip", "Pause to transcribe. Let everyone know before you start.")
     } else {
-        ("Listen in the background", "Get a live transcript while you work in other apps. No bot joins your call.")
+        ("Ready to listen", "No bot joins. Let everyone know before you start.")
     };
     // Keep the Commit Bird anchored when the start button disappears.
     div().w_full().min_h(px(298.)).flex().flex_col().items_center()
@@ -547,20 +547,14 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
             });
             d.child(actions)
                 .when(local_download, |d| d.child(kit::small(state.speech.hint()).text_center().mt(px(6.))))
-                .when(state.transcription_ready(), |d| {
-                    let restore = if state.stealth_available {
-                        format!("{} to restore", kit::shortcut_chip(&state.setting("STEALTH_HOTKEY")))
-                    } else {
-                        "Set a Stealth shortcut in Settings".to_owned()
-                    };
-                    d.child(kit::small(format!("Interview · System audio only · Auto-answer · Stealth · {restore}")).text_center().mt(px(8.)))
-                })
-                .child(div().mt(px(7.)).flex().items_center().justify_center().flex_wrap().gap(px(5.))
-                    .when(state.transcription_ready(), |d| d.child(audio_control(view, state))).child(audio::launchers(cx)))
-                .when(state.transcription_ready(), |d| d.child(kit::small("Let everyone know before you start.").mt(px(9.))))
+                .when(!state.listen_problem.is_empty(), |d| d.child(audio::repair(cx)))
+                .when(state.transcription_ready(), |d| d.child(
+                    div().mt(px(12.)).flex().items_center().justify_center().flex_wrap().gap(px(6.))
+                        .child(audio_control(view, state)).children(super::after::line(view, state))
+                ))
         })
-        .when(open, |d| d.child(div().mt(px(8.)).child(audio_control(view, state))))
-        .when(state.transcription_ready() || open, |d| d.child(super::after::destination(view, state).mt(px(6.))).children(super::after::line(view, state)))
+        .when(open, |d| d.child(div().mt(px(8.)).flex().items_center().justify_center().flex_wrap().gap(px(6.))
+            .child(audio_control(view, state)).children(super::after::line(view, state))))
 }
 
 /// What the question goes with at the left, the field, the mode and "Ask AI" at the right. Where

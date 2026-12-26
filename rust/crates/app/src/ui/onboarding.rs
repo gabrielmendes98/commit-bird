@@ -18,7 +18,8 @@ pub(super) use screen::{render, resume, permissions};
 pub(crate) fn open_for_still(v: &mut WorkspaceView, id: &str) {
     let o = &mut v.onboarding;
     o.codex = Some(true);
-    o.assistant = Some(true);
+    o.claude = Some(true);
+    o.assistant = Some(AssistantChoice::Codex);
     o.view = match id {
         "ONBOARD-SAMPLE" => Sample,
         "ONBOARD-RECAP" => { o.recap = true; Sample },
@@ -51,9 +52,32 @@ struct Progress {
     audio: Option<String>,
 }
 
-fn assistant_ready(state: &AppState, codex: Option<bool>) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AssistantChoice { Codex, Claude, OpenAi }
+
+impl AssistantChoice {
+    fn configured(state: &AppState) -> Option<Self> {
+        match state.setting("AGENT_PROVIDER").as_str() {
+            "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
+            "openai" if state.agent_ready => Some(Self::OpenAi),
+            _ => None,
+        }
+    }
+
+    fn preferred(codex: Option<bool>, claude: Option<bool>) -> Self {
+        match (codex, claude) {
+            (Some(false), Some(true)) => Self::Claude,
+            (Some(false), Some(false)) => Self::OpenAi,
+            _ => Self::Codex,
+        }
+    }
+}
+
+fn assistant_ready(state: &AppState, codex: Option<bool>, claude: Option<bool>) -> bool {
     match state.setting("AGENT_PROVIDER").as_str() {
         "codex" => codex == Some(true),
+        "claude" => claude == Some(true),
         "openai" | "cursor" => state.agent_ready,
         _ => false,
     }
@@ -83,8 +107,9 @@ pub(super) struct Onboarding {
     answer: bool,
     recap: bool,
     codex: Option<bool>,
+    claude: Option<bool>,
     detect_after_access: bool,
-    assistant: Option<bool>, // true for Codex
+    assistant: Option<AssistantChoice>,
     included: bool,
     groq: bool,
     on_device: bool,
@@ -99,7 +124,7 @@ impl Onboarding {
         let (view, progress) = path.as_ref().map_or((Off, Progress::default()), |dir| initial(dir, state));
         let mut o = Self {
             detect_after_access: matches!(view, Sample | List),
-            view, progress, path, from_sample: None, answer: false, recap: false, codex: None,
+            view, progress, path, from_sample: None, answer: false, recap: false, codex: None, claude: None,
             assistant: None, included:false, groq: false, on_device: false, source: AudioSource::System, key: key_field(window, cx),
             error: String::new(),
         };
@@ -113,7 +138,7 @@ impl Onboarding {
     }
 
     fn sync(&mut self, state: &AppState) {
-        self.assistant = state.agent_ready.then(|| state.setting("AGENT_PROVIDER") == "codex");
+        self.assistant = AssistantChoice::configured(state);
         self.included = state.setting("STT_PROVIDER") == "included";
         self.on_device = state.local_transcription();
         self.groq = state.setting("STT_PROVIDER") == "groq";
@@ -145,11 +170,21 @@ impl Onboarding {
         Ok(())
     }
 
-    fn codex_selected(&self) -> bool { self.assistant.unwrap_or(self.codex != Some(false)) }
+    fn selected(&self) -> AssistantChoice {
+        self.assistant.unwrap_or_else(|| AssistantChoice::preferred(self.codex, self.claude))
+    }
+
+    fn available(&self) -> bool {
+        match self.selected() {
+            AssistantChoice::Codex => self.codex == Some(true),
+            AssistantChoice::Claude => self.claude == Some(true),
+            AssistantChoice::OpenAi => true,
+        }
+    }
 
     fn ready(&self, state: &AppState, step: Step) -> bool {
         match step {
-            Assistant => assistant_ready(state, self.codex),
+            Assistant => assistant_ready(state, self.codex, self.claude),
             Transcription => state.transcription_ready(),
             Audio => self.progress.audio.as_deref() == Some(state.setting("AUDIO_SOURCE").as_str()),
             Finish => STEPS.iter().all(|s| (*s == Assistant && state.setting("STT_PROVIDER") == "included" && state.account.signed_in) || self.ready(state, *s)),
@@ -176,14 +211,16 @@ impl Onboarding {
         };
         match step {
             Assistant => {
-                let codex = self.codex_selected();
-                if codex && self.codex != Some(true) {
-                    return Err("Install Codex and sign in, then choose Check again or use OpenAI API.".into());
+                if !self.available() {
+                    return Err("Install your assistant and sign in, then choose Check again.".into());
                 }
-                if !codex { need_key("AGENT_API_KEY")?; }
-                let provider = if codex { "codex" } else { "openai" };
+                let provider = match self.selected() {
+                    AssistantChoice::Claude => "claude",
+                    AssistantChoice::Codex => "codex",
+                    AssistantChoice::OpenAi => { need_key("AGENT_API_KEY")?; "openai" }
+                };
                 if s.setting("AGENT_PROVIDER") != provider {
-                    let model = if codex { commit_bird_core::config::CODEX_DEFAULT_MODEL }
+                    let model = if provider != "openai" { commit_bird_core::config::CODEX_DEFAULT_MODEL }
                         else { commit_bird_core::settings::setting_default("AGENT_MODEL").unwrap() };
                     values.insert("AGENT_MODEL".into(), model.into());
                 }
@@ -230,11 +267,15 @@ fn key_field(window: &mut Window, cx: &mut Context<WorkspaceView>) -> KeyEntry {
 }
 
 fn detect(cx: &mut Context<WorkspaceView>) {
-    let scan = cx.background_executor().spawn(async { commit_bird_term::find_cli(commit_bird_term::Cli::Codex).is_some() });
+    let scan = cx.background_executor().spawn(async {
+        use commit_bird_term::{Cli, find_cli};
+        (find_cli(Cli::Codex).is_some(), find_cli(Cli::ClaudeCode).is_some())
+    });
     cx.spawn(async move |this, cx| {
         let found = scan.await;
         let _ = this.update(cx, |view, cx| {
-            view.onboarding.codex = Some(found);
+            view.onboarding.codex = Some(found.0);
+            view.onboarding.claude = Some(found.1);
             cx.notify();
         });
     }).detach();
@@ -244,7 +285,7 @@ fn detect(cx: &mut Context<WorkspaceView>) {
 enum Event {
     Included, Manage(crate::account::Command), SkipAssistant,
     Start, TrySample, Recap, Ask(bool), Later, Overview, Edit(Step), Next, Back,
-    ChooseCodex(bool), ChooseGroq(bool), OnDevice, Source(AudioSource), Test, Detect, Finish,
+    ChooseAssistant(AssistantChoice), ChooseGroq(bool), OnDevice, Source(AudioSource), Test, Detect, Finish,
 }
 
 fn act(cx: &Context<WorkspaceView>, event: Event) -> kit::Click {
@@ -265,8 +306,8 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
         Event::Source(source) if source == v.onboarding.source => return Ok(()),
         Event::Manage(cmd) => return super::account::manage(v, cmd, cx),
         Event::ChooseGroq(groq) if !v.onboarding.included && !v.onboarding.on_device && groq == v.onboarding.groq => return Ok(()),
-        Event::ChooseCodex(codex) if codex == v.onboarding.codex_selected() => {
-            v.onboarding.assistant = Some(codex);
+        Event::ChooseAssistant(choice) if choice == v.onboarding.selected() => {
+            v.onboarding.assistant = Some(choice);
             return Ok(());
         }
         _ => {}
@@ -320,7 +361,7 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
                 _ => List,
             };
         }
-        Event::ChooseCodex(codex) => { o.assistant = Some(codex); }
+        Event::ChooseAssistant(choice) => { o.assistant = Some(choice); }
         Event::Manage(_) => unreachable!(),
         Event::SkipAssistant => { o.view=Guided(Transcription); }
         Event::Included => { o.included=true; o.on_device=false; }
@@ -328,7 +369,7 @@ fn change(v: &mut WorkspaceView, event: Event, window: &mut Window, cx: &mut Con
         Event::OnDevice => { o.included=false; o.on_device = true; }
         Event::Source(source) => { o.source = source; }
         Event::Test => return Ok(()),
-        Event::Detect => { o.codex = None; detect(cx); return Ok(()); }
+        Event::Detect => { o.codex = None; o.claude = None; detect(cx); return Ok(()); }
         Event::Finish => {
             if !o.ready(&v.store.read(cx).state, Finish) { return Err("Review your setup before continuing.".into()); }
             o.remember(Position::Finished)?;

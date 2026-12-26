@@ -1,6 +1,6 @@
 # Commit Bird workspace screens
 
-The main window uses the same Commit Bird palette as the [active meeting layouts](active-meeting-layouts.md). Dark is the default. Choose White or Original under **Settings → Desktop → Theme**. A short bar and a tinted background mark the current page. Status labels and icons remain visible independently of the accent colour.
+The main window uses the same Commit Bird palette as the [active meeting layouts](active-meeting-layouts.md). Dark is the default. Choose Light for White, Dark for Original, or Auto to follow your system under **Settings → Appearance → Theme**. A short bar and a tinted background mark the current page. Status labels and icons remain visible independently of the accent colour.
 
 ## Window controls
 
@@ -21,12 +21,12 @@ Every workspace has a **Code** entry. Open a folder through **Projects → Open 
 
 ### Multiple sessions under a project
 
-A local project opens in **Main**. Choose **New session** in Code or **+** beside the project in the sidebar. Give it a name or accept the suggested name. You can open Codex, Claude Code or a shell without creating a ticket.
+A local project opens in **New session**. Choose **New session** in Code or **+** beside the project in the sidebar. Type a name or leave it blank to name the session after your first coding request. You can open Codex, Claude Code or a shell without creating a ticket.
 
 Each session remembers its tabs, selected terminal and split layout. Switching sessions keeps the other terminals running. Choose how you want to work when creating a session.
 
 - **Isolated workspace** is the default for a Git project on a branch with at least one commit. It creates a separate local branch and worktree from the original checkout’s current commit. Uncommitted edits stay in the original folder. Creating another session from here starts from the original checkout too.
-- **Shared** opens separate terminals in the project’s original folder. All shared sessions see the same edits and branch switches. Main, previously saved sessions and ordinary folders use this mode.
+- **Shared** opens separate terminals in the project’s original folder. All shared sessions see the same edits and branch switches. The first session, previously saved sessions and ordinary folders use this mode.
 
 The session bar shows the mode and process status. Hover over a sidebar entry to check its folder and status. The app alerts you when a background terminal asks for attention or a CLI exits. An open CLI may still be waiting for input.
 
@@ -44,12 +44,21 @@ Closing an unused isolated session also cleans it up. Unmerged commits, changed 
 
 A normal quit saves the tab layout and which tools were open. The next launch restores the tabs. Use **Reopen** to start a fresh process. Commands, terminal output, approval prompts and CLI conversation state are never replayed. A moved or removed project folder must be selected again.
 
+## Windows verification · 26 December 2026
+
+The desktop checks ran on isolated Windows desktops with temporary profiles and synthetic data. All 240 checks passed across [onboarding](../rust/e2e/hidden_desktop_onboarding.py), [appearance](../rust/e2e/hidden_desktop_appearance.py), [audio navigation](../rust/e2e/hidden_desktop_audio.py), [meeting agent visibility](../rust/e2e/hidden_desktop_agent.py), [project sessions](../rust/e2e/hidden_desktop_subsessions.py), [layout](../rust/e2e/hidden_desktop_layout.py) and [Codex](../rust/e2e/hidden_desktop_codex.py).
+
+The native app checks used stand-in CLIs. A separate check sent a synthetic prompt through the installed Claude Code executable to a local test server. The request contained zero tools and the CLI returned the expected answer. This pass did not exercise a paid account, live audio capture or macOS.
+
 ## Native views
 
 Open a page name to see the 1280 × 800 capture. These screenshots use synthetic meetings, repositories and accounts.
 
 | Page | Shot ID | What to look for |
 | --- | --- | --- |
+| [Meeting](commit-bird-workspace/ready.png) | `S01` | Start listening or start an interview. The lower toolbar holds focus, overlay and Settings. |
+| [Assistant](commit-bird-workspace/assistant.png) | `ONBOARD-ASSISTANT` | An installed Claude Code appears alongside Codex and OpenAI API. |
+| [Audio checks](commit-bird-workspace/audio-checks.png) | `SET:meeting` | Reopen Quick check or Device check from Meeting and overlay. |
 | [Transcript](commit-bird-workspace/transcript.png) | `S07` | A start time anchors the first paragraph. The source and session status stay in the footer while new words arrive. |
 | [Saved meetings](commit-bird-workspace/saved-meetings.png) | `S08` | Each card puts the date above the title and the duration below the preview. The header still opens saved answers. |
 | [Context library](commit-bird-workspace/context-library.png) | `P06` | Notes and documents share one column. Unsupported files keep their error alongside the file name. |
@@ -60,7 +69,7 @@ Open a page name to see the 1280 × 800 capture. These screenshots use synthetic
 | [Pair review](commit-bird-workspace/pair-review.png) | `S41P` | The review bar shows two findings from Codex for Claude Code. The author terminal is shown in its startup state. |
 | [Code](commit-bird-workspace/code.png) | `S40` | Ticket setup places the AI tool and shell above a preview of the repositories and branches. |
 | [Pull requests](commit-bird-workspace/pull-requests.png) | `S42` | Failed checks and requested changes appear first under “Needs attention”. The grouping follows the active filter. |
-| [Settings](commit-bird-workspace/settings.png) | `SET:desktop` | Desktop previews the rail, messages, composer and Commit Bird icon for all three themes. Save settings to apply the choice. |
+| [Settings](commit-bird-workspace/settings.png) | `SET:appearance` | Appearance previews Light, Dark and the palette that Auto selects. Save settings to apply the choice. |
 
 ## Empty and compact views
 

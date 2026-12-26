@@ -45,8 +45,13 @@ pub struct Services {
 /// that chooses one: the assistant and the workbench each build their own here.
 pub fn build_provider(env: &Env) -> Result<Arc<dyn AgentProvider>, String> {
     let cfg = config::read_agent_config(env)?;
-    if cfg.provider == config::AgentProviderKind::Codex {
-        return Ok(Arc::new(crate::codex::CodexProvider::new(&cfg.model)));
+    let cli = match cfg.provider {
+        config::AgentProviderKind::Codex => Some(commit_bird_term::Cli::Codex),
+        config::AgentProviderKind::Claude => Some(commit_bird_term::Cli::ClaudeCode),
+        _ => None,
+    };
+    if let Some(kind) = cli {
+        return Ok(Arc::new(crate::codex::CliProvider::new(kind, &cfg.model)));
     }
     if cfg.api_key.is_empty() {
         return Err("AGENT_API_KEY is not set. See .env.example.".into());

@@ -71,7 +71,7 @@
 //! ```
 //!
 //! [`HeadlessRun`] runs one CLI without a terminal, for a review, and returns its answer.
-//! [`MeetingRun`] asks Codex for one answer in a meeting, with no tool at all.
+//! [`MeetingRun`] asks Codex or Claude Code for one answer in a meeting, with no tool at all.
 //!
 //! # What to know when drawing
 //!

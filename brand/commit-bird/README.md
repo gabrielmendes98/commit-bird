@@ -1,6 +1,6 @@
 # Commit Bird brand guide
 
-[Open the guide](index.html) to compare all three themes, download artwork or view a full-size sample of the Rust workspace. The guide runs offline. All lettering is outlined in the SVGs.
+[Open the guide](index.html) to compare the two desktop palettes, download artwork or view a full-size sample of the Rust workspace. The guide runs offline. All lettering is outlined in the SVGs.
 
 ![Commit Bird mark](lockup.svg)
 
@@ -15,9 +15,8 @@
 
 | Theme | Tile | Wings | Body | Workspace | Primary control |
 | --- | --- | --- | --- | --- | --- |
-| [White](commit-bird-white.svg) | #FFFFFF | #D46B00 | #3F0248 | #FFFFFF | #560E61 |
-| [Original](commit-bird.svg) | #3F0248 | #FFAD00 | #FFF2DC | #201B22 | #FFAD00 |
-| [Dark](commit-bird-dark.svg) | #414249 | #FFC35A | #FFF2DC | #2B2C30 | #FFC35A |
+| Light · [White](commit-bird-white.svg) | #FFFFFF | #D46B00 | #3F0248 | #FFFFFF | #560E61 |
+| Dark · [Original](commit-bird.svg) | #3F0248 | #FFAD00 | #FFF2DC | #201B22 | #FFAD00 |
 
 Original uses plum, amber and cream. Pair amber with dark lettering. On white, use plum for controls and deepen the wing color to maintain contrast.
 
@@ -37,4 +36,4 @@ To refresh the exports after a master changes, run `node brand/commit-bird/expor
 
 For a standalone rebuild, install sharp locally with `npm install --prefix brand/commit-bird --no-save --package-lock=false sharp@0.35.6`. The site and Rust builds use the checked-in exports and do not need sharp.
 
-The files in `screens/` are captures of the Rust app with its sample meeting. Use `--shot P02 --out <filename.png>` with `COMMIT_BIRD_SHOT_THEME` set to `white`, `original` or `dark` to refresh them. The [identity preview](identity.png) shows the wordmark, palette and icon sizes at 1160 px.
+Use `--shot P02 --out <filename.png>` with `COMMIT_BIRD_SHOT_THEME` set to `white` for [Light](screens/white.png) or `dark` for [Dark](screens/original.png). Use `--shot SET:appearance` for the [theme selector](screens/theme-settings.png). Auto follows the system. The older `icons/dark/` exports and `screens/dark.png` preserve the retired Graphite design. The [identity preview](identity.png) shows the wordmark, palette and icon sizes at 1160 px.

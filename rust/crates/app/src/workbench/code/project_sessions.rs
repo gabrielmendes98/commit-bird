@@ -11,10 +11,12 @@ pub enum ProjectSession {
     Create {
         from: String,
         name: String,
+        auto_name: bool,
     },
     Isolate {
         from: String,
         name: String,
+        auto_name: bool,
         parent: String,
         base: String,
     },
@@ -37,6 +39,14 @@ impl ProjectFolder {
 }
 
 impl CodeState {
+    pub(crate) fn unnamed_cli_folder(&self, tab: &str) -> Option<&ProjectFolder> {
+        let tab = self.tab(tab)?;
+        if !matches!(tab.kind, super::TabKind::Cli(_)) || !tab.running || !tab.program || self.finished_clis.contains(&tab.id) {
+            return None;
+        }
+        self.folder(&tab.session).filter(|f| f.auto_name)
+    }
+
     pub(crate) fn preferred_folder(&self, workspace: &str, project: &str, repository: &str) -> Option<&ProjectFolder> {
         let matches = |f: &&ProjectFolder| f.workspace == workspace && f.project == project && f.repository == repository;
         self.folders
@@ -86,7 +96,7 @@ impl CodeState {
         }
     }
 
-    fn add_folder_session(&mut self, from: &ProjectFolder, name: &str) -> Result<(), String> {
+    fn add_folder_session(&mut self, from: &ProjectFolder, name: &str, auto_name: bool) -> Result<(), String> {
         if let Some(error) = self.session_name_error(from, name, false) {
             return Err(error.into());
         }
@@ -94,6 +104,7 @@ impl CodeState {
         self.folders.push(ProjectFolder {
             id: id.clone(),
             name: name.trim().to_string(),
+            auto_name,
             preferred: false,
             isolated: None,
             ..from.clone()
@@ -120,6 +131,22 @@ impl CodeState {
 }
 
 impl Store {
+    /// Recheck the originating tab, even if the active session changed during the submit.
+    pub(crate) fn name_project_session(&mut self, tab: &str, title: &str, cx: &mut Context<Self>) {
+        let code = &mut self.state.workbench.code;
+        let Some(folder) = code.unnamed_cli_folder(tab) else { return };
+        let id = folder.id.clone();
+        let Some(name) = (1..=code.folders.len() + 1)
+            .map(|n| if n == 1 { title.to_owned() } else { format!("{title} {n}") })
+            .find(|name| code.session_name_error(folder, name, true).is_none()) else { return };
+        if let Some(folder) = code.folders.iter_mut().find(|f| f.id == id) {
+            folder.name = name;
+            folder.auto_name = false;
+        }
+        self.save_sessions();
+        cx.notify();
+    }
+
     pub(super) fn project_session(&mut self, action: ProjectSession, cx: &mut Context<Self>) -> Result<(), String> {
         if self.state.stealth || self.state.focus_active() {
             return Ok(());
@@ -149,7 +176,7 @@ impl Store {
             w.drop_check(state);
         }
         match action {
-            ProjectSession::Isolate { name, parent, base, .. } => return self.create_isolated(folder, name, parent, base, cx),
+            ProjectSession::Isolate { name, auto_name, parent, base, .. } => return self.create_isolated(folder, name, auto_name, parent, base, cx),
             ProjectSession::Merge { review, .. } => return self.finish_isolated(folder, Some(review), cx),
             // A worktree already removed outside the app can be forgotten. Its Git
             // references stay intact. Never interpret an access error as absence.
@@ -157,13 +184,14 @@ impl Store {
                 return self.finish_isolated(folder, None, cx);
             }
             ProjectSession::Open(id) => state.code.activate_folder(&id),
-            ProjectSession::Create { name, .. } => state.code.add_folder_session(&folder, &name)?,
+            ProjectSession::Create { name, auto_name, .. } => state.code.add_folder_session(&folder, &name, auto_name)?,
             ProjectSession::Rename { id, name } => {
                 if let Some(error) = state.code.session_name_error(&folder, &name, true) {
                     return Err(error.into());
                 }
                 if let Some(f) = state.code.folders.iter_mut().find(|f| f.id == id) {
                     f.name = name.trim().to_string();
+                    f.auto_name = false;
                 }
             }
             ProjectSession::Close(id) => {
@@ -197,6 +225,7 @@ mod tests {
             project: "one".into(),
             repository: "repo".into(),
             name: main_name(),
+            auto_name: false,
             folder: "checkout".into(),
             shell: None,
             preferred: true,
@@ -272,7 +301,7 @@ mod tests {
         let mut code = CodeState::default();
         code.folders.push(restored);
         assert!(code.allow_launch(&f.id).is_err(), "Never silently fall back to the parent");
-        code.add_folder_session(&f, "Shared work").unwrap();
+        code.add_folder_session(&f, "Shared work", false).unwrap();
         let shared = code.current_folder().unwrap();
         assert!(shared.isolated.is_none());
         assert_eq!(shared.path(), f.folder);
@@ -290,11 +319,11 @@ mod tests {
         };
         let mut code = CodeState::default();
         code.folders = vec![f.clone(), other.clone()];
-        assert!(code.add_folder_session(&f, "  MAIN ").is_err());
-        assert!(code.add_folder_session(&f, " ").is_err());
-        assert!(code.add_folder_session(&f, &"a".repeat(61)).is_err());
+        assert!(code.add_folder_session(&f, "  MAIN ", false).is_err());
+        assert!(code.add_folder_session(&f, " ", false).is_err());
+        assert!(code.add_folder_session(&f, &"a".repeat(61), false).is_err());
         assert!(code.session_name_error(&f, "main", true).is_none());
-        code.add_folder_session(&f, "  Release ").unwrap();
+        code.add_folder_session(&f, "  Release ", false).unwrap();
         let new = code.current_folder().unwrap().clone();
         assert_eq!(new.name, "Release");
         assert_eq!(new.folder, f.folder);

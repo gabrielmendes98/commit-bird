@@ -69,6 +69,9 @@ impl Views {
             self.views.insert(id.clone(), (view, keys));
         }
         let view = self.views.get(&id)?.0.clone();
+        if known && code.unnamed_cli_folder(&id).is_none() {
+            view.update(cx, |v, _| v.stop_naming());
+        }
         if active && (!known || self.shown.as_ref() != Some(&id)) {
             // After this picture: a focus that moves while one is made is not told to the view.
             let focus = view.read(cx).focus_handle();

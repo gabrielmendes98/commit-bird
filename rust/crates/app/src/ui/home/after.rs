@@ -3,12 +3,12 @@ use gpui_kit::*;
 
 use crate::controller::{Action, Store};
 use crate::model::AppState;
-use crate::theme::{self as t, TypeStyles as _};
+use crate::theme as t;
 use crate::ui::kit::{self, icons};
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::WorkbenchAction;
 
-const TITLE: &str = "When this meeting ends, create tickets for";
+const TITLE: &str = "Draft tickets after this meeting";
 const NONE: &str = "No tickets";
 
 /// Keep No tickets reachable when an older destination has disappeared.
@@ -40,11 +40,6 @@ fn rows(store: &Entity<Store>, choices: &[(Option<String>, String)], at: usize, 
     choices.iter().enumerate().map(row).collect()
 }
 
-/// Meeting files stay local regardless of the optional ticket destination.
-pub(super) fn destination(_view: &WorkspaceView, _state: &AppState) -> Div {
-    div().flex().justify_center().child(kit::help("Saved meetings stay on this device."))
-}
-
 /// Under the source of the sound, before anything was asked.
 pub(super) fn line(view: &WorkspaceView, state: &AppState) -> Option<Div> {
     let (choices, at) = choices(state)?;
@@ -52,7 +47,7 @@ pub(super) fn line(view: &WorkspaceView, state: &AppState) -> Option<Div> {
     let label = if state.workbench.needs_destination() { "Choose project or No tickets".into() } else { label };
     let button = kit::button("auto-tickets", label).quiet().icon(icons::BOARD).tip(kit::Tip::new(TITLE).line("They are drafts on the Board. You publish and approve them."))
         .probe("autoTickets").menu(move |_, cx| rows(&store, &choices, at, cx));
-    Some(div().mt(px(6.)).flex().flex_wrap().items_center().justify_center().gap(px(4.)).child(div().type_label().text_color(t::help()).child(TITLE)).child(button))
+    Some(div().flex().items_center().child(div().w(px(1.)).h(px(14.)).mr(px(6.)).bg(t::border())).child(button))
 }
 
 /// In the header when there are messages or a meeting on the page.

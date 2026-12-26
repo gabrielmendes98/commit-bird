@@ -4,7 +4,7 @@
 
 ## Starting point
 
-The original **Settings → Desktop → Theme** offered White, Original and Dark. The current choices are **Light**, **Dark** and **Auto**. The app saves one selection in `workbench-settings.json` and defaults to Dark. Auto follows the operating system’s app appearance.
+In **Settings → Appearance → Theme**, **Light** uses White and **Dark** uses the original plum and gold palette. **Auto** follows the operating system’s app appearance and selects between those two palettes. The app saves one selection in `workbench-settings.json` and defaults to Dark. Existing Dark profiles switch from Graphite to the original palette automatically.
 
 Keep the saved preference separate from the palette in use. A system change while Auto is selected should repaint the app without changing the saved choice or creating an unsaved edit.
 
@@ -20,7 +20,7 @@ Keep the saved preference separate from the palette in use. A system change whil
 
 ## How to verify
 
-The following migration is a proposal for review. Preserve the existing Dark default for new profiles and map Original to Dark because it already uses a dark palette.
+Use these mappings when testing new and existing profiles. Both `original` and `dark` select the same plum palette.
 
 | Stored preference | Expected selection |
 | --- | --- |
@@ -39,6 +39,8 @@ Run the Rust settings round-trip, palette contrast and terminal redraw tests. Ex
 
 **THEME-01 through THEME-05 · 25 December 2026.** [App initialization and refresh](../../rust/crates/app/src/main.rs) keep the last known OS palette separate from saved and draft preferences. The [platform check](../../rust/crates/platform/src/appearance.rs) uses the Windows app setting and the [Mac appearance bridge](../../rust/crates/platform/src/macos/services.m). The app checks before opening windows, on activation and appearance events, on save, and every five seconds even in the tray. A failed read keeps the previous palette or starts in Dark. A failed preference write keeps the active theme and restores the theme draft for retry.
 
-On Windows, 241 core tests passed including all seven preference inputs across an unrelated save and restart. The isolated resolver test passed both transitions, failed reads and explicit selections. Locked desktop test targets compiled and both Python scripts passed syntax checks. The [Mac package job on `81c4e0b`](https://github.com/gabrielmendes98/commit-bird/actions/runs/51837415992/job/160260067764) was cancelled before any launch checks ran. Native results for the [Windows retry scenario](../../rust/e2e/hidden_desktop_appearance.py) and [Mac startup checks](../../rust/e2e/macos_desktop.py) are pending. Live system changes, tray and sleep behavior, keyboard checks, terminal activity and visual review remain open.
+On Windows, 241 core tests passed including all seven preference inputs across an unrelated save and restart. The isolated resolver test passed both transitions, failed reads and explicit selections. Locked desktop test targets compiled and both Python scripts passed syntax checks. The [Mac package job on `81c4e0b`](https://github.com/gabrielmendes98/commit-bird/actions/runs/51837415992/job/160260067764) was cancelled before any launch checks ran.
+
+**THEME-01, THEME-02, THEME-04 and THEME-07 · 26 December 2026.** On Windows, the local build based on `9e17cf6` passed all 18 [desktop appearance checks](../../rust/e2e/hidden_desktop_appearance.py). Preview and Reset preserved the active palette. A blocked save kept Dark active until retry. Light, Dark and Auto each applied and survived a restart. Reviewed the [theme selector](../../brand/commit-bird/screens/theme-settings.png) and the same sample conversation in [Light](../../brand/commit-bird/screens/white.png) and [Dark](../../brand/commit-bird/screens/original.png). Live OS changes, tray and sleep behavior, keyboard checks, live terminal activity, overlay review and [Mac startup checks](../../rust/e2e/macos_desktop.py) remain open.
 
 Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.
