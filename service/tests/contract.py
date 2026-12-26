@@ -46,7 +46,8 @@ stripe_customers = {}
 stripe_pages = {}
 stripe_keys = {}
 stripe_requests = []
-# One upcoming request, by name: wait before replying, or lose the reply.
+# One upcoming request: wait before replying, or lose the reply. The key is the
+# name of the request, or the customer for a list of subscriptions.
 stripe_pause = {}
 stripe_lost = set()
 stripe_guard = threading.Lock()
@@ -65,8 +66,8 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        # Only the subscription list exists. The reply is fixed before any wait,
-        # so a held request returns what Stripe knew when it was asked.
+        # The reply is fixed before any wait, so a held request returns what
+        # Stripe knew when it was asked.
         url = urllib.parse.urlsplit(self.path)
         query = dict(urllib.parse.parse_qsl(url.query))
         self.check_stripe()
@@ -83,6 +84,10 @@ class Provider(BaseHTTPRequestHandler):
         reply = json.loads(json.dumps({"object": "list", "data": found[start:start + size],
                                        "has_more": len(found) > start + size}))
         stripe_calls.append(customer)
+        held = stripe_pause.pop(customer, None)
+        if held:
+            held[0].set()
+            held[1].wait(8)
         if stripe_hold.is_set():
             stripe_hold.clear()
             stripe_waiting.set()
@@ -116,7 +121,10 @@ class Provider(BaseHTTPRequestHandler):
             return self.stripe(path, {})
         if path == "customers":
             key = self.headers["Idempotency-Key"]
-            assert set(form) == {"metadata[account_id]"} and form["metadata[account_id]"] in key
+            # A key repeats a saved failure too, so it must not stay the same for long.
+            assert set(form) == {"metadata[account_id]"}
+            assert key.startswith("commit-bird-customer-" + form["metadata[account_id]"] + "-")
+            assert abs(int(key.rsplit("-", 1)[1]) - time.time() / 600) < 2
             with stripe_guard:
                 made = {"id": "cus_" + secrets.token_hex(8), "object": "customer"}
                 sent, made = stripe_keys.setdefault(key, (form, made))
@@ -1064,6 +1072,24 @@ def check_checkout():
             release.set()
             assert change.result() == "manage_subscription_first"
         settled(db, racer, "plus", status="active")
+        # The payment finishes after the subscriptions were read. The same plan
+        # returns the old page, which can no longer be paid. Another plan is
+        # refused. Neither opens a second page.
+        for plan, expect in (("plus", 200), ("pro", 409)):
+            twice = account("twice-" + plan)
+            url = buy(twice)
+            name = pages(twice)[0]["customer"]
+            db.execute("UPDATE bird.access SET billing_check_at=now()+interval '1 day' WHERE account_id=%s", (twice["id"],))
+            waiting, release = pause(name)
+            with futures.ThreadPoolExecutor(1) as pool:
+                again = pool.submit(buy, twice, plan, expect)
+                assert waiting.wait(5)
+                pay(url)
+                release.set()
+                assert again.result() == (url if expect == 200 else "manage_subscription_first")
+            assert not pages(twice) and not stripe_conflicts
+            buy(twice, expect=409)
+            settled(db, twice, "plus", status="active")
         # A subscription made elsewhere also closes a page that is still open.
         gifted = account("gifted")
         buy(gifted)
@@ -1073,6 +1099,32 @@ def check_checkout():
         settled(db, gifted, "pro", status="active")
         assert not pages(gifted) and not stripe_conflicts
         print("PASS a finished payment blocks a second purchase before its event arrives", flush=True)
+
+        # The bank has not confirmed the first payment. Its page stays usable.
+        slow = account("slow-bank")
+        url = buy(slow)
+        name = pages(slow)[0]["customer"]
+        stripe_subscriptions[name] = [subscription(name, status="incomplete")]
+        assert buy(slow) == url
+        assert buy(slow, "pro", 409) == "purchase_in_progress"
+        assert [p["url"] for p in pages(slow)] == [url]
+        stripe_subscriptions[name] = [subscription(name, status="incomplete_expired", name="declined")]
+        pay(url)
+        assert buy(slow, expect=409) == "manage_subscription_first"
+        settled(db, slow, "plus", status="active")
+        # Neither an unlisted price nor an unfamiliar status passes as free.
+        odd = account("odd")
+        buy(odd)
+        name = pages(odd)[0]["customer"]
+        stripe_subscriptions[name] = [subscription(name, price="price_unlisted")]
+        assert buy(odd, expect=409) == remove(odd, 409)["error"] == "manage_subscription_first"
+        settled(db, odd, "free", "unknown_price", "active")
+        stripe_subscriptions[name] = [subscription(name, status="frozen")]
+        buy(odd, expect=503)
+        remove(odd, 503)
+        assert request("/v1/session", token=odd["token"])["access"]["id"] == odd["id"]
+        assert not pages(odd) and not stripe_conflicts
+        print("PASS an unfinished payment keeps its page and unfamiliar subscriptions block", flush=True)
 
         # The worker wakes while another statement holds the row of a due customer.
         busy, waker = account("busy"), account("waker")
@@ -1174,6 +1226,13 @@ def check_deletion_and_checkout():
         pay(url)
         assert remove(payer, 409) == {"error": "manage_subscription_first"}
         settled(db, payer, "plus", status="active")
+        # A payment that waits for the bank can still go through.
+        waiting_bank = account("waiting-bank")
+        buy(waiting_bank)
+        name = pages(waiting_bank)[0]["customer"]
+        stripe_subscriptions[name] = [subscription(name, status="incomplete")]
+        assert remove(waiting_bank, 409) == {"error": "manage_subscription_first"}
+        assert exists(waiting_bank) and not pages(waiting_bank)
 
         with futures.ThreadPoolExecutor(2) as pool:
             # The payment finishes while the deletion is asking Stripe.

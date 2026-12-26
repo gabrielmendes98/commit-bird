@@ -138,7 +138,8 @@ The client sends a plan name and nothing else that counts. The server takes the 
 1. It locks the account's billing for up to a minute, across all servers. A second click waits up to eight seconds, then receives `purchase_in_progress`. If a server stops, the lock ends by itself. No database transaction stays open while Stripe responds.
 2. It creates the Stripe customer once, with only the account ID attached, and saves it. Stripe asks the buyer for an email address.
 3. It reads the open payment pages, then the subscriptions. The order matters: a payment that finishes in between shows up as a subscription. Any subscription that has not ended returns `manage_subscription_first`, closes open pages and starts a plan check.
-4. It returns the open page for the same plan, closes pages for other plans, or creates a new page that expires after one hour.
+4. If the first payment was declined or waits for the bank, Stripe reports the subscription as `incomplete`. The buyer can only finish on the same page, so that page is returned and stays open. Another plan returns `purchase_in_progress` until the payment succeeds or Stripe ends the subscription.
+5. Otherwise it returns the open page for the same plan, closes pages for other plans and looks again, or creates a new page that expires after one hour.
 
 A plan check also runs just after the page expires, in case the event about a payment never arrives.
 
@@ -146,9 +147,14 @@ A plan check also runs just after the page expires, in case the event about a pa
 
 Each account can make 10 of these requests per minute. If Stripe is unavailable or refuses a request, the client receives `temporarily_unavailable` and the server log names the reason without customer details.
 
-**Account deletion.** Deleting an account takes the same lock, closes its open payment pages and asks Stripe for subscriptions. A subscription returns `manage_subscription_first`, even if its event has not arrived. If Stripe cannot answer, nothing is deleted. If the Stripe settings were removed after an account opened checkout, deletion returns `billing_not_enabled` until they are restored. The customer record stays in Stripe until D6 decides how long to keep it.
+**Account deletion.** Deleting an account takes the same lock, closes its open payment pages and asks Stripe for subscriptions. A subscription, including an `incomplete` one, returns `manage_subscription_first`, even if its event has not arrived. If Stripe cannot answer, nothing is deleted. If the Stripe settings were removed after an account opened checkout, deletion returns `billing_not_enabled` until they are restored. The customer record stays in Stripe until D6 decides how long to keep it.
 
-Stripe's documentation does not name the exact restricted-key permissions for these calls. Confirm them in a sandbox: customers, checkout sessions and portal sessions need write access, subscriptions need read access.
+**Confirm in a sandbox before launch.** Stripe's documentation leaves two points open:
+
+- When exactly the subscription appears in the list after a page is paid. The guards against a second purchase and against deleting a paying account assume that it is there as soon as the page is complete.
+- The names of the restricted-key permissions. Customers, checkout sessions and portal sessions need write access, subscriptions need read access.
+
+Stripe [repeats a saved failure](https://docs.stripe.com/api/idempotent_requests) for the same idempotency key for at least a day. The key for creating a customer therefore changes every ten minutes, so an outage cannot block a new buyer for longer than that.
 
 ## Billing events
 

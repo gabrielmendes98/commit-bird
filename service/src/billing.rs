@@ -13,6 +13,7 @@ const GET: reqwest::Method = reqwest::Method::GET;
 const POST: reqwest::Method = reqwest::Method::POST;
 pub const DISABLED: Failure = Failure(StatusCode::CONFLICT, "billing_not_enabled");
 pub const SUBSCRIBED: Failure = Failure(StatusCode::CONFLICT, "manage_subscription_first");
+const IN_PROGRESS: Failure = Failure(StatusCode::CONFLICT, "purchase_in_progress");
 const UNEXPECTED: &str = "unexpected_reply";
 type Reply<T> = std::result::Result<T, &'static str>;
 
@@ -194,6 +195,9 @@ impl Subscription {
             },
         })
     }
+    fn ended(&self) -> bool {
+        matches!(self.status.as_str(), "canceled" | "incomplete_expired")
+    }
     // Stripe keeps retrying the card while a subscription is past due. Access
     // ends once it gives up and moves the subscription to unpaid or canceled.
     fn paid(&self) -> bool {
@@ -212,7 +216,7 @@ struct Outcome {
 }
 
 fn decide(mut found: Vec<Subscription>, plans: &HashMap<String, String>) -> Outcome {
-    found.retain(|s| !matches!(s.status.as_str(), "canceled" | "incomplete_expired"));
+    found.retain(|s| !s.ended());
     // Prefer a paid subscription, then the oldest. Any order of arrival gives
     // the same answer.
     found.sort_by(|a, b| (!a.paid(), a.created, &a.id).cmp(&(!b.paid(), b.created, &b.id)));
@@ -299,6 +303,7 @@ async fn subscriptions(s: &Service, billing: &Billing, customer: &str) -> Reply<
     Err(UNEXPECTED)
 }
 
+#[derive(Clone)]
 struct Page {
     id: String,
     url: String,
@@ -329,45 +334,22 @@ fn link(value: &Value) -> Option<String> {
     url.starts_with("https://").then(|| url.into())
 }
 
-// Close every open checkout page except one for this price, and return that
-// one. A page that closes by itself in the meantime was either paid or has
-// expired. The subscription check that follows tells the two apart.
-async fn close_pages(
-    s: &Service,
-    billing: &Billing,
-    customer: &str,
-    keep: Option<&str>,
-) -> Reply<Option<Page>> {
-    for _ in 0..3 {
-        let query = [("customer", customer), ("status", "open"), ("limit", "100")];
-        let reply = stripe(s, billing, GET, "checkout/sessions", &query, None).await?;
-        if reply["has_more"].as_bool() != Some(false) {
-            return Err(UNEXPECTED);
-        }
-        let mut kept = None;
-        let mut closed = false;
-        for value in reply["data"].as_array().ok_or(UNEXPECTED)? {
-            let page = Page::read(value, customer, billing.live).ok_or(UNEXPECTED)?;
-            if kept.is_none() && keep == Some(page.price.as_str()) {
-                kept = Some(page);
-                continue;
-            }
-            let path = format!("checkout/sessions/{}/expire", page.id);
-            match stripe(s, billing, POST, &path, &[], None).await {
-                Ok(_) | Err("stripe_rejected") => closed = true,
-                Err(problem) => return Err(problem),
-            }
-        }
-        // Look again after closing anything, so nothing payable is left behind.
-        if !closed {
-            return Ok(kept);
-        }
+async fn open_pages(s: &Service, billing: &Billing, customer: &str) -> Reply<Vec<Page>> {
+    let query = [("customer", customer), ("status", "open"), ("limit", "100")];
+    let reply = stripe(s, billing, GET, "checkout/sessions", &query, None).await?;
+    if reply["has_more"].as_bool() != Some(false) {
+        return Err(UNEXPECTED);
     }
-    Err("page_still_open")
+    reply["data"]
+        .as_array()
+        .ok_or(UNEXPECTED)?
+        .iter()
+        .map(|value| Page::read(value, customer, billing.live).ok_or(UNEXPECTED))
+        .collect()
 }
 
-// Read the open pages first. A payment that finishes between the two requests
-// then shows up as a subscription instead of slipping through.
+// Leave at most one payable page, for the price to keep, and refuse if the
+// customer has a subscription that has not ended.
 async fn settle(
     s: &Service,
     billing: &Billing,
@@ -375,22 +357,50 @@ async fn settle(
     customer: &str,
     keep: Option<&str>,
 ) -> Result<Option<Page>> {
-    let page = close_pages(s, billing, customer, keep)
-        .await
-        .map_err(unavailable)?;
-    let found = subscriptions(s, billing, customer)
-        .await
-        .map_err(unavailable)?;
-    if decide(found, &billing.plans).subscription.is_none() {
-        return Ok(page);
-    }
-    if page.is_some() {
-        close_pages(s, billing, customer, None)
+    for _ in 0..3 {
+        // Read the pages first. A payment that finishes between the two
+        // requests then shows up as a subscription.
+        let mut pages = open_pages(s, billing, customer)
             .await
             .map_err(unavailable)?;
+        let found = subscriptions(s, billing, customer)
+            .await
+            .map_err(unavailable)?;
+        let current: Vec<_> = found.into_iter().filter(|s| !s.ended()).collect();
+        let free = current.is_empty();
+        let unfinished = !free && current.iter().all(|s| s.status == "incomplete");
+        let kept = pages
+            .iter()
+            .position(|page| keep == Some(page.price.as_str()))
+            .map(|n| pages.swap_remove(n));
+        // The first payment was declined or waits for the bank. It can only be
+        // completed on its own page, so do not close that one.
+        if unfinished && keep.is_some() {
+            return kept.map(Some).ok_or(IN_PROGRESS);
+        }
+        let closing = if free {
+            pages
+        } else {
+            pages.into_iter().chain(kept.iter().cloned()).collect()
+        };
+        for page in &closing {
+            let path = format!("checkout/sessions/{}/expire", page.id);
+            match stripe(s, billing, POST, &path, &[], None).await {
+                // Already paid or expired. The next look tells which.
+                Ok(_) | Err("stripe_rejected") => {}
+                Err(problem) => return Err(unavailable(problem)),
+            }
+        }
+        if !free {
+            recheck(s, account).await?;
+            return Err(SUBSCRIBED);
+        }
+        // After closing anything look again, so nothing payable is left behind.
+        if closing.is_empty() {
+            return Ok(kept);
+        }
     }
-    recheck(s, account).await?;
-    Err(SUBSCRIBED)
+    Err(unavailable("page_still_open"))
 }
 
 // The stored subscription may be out of date in either direction.
@@ -433,7 +443,7 @@ async fn lock(s: &Service, account: Uuid) -> Result<DateTime<Utc>> {
             None => tokio::time::sleep(Duration::from_millis(200)).await,
         }
     }
-    Err(Failure(StatusCode::CONFLICT, "purchase_in_progress"))
+    Err(IN_PROGRESS)
 }
 
 pub async fn unlock(s: &Service, account: Uuid, until: DateTime<Utc>) {
@@ -476,13 +486,15 @@ async fn open_checkout(
         Some(customer) => customer,
         None => {
             // Repeating the key returns the same customer if a reply was lost.
+            // Stripe also repeats a failure, so change the key every ten minutes.
+            let window = Utc::now().timestamp() / 600;
             let made = stripe(
                 s,
                 billing,
                 POST,
                 "customers",
                 &[("metadata[account_id]", &id)],
-                Some(format!("commit-bird-customer-{id}")),
+                Some(format!("commit-bird-customer-{id}-{window}")),
             )
             .await
             .map_err(unavailable)?;

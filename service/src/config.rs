@@ -178,6 +178,9 @@ pub async fn verify_schema(db: &PgPool, cfg: &Binding) -> Result<()> {
         ) AND EXISTS (
             SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('bird.access')
             AND attname='billing_lock' AND NOT attisdropped AND atttypid='timestamptz'::regtype
+        ) AND EXISTS (
+            SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('bird.access')
+            AND attname='checkout_until' AND NOT attisdropped AND atttypid='timestamptz'::regtype
         ) FROM unnest(ARRAY[
             'bird.accounts','bird.access','bird.events','bird.grants','bird.sessions',
             'bird.rates','bird.chunks','bird.operational_summary'
