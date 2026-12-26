@@ -1047,7 +1047,9 @@ fn draw(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Drawn {
             if let Some(open) = cx.global_mut::<Layers>().dialogs.iter_mut().find(|d| d.key == key) {
                 open.on_close = dialog.on_close.clone();
             }
-            let mut el = div().size_full().child(dialog_box(key, dialog, &focus, &scroll, window)).into_any_element();
+            // Stacked dialogs reuse footer and focus-trap IDs. Scope each tree
+            // so a covered Cancel button cannot consume the top one's click.
+            let mut el = div().id(key.clone()).size_full().child(dialog_box(key, dialog, &focus, &scroll, window)).into_any_element();
             el.prepaint_as_root(bounds.origin, whole, window, cx);
             el
         })

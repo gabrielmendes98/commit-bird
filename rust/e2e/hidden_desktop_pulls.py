@@ -929,18 +929,40 @@ def main():
         ok_if("Next file shows the second patch", lambda s: "draftShown-1" in s["probes"], s)
         s = press("draftPrevious", lambda s: "draftShown-0" in s["probes"])
         ok_if("Previous file returns to the first patch", lambda s: "draftShown-0" in s["probes"], s)
-        s = press("dialogCancel", lambda s: s["pulls"]["create"] and not s["pulls"]["create"]["preview"] and "createConfirm" in s["probes"])
+
+        def draft_visible(s):
+            draft = s["pulls"]["create"]
+            return bool(draft and draft["preview"] is None and "draftPrevious" not in s["probes"]
+                        and "createConfirm" in s["probes"])
+
+        s = press("dialogCancel", draft_visible)
+        check("Back to draft closes the preview with a single press", draft_visible(s))
+        if not draft_visible(s):
+            raise AssertionError("The file preview still covers the draft")
         ok_if("Back to draft preserves edits and the selected base without GitHub calls or pushes", lambda s: part(s, "api")["base"] == "develop" and part(s, "web")["body"] == edited and s["pulls"]["create"]["title"] == "Another title!" and len(gh_log()) == before and len(pushed()) == p, s)
         s = press("createConfirm", lambda s: "create" in s["pulls"]["errors"])
         ok_if("the button does not send before the warnings are ticked", lambda s: "read the warnings" in s["pulls"]["errors"]["create"] and writes(n) == [] and len(pushed()) == p, s)
         for name in NAMES:
-            if part(state(), name)["warnings"]:
-                press("understood-" + name, lambda s: part(s, name)["understood"])
+            check("The draft needs separate acknowledgement for " + name,
+                  part(s, name)["warnings"] and not part(s, name)["understood"])
+            s = press("understood-" + name, lambda s: part(s, name)["understood"])
+            check("The warning for " + name + " can be acknowledged without sending",
+                  part(s, name)["understood"] and not writes(n) and len(pushed()) == p)
+            if name == "api":
+                s = press("createConfirm", lambda s: "web: read the warnings" in s["pulls"]["errors"].get("create", ""))
+                check("Acknowledging only the first repository still blocks both writes",
+                      "web: read the warnings" in s["pulls"]["errors"].get("create", "")
+                      and not writes(n) and len(pushed()) == p)
         fault("POST", "repos/acme/web/pulls", "before", "http422")
         body = part(state(), "web")["body"]
         s = press("createConfirm", lambda s: steps(s) == {"api": "done", "web": "failed"})
         ok_if("one is made and one fails", lambda s: steps(s) == {"api": "done", "web": "failed"}, s)
+        retry_at = len(gh_log())
         s = press("createRetry-web", lambda s: steps(s) == {"api": "done", "web": "done"})
+        check("Retry only creates the missing PR without pushing either branch again",
+              writes(retry_at) == [("POST", "repos/acme/web/pulls")]
+              and pushed()[p:] == ["api", "web"]
+              and all(len(pulls_of(name, 6)) == 1 for name in NAMES))
         sent = {c["path"].split("/")[2]: c["body"] for c in calls(n) if c["method"] == "POST"}
         ok_if("Try again makes the other one", lambda s: steps(s) == {"api": "done", "web": "done"} and column(s, 6) == "REVIEW", s)
         check("commit bodies and closing keywords stay out of the generated draft", all(marker not in sent["api"]["body"] for marker in ("private-body-marker", "7321")), sent["api"]["title"])
