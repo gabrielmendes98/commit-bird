@@ -6,12 +6,14 @@
     <title>Commit Bird · Account</title>
     <link rel="stylesheet" href="/auth.css" />
     <script src="/auth.js" defer></script>
+    <script src="/account.js" defer></script>
   </head>
   <body>
     <main>
       <div class="brand"><span>◆</span> Commit Bird</div>
-      <h1>Sign in to your desktop</h1>
-      <p>
+      <h1 tabindex="-1">Sign in to your desktop</h1>
+      <noscript>Turn on JavaScript to sign in.</noscript>
+      <p id="intro">
         Use your Commit Bird account for included transcription. Your meeting
         history stays on this device.
       </p>
@@ -41,6 +43,22 @@
         /></label>
         <button id="go">Sign in</button>
       </form>
+      <section id="account" hidden>
+        <dl>
+          <dt>Signed in as</dt>
+          <dd id="who"></dd>
+          <dt>Current plan</dt>
+          <dd id="plan"></dd>
+        </dl>
+        <p id="offer"></p>
+        <div id="plans"></div>
+        <button id="manage" class="action">Manage billing</button>
+        <p>
+          On every plan, code changes need your own Claude Code or Codex
+          subscription.
+        </p>
+        <button id="leave">Sign out</button>
+      </section>
       <p role="status" aria-live="polite"></p>
       <nav>
         <button data-mode="signup">Create account</button

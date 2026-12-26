@@ -1,0 +1,144 @@
+"use strict";
+// The page at /account. auth.js runs the form. The session stays in memory and
+// ends on sign-out or before leaving for Stripe, so the browser stores nothing.
+const account = (() => {
+  const part = (id) => document.getElementById(id);
+  const panel = part("account"),
+    heading = document.querySelector("h1");
+  const messages = {
+    billing_not_enabled: "Plans aren't available yet.",
+    manage_subscription_first:
+      "You already have a subscription. Change it in Manage billing.",
+    nothing_to_manage: "There is nothing to manage yet.",
+    owner_only: "Someone else pays for this account.",
+    purchase_in_progress:
+      "An earlier payment is still open. Choose the same plan to finish it, or try again later.",
+    retry_later: "Too many attempts. Retry in a minute.",
+  };
+  const title = (plan) => plan.charAt(0).toUpperCase() + plan.slice(1);
+  let token = null,
+    verifier = "";
+
+  function base64url(bytes) {
+    return btoa(String.fromCharCode(...bytes))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replaceAll("=", "");
+  }
+  // Proves to the exchange that this page started the sign-in.
+  async function prove() {
+    verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(verifier),
+    );
+    return base64url(new Uint8Array(digest));
+  }
+  async function call(method, path, body) {
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+    const res = await fetch(path, {
+      method,
+      headers,
+      body: body && JSON.stringify(body),
+      keepalive: true,
+    });
+    if (res.status === 204) return null;
+    const data = await res.json();
+    if (!res.ok)
+      throw Object.assign(Error(), { status: res.status, code: data.error });
+    return data;
+  }
+  async function show() {
+    const [{ access }, sale] = await Promise.all([
+      call("GET", "/v1/session"),
+      call("GET", "/v1/plans"),
+    ]);
+    part("who").textContent = access.email;
+    part("plan").textContent = title(access.plan);
+    part("offer").textContent = sale.plans.length
+      ? "Choose a plan. Stripe shows the price before you pay."
+      : !access.billingOwner
+        ? messages.owner_only
+        : sale.manage
+          ? "Change or cancel your plan in Manage billing."
+          : messages.billing_not_enabled;
+    part("plans").replaceChildren(
+      ...sale.plans.map((plan) => {
+        const button = document.createElement("button");
+        button.className = "action";
+        button.textContent = "Get " + title(plan);
+        button.addEventListener("click", () => leave("/v1/checkout", { plan }));
+        return button;
+      }),
+    );
+    part("manage").hidden = !sale.manage;
+  }
+  async function end() {
+    const ending = token && call("POST", "/v1/logout");
+    token = null;
+    // The session also expires on its own if this request is lost.
+    await Promise.resolve(ending).catch(() => {});
+  }
+  function signedOut(message) {
+    token = null;
+    panel.hidden = true;
+    form.hidden = nav.hidden = part("intro").hidden = false;
+    mode("login");
+    statusLine.textContent = message;
+  }
+  async function open(code) {
+    try {
+      token = (await call("POST", "/v1/exchange", { code, verifier })).token;
+      await show();
+    } catch (problem) {
+      await end();
+      throw problem;
+    }
+    form.reset();
+    form.hidden = part("intro").hidden = true;
+    panel.hidden = false;
+    statusLine.textContent = "";
+    heading.textContent = "Your account";
+    heading.focus();
+  }
+  function busy(on) {
+    panel.querySelectorAll("button").forEach((b) => (b.disabled = on));
+  }
+  // Ask for a Stripe link, end this session and follow the link.
+  async function leave(path, body) {
+    busy(true);
+    statusLine.textContent = "Opening Stripe…";
+    try {
+      const { url } = await call("POST", path, body);
+      if (new URL(url).protocol !== "https:") throw Error();
+      await end();
+      location.assign(url);
+    } catch (problem) {
+      busy(false);
+      if (problem.status === 401)
+        return signedOut("Sign in again to continue.");
+      statusLine.textContent =
+        messages[problem.code] || "Service unavailable. Retry shortly.";
+      // The offer was out of date, for example after a payment elsewhere.
+      if (problem.status === 409) await show().catch(() => {});
+    }
+  }
+  part("manage").addEventListener("click", () => leave("/v1/portal", {}));
+  part("leave").addEventListener("click", async () => {
+    busy(true);
+    await end();
+    busy(false);
+    signedOut("You are signed out.");
+  });
+  // Going back from Stripe can restore this page after its session ended.
+  addEventListener("pageshow", (e) => {
+    if (e.persisted) location.reload();
+  });
+  if (web)
+    part("intro").textContent =
+      location.hash === "#plans"
+        ? "Sign in or create an account to choose a plan. Stripe shows the price before you pay."
+        : "Sign in to see your plan and manage billing.";
+  return { prove, open };
+})();

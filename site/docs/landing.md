@@ -19,7 +19,7 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 │ HERO                                                                     │
 │  Headline in two lines                                                   │
 │  Live answers and code                 [main button]  Follow a decision ↓│
-│                         Windows and macOS · your own key · no app account │
+│                    Windows and macOS · your own key · no account required │
 │  Spotlight    Shared checkout slide and Marcus’s question                │
 │               Ctrl + Enter → Commit Bird → answer                              │
 │               Playback controls                                         │
@@ -49,7 +49,7 @@ One column of sections, each inside a 1200 px wide column. Gold accents on deep 
 ### Header
 
 - The app icon and name, linking to the top of the page.
-- From 1024 px, the header links to seven sections and GitHub. On smaller screens it keeps the brand and GitHub link.
+- From 1024 px, the header links to seven sections and GitHub. On smaller screens it keeps the brand and GitHub link. With an [account service](../README.md#account-links) the header ends with **Sign in**, which takes the place of GitHub on smaller screens.
 - A "Skip to content" link is the first tab stop.
 
 ### Hero
@@ -150,7 +150,7 @@ The closing band pairs a still Commit Bird and a gold waveform on plum with the 
 ### Footer
 
 - The name and one line on what it is.
-- **On this page** links to the seven sections. **Get it** includes the build links and GitHub. **For meetings** lists Windows or macOS, an OpenAI or Groq transcription key and a call.
+- **On this page** links to the seven sections. **Get it** includes the build links and GitHub. **Account**, with an account service, links to **Choose a plan** and **Manage billing**. **For meetings** lists Windows or macOS, an OpenAI or Groq transcription key and a call.
 - The small print covers consent and identifies the meetings, workspaces and code changes as fictional examples.
 
 ## Two systems

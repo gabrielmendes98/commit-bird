@@ -245,6 +245,19 @@ fn routes(s: App) -> Router {
             get(|| async { Html(include_str!("../web/index.html")) }),
         )
         .route(
+            "/account",
+            get(|| async { Html(include_str!("../web/index.html")) }),
+        )
+        .route(
+            "/account.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../web/account.js"),
+                )
+            }),
+        )
+        .route(
             "/auth.js",
             get(|| async {
                 (
@@ -269,6 +282,7 @@ fn routes(s: App) -> Router {
         .route("/v1/access", get(session))
         .route("/v1/logout", post(auth::logout))
         .route("/v1/account", axum::routing::delete(auth::delete))
+        .route("/v1/plans", get(billing::plans))
         .route("/v1/checkout", post(billing::checkout))
         .route("/v1/portal", post(billing::portal))
         .route(

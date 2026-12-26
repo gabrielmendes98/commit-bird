@@ -12,6 +12,18 @@ if (configuredDownloadUrl && !/^(https:\/\/|\/(?![\/\\]))/i.test(configuredDownl
     throw new Error("VITE_DOWNLOAD_URL must be an HTTPS URL or a root-relative file path.");
 }
 
+// The public address of the account service (../service). The page only links to
+// it. Without one, the page has no sign-in or plan links.
+function accountOrigin(value?: string) {
+    if (!value) return null;
+    const url = URL.parse(value);
+    if (url?.protocol !== "https:" || ![url.origin, url.origin + "/"].includes(value)) {
+        throw new Error("VITE_ACCOUNT_URL must be an HTTPS address without a path.");
+    }
+    return url.origin;
+}
+export const accountUrl = accountOrigin(import.meta.env.VITE_ACCOUNT_URL?.trim());
+
 // scripts/connect-windows-release.ps1 pins the exact installer tested on Windows.
 // Local overrides must never inherit the official download's metadata.
 const { version, bytes: size, sha256 } = release;

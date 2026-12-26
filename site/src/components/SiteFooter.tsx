@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n";
-import { footerLinks, pageLinks } from "@/lib/links";
+import { accountFooterLinks, footerLinks, pageLinks } from "@/lib/links";
 import { BrandMark } from "./BrandMark";
 
 const NEEDS = [
@@ -9,11 +9,30 @@ const NEEDS = [
     "site.footer.need.call",
 ];
 
-export function SiteFooter() {
+function FooterLinks({ title, links }: { title: string; links: typeof footerLinks }) {
     // A link without a destination is not rendered (README.md › Links).
-    const shown = footerLinks.filter(
+    const shown = links.filter(
         (link): link is { labelKey: string; href: string } => link.href !== null,
     );
+    return (
+        shown.length > 0 && (
+            <nav aria-label={title} className="footer-col">
+                <h2>{title}</h2>
+                <ul>
+                    {shown.map((link) => (
+                        <li key={link.labelKey}>
+                            <a href={link.href} className="foot-link">
+                                {t(link.labelKey)}
+                            </a>
+                        </li>
+                    ))}
+                </ul>
+            </nav>
+        )
+    );
+}
+
+export function SiteFooter() {
     return (
         <footer aria-label={t("site.footer.label")} className="wrap footer">
             <div className="footer-top">
@@ -22,30 +41,9 @@ export function SiteFooter() {
                     <p>{t("site.footer.line")}</p>
                 </div>
                 <div className="footer-cols">
-                    <nav aria-label={t("site.footer.page")} className="footer-col">
-                        <h2>{t("site.footer.page")}</h2>
-                        <ul>
-                            {pageLinks.map((link) => (
-                                <li key={link.href}>
-                                    <a href={link.href} className="foot-link">
-                                        {t(link.labelKey)}
-                                    </a>
-                                </li>
-                            ))}
-                        </ul>
-                    </nav>
-                    <nav aria-label={t("site.footer.get")} className="footer-col">
-                        <h2>{t("site.footer.get")}</h2>
-                        <ul>
-                            {shown.map((link) => (
-                                <li key={link.labelKey}>
-                                    <a href={link.href} className="foot-link">
-                                        {t(link.labelKey)}
-                                    </a>
-                                </li>
-                            ))}
-                        </ul>
-                    </nav>
+                    <FooterLinks title={t("site.footer.page")} links={pageLinks} />
+                    <FooterLinks title={t("site.footer.get")} links={footerLinks} />
+                    <FooterLinks title={t("site.account.title")} links={accountFooterLinks} />
                     <div className="footer-col">
                         <h2>{t("site.footer.need")}</h2>
                         <ul>

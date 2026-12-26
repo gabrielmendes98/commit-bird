@@ -47,10 +47,13 @@ async function main() {
           getComputedStyle(document.querySelector("main")).borderRadius ===
             "20px" &&
           document.documentElement.scrollWidth <= innerWidth &&
-          !document.querySelector("a, button, form, script"),
+          !document.querySelector("button, form, script"),
       ),
       true,
     );
+    const links = page.getByRole("link");
+    assert.equal(await links.count(), 1);
+    assert.equal(await links.getAttribute("href"), "/account");
     await page.goto(api + "/authorize");
     assert.equal(await page.locator("form").isVisible(), false);
     const email = page.locator("[name=email]");

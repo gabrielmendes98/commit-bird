@@ -1,4 +1,4 @@
-import { env, repository as REPOSITORY } from "./env";
+import { accountUrl, env, repository as REPOSITORY } from "./env";
 
 export const primaryLink = { href: "#platforms", labelKey: "site.action.get" } as const;
 
@@ -24,6 +24,12 @@ export const links = {
     releases: env.releasesUrl,
 } as const;
 
+/** Signing in, plans and billing happen on the account service. */
+export const accountLinks = accountUrl && {
+    signIn: `${accountUrl}/account`,
+    plans: `${accountUrl}/account#plans`,
+};
+
 interface FooterLink {
     labelKey: string;
     /** `null` until the destination exists; a link without one is not rendered. */
@@ -38,6 +44,15 @@ export const footerLinks: readonly FooterLink[] = [
     { labelKey: "site.footer.permissions", href: "#permissions" },
     { labelKey: "site.footer.terms", href: null },
 ];
+
+export const accountFooterLinks: readonly FooterLink[] = accountLinks
+    ? [
+          { labelKey: "site.account.plans", href: accountLinks.plans },
+          { labelKey: "site.account.manage", href: accountLinks.signIn },
+          // No support channel is agreed yet (../docs/specs/18-brand.md, BRAND-06).
+          { labelKey: "site.account.support", href: null },
+      ]
+    : [];
 
 /** The sections of the page, for the footer. */
 export const pageLinks: readonly { labelKey: string; href: string }[] = [

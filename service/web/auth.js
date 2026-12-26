@@ -1,8 +1,10 @@
 "use strict";
 const params = new URLSearchParams(location.search);
+// The desktop starts sign-in at /authorize. At /account the page itself signs in.
+const web = location.pathname === "/account";
 const port = Number(params.get("port")),
-  state = params.get("state"),
-  challenge = params.get("challenge");
+  state = params.get("state");
+let challenge = params.get("challenge");
 const form = document.querySelector("form"),
   statusLine = document.querySelector("[role=status]");
 const go = document.querySelector("#go"),
@@ -65,6 +67,7 @@ async function send(request) {
   statusLine.textContent = "Please wait…";
   try {
     const { email, password, otp } = form.elements;
+    if (web) challenge = await account.prove();
     const body = { action: request, challenge, email: email.value };
     if (["login", "signup", "reset"].includes(request))
       body.password = password.value;
@@ -94,6 +97,7 @@ async function send(request) {
       return;
     }
     if (!valid(data.code)) throw Error();
+    if (web) return await account.open(data.code);
     form.reset();
     form.hidden = true;
     statusLine.textContent = "Returning to Commit Bird…";
@@ -116,7 +120,9 @@ form.addEventListener("submit", (e) => {
   e.preventDefault();
   send(action);
 });
-if (
+if (web) {
+  mode("login");
+} else if (
   !Number.isInteger(port) ||
   port < 1024 ||
   port > 65535 ||

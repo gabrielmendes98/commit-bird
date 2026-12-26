@@ -20,7 +20,7 @@ After building, run `npm run test:browser` with Chrome installed. The headless t
 
 Other scripts include `npm run typecheck`, `npm run format:check`, `npm run check-facts` and `npm run test:downloads`.
 
-The build needs no env file. `.env.example` lists the optional release settings.
+The build needs no env file. `.env.example` lists the optional release and account settings.
 
 ## How it is built
 
@@ -142,7 +142,7 @@ A claim on the site must be true of the app as it is today.
     - Questions about the conversation or the screen (a region or the whole screen), answered in an overlay that stays on top.
     - The built-in modes plus your own, with your documents (PDF, Word, PowerPoint, text).
     - Meetings saved to History on the computer with AI notes, search, and Markdown export.
-    - No app account. Your own API key, kept in Windows Credential Manager, or encrypted on a Mac.
+    - No account required. Your own API key, kept in Windows Credential Manager, or encrypted on a Mac. An account is only needed for included transcription and paid plans.
     - The Windows app can start Claude Code or OpenAI Codex using the installed tool’s own sign-in. Tickets are optional for direct edits. Pair programming reviews committed changes in a ticket session. The tool names describe the coding workflow and are separate from meeting transcription.
 - **May not claim:**
     - That it is undetectable or invisible on a shared screen. The app's own text says that protection is best effort.
@@ -158,11 +158,17 @@ A claim on the site must be true of the app as it is today.
 
 `src/lib/links.ts` holds every destination. A link without a destination is not rendered, so the page has no dead links.
 
-| Link           | Destination                                                                                                                                                |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main button    | The platform picker at `#platforms`, enhanced for recognized desktops. The [Windows link and its guide](#downloads) depend on the configured release file. |
-| GitHub         | The repository.                                                                                                                                            |
-| Privacy, Terms | Not rendered until the pages exist.                                                                                                                        |
+| Link                                   | Destination                                                                                                                                                |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main button                            | The platform picker at `#platforms`, enhanced for recognized desktops. The [Windows link and its guide](#downloads) depend on the configured release file. |
+| GitHub                                 | The repository.                                                                                                                                            |
+| Sign in, Choose a plan, Manage billing | The [account page](../service/README.md#account-page) at `VITE_ACCOUNT_URL`. Not rendered without that setting.                                            |
+| Support                                | Not rendered until a support channel is agreed (BRAND-06).                                                                                                 |
+| Privacy, Terms                         | Not rendered until the pages exist.                                                                                                                        |
+
+#### Account links
+
+Set `VITE_ACCOUNT_URL` to the public HTTPS address of the account service, without a path. The build refuses anything else. The page only links there and never sends a request, so signing in, plans and payments stay on the service. Set it for the production build only after the service passed its own checks, and never to a staging address. Prices stay off the page until D4 settles them. Stripe shows the price before anyone pays.
 
 ## Screenshots of the app
 

@@ -42,7 +42,8 @@ label {
   font-weight: 600;
 }
 input,
-#go {
+#go,
+.action {
   display: block;
   border-radius: 9px;
   border: 1px solid #cbc7be;
@@ -64,7 +65,8 @@ button {
   font-weight: 600;
   padding: 6px 0;
 }
-#go {
+#go,
+#plans .action {
   background: #ffc947;
   color: #211c13;
   font-weight: 650;
@@ -76,6 +78,27 @@ nav {
   flex-wrap: wrap;
   gap: 8px;
   font-size: 14px;
+}
+a {
+  color: #624600;
+  font-weight: 600;
+}
+h1:focus {
+  outline: none;
+}
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 1.2em 0;
+}
+dt {
+  color: #595858;
+}
+dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 button:disabled {
   opacity: 0.6;

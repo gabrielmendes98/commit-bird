@@ -1,7 +1,11 @@
 // Exercise the built public page on loopback. Never fetch external downloads.
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
-import { preview } from "vite";
+import { build, preview } from "vite";
 
 const server = await preview({
     configFile: false,
@@ -35,6 +39,28 @@ async function tabTo(page, target) {
         }
     }
     assert.fail("Unreachable by Tab: " + target);
+}
+
+// The built page has no account links until the service has an address. Render
+// the same page with one, for the styles and scripts already in dist/.
+async function withAccount(url) {
+    const outDir = await mkdtemp(path.join(tmpdir(), "commit-bird-account-"));
+    try {
+        await build({
+            logLevel: "silent",
+            build: { ssr: "src/entry-server.tsx", outDir, copyPublicDir: false },
+            define: { "import.meta.env.VITE_ACCOUNT_URL": JSON.stringify(url) },
+        });
+        const entry = pathToFileURL(path.join(outDir, "entry-server.js"));
+        const { html } = (await import(entry.href)).render();
+        const page = await readFile(
+            path.resolve(import.meta.dirname, "../dist/index.html"),
+            "utf8",
+        );
+        return page.replace(/(<body>)[\s\S]*(<\/body>)/, (_, open, close) => open + html + close);
+    } finally {
+        await rm(outDir, { recursive: true, force: true });
+    }
 }
 
 let browser;
@@ -144,6 +170,47 @@ try {
                 " CSS px, scripts " +
                 scenario.js,
         );
+    }
+    const service = "https://account.example";
+    const linked = await withAccount(service);
+    for (const width of [320, 768, 1440]) {
+        const page = await browser.newPage({ viewport: { width, height: 820 } });
+        page.setDefaultTimeout(8000);
+        const visits = [];
+        await page.route("**/*", (route) => {
+            const url = new URL(route.request().url());
+            if (url.origin === service) {
+                visits.push(url.pathname);
+                return route.fulfill({ contentType: "text/html", body: "<h1>Account</h1>" });
+            }
+            if (url.origin !== base) return route.abort();
+            return url.pathname === "/"
+                ? route.fulfill({ contentType: "text/html", body: linked })
+                : route.continue();
+        });
+        await page.goto(base);
+        assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            true,
+            "Account links overflow at " + width + "px",
+        );
+        // One link beside the brand on small screens, and GitHub stays in the footer.
+        assert.equal(await page.locator(".site-nav a:visible").count(), width < 1024 ? 1 : 9);
+        const signIn = page.locator(".site-nav").getByRole("link", { name: "Sign in" });
+        await tabTo(page, signIn);
+        await page.keyboard.press("Enter");
+        await page.waitForURL(service + "/account");
+        await page.goBack();
+        const footer = page.getByRole("navigation", { name: "Account" });
+        await footer.getByRole("link", { name: "Choose a plan" }).click();
+        await page.waitForURL(service + "/account#plans");
+        await page.goBack();
+        await footer.getByRole("link", { name: "Manage billing" }).click();
+        await page.waitForURL(service + "/account");
+        // Nothing is requested until the visitor follows a link.
+        assert.deepEqual(visits, ["/account", "/account", "/account"]);
+        await page.close();
+        console.log("PASS account links by keyboard and pointer at " + width + "px");
     }
 } finally {
     await browser?.close();

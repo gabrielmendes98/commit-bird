@@ -1,0 +1,173 @@
+// The account page as a visitor uses it. contract.py prepares the accounts and
+// answers as Stripe. The payment pages themselves are blocked and replaced.
+const { chromium } = require("playwright-core");
+const assert = require("node:assert/strict");
+
+async function main() {
+  const api = process.env.BIRD_ORIGIN;
+  assert.match(api, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const browser = await chromium.launch({
+    channel: "chrome",
+    headless: true,
+    args: ["--disable-gpu", "--disable-background-networking"],
+  });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 700 },
+    });
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    const tokens = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname.endsWith(".stripe.test"))
+        return route.fulfill({
+          contentType: "text/html",
+          body: "<h1>Stripe</h1>",
+        });
+      if (url.origin !== api) return route.abort();
+      const sent = route.request().headers().authorization;
+      if (sent) tokens.push(sent);
+      return route.continue();
+    });
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const status = page.getByRole("status");
+    const plans = page.locator("#plans button");
+    async function signIn(name, address = "/account") {
+      await page.goto(api + address);
+      await page.locator("[name=email]").fill(name + "@fixture.test");
+      await page.locator("[name=password]").fill("password-marker");
+      await page.keyboard.press("Enter");
+      await page.getByRole("heading", { name: "Your account" }).waitFor();
+      // Who is signed in comes before anything that costs money.
+      await page.getByText(name + "@fixture.test", { exact: true }).waitFor();
+      assert.equal(await page.locator("form").isVisible(), false);
+      assert.equal(await page.locator("[name=password]").inputValue(), "");
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        true,
+      );
+    }
+    const session = () =>
+      fetch(api + "/v1/session", {
+        headers: { Authorization: tokens.at(-1) },
+      });
+
+    await page.goto(api + "/account#plans");
+    await page.getByText(/create an account to choose a plan/).waitFor();
+    await page.locator("[name=email]").fill("web-buyer@fixture.test");
+    await page.locator("[name=password]").fill("wrong-marker");
+    await page.keyboard.press("Enter");
+    await page.getByText("Check your details or request a new code.").waitFor();
+    assert.equal(await page.locator("#account").isVisible(), false);
+
+    // A new customer verifies the address and lands on the plans.
+    await page.reload();
+    await button("Create account").click();
+    await page.locator("[name=email]").fill("web-new@fixture.test");
+    await page.locator("[name=password]").fill("password-marker");
+    await page.keyboard.press("Enter");
+    await page.locator("[name=otp]").fill("123456");
+    await page.keyboard.press("Enter");
+    await page.getByText("web-new@fixture.test", { exact: true }).waitFor();
+    assert.deepEqual(await plans.allInnerTexts(), ["Get Plus", "Get Pro"]);
+    await button("Sign out").click();
+    await page.getByText("You are signed out.").waitFor();
+
+    await signIn("web-buyer", "/account#plans");
+    assert.equal(await page.locator("#plan").innerText(), "Free");
+    assert.deepEqual(await plans.allInnerTexts(), ["Get Plus", "Get Pro"]);
+    assert.equal(await button("Manage billing").isVisible(), false);
+    await page.getByText(/your own Claude Code or Codex/).waitFor();
+    // The session lives in the page only.
+    assert.equal(page.url(), api + "/account#plans");
+    assert.deepEqual(
+      await page.evaluate(() => [
+        localStorage.length,
+        sessionStorage.length,
+        document.cookie,
+      ]),
+      [0, 0, ""],
+    );
+    await button("Get Plus").click();
+    await page.waitForURL("https://checkout.stripe.test/**");
+    const purchase = page.url();
+    assert.equal((await session()).status, 401);
+
+    // Going back shows the form, and signing in again resumes the purchase.
+    await page.goBack();
+    await page.locator("form").waitFor();
+    assert.equal(await page.locator("#account").isVisible(), false);
+    await signIn("web-buyer");
+    await button("Get Plus").click();
+    await page.waitForURL("https://checkout.stripe.test/**");
+    assert.equal(page.url(), purchase);
+    await signIn("web-buyer");
+    await button("Manage billing").click();
+    await page.waitForURL("https://billing.stripe.test/**");
+    assert.equal((await session()).status, 401);
+    console.log(
+      "PASS web sign-up, sign-in, purchase, interrupted return and billing",
+    );
+
+    await page.setViewportSize({ width: 1280, height: 780 });
+    await signIn("web-paid");
+    assert.equal(await page.locator("#plan").innerText(), "Plus");
+    assert.equal(await plans.count(), 0);
+    assert.equal(await button("Manage billing").isVisible(), true);
+    await button("Sign out").click();
+    await page.getByText("You are signed out.").waitFor();
+    assert.equal(await page.locator("#account").isVisible(), false);
+    assert.equal(await page.locator("form").isVisible(), true);
+    assert.equal((await session()).status, 401);
+    await signIn("web-shared");
+    await page.getByText("Someone else pays for this account.").waitFor();
+    assert.equal(await plans.count(), 0);
+    assert.equal(await button("Manage billing").isVisible(), false);
+    console.log("PASS paid and shared accounts, account switch and sign-out");
+
+    // The offer was out of date: the server refuses and the page explains.
+    const answer = (path, code, body) =>
+      page.route(api + path, (route) =>
+        route.fulfill({ status: code, json: body }),
+      );
+    await answer("/v1/plans", 200, { plans: [], manage: false });
+    await signIn("web-late");
+    await page.getByText("Plans aren't available yet.").waitFor();
+    assert.equal(await plans.count(), 0);
+    await page.unroute(api + "/v1/plans");
+    await signIn("web-late");
+    for (const [code, error, text] of [
+      [409, "manage_subscription_first", /already have a subscription/],
+      [409, "purchase_in_progress", /earlier payment is still open/],
+      [429, "retry_later", /Retry in a minute/],
+      [503, "temporarily_unavailable", /Service unavailable/],
+      [200, undefined, /Service unavailable/],
+      [401, "sign_in_again", /Sign in again to continue/],
+    ]) {
+      await answer(
+        "/v1/checkout",
+        code,
+        error ? { error } : { url: "javascript:alert(1)" },
+      );
+      await button("Get Pro").click();
+      await status.filter({ hasText: text }).waitFor();
+      await page.unroute(api + "/v1/checkout");
+      if (code !== 401)
+        await page.locator("#plans button:enabled").first().waitFor();
+    }
+    assert.equal(await page.locator("form").isVisible(), true);
+    assert.deepEqual(errors, []);
+    console.log("PASS refused purchases explain what to do next");
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

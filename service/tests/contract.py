@@ -1025,6 +1025,12 @@ def check_checkout():
         assert request("/v1/portal", {}, stranger["token"], 409) == {"error": "nothing_to_manage"}
         assert len(stripe_requests) == before and not stripe_customers
 
+        # The account page offers only what this account can do.
+        def offer(device):
+            return request("/v1/plans", token=device["token"])
+        assert offer(shopper) == {"plans": ["plus", "pro"], "manage": False}
+        assert request("/v1/plans", token="x" * 43, expect=401) == {"error": "sign_in_again"}
+
         # Two devices click eight times. Values the client may not choose are ignored.
         advance_rate_window()
         with futures.ThreadPoolExecutor(8) as pool:
@@ -1144,6 +1150,7 @@ def check_checkout():
         print("PASS a customer whose row was busy is checked right after", flush=True)
 
         advance_rate_window()
+        assert offer(shopper) == {"plans": [], "manage": True}
         links = {request("/v1/portal", {}, d["token"])["url"] for d in (shopper, second)}
         assert len(links) == 2
         name = stripe_pages[next(iter(stripe_pages))]["customer"]
@@ -1152,6 +1159,7 @@ def check_checkout():
         db.execute("UPDATE bird.access SET billing_owner=%s WHERE account_id=%s", (stranger["id"], shopper["id"]))
         assert request("/v1/portal", {}, shopper["token"], 403) == {"error": "owner_only"}
         assert buy(shopper, expect=403) == "owner_only"
+        assert offer(shopper) == {"plans": [], "manage": False}
         db.execute("UPDATE bird.access SET billing_owner=account_id WHERE account_id=%s", (shopper["id"],))
     print("PASS only the billing owner opens Manage billing, with a new link each time", flush=True)
 
@@ -1313,6 +1321,7 @@ def check_disabled_billing(binary, env):
         confirm = {"X-Confirm-Delete": "delete-my-account"}
         for path in ("/v1/checkout", "/v1/portal"):
             assert request(path, {"plan": "plus"}, plain["token"], 409, api=other) == {"error": "billing_not_enabled"}
+        assert request("/v1/plans", token=linked["token"], api=other) == {"plans": [], "manage": False}
         # Without Stripe nobody can tell whether a linked customer still pays.
         assert request("/v1/account", None, linked["token"], 409, confirm, "DELETE", other) == {"error": "billing_not_enabled"}
         request("/v1/account", None, plain["token"], 204, confirm, "DELETE", other)
@@ -1321,6 +1330,24 @@ def check_disabled_billing(binary, env):
         p.terminate()
         assert b"marker" not in p.communicate(timeout=10)[0]
     print("PASS without Stripe settings nothing can be bought and linked accounts stay", flush=True)
+
+
+def check_account_page():
+    import psycopg
+    desktop, paid, shared = account("web-buyer"), account("web-paid"), account("web-shared")
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        pay(buy(paid))
+        buy(paid, expect=409)
+        settled(db, paid, "plus", status="active")
+        db.execute("UPDATE bird.access SET billing_owner=%s WHERE account_id=%s", (paid["id"], shared["id"]))
+        advance_rate_window()
+        subprocess.run(["node", str(Path(__file__).with_name("account.cjs"))],
+                       env=dict(os.environ, BIRD_ORIGIN=origin), check=True, timeout=65)
+        db.execute("UPDATE bird.access SET billing_owner=account_id WHERE account_id=%s", (shared["id"],))
+        # The browser never touched the desktop's own session, and left none behind.
+        assert request("/v1/session", token=desktop["token"])["access"]["id"] == desktop["id"]
+        assert db.execute("SELECT count(*) FROM bird.sessions WHERE account_id=%s", (desktop["id"],)).fetchone() == (1,)
+    assert len(pages(desktop)) == 1 and not stripe_conflicts
 
 
 def prepare_billing_recovery():
@@ -1547,6 +1574,7 @@ if __name__ == "__main__":
                 advance_rate_window()
                 subprocess.run(["node", str(Path(__file__).with_name("browser.cjs"))],
                                env=dict(os.environ, BIRD_ORIGIN=origin), check=True,timeout=65)
+                check_account_page()
             if os.getenv("CB_DESKTOP_CONTRACT"):
                 subprocess.run(["cargo", "test", "--locked", "-p", "commit-bird",
                                 "account::client::tests::desktop_session", "--", "--ignored", "--exact"],

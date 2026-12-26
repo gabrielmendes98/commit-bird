@@ -1,8 +1,10 @@
 import { t } from "@/lib/i18n";
-import { links } from "@/lib/links";
+import { cn } from "@/lib/cn";
+import { accountLinks, links } from "@/lib/links";
 import { BrandMark } from "./BrandMark";
 
-// The sections, by short names. On a narrow screen only the GitHub link is kept.
+// The sections, by short names. On a narrow screen only one link is kept: Sign in
+// when there is an account service, otherwise GitHub.
 const SECTIONS = [
     { labelKey: "site.nav.what", href: "#what" },
     { labelKey: "site.nav.meeting", href: "#meeting" },
@@ -25,9 +27,17 @@ export function SiteHeader() {
                         {t(section.labelKey)}
                     </a>
                 ))}
-                <a href={links.repository} className="nav-link nav-out">
+                <a
+                    href={links.repository}
+                    className={cn("nav-link", accountLinks ? "max-lg:hidden" : "nav-out")}
+                >
                     {t("site.action.github")}
                 </a>
+                {accountLinks && (
+                    <a href={accountLinks.signIn} className="nav-link nav-out">
+                        {t("site.account.signIn")}
+                    </a>
+                )}
             </nav>
         </header>
     );

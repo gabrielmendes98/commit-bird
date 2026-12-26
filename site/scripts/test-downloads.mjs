@@ -81,6 +81,7 @@ async function render(
     preview = false,
     apple = { version: null, assets: [] },
     override = preview ? "/preview.exe" : "",
+    account = "",
 ) {
     const outDir = await mkdtemp(path.join(tmpdir(), "commit-bird-downloads-"));
     try {
@@ -89,6 +90,7 @@ async function render(
             build: { ssr: "src/entry-server.tsx", outDir, copyPublicDir: false },
             define: {
                 "import.meta.env.VITE_DOWNLOAD_URL": JSON.stringify(override),
+                "import.meta.env.VITE_ACCOUNT_URL": JSON.stringify(account),
                 "import.meta.env.VITE_DOWNLOAD_PREVIEW": JSON.stringify(String(preview)),
                 "import.meta.env.VITE_DOWNLOAD_VERSION": '""',
                 "import.meta.env.VITE_DOWNLOAD_BYTES": '""',
@@ -179,6 +181,32 @@ checkLinks(preview, "/preview.exe");
 assert.match(preview, /Unsigned preview/);
 assert.doesNotMatch(preview, /data-mac=|Signed installer|v9\.8\.7|14\.4 MB/);
 await assert.rejects(render({ ...pin, sha256: null }), /Invalid Windows release metadata/);
+// Without an account service the page has no link that leads nowhere.
+assert.doesNotMatch(source, />(?:Sign in|Choose a plan|Manage billing|Support)</);
+const none = { version: null, assets: [] };
+const signIn = await render(pin, false, none, "", "https://account.example");
+assert.deepEqual(
+    [...signIn.matchAll(/<a href="(https:\/\/account\.example[^"]*)"[^>]*>([^<]*)</g)].map((m) => [
+        m[2],
+        m[1],
+    ]),
+    [
+        ["Sign in", "https://account.example/account"],
+        ["Choose a plan", "https://account.example/account#plans"],
+        ["Manage billing", "https://account.example/account"],
+    ],
+);
+assert.doesNotMatch(signIn, />Support</);
+for (const invalid of [
+    "http://account.example",
+    "account.example",
+    "https://account.example/staging",
+    "https://user@account.example",
+    "https://account.example?next=elsewhere",
+    "javascript:alert(1)",
+]) {
+    await assert.rejects(render(pin, false, none, "", invalid), /VITE_ACCOUNT_URL must be/);
+}
 // Exercise the same TypeScript helper as the progressive download links.
 const bundle = await build({
     configFile: false,
@@ -204,6 +232,7 @@ for (const device of [
     { ...apple, userAgentData: { platform: "Windows" } },
 ])
     assert.equal(downloadPanel(device), "#platforms");
+console.log("Account links appear only with an HTTPS account service.");
 console.log("Private settings excluded from client assets, server bundles and rendered pages.");
 console.log(
     "Windows and Mac downloads, metadata, platform selection, fallback and preview isolation passed.",

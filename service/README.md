@@ -127,9 +127,17 @@ The API first locks the account and its access row, checks subscriptions and any
 
 Every minute a worker claims up to eight due confirmations using five-minute leases. It checks subscription and dependent ownership again. It only removes application records after the identity service reports deletion or an already absent identity. Rows with no retry date are never processed automatically. Review the count of overdue rows and repeated failure messages without exposing identity details. Keep outbound requests disabled on restored databases until the operator has reconciled pending deletions with the authoritative environment.
 
+## Account page
+
+`GET /account` is the page the [website](../site/README.md#account-links) links to. A visitor signs in or creates an account there, sees the email address and current plan, and can choose a plan, open Manage billing or sign out. `/authorize` stays reserved for sign-in from the desktop.
+
+The page uses the same identity and exchange routes as the desktop and proves with PKCE that it started the sign-in. Its session stays in the page's memory. It ends on sign-out and right before the page leaves for Stripe, so nothing is stored in the browser. Signing in or out here leaves the desktop signed in. Resetting the password signs out every device, as it does from the desktop. Coming back means signing in again, and choosing the same plan then continues the open purchase.
+
+`GET /v1/plans` tells the page what to offer, for example `{"plans":["plus","pro"],"manage":false}`. Plans appear in the order of `BIRD_STRIPE_PLANS`. The list is empty without Stripe settings, for an account someone else pays for and for one with a subscription. `manage` is true once the owner has opened checkout. The purchase routes still make the decision.
+
 ## Checkout and Manage billing
 
-The app and the website have no button for these routes yet. Both only return a Stripe link, and nothing the browser does afterwards changes access. The plan changes when Stripe reports a subscription, as described under [billing events](#billing-events).
+The [account page](#account-page) uses these routes. The desktop app has no button for them yet. Both only return a Stripe link, and nothing the browser does afterwards changes access. The plan changes when Stripe reports a subscription, as described under [billing events](#billing-events).
 
 The client sends a plan name and nothing else that counts. The server takes the customer from the session, the price from `BIRD_STRIPE_PLANS` and the return address from `BIRD_ORIGIN`. If a plan has several prices, the first is sold and the others only keep earlier subscribers on their plan.
 
@@ -143,7 +151,7 @@ The client sends a plan name and nothing else that counts. The server takes the 
 
 A plan check also runs just after the page expires, in case the event about a payment never arrives.
 
-`POST /v1/portal` returns a new short-lived link for the account's own customer each time. Set up the portal in the Stripe Dashboard first: allow card updates, invoices, cancellation and changes between the sold prices. Both flows return to `GET /billing`, a fixed page that asks the user to go back to Commit Bird.
+`POST /v1/portal` returns a new short-lived link for the account's own customer each time. Set up the portal in the Stripe Dashboard first: allow card updates, invoices, cancellation and changes between the sold prices. Both flows return to `GET /billing`, a fixed page that asks the user to go back to Commit Bird and links to the account page.
 
 Each account can make 10 of these requests per minute. If Stripe is unavailable or refuses a request, the client receives `temporarily_unavailable` and the server log names the reason without customer details.
 
@@ -228,6 +236,6 @@ python -B tests/contract.py target/debug/commit-bird-api
 python -B tests/restore.py
 ```
 
-Append `.exe` on Windows. Set `CB_DB_FAULTS=1` with psycopg 3 for the isolated migration, drift, environment mismatch and restart checks. These deliberately change the disposable database. Setting `CB_DESKTOP_CONTRACT=1` also exercises the Rust desktop client on Windows or macOS with a simulated vault. To run the browser scenarios, install Chrome and psycopg 3, run `npm ci --prefix tests --ignore-scripts` from `service/` and set `CB_BROWSER_CONTRACT=1` before running the contract test. The test advances the disposable database’s rate window before starting a fresh browser session. It checks registration, resend, reset and sign-in offline using a simulated email provider. The restore test uses psycopg 3 and standard PGHOST, PGPORT, PGUSER and PGPASSWORD variables with database creation rights on loopback. It creates and drops its own disposable databases. It uses the debug API build by default or accepts a binary path. The drill migrates the target with that binary, restores synthetic data, then temporarily blocks new connections to the target and disconnects only the API sessions it labeled. It verifies redacted failures and reconnection without restarting the API, then checks billing reference and event uniqueness.
+Append `.exe` on Windows. Set `CB_DB_FAULTS=1` with psycopg 3 for the isolated migration, drift, environment mismatch and restart checks. These deliberately change the disposable database. Setting `CB_DESKTOP_CONTRACT=1` also exercises the Rust desktop client on Windows or macOS with a simulated vault. To run the browser scenarios, install Chrome and psycopg 3, run `npm ci --prefix tests --ignore-scripts` from `service/` and set `CB_BROWSER_CONTRACT=1` before running the contract test. The test advances the disposable database’s rate window before starting a fresh browser session. It checks registration, resend, reset, sign-in and the account page offline using a simulated email provider and a simulated Stripe. The restore test uses psycopg 3 and standard PGHOST, PGPORT, PGUSER and PGPASSWORD variables with database creation rights on loopback. It creates and drops its own disposable databases. It uses the debug API build by default or accepts a binary path. The drill migrates the target with that binary, restores synthetic data, then temporarily blocks new connections to the target and disconnects only the API sessions it labeled. It verifies redacted failures and reconnection without restarting the API, then checks billing reference and event uniqueness.
 
 For a hosted recovery drill, take an encrypted backup, restore it into a separate isolated environment with outbound delivery disabled, compare owner links, account counts, access rows, usage and event counts and measure the recovery interval. Invalidate sessions and grants before permitting access to a restored system. Review the environment binding before a controlled cutover. Retention, backup expiry and a live restore require hosting-owner approval and evidence.

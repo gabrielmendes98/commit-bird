@@ -24,7 +24,8 @@ pub struct Billing {
     live: bool,
     plans: HashMap<String, String>,
     // What a new customer of each plan buys. Other prices only keep their plan.
-    offers: HashMap<String, String>,
+    // The order in the settings is the order on the account page.
+    offers: Vec<(String, String)>,
     wake: Notify,
 }
 
@@ -46,7 +47,7 @@ impl Billing {
             return Err(BAD);
         }
         let mut prices = HashMap::new();
-        let mut offers = HashMap::new();
+        let mut offers: Vec<(String, String)> = Vec::new();
         for pair in plans.split(',') {
             let (price, plan) = pair.trim().split_once('=').ok_or(BAD)?;
             if !price.starts_with("price_")
@@ -57,7 +58,9 @@ impl Billing {
             {
                 return Err(BAD);
             }
-            offers.entry(plan.into()).or_insert_with(|| price.into());
+            if !offers.iter().any(|(sold, _)| sold == plan) {
+                offers.push((plan.into(), price.into()));
+            }
         }
         Ok(Self {
             key,
@@ -590,8 +593,9 @@ pub async fn checkout(State(s): State<App>, h: HeaderMap, body: Bytes) -> Result
     let billing = s.cfg.billing.as_ref().ok_or(DISABLED)?;
     let price = billing
         .offers
-        .get(&wanted.plan)
-        .cloned()
+        .iter()
+        .find(|(plan, _)| *plan == wanted.plan)
+        .map(|(_, price)| price.clone())
         .ok_or(Failure(StatusCode::BAD_REQUEST, "unknown_plan"))?;
     // Finish even if the caller hangs up, so a second click finds the result
     // instead of a lock that nobody holds.
@@ -606,6 +610,28 @@ pub async fn checkout(State(s): State<App>, h: HeaderMap, body: Bytes) -> Result
     .await
     .map_err(|_| DOWN)??;
     Ok(Json(json!({ "url": url })))
+}
+
+// What this account can do now, so that a page offers nothing the server would
+// refuse. The routes above still decide.
+pub async fn plans(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    let session = s.identify(&h).await?;
+    s.limit_account(session).await?;
+    let (linked, subscribed): (bool, bool) = sqlx::query_as(
+        "SELECT customer_ref IS NOT NULL, subscription_ref IS NOT NULL
+         FROM bird.access WHERE account_id=$1",
+    )
+    .bind(session.account_id)
+    .fetch_one(&s.db)
+    .await?;
+    let billing = s.cfg.billing.as_ref().filter(|_| session.billing_owner);
+    let plans: Vec<&str> = match billing {
+        Some(b) if !subscribed => b.offers.iter().map(|(plan, _)| plan.as_str()).collect(),
+        _ => Vec::new(),
+    };
+    Ok(Json(
+        json!({ "plans": plans, "manage": billing.is_some() && linked }),
+    ))
 }
 
 pub async fn portal(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
@@ -837,9 +863,11 @@ mod tests {
     #[test]
     fn a_plan_sells_its_first_price_and_keeps_the_others() {
         let b = billing();
-        assert_eq!(b.offers["plus"], "price_a");
-        assert_eq!(b.offers["pro"], "price_b");
-        assert_eq!(b.offers.len(), 2);
+        let sold = [("plus", "price_a"), ("pro", "price_b")];
+        assert_eq!(
+            b.offers,
+            sold.map(|(plan, price)| (plan.into(), price.into()))
+        );
         assert_eq!(b.plans["price_old"], "plus");
     }
 
