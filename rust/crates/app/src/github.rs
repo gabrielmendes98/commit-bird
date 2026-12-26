@@ -87,7 +87,7 @@ pub struct OrgChoice {
     pub role: OrganizationRole,
 }
 
-/// What an account can make a workspace of.
+/// Repository owners available to this signed-in account.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Candidates {
     pub account: String,
@@ -176,13 +176,28 @@ impl Spot {
     }
 }
 
-/// The "Add workspace" panel.
+/// The repository owner picker.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AddPanel {
     pub accounts: Vec<String>,
     pub account: String,
     pub candidates: Option<Candidates>,
     pub loading: bool,
+}
+
+impl AddPanel {
+    /// The click may be queued while a different account starts loading.
+    pub fn offers(&self, account: &str, kind: WorkspaceKind, login: &str) -> bool {
+        if self.loading || self.account != account || !self.accounts.iter().any(|a| a == account) {
+            return false;
+        }
+        let Some(found) = self.candidates.as_ref().filter(|c| c.account == account) else { return false };
+        match kind {
+            WorkspaceKind::Organization => found.organizations.iter().any(|org| org.login == login),
+            WorkspaceKind::Owner => login == account || found.owners.iter().any(|owner| owner == login),
+            WorkspaceKind::Personal => false,
+        }
+    }
 }
 
 /// The "Add from GitHub" list of one project.
@@ -382,12 +397,26 @@ pub struct Opened {
     pub candidates: Result<Candidates, GhError>,
 }
 
+/// Only an unscoped request may default to the active CLI account. When
+/// the user picked a specific login, do not query any other account.
+fn owner_account(accounts: &[commit_bird_platform::gh::Account], wanted: Option<&str>) -> Result<String, GhError> {
+    let mut usable = accounts.iter().filter(|a| a.usable);
+    let chosen = match wanted {
+        Some(login) => {
+            let mut matches = accounts.iter().filter(|a| a.login.eq_ignore_ascii_case(login));
+            matches.next().filter(|a| a.usable && matches.next().is_none())
+        }
+        None => usable.clone().find(|a| a.active).or_else(|| usable.next()),
+    };
+    chosen.map(|a| a.login.clone()).ok_or(GhError::Expired)
+}
+
 pub fn open_add(program: &std::path::Path, wanted: Option<&str>, cancel: &Cancel) -> Result<Opened, GhError> {
     let accounts = gh(program).accounts(cancel)?;
-    let usable: Vec<&commit_bird_platform::gh::Account> = accounts.iter().filter(|a| a.usable).collect();
-    let chosen = usable.iter().find(|a| wanted.is_some_and(|w| a.login.eq_ignore_ascii_case(w))).or_else(|| usable.iter().find(|a| a.active)).or(usable.first()).map(|a| a.login.clone()).ok_or(GhError::Expired)?;
+    let chosen = owner_account(&accounts, wanted)?;
     let candidates = candidates(program, &chosen, cancel);
-    Ok(Opened { accounts: usable.iter().map(|a| a.login.clone()).collect(), account: chosen, candidates })
+    let accounts = accounts.into_iter().filter(|a| a.usable).map(|a| a.login).collect();
+    Ok(Opened { accounts, account: chosen, candidates })
 }
 
 pub fn candidates(program: &std::path::Path, account: &str, cancel: &Cancel) -> Result<Candidates, GhError> {
@@ -484,6 +513,49 @@ mod tests {
         for error in [GhError::NotInstalled, GhError::NotSignedIn, GhError::Expired, GhError::NoAccess, GhError::Unreachable, GhError::TimedOut, GhError::RateLimited { seconds: 5 }] {
             assert!(!error_text(&error).is_empty());
         }
+    }
+
+    #[test]
+    fn an_explicit_login_never_falls_back_to_another_account() {
+        use commit_bird_platform::gh::Account;
+        let user = |login: &str, active, usable| Account { login: login.into(), active, usable };
+        let mut accounts = vec![user("bob", false, true), user("alice", true, true)];
+        assert_eq!(owner_account(&accounts, None).as_deref(), Ok("alice"));
+        assert_eq!(owner_account(&accounts, Some("BOB")).as_deref(), Ok("bob"));
+        for missing in ["", "removed"] {
+            assert_eq!(owner_account(&accounts, Some(missing)), Err(GhError::Expired));
+        }
+        accounts[0].usable = false;
+        assert_eq!(owner_account(&accounts, Some("bob")), Err(GhError::Expired));
+        accounts.push(user("BOB", false, true));
+        assert_eq!(owner_account(&accounts, Some("bob")), Err(GhError::Expired));
+        assert_eq!(owner_account(&[], None), Err(GhError::Expired));
+    }
+
+    #[test]
+    fn delayed_owner_clicks_must_match_the_loaded_account_and_owner_kind() {
+        use WorkspaceKind::{Organization, Owner, Personal};
+        let mut panel = AddPanel {
+            accounts: vec!["alice".into(), "bob".into()], account: "alice".into(), loading: false,
+            candidates: Some(Candidates {
+                account: "alice".into(), owners: vec!["other".into()],
+                organizations: vec![OrgChoice { login: "acme".into(), role: OrganizationRole::Member }],
+            }),
+        };
+        assert!(panel.offers("alice", Organization, "acme"));
+        assert!(panel.offers("alice", Owner, "alice"));
+        assert!(panel.offers("alice", Owner, "other"));
+        assert!(!panel.offers("alice", Owner, "acme"));
+        assert!(!panel.offers("alice", Personal, "alice"));
+        assert!(!panel.offers("bob", Organization, "acme"));
+        panel.loading = true;
+        assert!(!panel.offers("alice", Organization, "acme"));
+        panel.loading = false;
+        panel.account = "bob".into();
+        assert!(!panel.offers("alice", Organization, "acme"));
+        assert!(!panel.offers("bob", Organization, "acme"));
+        panel.candidates = None;
+        assert!(!panel.offers("bob", Owner, "bob"));
     }
 
     #[test]

@@ -843,7 +843,7 @@ impl WorkbenchServices {
             WorkbenchAction::AddWorkspace { kind, account, login } => {
                 let workspace = self.workspaces.add(Workspace::new(*kind, login, account, login))?;
                 self.save_workbench_settings(env, |s| s.active_workspace = Some(workspace.id.clone()))?;
-                Done::told(format!("Workspace added: {}. Board and Projects show it now.", github::workspace_label(&workspace)))
+                Done::told(format!("Connected {} as @{account}. Board and Projects now show this owner.", github::workspace_label(&workspace)))
             }
             WorkbenchAction::RemoveWorkspace(id) => {
                 let workspace = self.workspaces.get(id)?;
@@ -1550,7 +1550,12 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         let stopped = error == github::GhError::Cancelled;
         match spot {
             github::Spot::Settings => g.connection = if stopped { github::Connection::Unchecked } else { github::Connection::Problem(error.clone()) },
-            github::Spot::AddWorkspace => g.add.iter_mut().for_each(|panel| panel.loading = false),
+            github::Spot::AddWorkspace => {
+                if let Some(panel) = &mut g.add {
+                    panel.candidates = None;
+                    panel.loading = false;
+                }
+            }
             github::Spot::Repositories => g.list.iter_mut().for_each(|panel| panel.loading = false),
             github::Spot::Refresh | github::Spot::Board | github::Spot::BoardAuto | github::Spot::People => {}
         }
@@ -1582,6 +1587,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     }
 
     fn gh_open_add(&mut self, account: Option<String>, cx: &mut Context<Self>) {
+        let requested = account.clone().unwrap_or_default();
         let started = self.gh_start(
             Work::Candidates,
             github::Spot::AddWorkspace,
@@ -1600,6 +1606,8 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
         );
         if started {
             let panel = self.state.workbench.github.add.get_or_insert_with(Default::default);
+            panel.candidates = None;
+            panel.account = requested;
             panel.loading = true;
         }
     }
@@ -1607,7 +1615,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
     fn gh_open_list(&mut self, project: String, cx: &mut Context<Self>) {
         let workspace = self.state.workbench.active();
         if workspace.kind == WorkspaceKind::Personal || self.state.workbench.project(&project).is_none() {
-            return self.workbench_message(Message::error("Repositories of GitHub can be listed in an organization or owner workspace."), cx);
+            return self.workbench_message(Message::error("Connect a repository owner in GitHub accounts and open its project first."), cx);
         }
         let id = project.clone();
         let started = self.gh_start(

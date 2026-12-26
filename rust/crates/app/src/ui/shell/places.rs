@@ -134,7 +134,7 @@ pub fn add_workspace_dialog(view: &WorkspaceView, state: &AppState, window: &mut
         let store = store.clone();
         kit::dialog("Connect a GitHub owner")
             .sentence("Choose the account and owner for new projects. This does not change anything on GitHub.")
-            .body(crate::ui::github::add_body(view, state))
+            .body(crate::ui::github::add_body(&entity, view, state))
             .room(px(400.))
             .done("Done")
             .on_close(move |_, cx| send(&store, WorkbenchAction::CloseAddWorkspace, cx))

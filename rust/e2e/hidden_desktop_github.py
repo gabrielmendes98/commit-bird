@@ -366,8 +366,8 @@ def main():
         # ---- an account whose sign-in stopped working: the command to repair it, and nothing to add
         wait(lambda s: "settings:github" in s["probes"], 4)
         click(*middle("settings:github"))
-        s = wait(lambda s: "addWorkspaceForbob" in s["probes"], 4)
-        check("an account that works can add a workspace, and shows no command", {"addWorkspaceForalice", "addWorkspaceForbob"} <= set(s["probes"]) and "copyLoginbob" not in s["probes"], sorted(s["probes"]))
+        s = wait(lambda s: "connectOwnerFor-bob" in s["probes"], 4)
+        check("a ready account can connect a repository owner", {"connectOwnerFor-alice", "connectOwnerFor-bob"} <= set(s["probes"]) and "copyLoginbob" not in s["probes"], sorted(s["probes"]))
         scenario = os.path.join(gh_dirs["workbench"], "fake-gh-scenario.json")
         working = open(scenario, encoding="utf8").read()
         broken = json.loads(working)
@@ -378,7 +378,7 @@ def main():
         reveal("ghConnect")
         click(*middle("ghConnect"))
         s = wait(lambda s: "copyLoginbob" in s["probes"], 8)
-        check("a broken account shows the command to sign in, and no button to add a workspace", "copyLoginbob" in s["probes"] and "addWorkspaceForbob" not in s["probes"] and "addWorkspaceForalice" in s["probes"], (gh(s)["accounts"], sorted(s["probes"])))
+        check("an expired account can sign in again but cannot connect an owner", "copyLoginbob" in s["probes"] and "connectOwnerFor-bob" not in s["probes"] and "connectOwnerFor-alice" in s["probes"], (gh(s)["accounts"], sorted(s["probes"])))
         reveal("copyLoginbob")
         click(*middle("copyLoginbob"))
         s = wait(lambda s: notice(s) == "Copied.", 4)
@@ -386,14 +386,53 @@ def main():
         open(scenario, "w", encoding="utf8").write(working)
         reveal("ghConnect")
         click(*middle("ghConnect"))
-        s = wait(lambda s: "addWorkspaceForbob" in s["probes"], 8)
-        check("Refresh after the sign-in brings the button back", "addWorkspaceForbob" in s["probes"] and "copyLoginbob" not in s["probes"], (gh(s)["accounts"], sorted(s["probes"])))
-        step("page board", lambda s: s["page"] == "Board")
+        s = wait(lambda s: "connectOwnerFor-bob" in s["probes"], 8)
+        check("Refresh after the sign-in brings the button back", "connectOwnerFor-bob" in s["probes"] and "copyLoginbob" not in s["probes"], (gh(s)["accounts"], sorted(s["probes"])))
 
-        # ---- add two workspaces with different accounts
+        # Use the same Settings controls that a person uses, including when
+        # the CLI account changed since Settings last checked the connection.
+        def open_owners(account):
+            button = "connectOwnerFor-" + account
+            reveal(button)
+            click(*middle(button))
+
+        def owner_list(account):
+            def ready(s):
+                panel = gh(s)["addWorkspace"]
+                return (panel and panel["account"] == account and not panel["loading"]
+                        and panel["organizations"] is not None and "dialogCancel" in s["probes"])
+            s = wait(ready, 10)
+            check("The owner list opens for " + account, ready(s))
+            return gh(s)["addWorkspace"]
+
+        def connect(account, login):
+            button = f"connectOwner-{account}-{login}"
+            s = wait(lambda s: button in s["probes"] and not gh(s)["work"])
+            before = snapshot(s)
+            click(*middle(button))
+            s = wait(lambda s: gh(s)["addWorkspace"] is None and "dialogCancel" not in s["probes"])
+            check(f"Connect {login} as {account} closes the owner list and leaves the assistant alone",
+                  gh(s)["addWorkspace"] is None and before == snapshot(s))
+            return s
+
         since = len(gh_log("workbench"))
-        step_check("Add workspace reads organizations, owners and the own account", "open-add-workspace", lambda s: gh(s)["addWorkspace"] and not gh(s)["addWorkspace"]["loading"] and gh(s)["addWorkspace"]["organizations"] is not None, detail=lambda s: gh(s))
-        panel = gh(state())["addWorkspace"]
+        open(scenario, "w", encoding="utf8").write(json.dumps(broken))
+        open_owners("bob")
+        s = wait(lambda s: "addWorkspace" in gh(s)["errors"] and "dialogCancel" in s["probes"])
+        panel = gh(s)["addWorkspace"] or {}
+        check("A vanished login never loads the default account's owners",
+              panel.get("account") == "bob" and not panel.get("loading")
+              and panel.get("organizations") is None and panel.get("owners") is None
+              and "addWorkspace" in gh(s)["errors"] and not api_paths("workbench", since)
+              and not any(k.startswith("connectOwner-") for k in s["probes"])
+              and len(s["workspaces"]) == 1)
+        click(*middle("dialogCancel"))
+        wait(lambda s: gh(s)["addWorkspace"] is None and "dialogCancel" not in s["probes"])
+        open(scenario, "w", encoding="utf8").write(working)
+
+        since = len(gh_log("workbench"))
+        open_owners("alice")
+        panel = owner_list("alice")
         check("organizations come with the role in them", panel["organizations"] == [{"login": "acme", "role": "Owner"}, {"login": "globex", "role": "Member"}] and panel["account"] == "alice" and panel["accounts"] == ["alice", "bob"], panel)
         check("an owner that shared repositories is listed, the own account and organizations are not repeated", panel["owners"] == ["other"], panel)
         check("the calls were made as alice", {a for p, a in api_paths("workbench", since)} == {"alice"} and [p for p, _ in api_paths("workbench", since)] == ["user/memberships/orgs", "user/repos"], api_paths("workbench", since))
@@ -406,25 +445,33 @@ def main():
         for r in late:
             r["delay_ms"] = 1500
         open(scenario, "w", encoding="utf8").write(json.dumps(slowed))
-        cmd("open-add-workspace")
+        open_owners("alice")
         s = wait(lambda s: gh(s)["addWorkspace"] and gh(s)["addWorkspace"]["loading"] and "dialogCancel" in s["probes"], 4)
         early = s["probes"].get("dialogCancel")
         check("the dialog shows while its list is read", late and early and gh(s)["addWorkspace"]["loading"], (len(late), early, gh(s)["addWorkspace"]))
-        s = wait(lambda s: gh(s)["addWorkspace"] and not gh(s)["addWorkspace"]["loading"] and "addWsglobex" in s["probes"], 8)
-        check("the list that arrives does not move Done", "addWsglobex" in s["probes"] and s["probes"]["dialogCancel"] == early, (early, s["probes"].get("dialogCancel"), s["probes"].get("addWsglobex")))
+        s = wait(lambda s: gh(s)["addWorkspace"] and not gh(s)["addWorkspace"]["loading"] and "connectOwner-alice-globex" in s["probes"], 8)
+        check("the list that arrives does not move Done", "connectOwner-alice-globex" in s["probes"] and s["probes"]["dialogCancel"] == early, (early, s["probes"].get("dialogCancel"), s["probes"].get("connectOwner-alice-globex")))
         click(early[0] + early[2] / 2, early[1] + early[3] / 2)
         s = wait(lambda s: gh(s)["addWorkspace"] is None, 4)
         check("a press where Done was before still means Done", gh(s)["addWorkspace"] is None and len(s["workspaces"]) == 1, (gh(s)["addWorkspace"], s["workspaces"]))
         open(scenario, "w", encoding="utf8").write(working)
-        step("open-add-workspace", lambda s: gh(s)["addWorkspace"] and not gh(s)["addWorkspace"]["loading"] and gh(s)["addWorkspace"]["organizations"] is not None)
-        step_check("an organization becomes a workspace and is shown", "add-workspace org acme alice", lambda s: s["activeWorkspace"] != "personal" and gh(s)["addWorkspace"] is None, detail=lambda s: (s["workspaces"], s["notice"]))
-        s = state()
-        check("its name and account are one line", s["workspaceLine"] == "Organization acme, as alice", s["workspaceLine"])
+        open_owners("alice")
+        owner_list("alice")
+        s = connect("alice", "acme")
+        check("The connected organization keeps the selected account",
+              s["workspaceLine"] == "Organization acme, as alice" and len(s["workspaces"]) == 2)
         since = len(gh_log("workbench"))
-        step_check("another account offers its own list", "open-add-workspace bob", lambda s: gh(s)["addWorkspace"] and gh(s)["addWorkspace"]["account"] == "bob" and not gh(s)["addWorkspace"]["loading"], detail=lambda s: gh(s))
-        check("... read with bob's token only", {a for p, a in api_paths("workbench", since)} == {"bob"} and gh(state())["addWorkspace"]["organizations"] == [], api_paths("workbench", since))
-        step_check("the own account becomes a workspace", "add-workspace owner bob bob", lambda s: len(s["workspaces"]) == 3 and s["workspaceLine"] == "Owner bob, as bob", detail=lambda s: s["workspaces"])
-        step_check("... really", "add-workspace owner bob bob", lambda s: "already exists" in notice(s) and len(s["workspaces"]) == 3)
+        open_owners("bob")
+        panel = owner_list("bob")
+        check("Only bob's login reads his own repositories",
+              {a for p, a in api_paths("workbench", since)} == {"bob"} and panel["organizations"] == [])
+        s = connect("bob", "bob")
+        check("A personal GitHub owner keeps the selected login",
+              len(s["workspaces"]) == 3 and s["workspaceLine"] == "Owner bob, as bob")
+        # Retain the legacy duplicate input to verify the store still refuses it.
+        step_check("The same owner cannot be added twice", "add-workspace owner bob bob",
+                   lambda s: "already exists" in notice(s) and len(s["workspaces"]) == 3)
+        step("page board", lambda s: s["page"] == "Board")
         check("adding never changed the active account of gh", all(c["args"][:2] != ["auth", "switch"] for c in gh_log("workbench")) and not any(c["refused"] for c in gh_log("workbench")), "")
 
         # ---- projects and repositories with roles, in the organization workspace

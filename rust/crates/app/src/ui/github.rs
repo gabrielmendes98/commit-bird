@@ -1,4 +1,4 @@
-//! Workspaces and GitHub in the pages: "Add workspace" (a dialog of the shell), the GitHub
+//! Connecting a GitHub repository owner, the accounts in the GitHub
 //! section of Settings, and the workspace of a saved meeting. Everything GitHub says is shown
 //! as plain text. Nothing here writes to GitHub (the People section is `ui::people`, the
 //! repositories of a project are in `ui::repositories`).
@@ -129,26 +129,42 @@ pub(crate) fn blocked(state: &AppState) -> bool {
     state.workbench.github.work.is_some() || state.focus_active()
 }
 
-// ---------- "Add workspace" ----------
+// ---------- Connect a repository owner ----------
 
 /// The body of the dialog: the account, its organizations, the owners that shared repositories,
 /// and its own repositories.
-pub fn add_body(view: &WorkspaceView, state: &AppState) -> Div {
+pub fn add_body(entity: &Entity<WorkspaceView>, view: &WorkspaceView, state: &AppState) -> Div {
     let w = &state.workbench;
     let Some(panel) = w.github.add.as_ref() else { return div() };
-    let store = &view.store;
     let exists = |kind: WorkspaceKind, login: &str, account: &str| w.workspaces.iter().any(|x| x.kind == kind && x.account.as_deref() == Some(account) && x.login.as_deref().is_some_and(|l| l.eq_ignore_ascii_case(login)));
     let row = |kind: WorkspaceKind, login: &str, role: &'static str, account: &str| {
         let added = exists(kind, login, account);
-        let add = kit::button(SharedString::from(format!("add-ws-{login}")), "Add").raised().disabled(blocked(state)).probe(format!("addWs{login}")).on_click(act(store, WorkbenchAction::AddWorkspace { kind, account: account.to_string(), login: login.to_string() }));
+        let (entity, account, target) = (entity.clone(), account.to_owned(), login.to_owned());
+        let add = kit::button(SharedString::from(format!("connect-owner-{account}-{login}")), "Connect")
+            .raised().disabled(blocked(state))
+            .probe(format!("connectOwner-{account}-{login}"))
+            .on_click(move |_, _, cx| {
+                let view = entity.read(cx);
+                let store = view.store.clone();
+                let state = &store.read(cx).state;
+                if blocked(state) || state.work_locked()
+                    || !state.workbench.github.add.as_ref().is_some_and(|p| p.offers(&account, kind, &target))
+                {
+                    return store.update(cx, |s,cx| s.notify_user("This owner list changed. Refresh GitHub accounts and choose again.", true, cx));
+                }
+                if view.has_unsaved_edits(None, cx) {
+                    return store.update(cx, |s,cx| s.notify_user("Save or discard your edits before connecting a repository owner.", false, cx));
+                }
+                send(&store, WorkbenchAction::AddWorkspace { kind, account: account.clone(), login: target.clone() }, cx);
+            });
         kit::name_row(kit::avatar(login.to_string(), 32.).github(), login.to_string(), "")
             .child(kit::row_end(role))
-            .child(kit::row_action(if added { kit::icon_tag(icons::CHECK, "Added", Tone::Good).into_any_element() } else { add.into_any_element() }))
+            .child(kit::row_action(if added { kit::icon_tag(icons::CHECK, "Connected", Tone::Good).into_any_element() } else { add.into_any_element() }))
     };
     let group = |text: &'static str| div().mt(px(16.)).child(kit::group_name(text));
     div()
-        .when(panel.accounts.len() > 1, |d| d.child(kit::select(&view.github.add_account).label("GitHub account")))
-        .when(!panel.account.is_empty() && panel.accounts.len() == 1, |d| d.child(kit::help(format!("Account: {}", panel.account))))
+        .when(panel.accounts.len() > 1, |d| d.child(kit::select(&view.github.add_account).label("GitHub account").disabled(blocked(state)).probe("ownerAccount")))
+        .when(!panel.account.is_empty() && panel.accounts.len() == 1, |d| d.child(kit::help(format!("Signed in as @{}", panel.account))))
         .when(panel.loading, |d| d.child(div().mt(px(12.)).flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(kit::help("Reading from GitHub"))))
         .children(inline_error(state, Spot::AddWorkspace))
         .when_some(panel.candidates.as_ref(), |d, found| {
@@ -207,10 +223,10 @@ fn account_card(account: &AccountView, view: &WorkspaceView, state: &AppState) -
                 })
             }
             _ => {
-                let add = kit::button(SharedString::from(format!("add-workspace-{}", account.login)), "Connect repository owner")
+                let add = kit::button(SharedString::from(format!("connect-repository-owner-{}", account.login)), "Connect repository owner")
                     .raised()
                     .disabled(blocked(state))
-                    .probe(format!("addWorkspaceFor{}", account.login))
+                    .probe(format!("connectOwnerFor-{}", account.login))
                     .on_click(act(&view.store, WorkbenchAction::OpenAddWorkspace { account: Some(account.login.clone()) }));
                 body.child(part("Repository owners", if used.is_empty() { "No connected owners yet.".into() } else { used.join(", ") })).child(div().flex_none().child(add))
             }
