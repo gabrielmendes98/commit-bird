@@ -73,6 +73,10 @@ impl Billing {
         })
     }
 
+    pub fn sold(&self) -> impl Iterator<Item = &String> {
+        self.plans.values()
+    }
+
     // Stripe signs "<timestamp>.<raw body>" and sends one v1 value for each
     // active secret. Ignore other schemes. Cap the candidates because every
     // comparison hashes a body that nobody has vouched for yet.
@@ -166,6 +170,9 @@ struct Subscription {
     price: Option<String>,
     renews: Option<DateTime<Utc>>,
     ends: Option<DateTime<Utc>>,
+    // The current billing period. Usage counts from its start.
+    since: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
 }
 
 impl Subscription {
@@ -190,12 +197,14 @@ impl Subscription {
             return None;
         }
         let items = value["items"]["data"].as_array()?;
-        // The dates are only shown, so a missing or odd one never rejects the
-        // reply. canceled_at is the time of the request, not the end.
+        // A missing or odd date never rejects the reply. canceled_at is the
+        // time of the request, not the end.
         let date = |v: &Value| DateTime::from_timestamp(v.as_i64()?, 0);
+        let item = |name| items.first().and_then(|i| date(&i[name]));
+        let until = item("current_period_end");
         let period = match status {
             "trialing" => date(&value["trial_end"]),
-            _ => items.first().and_then(|i| date(&i["current_period_end"])),
+            _ => until,
         };
         let ends = date(&value["cancel_at"])
             .or(period.filter(|_| value["cancel_at_period_end"].as_bool() == Some(true)));
@@ -210,6 +219,8 @@ impl Subscription {
             // While a payment is overdue Stripe has already moved the period on.
             renews: period.filter(|_| ends.is_none() && matches!(status, "active" | "trialing")),
             ends: ends.filter(|_| matches!(status, "active" | "trialing" | "past_due")),
+            since: item("current_period_start"),
+            until,
         })
     }
     fn ended(&self) -> bool {
@@ -229,6 +240,8 @@ struct Outcome {
     status: Option<String>,
     renews: Option<DateTime<Utc>>,
     ends: Option<DateTime<Utc>>,
+    since: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
     // None keeps the current plan and schedules another attempt.
     plan: Option<String>,
     problem: Option<&'static str>,
@@ -256,6 +269,8 @@ fn decide(mut found: Vec<Subscription>, plans: &HashMap<String, String>) -> Outc
         status: current.as_ref().map(|s| s.status.clone()),
         renews: current.as_ref().and_then(|s| s.renews),
         ends: current.as_ref().and_then(|s| s.ends),
+        since: current.as_ref().and_then(|s| s.since),
+        until: current.as_ref().and_then(|s| s.until),
         subscription: current.map(|s| s.id),
     }
 }
@@ -655,8 +670,10 @@ pub async fn plans(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         Some(b) if !subscribed => b.offers.iter().map(|(plan, _)| plan.as_str()).collect(),
         _ => Vec::new(),
     };
+    let included: HashMap<&str, i64> = plans.iter().map(|p| (*p, s.cfg.included(p))).collect();
     Ok(Json(json!({
         "plans": plans,
+        "includedSeconds": included,
         "manage": billing.is_some() && linked,
         "status": billing.and(status),
         "renewsAt": billing.and(renews),
@@ -794,6 +811,11 @@ async fn reconcile(s: &Service, billing: &Billing) -> Result<()> {
 // A later claim has a higher revision and started from newer data, so discard
 // this result if one exists. An event received since the claim moved the date
 // away from the lease. Keep that date so the customer is checked again.
+//
+// A renewal can look active before its payment fails. While the payment is
+// overdue, usage therefore counts from the period before the unpaid one, so no
+// new allowance starts until the customer has paid. Without a start date the
+// known one stays. A renewal is also checked on time if its event gets lost.
 async fn record(s: &Service, claim: &Claim, outcome: Outcome) -> Result<()> {
     let settled = outcome.plan.is_some();
     let mut tx = s.db.begin().await?;
@@ -803,12 +825,20 @@ async fn record(s: &Service, claim: &Claim, outcome: Outcome) -> Result<()> {
              billing_status=CASE WHEN $4 THEN $6 ELSE billing_status END,
              billing_renews_at=CASE WHEN $4 THEN $10 ELSE billing_renews_at END,
              billing_ends_at=CASE WHEN $4 THEN $11 ELSE billing_ends_at END,
+             allowance_since=CASE WHEN $7='free' THEN NULL
+                 WHEN NOT $9 OR $12 IS NULL THEN allowance_since
+                 WHEN $6<>'past_due' THEN least($12,now())
+                 WHEN allowance_since<$12 THEN allowance_since
+                 ELSE $12-interval '1 month' END,
+             allowance_until=CASE WHEN $7='free' THEN NULL
+                 WHEN $9 THEN $13 ELSE allowance_until END,
              billing_checked_at=CASE WHEN $4 THEN now() ELSE billing_checked_at END,
              plan=COALESCE($7,plan), billing_problem=$8,
              billing_attempts=CASE WHEN $9 THEN 0 ELSE billing_attempts+1 END,
              billing_check_at=CASE WHEN billing_check_at<>$3 THEN billing_check_at
                  WHEN $9 THEN least(now()+interval '1 day',
-                     CASE WHEN checkout_until>now() THEN checkout_until END)
+                     CASE WHEN checkout_until>now() THEN checkout_until END,
+                     CASE WHEN $13>now() THEN $13+interval '1 minute' END)
                  ELSE now()+least(interval '6 hours',
                      interval '1 minute'*power(2,least(billing_attempts,9))) END
          WHERE account_id=$1 AND billing_revision=$2",
@@ -824,6 +854,8 @@ async fn record(s: &Service, claim: &Claim, outcome: Outcome) -> Result<()> {
     .bind(settled)
     .bind(outcome.renews)
     .bind(outcome.ends)
+    .bind(outcome.since)
+    .bind(outcome.until)
     .execute(&mut *tx)
     .await?;
     if saved.rows_affected() == 1 && settled {
@@ -863,6 +895,8 @@ mod tests {
             price: Some(price.into()),
             renews: None,
             ends: None,
+            since: None,
+            until: None,
         }
     }
 
@@ -1032,6 +1066,24 @@ mod tests {
         assert!(read("items", Value::Null).is_none());
         let two = json!({"data":[{"price":{"id":"price_a"}},{"price":{"id":"price_b"}}]});
         assert!(read("items", two).unwrap().price.is_none());
+    }
+
+    #[test]
+    fn usage_follows_the_billing_period_and_not_the_trial_or_cancellation() {
+        for status in ["active", "trialing", "past_due"] {
+            let reply = json!({"id":"sub_1","status":status,"customer":"cus_1",
+                "livemode":false,"created":1,"trial_end":200,"cancel_at":150,
+                "cancel_at_period_end":true,"items":{"data":[{"price":{"id":"price_a"},
+                "current_period_start":70,"current_period_end":100}]}});
+            let found = Subscription::read(&reply, "cus_1", false).unwrap();
+            let outcome = decide(vec![found], &billing().plans);
+            let seconds = |d: Option<DateTime<Utc>>| d.map(|d| d.timestamp());
+            assert_eq!(
+                (seconds(outcome.since), seconds(outcome.until)),
+                (Some(70), Some(100)),
+                "{status}"
+            );
+        }
     }
 
     #[test]

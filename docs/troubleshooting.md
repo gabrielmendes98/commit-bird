@@ -27,13 +27,13 @@ Included transcription requires a configured Commit Bird service. The repository
 
 ## Access, payment or assistant issues
 
-Select **Refresh usage** in **Settings → Transcription**. Check the remaining time and UTC reset date. If time runs out, wait for the reset or explicitly choose another supported provider. For an unavailable service, retry after reconnecting. For a rate limit, wait a minute before retrying.
+Select **Refresh usage** in **Settings → Transcription**. Check the remaining time and UTC reset date. On Free the time resets on the first of the month, on a paid plan at each renewal. If it runs out, wait for the reset or explicitly choose another supported provider. Very short pieces of speech count as five seconds, so the time can drop slightly faster than the clock. For an unavailable service, retry after reconnecting. For a rate limit, wait a minute before retrying.
 
 The same place shows your plan, when it renews or ends and who pays for it. The free beta sells no plans, so it says that plans aren't available yet. Once the service offers them, choose **Get Plus** or **Get Pro** to pay on a Stripe page in your browser. The plan changes once Stripe confirms the payment. Commit Bird checks this when you come back to the app. If the plan is still missing after a minute, select **Refresh usage**.
 
 | Message | What to do |
 | --- | --- |
-| The last payment for your plan failed | Update your card in **Manage billing**. |
+| The last payment for your plan failed | Update your card in **Manage billing**. Until the payment works, you can only use what was left from the last paid month. |
 | Your plan stopped because a payment failed | Open **Manage billing** and check the unpaid invoice. |
 | Ends on a date, then Free | The plan was cancelled and keeps working until that day. Open **Manage billing** to change this. |
 | Your payment isn't finished | Choose the same plan again. It opens the same payment page. |

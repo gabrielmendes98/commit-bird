@@ -140,11 +140,10 @@ def check_monitor(db, name, uid):
         assert report(2, *env) == {"error": "monitor_unavailable"}
     finally:
         db.execute("UPDATE bird.environment SET name='local'")
-    for seconds, age, period in [(2, "0 seconds", "0 months"), (3, "3 minutes", "0 months"),
-                                 (4, "0 seconds", "1 month")]:
-        db.execute("""INSERT INTO bird.chunks VALUES(%s,%s,%s,
-                      (date_trunc('month',now() AT TIME ZONE 'UTC')-%s::interval)::date,
-                      now()-%s::interval,false)""", (uid,uuid.uuid4(),seconds,period,age))
+    first = "date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'"
+    for seconds, created in [(2, "now()"), (3, "greatest(now()-interval '3 minutes'," + first + ")"),
+                             (4, first + "-interval '1 second'")]:
+        db.execute("INSERT INTO bird.chunks VALUES(%s,%s,%s," + created + ",false)", (uid,uuid.uuid4(),seconds))
     clean = report(0, *env, "--warn-seconds", "4")
     assert clean["completed_seconds"] == 1 and clean["reserved_seconds"] == 2
     assert clean["stalled_uploads"] == 1 and clean["active_sessions"] == 0
@@ -188,7 +187,7 @@ try:
         for migration in files[1:]:
             with src.transaction():
                 src.execute(migration.read_text())
-        src.execute("INSERT INTO bird.chunks VALUES(%s,%s,1,date_trunc('month', now() AT TIME ZONE 'UTC')::date,now(),true)",(uid,uuid.uuid4()))
+        src.execute("INSERT INTO bird.chunks VALUES(%s,%s,1,now(),true)",(uid,uuid.uuid4()))
         assert counts(src) == [1,1,1,1]
         # An event from the first schema keeps its processed date and has no account.
         assert src.execute("SELECT processed IS NOT NULL AND account_id IS NULL "

@@ -18,7 +18,7 @@ Use distinct Supabase projects, Postgres databases, SMTP accounts, API hostnames
 
 On startup the service binds the database to its environment, issuer and origin. Existing mismatches stop startup. The readiness endpoint, versioned API and cleanup workers recheck that binding at runtime. A mismatch makes readiness and supported API requests return a generic 503 before identity or usage processing. Process health stays available to distinguish a running process from a ready one. Restore the correct connection or binding before resuming service. A domain move requires a reviewed database change after backup. Check the public certificates, the origin header and forwarding behavior in staging. Only set `BIRD_TRUST_PROXY=1` behind a trusted edge that writes the rightmost forwarded IP and does not expose a direct route. Without that setting the peer IP supplies the network limit.
 
-Select `groq` for [Groq speech to text](https://console.groq.com/docs/speech-to-text) or `openai` for the alternate configuration. No silent provider switching. Set a funded `BIRD_INCLUDED_SECONDS` per account per UTC calendar month before launch. The example value is solely for development. Set spend alerts at the provider and network rate limits at the edge. Configure log retention and redact request query strings, headers and bodies before exposing a deployment. No remote environment is created by the repository tests.
+Select `groq` for [Groq speech to text](https://console.groq.com/docs/speech-to-text) or `openai` for the alternate configuration. No silent provider switching. Set funded [limits](#included-transcription-per-plan) before launch. The example value is solely for development. Set spend alerts at the provider and network rate limits at the edge. Configure log retention and redact request query strings, headers and bodies before exposing a deployment. No remote environment is created by the repository tests.
 
 ## Deployment order
 
@@ -27,7 +27,7 @@ Use the same compiled API image for each step. With no arguments the API still a
 1. Run `commit-bird-api --check-config` with the runtime environment. This validates settings without a database connection, provider request, listener or worker. It cannot confirm that credentials work. The database URL must include a host, with no host overrides in its query. Use a nonzero port.
 2. Back up the dedicated database and verify the proposed changes work with the currently deployed API. Run one `commit-bird-api --migrate-only` job with the migration role. Use a direct or session connection with `public` as the first schema. This initializes an empty database or upgrades a matching one, verifies the result and exits. Stop for review if an existing schema has lost its binding.
 3. Run `commit-bird-api --check-database` with the runtime role. This read-only check compares environment, issuer, origin, migration versions, success flags and checksums. It checks for missing application tables, the session ID, password recovery and billing check columns and the operations view. It does not verify every column, grant or constraint. Keep the migration files at LF line endings as [configured](.gitattributes). Investigate any mismatch against the deployed build and backup before proceeding.
-4. Start `commit-bird-api --serve-only` with the full runtime environment. It repeats the database check before starting workers or accepting requests. Give this role schema usage, read access to `public._sqlx_migrations` and `bird.environment`, and the required application table permissions. Keep schema ownership and DDL with the migration job.
+4. Start `commit-bird-api --serve-only` with the full runtime environment. It repeats the database check before starting workers or accepting requests. Give this role schema usage, read access to `public._sqlx_migrations` and `bird.environment`, and the required application table permissions, including SELECT on the view `bird.allowance`. Keep schema ownership and DDL with the migration job.
 5. Check health and readiness, sign in through the browser and exercise the current and oldest supported desktops before updating the site. Verify the public downloads and callbacks again after the site change. Test payment flows in Stripe test mode once enabled. Keep the previous image, site and backup available.
 
 Both database-only commands require just `BIRD_ENV`, `BIRD_DATABASE_URL`, `BIRD_ORIGIN` and `BIRD_SUPABASE_URL`. Keep speech and identity keys out of those jobs. Exit codes 2, 3 and 4 indicate invalid arguments or configuration, a failed connection and a failed migration or database check respectively.
@@ -87,7 +87,7 @@ A rejected request returns a status and a short JSON error. For example, an unsu
 | --- | --- | --- |
 | 400, 422 | `invalid_request`, `unknown_plan` | Check the JSON fields, plan name, origin or audio format. |
 | 401 | `sign_in_again`, `check_details_or_request_new_code` | Start a new sign-in or request a fresh code. |
-| 403 | `owner_only`, `allowance_exhausted` | Check billing ownership or the UTC reset time. |
+| 403 | `owner_only`, `allowance_exhausted` | Check billing ownership or `resetsAt`. |
 | 404, 405 | `unknown_route`, `method_not_allowed` | Check the endpoint and HTTP method. |
 | 408, 503 | `request_timeout`, `temporarily_unavailable` | Check connectivity and reuse the same ID for an interrupted segment. |
 | 409 | `already_submitted`, `billing_not_enabled`, `manage_subscription_first`, `purchase_in_progress`, `nothing_to_manage` | Avoid resubmitting completed work. Open Manage billing for an existing subscription, and resolve any ownership or subscription issue before deletion. Retry a purchase in progress after a few seconds. `nothing_to_manage` means the account never opened checkout. |
@@ -97,7 +97,7 @@ A rejected request returns a status and a short JSON error. For example, an unsu
 
 Each one-minute window allows 10 identity attempts per normalized email address and 20 per source IP. Exchange, refresh and authenticated speech each have an independent limit of 240 per IP. Usage checks, uploads and eligible billing requests also share the configured per-account limit. The service caps JSON read from either provider at 128 KiB.
 
-An upstream speech failure releases the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
+An upstream speech failure releases the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk, and a chunk shorter than five seconds counts as five. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
 
 ## Password recovery
 
@@ -107,9 +107,30 @@ The [recovery timestamp](migrations/0006_password_recovery.sql) temporarily prev
 
 Drain API instances that predate this migration before accepting password changes through the upgraded service. They cannot enforce the recovery timestamp.
 
+## Included transcription per plan
+
+`BIRD_INCLUDED_SECONDS` is the limit on Free. `BIRD_PLAN_SECONDS` sets one for each paid plan, for example `plus=108000,pro=360000` for 30 and 100 hours. Startup fails if a plan in `BIRD_STRIPE_PLANS` has no limit or a smaller one than Free. An account whose plan is no longer configured gets the Free limit. Each account has one allowance for all its devices.
+
+| Situation | What counts |
+| --- | --- |
+| Free | Usage since the first of the month in UTC |
+| Paid plan | Usage since the start of the current Stripe billing period |
+| Free to a paid plan | The new period starts empty |
+| Change between paid plans | The new limit applies at once and earlier usage in the period still counts |
+| Payment overdue | Usage since the start of the last paid period. No new allowance starts until the customer pays. |
+| Plan ended | The Free limit, with everything used since the first of the month |
+
+A renewal resets the allowance when Stripe reports the new period, not at a guessed time. The worker also checks one minute after the expected renewal in case the event gets lost. Sell monthly prices only, since a yearly price would get one allowance for the whole year.
+
+The provider bills very short requests at a minimum length, so a chunk counts as at least five seconds. In a voice room each speaker has separate chunks.
+
+The view `bird.allowance` in the [plan migration](migrations/0010_plan_allowance.sql) is the only place that defines what counts and when it resets. Usage records are removed after the calendar month on Free. A paid account keeps those of its current period and the month before, because an unpaid renewal returns to the earlier period.
+
+Stop older API instances before this migration runs. They still use a column that it removes, so their uploads and usage checks would fail.
+
 ## Interrupted transcription and retries
 
-A request reserves whole seconds against the signed-in account before the provider receives a segment. Both devices see that reservation in the remaining allowance. An account may have two uploads in progress. An upload spanning midnight on the first day of a UTC month keeps its slot and request ID while its seconds count toward the original month.
+A request reserves whole seconds against the signed-in account before the provider receives a segment. Both devices see that reservation in the remaining allowance. An account may have two uploads in progress. An upload running while the allowance resets keeps its slot and request ID, and its seconds count toward the earlier period.
 
 Once the service accepts the segment, disconnecting the desktop cannot recall it. The API gives the provider up to 35 seconds and allows up to 45 seconds for the call and database update together, even if the client disconnects. A successful provider result counts once. A provider failure releases the seconds. The service never stores a transcript for replay.
 
@@ -133,7 +154,7 @@ Every minute a worker claims up to eight due confirmations using five-minute lea
 
 The page uses the same identity and exchange routes as the desktop and proves with PKCE that it started the sign-in. Its session stays in the page's memory. It ends on sign-out and right before the page leaves for Stripe, so nothing is stored in the browser. Signing in or out here leaves the desktop signed in. Resetting the password signs out every device, as it does from the desktop. Coming back means signing in again, and choosing the same plan then continues the open purchase.
 
-`GET /v1/plans` tells the page and the desktop app what to offer, for example `{"plans":["plus","pro"],"manage":false,"status":null,"renewsAt":null,"endsAt":null}`. Plans appear in the order of `BIRD_STRIPE_PLANS`. The list is empty without Stripe settings, for an account someone else pays for and for one with a subscription. An `incomplete` subscription keeps the list, because choosing the same plan again finishes its first payment. `manage` is true once the owner has opened checkout. `status` is the last stored Stripe status. `renewsAt` is the next renewal of a running plan, or the end of a trial. `endsAt` replaces it once a cancellation is scheduled. Both come from the last check with Stripe, are left out once they have passed and never decide access. All three stay empty for anyone but the billing owner. The purchase routes still make the decision.
+`GET /v1/plans` tells the page and the desktop app what to offer, for example `{"plans":["plus","pro"],"includedSeconds":{"plus":108000,"pro":360000},"manage":false,"status":null,"renewsAt":null,"endsAt":null}`. Plans appear in the order of `BIRD_STRIPE_PLANS`, and `includedSeconds` has the monthly transcription of each. The list is empty without Stripe settings, for an account someone else pays for and for one with a subscription. An `incomplete` subscription keeps the list, because choosing the same plan again finishes its first payment. `manage` is true once the owner has opened checkout. `status` is the last stored Stripe status. `renewsAt` is the next renewal of a running plan, or the end of a trial. `endsAt` replaces it once a cancellation is scheduled. Both come from the last check with Stripe, are left out once they have passed and never decide access. All three stay empty for anyone but the billing owner. The purchase routes still make the decision.
 
 ## Checkout and Manage billing
 
@@ -182,7 +203,7 @@ Create the Stripe endpoint with snapshot payloads and API version `2026-12-16.en
 | Two paid subscriptions | The older one sets the plan. Support sees `duplicate_subscription`. |
 | An unknown price or status, or no usable reply | The current plan stays and the check is retried |
 
-Keeping access while a payment is `past_due` is a working choice until D4 sets the policy. A plan never changes `state`, which gates the free features, and never replaces the personal coding subscription.
+Keeping access while a payment is `past_due`, but [without a new allowance](#included-transcription-per-plan), is a working choice until D4 sets the policy. A plan never changes `state`, which gates the free features, and never replaces the personal coding subscription.
 
 Failed checks retry after one minute, then double the wait up to six hours. Every linked customer is also checked once a day, which repairs a missed event. Events for an unknown customer or a connected seller account return 204 and leave no record, because another product can share the Stripe account. Checkout saves `customer_ref` before anything can be paid, so events about a purchase always find their account.
 
@@ -197,7 +218,7 @@ python -B ops/billing.py --environment staging --account <account ID>
 python -B ops/billing.py --environment staging --event evt_… --retry
 ```
 
-The report shows the plan, Stripe references, last and next check, any problem and the ten latest events. An event without a `processed` date is still waiting. `--retry` requests a check within a minute and cannot set a plan. The command returns 0 when nothing is waiting, 1 when something needs attention or was not found, and 2 if the connection or environment check fails.
+The report shows the plan, Stripe references, the period its usage counts for, last and next check, any problem and the ten latest events. An event without a `processed` date is still waiting. `--retry` requests a check within a minute and cannot set a plan. The command returns 0 when nothing is waiting, 1 when something needs attention or was not found, and 2 if the connection or environment check fails.
 
 Give this login SELECT on `bird.environment`, `bird.access` and `bird.events`, and UPDATE on the `billing_check_at` column of `bird.access` only.
 

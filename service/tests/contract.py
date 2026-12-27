@@ -1,7 +1,7 @@
 """Exercise the compiled API against an EMPTY disposable PostgreSQL database and loopback fixtures."""
 import base64
 import concurrent.futures as futures
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 from http.client import HTTPConnection
@@ -319,6 +319,10 @@ def check_commands(binary, env):
     run(0, "--check-config", **unset)
     run(2, "--check-config", BIRD_STRIPE_KEY="rk_live_marker")
     run(2, "--check-config", BIRD_STRIPE_PLANS="marker")
+    # A plan on sale without its own limit stops startup.
+    for wrong in ("", "plus=25", "plus=25,pro=9", "plus=25,pro=marker"):
+        run(2, "--check-config", BIRD_PLAN_SECONDS=wrong)
+    run(0, "--check-config", BIRD_PLAN_SECONDS="", **unset)
     run(2, "--check-config", settings=staging, BIRD_ENV="production")
     run(0, "--check-config", settings=staging, BIRD_ENV="production", BIRD_STRIPE_KEY="rk_live_marker")
     run(3, "--check-database", BIRD_DATABASE_URL=offline)
@@ -360,6 +364,11 @@ def check_commands(binary, env):
             run(4, "--check-database")
         finally:
             db.execute("ALTER TABLE bird.access RENAME COLUMN missing_check TO billing_check_at")
+        db.execute("ALTER VIEW bird.allowance RENAME TO missing_allowance")
+        try:
+            run(4, "--check-database")
+        finally:
+            db.execute("ALTER VIEW bird.missing_allowance RENAME TO allowance")
         db.execute("ALTER TABLE bird.chunks RENAME TO missing_chunks")
         try:
             run(4, "--check-database")
@@ -556,8 +565,8 @@ def check_limits_and_errors():
     legacy = request("/v1/session", token=token)
     explicit = request("/v1/access", token=token, headers={"X-Commit-Bird-Version":"1"})
     assert legacy == explicit and explicit["version"] == 1
-    assert explicit["access"]["remainingSeconds"] == 2
-    assert audio(token, rid)["access"]["remainingSeconds"] == 1
+    assert explicit["access"]["remainingSeconds"] == 10
+    assert audio(token, rid)["access"]["remainingSeconds"] == 5
     print("PASS redacted request errors, bounded provider replies and v1 compatibility", flush=True)
 
     advance_rate_window()
@@ -640,12 +649,12 @@ def check_speech_revocation():
             else:
                 assert result == {"error": "sign_in_again"}
             if event == "logout":
-                assert request("/v1/access", token=other["token"])["access"]["remainingSeconds"] == 1
+                assert request("/v1/access", token=other["token"])["access"]["remainingSeconds"] == 5
                 audio(current["token"], str(uuid.uuid4()), 401)
             if event == "reset":
                 request("/v1/session", token=other["token"], expect=401)
             assert db.execute("SELECT complete, seconds FROM bird.chunks WHERE account_id=%s "
-                              "AND request_id=%s", (current["id"],rid)).fetchall() == ([] if event == "deleted" else [(True,1)])
+                              "AND request_id=%s", (current["id"],rid)).fetchall() == ([] if event == "deleted" else [(True,5)])
         assert len(uploads) == uploads_before + 6
     print("PASS no writes on rejected credentials and in-flight speech refresh, logout, reset, "
           "expiry and access changes", flush=True)
@@ -685,7 +694,7 @@ def check_interrupted_uploads():
         second = request("/v1/exchange", grant("shared-quota@fixture.test"))
         assert first["id"] == second["id"] and first["token"] != second["token"]
         before = len(uploads)
-        assert audio(first["token"], str(uuid.uuid4()))["access"]["remainingSeconds"] == 1
+        assert audio(first["token"], str(uuid.uuid4()))["access"]["remainingSeconds"] == 5
         last = str(uuid.uuid4())
         pause_provider()
         try:
@@ -696,7 +705,7 @@ def check_interrupted_uploads():
         finally:
             blocked.clear()
             unblock.set()
-        wait_for_settlement(first, last, [(True, 1)])
+        wait_for_settlement(first, last, [(True, 5)])
         audio(second["token"], last, 409)
         assert request("/v1/access", token=first["token"])["access"]["remainingSeconds"] == 0
         assert len(uploads) == before + 2
@@ -715,7 +724,7 @@ def check_interrupted_uploads():
             blocked.clear()
             unblock.set()
             denied.clear()
-        assert audio(other["token"], last)["access"]["remainingSeconds"] == 1
+        assert audio(other["token"], last)["access"]["remainingSeconds"] == 5
 
         # Advance only the first attempt's reservation to simulate a stalled
         # worker. Its eventual failure must not delete the successful retry.
@@ -737,25 +746,27 @@ def check_interrupted_uploads():
                 late.result()
             finally:
                 denied.clear()
-        wait_for_settlement(other, rid, [(True, 1)])
+        wait_for_settlement(other, rid, [(True, 5)])
         audio(other["token"], rid, 409)
         assert len(uploads) == before + 6
     print("PASS two-device last unit, interrupted upload settlement, refund and stale retry", flush=True)
 
 
 PERIOD_END = int(time.time()) + 30 * 86400
+INCLUDED = {"plus": 25, "pro": 50}
 
 
 def subscription(customer, status="active", created=1, price="price_plus", name="sub"):
     return {"id": f"{name}_{customer}", "object": "subscription", "status": status, "created": created,
             "customer": customer, "livemode": False, "cancel_at": None, "cancel_at_period_end": False,
             "canceled_at": None, "trial_end": None,
-            "items": {"data": [{"price": {"id": price}, "current_period_end": PERIOD_END}]}}
+            "items": {"data": [{"price": {"id": price}, "current_period_start": int(time.time()),
+                                "current_period_end": PERIOD_END}]}}
 
 
 def offered(plans=(), manage=False, status=None, renews=None, ends=None):
     day = lambda at: at and datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {"plans": list(plans), "manage": manage, "status": status, "renewsAt": day(renews), "endsAt": day(ends)}
+    return {"plans": list(plans), "includedSeconds": {plan: INCLUDED[plan] for plan in plans}, "manage": manage, "status": status, "renewsAt": day(renews), "endsAt": day(ends)}
 
 
 def billing_event(customer, kind="customer.subscription.updated", **changes):
@@ -1211,6 +1222,114 @@ def check_checkout():
     print("PASS only the billing owner opens Manage billing, with a new link each time", flush=True)
 
 
+def check_plan_allowance():
+    import psycopg
+    device, second = account("allowance"), account("allowance")
+    day, now = 86400, int(time.time())
+    month = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    def allowance():
+        advance_rate_window()
+        found = [request("/v1/access", token=d["token"])["access"] for d in (device, second)]
+        assert found[0]["remainingSeconds"] == found[1]["remainingSeconds"]
+        return (found[0]["includedSeconds"], found[0]["remainingSeconds"],
+                int(datetime.fromisoformat(found[0]["resetsAt"]).timestamp()))
+
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        def used(seconds, at):
+            db.execute("INSERT INTO bird.chunks(account_id,request_id,seconds,created,complete) "
+                       "VALUES(%s,%s,%s,to_timestamp(%s),true)", (device["id"], uuid.uuid4(), seconds, at))
+
+        def report(start, end, plan="plus", status="active", **changes):
+            current = stripe_subscriptions[name][0]
+            current.update(changes, status=status)
+            current["items"]["data"][0].update(price={"id": "price_" + plan}, current_period_start=start,
+                                               current_period_end=end)
+            for _ in range(2):  # A repeated delivery grants nothing.
+                deliver(billing_event(name))
+                settled(db, device, plan, status=status)
+
+        # Free is used up. Buying a plan starts a full allowance right away.
+        used(5, month.timestamp() - 1)
+        audio(device["token"], str(uuid.uuid4()))
+        audio(second["token"], str(uuid.uuid4()))
+        following = (month + timedelta(days=32)).replace(day=1)
+        assert allowance() == (10, 0, int(following.timestamp()))
+        audio(device["token"], str(uuid.uuid4()), 403)
+        time.sleep(1.1)
+        pay(buy(device))
+        name = pages(device, "complete")[0]["customer"]
+        deliver(billing_event(name))
+        settled(db, device, "plus", status="active")
+        assert allowance() == (25, 25, PERIOD_END)
+        assert audio(device["token"], str(uuid.uuid4()))["access"]["remainingSeconds"] == 20
+        # What is too short for any upload is not shown as left.
+        used(15, time.time())
+        assert allowance() == (25, 5, PERIOD_END)
+        used(1, time.time())
+        assert allowance() == (25, 0, PERIOD_END)
+        audio(device["token"], str(uuid.uuid4()), 403)
+
+        # A renewal, wherever it falls in the month, resets the allowance once.
+        db.execute("DELETE FROM bird.chunks WHERE account_id=%s", (device["id"],))
+        first, renewal = now - 40 * day, now - 10 * day
+        used(15, first)
+        used(5, renewal - 1)
+        report(first, renewal + 30 * day)
+        assert allowance() == (25, 5, renewal + 30 * day)
+        report(renewal, renewal + 30 * day)
+        assert allowance() == (25, 25, renewal + 30 * day)
+        used(10, renewal)
+        report(renewal, renewal + 30 * day)
+        assert allowance() == (25, 15, renewal + 30 * day)
+        # A larger plan adds its limit and keeps what was used.
+        report(renewal, renewal + 30 * day, "pro")
+        assert allowance() == (50, 40, renewal + 30 * day)
+        audio(second["token"], str(uuid.uuid4()))
+        report(renewal, renewal + 30 * day, "plus")
+        assert allowance() == (25, 10, renewal + 30 * day)
+        print("PASS each plan has its limit, a purchase and a renewal reset it once, a plan change does not", flush=True)
+
+        # The next renewal looks active until its payment fails. Until the
+        # customer pays, usage counts from the last period that was paid.
+        db.execute("DELETE FROM bird.chunks WHERE account_id=%s AND created<to_timestamp(%s)", (device["id"], renewal))
+        time.sleep(1.1)
+        unpaid = int(time.time())
+        report(unpaid, unpaid + 30 * day)
+        assert allowance() == (25, 25, unpaid + 30 * day)
+        used(5, unpaid + 1)
+        report(unpaid, unpaid + 30 * day, status="past_due")
+        assert allowance() == (25, 5, unpaid + 30 * day)
+        audio(device["token"], str(uuid.uuid4()))
+        audio(device["token"], str(uuid.uuid4()), 403)
+        report(unpaid, unpaid + 30 * day)
+        assert allowance() == (25, 15, unpaid + 30 * day)
+        # The same when the failure is the first thing the service hears.
+        db.execute("UPDATE bird.access SET allowance_since=to_timestamp(%s) WHERE account_id=%s", (renewal, device["id"]))
+        report(unpaid, unpaid + 30 * day, status="past_due")
+        assert allowance() == (25, 0, unpaid + 30 * day)
+        found = support(0, "--account", device["id"])
+        assert [datetime.fromisoformat(found["allowance_" + at]).timestamp() for at in ("since", "until")] == [
+            renewal, unpaid + 30 * day]
+        print("PASS an overdue payment starts no new allowance and paying does", flush=True)
+
+        # A renewal is checked on time even if its event gets lost.
+        report(unpaid, now + 3600)
+        wait = db.execute("SELECT billing_check_at-now() FROM bird.access WHERE account_id=%s",
+                          (device["id"],)).fetchone()[0].total_seconds()
+        assert 3500 < wait <= 3660
+        # A missing date keeps the known period. A passed one never shows as the reset.
+        report(None, int(time.time()) - 60)
+        included, left, resets = allowance()
+        assert (included, left) == (25, 15) and abs(resets - time.time()) < 5
+        # Without a subscription the Free month applies again, with everything used in it.
+        stripe_subscriptions[name][0]["status"] = "canceled"
+        deliver(billing_event(name))
+        settled(db, device, "free")
+        assert allowance() == (10, 0, int(following.timestamp()))
+        print("PASS lost renewals are checked, odd dates count more and a canceled plan returns to Free", flush=True)
+
+
 def check_checkout_failures():
     global stripe_status
     unlucky, other = account("unlucky"), account("other-buyer")
@@ -1437,33 +1556,51 @@ def check_billing_recovery(devices):
 
 
 def prepare_rollover():
+    # One plan renewed while two uploads were running. The other two accounts
+    # have usage on both sides of the first of the month.
     import psycopg
-    device = request("/v1/exchange", grant("rollover@fixture.test"))
+    renewed, paid, free = [account(name) for name in ("rollover", "month-paid", "month-free")]
+    month = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as db:
-        for age in ("0 minutes", "0 minutes", "3 minutes"):
-            db.execute("INSERT INTO bird.chunks(account_id,request_id,seconds,period,created) "
-                       "VALUES(%s,%s,1,date_trunc('month',now() AT TIME ZONE 'UTC')-interval '1 month',"
-                       "now()-%s::interval)", (device["id"], uuid.uuid4(), age))
-    return device
+        for age in ("10 seconds", "10 seconds", "3 minutes"):
+            db.execute("INSERT INTO bird.chunks(account_id,request_id,seconds,created) "
+                       "VALUES(%s,%s,5,now()-%s::interval)", (renewed["id"], uuid.uuid4(), age))
+        for device, since in ((renewed, datetime.now(timezone.utc)), (paid, month - timedelta(days=10))):
+            db.execute("UPDATE bird.access SET plan='plus', allowance_since=%s, allowance_until=now()+interval '9 days' "
+                       "WHERE account_id=%s", (since, device["id"]))
+        for device in (paid, free):
+            for seconds, at in ((5, month), (6, month - timedelta(seconds=1)), (7, month - timedelta(days=11)),
+                                (8, month - timedelta(days=45))):
+                db.execute("INSERT INTO bird.chunks(account_id,request_id,seconds,created,complete) "
+                           "VALUES(%s,%s,%s,%s,true)", (device["id"], uuid.uuid4(), seconds, at))
+    return renewed, paid, free
 
 
-def check_rollover(device):
+def check_rollover(devices):
     import psycopg
-    # The startup cleanup must retain both live requests from the previous month.
+    device, paid, free = devices
+    # The startup cleanup must retain both live requests from before the renewal.
     with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        def kept(d):
+            return [s for s, in db.execute("SELECT seconds FROM bird.chunks WHERE account_id=%s ORDER BY 1", (d["id"],))]
+
         for _ in range(100):
             pending = db.execute("SELECT request_id FROM bird.chunks WHERE account_id=%s",
                                  (device["id"],)).fetchall()
-            if len(pending) == 2:
+            if len(pending) == 2 and kept(free) == [5]:
                 break
             time.sleep(.05)
         assert len(pending) == 2
-        assert request("/v1/access", token=device["token"])["access"]["remainingSeconds"] == 2
+        # Free drops last month. A paid period that began before the first keeps
+        # its usage, plus one month in case the renewal turns out to be unpaid.
+        assert (kept(paid), kept(free)) == ([5, 6, 7], [5])
+        for d, left in ((device, 25), (paid, 14), (free, 5)):
+            assert request("/v1/access", token=d["token"])["access"]["remainingSeconds"] == left
         audio(device["token"], str(pending[0][0]), 409)
         audio(device["token"], str(uuid.uuid4()), 429)
         db.execute("UPDATE bird.chunks SET complete=true WHERE account_id=%s", (device["id"],))
-        assert audio(device["token"], str(uuid.uuid4()))["access"]["remainingSeconds"] == 1
-    print("PASS monthly reset, duplicate IDs and concurrent slots survive cleanup", flush=True)
+        assert audio(device["token"], str(uuid.uuid4()))["access"]["remainingSeconds"] == 20
+    print("PASS resets keep duplicate IDs and slots, and cleanup keeps what a paid period still needs", flush=True)
 
 
 def prepare_interrupted_deletion():
@@ -1540,7 +1677,7 @@ def check():
     denied.set()
     audio(at, rid, 503)
     denied.clear()
-    assert audio(at,rid)["access"]["remainingSeconds"] == 1
+    assert audio(at,rid)["access"]["remainingSeconds"] == 5
     audio(at, rid, 409)
     blocked.set()
     with futures.ThreadPoolExecutor(2) as pool:
@@ -1554,7 +1691,7 @@ def check():
         unblock.set()
         assert calls[0].result()["text"] == "local sample"
     assert len(uploads)==3
-    assert request("/v1/session",token=b["token"])["access"]["remainingSeconds"]==2
+    assert request("/v1/session",token=b["token"])["access"]["remainingSeconds"]==10
     print("PASS validation, refunds, simultaneous requests, duplicate and quota isolation", flush=True)
     grant("user@a.test","recover")
     fresh=request("/v1/exchange",grant("user@a.test","reset"))
@@ -1590,9 +1727,10 @@ if __name__ == "__main__":
                    BIRD_ORIGIN=origin,BIRD_DATABASE_URL=os.environ["TEST_DATABASE_URL"],
                    BIRD_SUPABASE_URL="http://127.0.0.1:"+str(server.server_port),
                    BIRD_SUPABASE_PUBLISHABLE_KEY="public-marker",BIRD_SUPABASE_SECRET_KEY="admin-marker",
-                   BIRD_INCLUDED_SECONDS="2", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE="12",
+                   BIRD_INCLUDED_SECONDS="10", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE="12",
                    BIRD_STRIPE_KEY="rk_test_marker", BIRD_STRIPE_WEBHOOK_SECRET="whsec_marker",
-                   BIRD_STRIPE_PLANS="price_plus=plus,price_pro=pro")
+                   BIRD_STRIPE_PLANS="price_plus=plus,price_pro=pro",
+                   BIRD_PLAN_SECONDS=",".join(f"{plan}={seconds}" for plan, seconds in INCLUDED.items()))
         check_commands(binary, env)
         p = subprocess.Popen([binary],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         try:
@@ -1614,6 +1752,7 @@ if __name__ == "__main__":
                 check_billing_events()
                 check_billing_races(binary, env)
                 check_checkout()
+                check_plan_allowance()
                 check_checkout_failures()
                 check_deletion_and_checkout()
                 check_disabled_billing(binary, env)
