@@ -146,7 +146,7 @@ A claim on the site must be true of the app as it is today.
     - The Windows app can start Claude Code or OpenAI Codex using the installed tool’s own sign-in. Tickets are optional for direct edits. Pair programming reviews committed changes in a ticket session. The tool names describe the coding workflow and are separate from meeting transcription.
 - **May not claim:**
     - That it is undetectable or invisible on a shared screen. The app's own text says that protection is best effort.
-    - "Nothing leaves your PC." Audio, questions and screenshots go to the AI provider the user chooses, and the page says so.
+    - "Nothing leaves your PC." Audio, questions and screenshots go to the AI provider the user chooses, and the page says so. With an included option they go through Commit Bird first, and the page says that too.
     - Zoom, Meet or Teams by name. The app has not been run on a real call. The page says "any call app".
     - On-device transcription. The Cursor provider is named once, in What goes where, because on a Mac it can be sent things.
     - Linux, iOS or any system without an app in this repository.

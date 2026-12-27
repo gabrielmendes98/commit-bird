@@ -5,6 +5,7 @@ use gpui_kit::*;
 use crate::model::AppState;
 use crate::ui::fields::{self, Opt};
 use crate::ui::kit;
+use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
 use crate::workbench::code::CliKind;
 use commit_bird_core::config::CODEX_DEFAULT_MODEL;
@@ -18,6 +19,7 @@ pub fn agent_models(provider: &str) -> Vec<(&'static str, &'static str, Option<&
         ],
         "claude" => vec![(CODEX_DEFAULT_MODEL, "Chosen by Claude Code (Default)", Some("Use the model selected in Claude Code."))],
         "codex" => vec![(CODEX_DEFAULT_MODEL, "Chosen by Codex (Default)", Some("The model Codex uses by itself."))],
+        "included" => vec![(CODEX_DEFAULT_MODEL, "Chosen by Commit Bird", None)],
         _ => vec![
             ("gpt-6.2-sol", "GPT-6.2 Sol · Recommended", Some("Good for meeting help, follow-ups and technical questions.")),
             ("gpt-6.2-sol-fast", "GPT-6.2 Sol · Fast", Some("The same model on the Fast tier, at a higher price.")),
@@ -51,6 +53,9 @@ pub fn model_hint(provider: &str, model: &str) -> String {
 pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
     let f = &view.settings;
     let provider = fields::select_value(&f.provider, cx);
+    if provider == "included" {
+        return included(view, state);
+    }
     let model = fields::select_value(&f.model, cx);
     let cli = match provider.as_str() {
         "codex" => Some(CliKind::Codex),
@@ -63,6 +68,18 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
         .when(model == "__custom__", |d| d.child(kit::text_field(&f.custom_model).label("Provider model ID")))
         .when(cli.is_none(), |d| d.child(super::field(super::key::key_field(&f.agent_key, "API key", state.has_agent_key, "agentKey"), super::key_help(state.has_agent_key))));
     div().child(form).children(cli.map(|kind| account(view, state, kind)))
+}
+
+/// The service chooses the model, so there is nothing else to set.
+fn included(view: &WorkspaceView, state: &AppState) -> Div {
+    let blocked = state.account.access.as_ref().and_then(|a| a.answers_blocked());
+    div().child(super::fields().child(kit::select(&view.settings.provider).label("Provider")))
+        .child(super::part("Included AI answers")
+            .children(blocked.map(|reason| div().relative().mb(px(16.)).child(probe("answersBlocked")).child(kit::banner(kit::Tone::Warn, reason))))
+            .child(crate::ui::account::section(view, state))
+            .child(div().flex().flex_col().gap(px(8.))
+                .child(kit::help("One AI answer is one question, one screenshot, or one pass over a transcript for notes or ticket drafts. Notes and tickets for a one-hour meeting usually take two. Automatic answers count too."))
+                .child(kit::help("Your question goes to Commit Bird and its AI provider with the meeting text, documents and screenshot it needs. Commit Bird counts the answer and does not store the text. Answers arrive all at once."))))
 }
 
 fn account(view: &WorkspaceView, state: &AppState, kind: CliKind) -> Div {

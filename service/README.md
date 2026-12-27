@@ -1,6 +1,6 @@
 # Commit Bird API
 
-Rust and Axum serve the browser sign-in page and desktop API. PostgreSQL stores account access and monthly usage. Supabase Auth manages email and password verification. Set one upstream speech provider per deployment. The desktop's personal Codex and Claude Code checks remain independent. No code or coding prompts are routed through this service.
+Rust and Axum serve the browser sign-in page and desktop API. PostgreSQL stores account access and monthly usage. Supabase Auth manages email and password verification. Set one upstream speech provider per deployment, and optionally one provider for [AI answers](#ai-answers). The desktop's personal Codex and Claude Code checks remain independent. No code or coding prompts are routed through this service.
 
 ## Local run
 
@@ -46,6 +46,7 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 | Refresh and sign-out | `POST /v1/refresh` with `{"refresh":"…"}` rotates both credentials. The access window is 15 minutes, bounded by the original 30-day session. `POST /v1/logout` revokes that device. Offline sign-out removes the local credential. A disconnected server session expires on its existing schedule. |
 | Access | `GET /v1/session` or `/v1/access` returns version, expiry, logout path and access. Example below. |
 | Speech | `POST /v1/transcriptions` with `Content-Type: audio/wav`, UUID `Idempotency-Key` and two-letter `X-Audio-Language`. Send a canonical 16 kHz mono 16-bit PCM WAV of at most 60 seconds. Returns `{"text":"…","access":{…}}`. |
+| AI answers | `POST /v1/answers` with a UUID `Idempotency-Key` and `{"instructions":"…","text":"…","image":{"mime":"image/png","data":"<base64>"}}`. `text` or `image` can be left out. Returns `{"text":"…","cutOff":false,"access":{…}}`. Without answer settings it returns 409 with `answers_not_enabled`. See [AI answers](#ai-answers). |
 | Deletion | `DELETE /v1/account` with `X-Confirm-Delete: delete-my-account` disables the account, revokes other sessions, deletes the Supabase identity and removes the application record and dependent rows. A failed provider call leaves access disabled. A confirmed deletion can retry even after logout or a server restart. A subscription or responsibility for another account’s billing returns 409. An account that has opened checkout is also [checked with Stripe](#checkout-and-manage-billing) first. | Export local work first. |
 | Billing | `POST /v1/checkout` with `{"plan":"plus"}` and `POST /v1/portal` return `{"url":"https://…"}` to open in a browser. Only the billing owner may call them. Others receive 403. Without Stripe settings both return 409 with `billing_not_enabled`. See [checkout](#checkout-and-manage-billing). |
 | Billing events | Stripe posts signed events to `POST /v1/stripe/events`. Without Stripe settings the route returns 409. See [billing events](#billing-events). |
@@ -71,6 +72,8 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 }
 ```
 
+With [AI answers](#ai-answers) configured, `access` also has `includedAnswers`, `remainingAnswers` and `answerProvider`. The desktop offers the included assistant only when they are present.
+
 A client can request the same access object with the following headers. The server accepts an omitted version for existing v1 clients.
 
 ```http
@@ -87,15 +90,15 @@ A rejected request returns a status and a short JSON error. For example, an unsu
 | --- | --- | --- |
 | 400, 422 | `invalid_request`, `unknown_plan` | Check the JSON fields, plan name, origin or audio format. |
 | 401 | `sign_in_again`, `check_details_or_request_new_code` | Start a new sign-in or request a fresh code. |
-| 403 | `owner_only`, `allowance_exhausted` | Check billing ownership or `resetsAt`. |
+| 403 | `owner_only`, `allowance_exhausted`, `answers_not_included` | Check billing ownership, `resetsAt` or the plan. |
 | 404, 405 | `unknown_route`, `method_not_allowed` | Check the endpoint and HTTP method. |
 | 408, 503 | `request_timeout`, `temporarily_unavailable` | Check connectivity and reuse the same ID for an interrupted segment. |
-| 409 | `already_submitted`, `billing_not_enabled`, `manage_subscription_first`, `purchase_in_progress`, `nothing_to_manage` | Avoid resubmitting completed work. Open Manage billing for an existing subscription, and resolve any ownership or subscription issue before deletion. Retry a purchase in progress after a few seconds. `nothing_to_manage` means the account never opened checkout. |
-| 413, 415 | `request_too_large`, `unsupported_media_type` | Keep JSON at or below 8 KiB and use `application/json`. Speech uses `audio/wav` with a 1,920,044 byte maximum. |
+| 409 | `already_submitted`, `answers_not_enabled`, `billing_not_enabled`, `manage_subscription_first`, `purchase_in_progress`, `nothing_to_manage` | Avoid resubmitting completed work. Open Manage billing for an existing subscription, and resolve any ownership or subscription issue before deletion. Retry a purchase in progress after a few seconds. `nothing_to_manage` means the account never opened checkout. |
+| 413, 415 | `request_too_large`, `unsupported_media_type` | Keep JSON at or below 8 KiB and use `application/json`. Speech uses `audio/wav` with a 1,920,044 byte maximum. An AI answer takes up to 240,000 bytes of text and a 3 MB picture. |
 | 426 | `update_desktop` | Update the app before retrying. |
 | 429 | `retry_later` | Observe the `Retry-After: 60` header. |
 
-Each one-minute window allows 10 identity attempts per normalized email address and 20 per source IP. Exchange, refresh and authenticated speech each have an independent limit of 240 per IP. Usage checks, uploads and eligible billing requests also share the configured per-account limit. The service caps JSON read from either provider at 128 KiB.
+Each one-minute window allows 10 identity attempts per normalized email address and 20 per source IP. Exchange, refresh, authenticated speech and authenticated AI answers each have an independent limit of 240 per IP. Usage checks, uploads, AI answers and eligible billing requests also share the configured per-account limit. The service caps JSON read from either provider at 128 KiB.
 
 An upstream speech failure releases the reservation. In-flight work expires after two minutes if the process exits. Audio duration is rounded up to whole seconds once per chunk, and a chunk shorter than five seconds counts as five. Concurrent uploads share a locked per-account budget. The API uses no persistent audio or transcript cache. Repeating a completed ID cannot replay its text. If the response was lost, the original upload may have been charged once.
 
@@ -127,6 +130,30 @@ The provider bills very short requests at a minimum length, so a chunk counts as
 The view `bird.allowance` in the [plan migration](migrations/0010_plan_allowance.sql) is the only place that defines what counts and when it resets. Usage records are removed after the calendar month on Free. A paid account keeps those of its current period and the month before, because an unpaid renewal returns to the earlier period.
 
 Stop older API instances before this migration runs. They still use a column that it removes, so their uploads and usage checks would fail.
+
+## AI answers
+
+Answers are off until `BIRD_ANSWER_PROVIDER`, `BIRD_ANSWER_KEY` and `BIRD_PLAN_ANSWERS` are all set. `openai` is the only provider so far, and `fixture` is accepted only when `BIRD_ENV` is `local`. `BIRD_PLAN_ANSWERS` sets the answers per billing period, for example `plus=500,pro=1500`. Startup fails if some of these settings are missing, if a plan in `BIRD_STRIPE_PLANS` has no number or if a number is above 100,000. Free has none.
+
+One answer is one request: a question, a screenshot, or one pass over a transcript for notes or ticket drafts. The desktop splits a long transcript into sections and combines them with one more request. The limit resets together with [transcription](#included-transcription-per-plan), and the view `bird.allowance` in the [answers migration](migrations/0011_included_answers.sql) counts both. When it is used up, requests stop with `allowance_exhausted`. Nothing is charged on top.
+
+The service fixes everything that decides the price of an answer. A client cannot change it.
+
+| What | Limit |
+| --- | --- |
+| Model | Set in [the source](src/answers.rs), with hidden reasoning turned off |
+| Instructions and text | 240,000 bytes together, about 60,000 tokens of ordinary text |
+| Picture | One PNG or JPEG up to 3 MB, read by the provider at a bounded size |
+| Answer | `BIRD_ANSWER_TOKENS`, 1,500 by default and between 500 and 8,000 |
+| At the same time | Three per account |
+
+The service asks the model to stay well below the longest answer. An answer that still reaches it counts, and comes back with `cutOff` set to true. The desktop then says so, and creates no tickets from half a list.
+
+A request reserves one answer before the provider is asked. If the provider fails or needs more than 45 seconds, the reservation is released. An answer that arrives counts, even if the desktop disconnected or signed out in the meantime. A completed request ID cannot be used again and the text cannot be fetched later, because the service stores none. The table `bird.answers` holds the account, request ID, time and token counts.
+
+The provider receives the instructions, text and picture, with a request not to store them. It gets no account ID, email or file name. Check its [data retention](https://developers.openai.com/api/docs/guides/your-data) before enabling this for customers, and state it in the privacy text. Set a spending limit at the provider.
+
+Tests use a simulated provider. Before the first customer, test real answers for quality and length, and compare the token counts with what the plans assume. The code reads the reason why an answer ended and its token counts from the provider's reply. Neither was checked against the real provider yet.
 
 ## Interrupted transcription and retries
 
@@ -235,7 +262,7 @@ Give this login SELECT on `bird.environment`, `bird.access` and `bird.events`, a
 
 The [status command](ops/status.py) reads one row from `bird.operational_summary` using psycopg 3. Assign the monitoring login only database connection rights, schema usage and SELECT on that view. Do not grant table access or reuse the API or migration role. Supply connection settings through the monitoring environment using PostgreSQL’s standard PG variables. Hosted checks require a trusted certificate and full hostname verification.
 
-From `service/` run `python -B ops/status.py --environment staging` for a snapshot. Add `--warn-seconds N`, `--warn-stalled N` or `--warn-overdue N` with positive thresholds chosen by the operator. The command returns 0 for a clean check, 1 when a configured threshold is reached or there are deletions or billing checks requiring review, and 2 if the connection or environment check fails. Error output omits connection details. There is no HTTP metrics endpoint.
+From `service/` run `python -B ops/status.py --environment staging` for a snapshot. Add `--warn-seconds N`, `--warn-answers N`, `--warn-stalled N` or `--warn-overdue N` with positive thresholds chosen by the operator. The command returns 0 for a clean check, 1 when a configured threshold is reached or there are deletions or billing checks requiring review, and 2 if the connection or environment check fails. Error output omits connection details. There is no HTTP metrics endpoint.
 
 | Signal | Interpretation and response |
 | --- | --- |

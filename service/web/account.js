@@ -46,9 +46,26 @@ const account = (() => {
       .filter(Boolean)
       .join(" ");
   }
-  function included({ plans, includedSeconds }) {
-    const each = plans.map((p) => `${title(p)} ${length(includedSeconds[p])}`);
-    return `Transcription per month: ${each.join(", ")}.`;
+  const answers = (n) =>
+    `${n.toLocaleString("en-US")} AI answer${n === 1 ? "" : "s"}`;
+  function included({ plans, includedSeconds, includedAnswers }) {
+    if (!includedAnswers) {
+      const each = plans.map(
+        (p) => `${title(p)} ${length(includedSeconds[p])}`,
+      );
+      return `Transcription per month: ${each.join(", ")}.`;
+    }
+    const each = plans.map(
+      (p) =>
+        `${title(p)} ${length(includedSeconds[p])} of transcription and ${answers(includedAnswers[p])}`,
+    );
+    return `Per month: ${each.join(", ")}.`;
+  }
+  // Free has no AI answers. Nothing is said about them where they are off.
+  function left(access) {
+    const rest = [length(access.remainingSeconds) + " of transcription"];
+    if (access.includedAnswers) rest.push(answers(access.remainingAnswers));
+    return `Left until ${day(access.resetsAt)}: ${rest.join(" and ")}.`;
   }
   let token = null,
     verifier = "";
@@ -91,6 +108,7 @@ const account = (() => {
     part("who").textContent = access.email;
     part("plan").textContent = title(access.plan);
     part("term").textContent = term(sale);
+    part("left").textContent = left(access);
     part("term").hidden = !term(sale);
     part("offer").textContent =
       payments[sale.status] ||

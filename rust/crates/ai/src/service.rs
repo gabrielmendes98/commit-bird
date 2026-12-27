@@ -15,6 +15,9 @@ use crate::request::AgentRequest;
 /// Error of every call on a disposed [`AgentService`].
 pub const DISPOSED_MESSAGE: &str = "The agent service has been disposed.";
 
+/// At the end of an answer that reached the longest length its provider allows.
+pub const CUT_NOTE: &str = "\n\n_This answer was cut off at its length limit._";
+
 /// An agent backend. Adapters normalize provider streams into accumulated text:
 /// `on_text` receives the whole answer so far after every delta.
 pub trait AgentProvider: Send + Sync {
@@ -29,6 +32,12 @@ pub trait AgentProvider: Send + Sync {
         on_text: &'a mut (dyn FnMut(&str) + Send),
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<String, String>>;
+
+    /// Asked before several requests for one result. A limit that ends in between would waste
+    /// the earlier ones.
+    fn enough_for(&self, _requests: usize, _cancel: CancellationToken) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
 
     /// Cancels active requests.
     fn dispose(&self) -> BoxFuture<'_, ()> {
@@ -190,6 +199,10 @@ impl AgentProvider for AgentService {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(AgentService::answer(self, request, on_text, cancel))
+    }
+
+    fn enough_for(&self, requests: usize, cancel: CancellationToken) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move { self.provider().await?.enough_for(requests, cancel).await })
     }
 
     fn dispose(&self) -> BoxFuture<'_, ()> {

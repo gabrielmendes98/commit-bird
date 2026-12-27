@@ -22,16 +22,7 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &App) -> Div {
         .child(kit::button("check-permissions", "Check").raised().probe("checkPermissions").on_click(view.act(Action::CheckPermissions)));
     let says = state.permission_status.clone().unwrap_or_else(|| "Whether this app may use the microphone, system audio and screen capture.".into());
     div()
-        .child(crate::ui::account::panel(&state.account, true, |cmd| {
-            let weak = view.view.clone();
-            Box::new(move |_, _, cx| {
-                let _ = weak.update(cx, |view, cx| {
-                    if let Err(reason) = crate::ui::account::manage(view, cmd, cx) {
-                        view.store.update(cx, |s, cx| s.notify_user(reason, true, cx));
-                    }
-                });
-            })
-        }))
+        .child(crate::ui::account::section(view, state))
         .child(
             super::fields()
                 .child(kit::select(&f.stt_provider).label("Speech provider").probe("speechProvider"))

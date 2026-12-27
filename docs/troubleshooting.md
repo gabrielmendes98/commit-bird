@@ -38,11 +38,15 @@ The same place shows your plan, when it renews or ends and who pays for it. The 
 | Ends on a date, then Free | The plan was cancelled and keeps working until that day. Open **Manage billing** to change this. |
 | Your payment isn't finished | Choose the same plan again. It opens the same payment page. |
 | Included transcription is used up | Wait for the reset date or choose another speech provider. This is not a payment problem. |
+| Included AI answers are used up | Wait for the reset date, look at the other plan or choose another provider in **Settings → AI agent**. Nothing is charged on top. |
+| Your plan has no AI answers | The Free plan has none. Choose a paid plan, or your own provider in **Settings → AI agent**. |
+| A meeting this long needs more AI answers than you have left | A long transcript is read in parts, and each part is one answer. Nothing was used. Wait for the reset date or choose another provider. |
+| This answer was cut off at its length limit | Ask a narrower question or for a shorter answer. For notes or a long list of tickets, choose another provider. |
 | A message about your assistant key or provider quota | Check your own provider account. It is separate from your Commit Bird plan. |
 
 If a checkout fails or a payment appears without access, avoid submitting another payment. Confirm the product and account shown on the receipt and use a verified support channel. Provide only the transaction reference and date. Never send card details, credentials or the full receipt.
 
-Transcription-only setup does not configure an assistant. To use questions or generated notes, check **Settings → AI agent**. Code changes require your own eligible Claude Code or Codex subscription. Check the signed-in provider separately from Commit Bird and GitHub.
+Transcription-only setup does not configure an assistant. To use questions or generated notes, check **Settings → AI agent**. There you can choose your own provider, or **Commit Bird · Included** if your plan has AI answers. One answer is one question, one screenshot, or one pass over a transcript for notes or tickets. Automatic answers count too. Code changes require your own eligible Claude Code or Codex subscription. Check the signed-in provider separately from Commit Bird and GitHub.
 
 ## An installer or update shows a warning
 

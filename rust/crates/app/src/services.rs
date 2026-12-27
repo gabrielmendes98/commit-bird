@@ -14,6 +14,7 @@ use commit_bird_core::settings::SettingsStore;
 use commit_bird_core::{Env, SecretStore};
 use commit_bird_platform::audio::CaptureHandle;
 use commit_bird_platform::hotkeys::Hotkeys;
+use crate::account::client::Client;
 use tokio_util::sync::CancellationToken;
 
 pub struct Services {
@@ -43,8 +44,12 @@ pub struct Services {
 
 /// A new agent provider for the configuration in `env` (`createAgentProvider`). The only place
 /// that chooses one: the assistant and the workbench each build their own here.
-pub fn build_provider(env: &Env) -> Result<Arc<dyn AgentProvider>, String> {
+pub fn build_provider(env: &Env, account: Option<&Arc<Client>>) -> Result<Arc<dyn AgentProvider>, String> {
     let cfg = config::read_agent_config(env)?;
+    if cfg.provider == config::AgentProviderKind::Included {
+        let client = account.filter(|c| c.signed_in).ok_or(crate::account::SIGN_IN_FIRST)?;
+        return Ok(Arc::new(crate::account::answers::Answers::new(client.clone())));
+    }
     let cli = match cfg.provider {
         config::AgentProviderKind::Codex => Some(commit_bird_term::Cli::Codex),
         config::AgentProviderKind::Claude => Some(commit_bird_term::Cli::ClaudeCode),
@@ -117,9 +122,17 @@ impl Services {
         if let Some(p) = &self.provider {
             return Ok(p.clone());
         }
-        let provider = build_provider(&self.env)?;
+        let provider = build_provider(&self.env, self.account.client.as_ref())?;
         self.provider = Some(provider.clone());
         Ok(provider)
+    }
+
+    /// The assistant has what it needs. Whether an included answer is left only the service knows.
+    pub fn agent_ready(&self) -> bool {
+        let client = self.account.client.as_ref().filter(|c| c.signed_in);
+        config::missing_agent_keys(&self.env).is_ok_and(|missing| missing.is_empty())
+            && (self.env.get("AGENT_PROVIDER").is_none_or(|v| v != "included")
+                || client.is_some_and(|c| c.access.read().unwrap().as_ref().is_none_or(|a| a.included_answers.is_some_and(|n| n > 0))))
     }
 
     pub fn reset_provider(&mut self) {
@@ -135,7 +148,7 @@ impl Services {
         let language = self.env.get("MEETING_AUDIO_LANGUAGE").map(String::as_str).unwrap_or("en-US");
         match cfg.provider {
             config::SttProvider::Included => {
-                let client = self.account.client.as_ref().filter(|c| c.signed_in).ok_or("Sign in to Commit Bird in Settings → Transcription.")?;
+                let client = self.account.client.as_ref().filter(|c| c.signed_in).ok_or(crate::account::SIGN_IN_FIRST)?;
                 Ok(Arc::new(crate::account::Speech { account: client.clone(), language: language.to_string() }))
             }
             #[cfg(target_os = "macos")]
@@ -156,8 +169,12 @@ impl Services {
         if !self.startup_error.is_empty() {
             return self.startup_error.clone();
         }
-        if self.env.get("STT_PROVIDER").is_some_and(|v| v=="included") {
-            return if self.account.client.as_ref().is_some_and(|c| c.signed_in) { String::new() } else { "Sign in to Commit Bird in Settings → Transcription.".into() };
+        let included = |name: &str| self.env.get(name).is_some_and(|v| v == "included");
+        if (included("STT_PROVIDER") || included("AGENT_PROVIDER")) && self.account.client.as_ref().is_none_or(|c| !c.signed_in) {
+            return crate::account::SIGN_IN_FIRST.into();
+        }
+        if included("STT_PROVIDER") {
+            return String::new();
         }
         match config::missing_keys(&self.env) {
             Err(e) => e,

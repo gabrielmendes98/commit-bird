@@ -18,7 +18,7 @@ import psycopg
 if os.environ.get("PGHOST") not in ("127.0.0.1", "localhost") or os.getenv("PGHOSTADDR"):
     raise SystemExit("Use a local PGHOST without a host address override.")
 files = sorted((Path(__file__).resolve().parents[1]/"migrations").glob("*.sql"))
-tables = ("accounts", "access", "events", "chunks")
+tables = ("accounts", "access", "events", "chunks", "answers")
 before = "cb_source_" + uuid.uuid4().hex
 after = "cb_target_" + uuid.uuid4().hex
 default_binary = "commit-bird-api.exe" if os.name == "nt" else "commit-bird-api"
@@ -144,17 +144,23 @@ def check_monitor(db, name, uid):
     for seconds, created in [(2, "now()"), (3, "greatest(now()-interval '3 minutes'," + first + ")"),
                              (4, first + "-interval '1 second'")]:
         db.execute("INSERT INTO bird.chunks VALUES(%s,%s,%s," + created + ",false)", (uid,uuid.uuid4(),seconds))
-    clean = report(0, *env, "--warn-seconds", "4")
+    # Only finished answers of this month count, also when their size is unknown.
+    db.execute("INSERT INTO bird.answers VALUES(%s,%s,now(),true,NULL,NULL)", (uid,uuid.uuid4()))
+    db.execute("INSERT INTO bird.answers VALUES(%s,%s,now(),false,NULL,NULL)", (uid,uuid.uuid4()))
+    db.execute("INSERT INTO bird.answers VALUES(%s,%s," + first + "-interval '1 second',true,9,9)", (uid,uuid.uuid4()))
+    clean = report(0, *env, "--warn-seconds", "4", "--warn-answers", "3")
+    assert [clean[k] for k in ("completed_answers", "answer_tokens_in", "answer_tokens_out")] == [2, 1200, 80]
     assert clean["completed_seconds"] == 1 and clean["reserved_seconds"] == 2
     assert clean["stalled_uploads"] == 1 and clean["active_sessions"] == 0
     assert not clean["warnings"]
     db.execute("UPDATE bird.accounts SET deleting=true, deletion_retry_at=now()-interval '2 minutes' WHERE id=%s", (uid,))
-    warned = report(1, *env, "--warn-seconds", "3", "--warn-stalled", "1", "--warn-overdue", "1")
-    assert warned["warnings"] == ["speech_usage", "stalled_uploads", "overdue_deletions"]
+    warned = report(1, *env, "--warn-seconds", "3", "--warn-answers", "2", "--warn-stalled", "1", "--warn-overdue", "1")
+    assert warned["warnings"] == ["speech_usage", "answer_usage", "stalled_uploads", "overdue_deletions"]
     assert warned["pending_deletions"] == 1
     assert set(warned) == {"environment", "observed_at", "completed_seconds", "reserved_seconds",
                             "stalled_uploads", "pending_deletions", "overdue_deletions",
-                            "manual_review", "active_sessions", "billing_problems", "warnings"}
+                            "manual_review", "active_sessions", "billing_problems", "warnings",
+                            "completed_answers", "answer_tokens_in", "answer_tokens_out"}
     db.execute("UPDATE bird.accounts SET deletion_retry_at=NULL WHERE id=%s", (uid,))
     assert report(1, *env)["warnings"] == ["deletions_need_review"]
     db.execute("UPDATE bird.access SET billing_problem='stripe_unavailable' WHERE account_id=%s", (uid,))
@@ -188,7 +194,8 @@ try:
             with src.transaction():
                 src.execute(migration.read_text())
         src.execute("INSERT INTO bird.chunks VALUES(%s,%s,1,now(),true)",(uid,uuid.uuid4()))
-        assert counts(src) == [1,1,1,1]
+        src.execute("INSERT INTO bird.answers VALUES(%s,%s,now(),true,1200,80)",(uid,uuid.uuid4()))
+        assert counts(src) == [1,1,1,1,1]
         # An event from the first schema keeps its processed date and has no account.
         assert src.execute("SELECT processed IS NOT NULL AND account_id IS NULL "
                            "FROM bird.events").fetchone() == (True,)

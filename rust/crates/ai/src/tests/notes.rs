@@ -9,7 +9,7 @@ use commit_bird_core::history::{Meeting, meeting_title};
 use crate::notes::{meeting_notes, meeting_recap, NOTES_SECTION_UNITS};
 use crate::prompts::{COMBINE_NOTES_PROMPT, NOTES_PROMPT, response_language};
 use crate::request::AgentRequest;
-use crate::service::AgentProvider;
+use crate::service::{AgentProvider, CUT_NOTE};
 
 #[derive(Default)]
 struct Recorder {
@@ -17,6 +17,8 @@ struct Recorder {
     fail: bool,
     final_reply: Option<String>,
     cancel_on: Option<usize>,
+    cut_on: Option<usize>,
+    limit: Option<usize>,
 }
 
 impl AgentProvider for Recorder {
@@ -40,8 +42,13 @@ impl AgentProvider for Recorder {
             {
                 return Ok(reply.clone());
             }
-            Ok(format!("## Notes {}\n- \"A\"", requests.len()))
+            let end = if self.cut_on == Some(requests.len()) { CUT_NOTE } else { "" };
+            Ok(format!("## Notes {}\n- \"A\"{end}", requests.len()))
         })
+    }
+
+    fn enough_for(&self, requests: usize, _cancel: CancellationToken) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move { if self.limit.is_some_and(|limit| requests > limit) { Err(format!("needs {requests}")) } else { Ok(()) } })
     }
 }
 
@@ -97,6 +104,32 @@ async fn long_meetings_are_summarized_in_60000_unit_sections_then_combined() {
         requests[2].text.as_deref().unwrap(),
         "{\"notes\":[\"## Notes 1\\n- \\\"A\\\"\",\"## Notes 2\\n- \\\"A\\\"\"]}"
     );
+}
+
+#[tokio::test]
+async fn long_notes_start_only_when_every_part_can_be_answered() {
+    let long = "a".repeat(NOTES_SECTION_UNITS + 1);
+    let short_of_one = Recorder { limit: Some(2), ..Recorder::default() };
+    assert_eq!(meeting_notes(&short_of_one, &long, "English").await.unwrap_err(), "needs 3");
+    assert!(short_of_one.requests.lock().unwrap().is_empty());
+    let enough = Recorder { limit: Some(3), ..Recorder::default() };
+    assert!(meeting_notes(&enough, &long, "English").await.is_ok());
+    // One request says by itself when there is no answer left.
+    let one = Recorder { limit: Some(0), ..Recorder::default() };
+    assert!(meeting_notes(&one, "text", "English").await.is_ok());
+}
+
+#[tokio::test]
+async fn notes_say_once_that_a_part_was_cut_off() {
+    let long = "a".repeat(NOTES_SECTION_UNITS + 1);
+    for cut_on in 1..=3 {
+        let provider = Recorder { cut_on: Some(cut_on), ..Recorder::default() };
+        let notes = meeting_notes(&provider, &long, "English").await.unwrap();
+        assert_eq!(notes, format!("## Notes 3\n- \"A\"{CUT_NOTE}"));
+        assert!(!provider.requests.lock().unwrap()[2].text.as_deref().unwrap().contains("cut off"));
+    }
+    let provider = Recorder { cut_on: Some(1), ..Recorder::default() };
+    assert!(meeting_notes(&provider, "text", "English").await.unwrap().ends_with(CUT_NOTE));
 }
 
 #[tokio::test]

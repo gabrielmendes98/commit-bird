@@ -53,13 +53,14 @@ struct Progress {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AssistantChoice { Codex, Claude, OpenAi }
+enum AssistantChoice { Codex, Claude, OpenAi, Included }
 
 impl AssistantChoice {
     fn configured(state: &AppState) -> Option<Self> {
         match state.setting("AGENT_PROVIDER").as_str() {
             "claude" => Some(Self::Claude),
             "codex" => Some(Self::Codex),
+            "included" => Some(Self::Included),
             "openai" if state.agent_ready => Some(Self::OpenAi),
             _ => None,
         }
@@ -78,7 +79,7 @@ fn assistant_ready(state: &AppState, codex: Option<bool>, claude: Option<bool>) 
     match state.setting("AGENT_PROVIDER").as_str() {
         "codex" => codex == Some(true),
         "claude" => claude == Some(true),
-        "openai" | "cursor" => state.agent_ready,
+        "openai" | "cursor" | "included" => state.agent_ready,
         _ => false,
     }
 }
@@ -178,7 +179,7 @@ impl Onboarding {
         match self.selected() {
             AssistantChoice::Codex => self.codex == Some(true),
             AssistantChoice::Claude => self.claude == Some(true),
-            AssistantChoice::OpenAi => true,
+            AssistantChoice::OpenAi | AssistantChoice::Included => true,
         }
     }
 
@@ -218,6 +219,11 @@ impl Onboarding {
                     AssistantChoice::Claude => "claude",
                     AssistantChoice::Codex => "codex",
                     AssistantChoice::OpenAi => { need_key("AGENT_API_KEY")?; "openai" }
+                    AssistantChoice::Included => {
+                        let access = s.account.access.as_ref().ok_or(if s.account.signed_in { "Choose Refresh usage to check your plan." } else { crate::account::SIGN_IN_FIRST })?;
+                        access.answers_blocked().map_or(Ok(()), Err)?;
+                        "included"
+                    }
                 };
                 if s.setting("AGENT_PROVIDER") != provider {
                     let model = if provider != "openai" { commit_bird_core::config::CODEX_DEFAULT_MODEL }

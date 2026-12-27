@@ -143,6 +143,7 @@ assert.doesNotMatch(source, /Signed installer|Unsigned preview|Paste your API ke
 assert.match(source, /Code changes require your own eligible Claude Code or Codex subscription/);
 assert.match(source, /Transcription alone needs no coding subscription/);
 assert.match(source, /Short audio clips go to Commit Bird and its speech provider/);
+assert.match(source, /Your question then goes to Commit Bird and its AI provider/);
 const signed = await render(pin);
 checkLinks(signed, `${repo}/releases/download/v9.8.7/CommitBird-9.8.7-Setup.exe`);
 assert.ok(signed.includes(`${repo}/releases/tag/v9.8.7`));

@@ -116,12 +116,22 @@ fn claude_uses_the_cli_account_and_its_model() {
 }
 
 #[test]
+fn included_answers_need_no_key_and_name_no_model() {
+    for model in ["cli-default", "gpt-6.2-sol", "gpt-6.2-sol-fast", " "] {
+        let values = env(&[("AGENT_PROVIDER", " Included "), ("AGENT_MODEL", model)]);
+        let config = read_agent_config(&values).unwrap();
+        assert_eq!((config.provider.as_str(), config.model.as_str(), config.service_tier), ("included", "", None));
+        assert!(missing_agent_keys(&values).unwrap().is_empty());
+    }
+}
+
+#[test]
 fn removed_and_unknown_providers_are_rejected() {
     for provider in ["openai-compatible", "typo"] {
         let error = read_agent_config(&env(&[("AGENT_PROVIDER", provider)])).unwrap_err();
         assert_eq!(
             error,
-            format!("Unknown AGENT_PROVIDER \"{provider}\". Choose openai, cursor, codex or claude.")
+            format!("Unknown AGENT_PROVIDER \"{provider}\". Choose openai, cursor, codex, claude or included.")
         );
         assert!(missing_agent_keys(&env(&[("AGENT_PROVIDER", provider)])).is_err());
     }

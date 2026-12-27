@@ -43,7 +43,7 @@ Configuration comes from a `.env` file in the working directory or next to the e
 
 | Key | Meaning |
 | --- | --- |
-| `AGENT_PROVIDER` | `openai`, `cursor` (Cursor SDK helper), `codex` or `claude` (installed CLI with its own sign-in) |
+| `AGENT_PROVIDER` | `openai`, `cursor` (Cursor SDK helper), `codex` or `claude` (installed CLI with its own sign-in), or `included` (the AI answers of a Commit Bird plan) |
 | `AGENT_MODEL` | e.g. `gpt-4.1-mini`, `gpt-6.2-sol`, or its paid tiers `gpt-6.2-sol-fast` and `gpt-6.2-sol-ultrafast` |
 | `AGENT_API_KEY` | Key for OpenAI or Cursor only |
 | `STT_PROVIDER` | `openai`, `groq`, or `macos` for local SpeechAnalyzer on a supported Mac |

@@ -26,6 +26,8 @@ const SIGN_IN: &str = "Sign in again in Settings → Transcription. If your acco
 const VAULT: &str = "Unlock your system credential store and retry.";
 const INVALID: &str = "Unexpected account response. Update Commit Bird and retry.";
 
+const NO_ANSWERS: &str =
+    "Included AI answers aren't available yet. Choose your own provider in Settings → AI agent.";
 const UPDATE: &str = "Update Commit Bird before signing in again.";
 const BUSY: &str = "Too many requests. Wait a minute, then retry.";
 
@@ -45,8 +47,27 @@ pub struct Access {
     pub speech_provider: String,
     #[serde(default = "yes")]
     pub billing_owner: bool,
+    /// Missing where the service has no AI answers.
+    pub included_answers: Option<u64>,
+    pub remaining_answers: Option<u64>,
+    pub answer_provider: Option<String>,
 }
 impl Access {
+    /// Why included AI answers are not available.
+    pub fn answers_blocked(&self) -> Option<String> {
+        if self.state != "active" {
+            return Some("Included AI answers are turned off for this account.".into());
+        }
+        match self.included_answers {
+            None => Some(NO_ANSWERS.into()),
+            Some(0) => Some("Your plan has no AI answers. Choose a paid plan or your own provider in Settings → AI agent.".into()),
+            Some(_) if self.remaining_answers.unwrap_or(0) == 0 => Some(format!(
+                "Included AI answers are used up. They reset on {}. See your plan or choose your own provider in Settings → AI agent.",
+                self.resets()
+            )),
+            Some(_) => None,
+        }
+    }
     pub fn resets(&self) -> String {
         self.resets_at.format("%b %-d (UTC)").to_string()
     }
@@ -74,6 +95,9 @@ pub struct Billing {
     /// Transcription per billing month for each plan on sale.
     #[serde(rename = "includedSeconds")]
     pub included: std::collections::HashMap<String, u64>,
+    /// AI answers per billing month. Empty where the service has none.
+    #[serde(rename = "includedAnswers")]
+    pub answers: std::collections::HashMap<String, u64>,
     pub manage: bool,
     pub status: Option<String>,
     /// At most one of these is set.
@@ -395,7 +419,54 @@ impl Client {
         *self.access.write().unwrap() = Some(access.clone());
         Ok(())
     }
-    async fn fetch(&self) -> Result<Access, String> {
+    /// One included AI answer, and whether it was cut off at the longest length.
+    pub(super) async fn answer(
+        &self,
+        question: &serde_json::Value,
+    ) -> Result<(String, bool), String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Answer {
+            text: String,
+            cut_off: bool,
+            access: Access,
+        }
+        let (_, token) = self.token().await?;
+        let res = self
+            .http
+            .post(format!("{}/v1/answers", self.base))
+            // The service gives up a little earlier and then doesn't count it.
+            .timeout(Duration::from_secs(60))
+            .bearer_auth(token)
+            .header("x-commit-bird-version", "1")
+            .header("idempotency-key", Uuid::new_v4().to_string())
+            .json(question)
+            .send()
+            .await
+            .map_err(|_| OFFLINE)?;
+        let status = res.status().as_u16();
+        if status == 200 {
+            let answer: Answer = res.json().await.map_err(|_| INVALID)?;
+            self.accept_access(&answer.access).await?;
+            return Ok((answer.text, answer.cut_off));
+        }
+        let reply: serde_json::Value = res.json().await.unwrap_or_default();
+        Err(match (status, reply["error"].as_str().unwrap_or_default()) {
+            (401, _) => SIGN_IN.into(),
+            (426, _) => UPDATE.into(),
+            (429, _) => BUSY.into(),
+            (413, _) => super::answers::TOO_LONG.into(),
+            // An older service, or one without an AI provider.
+            (404, _) | (_, "answers_not_enabled") => NO_ANSWERS.into(),
+            // The plan or another device changed what is left. Show it as it is now.
+            (403, _) => {
+                let now = self.fetch().await.ok().and_then(|a| a.answers_blocked());
+                now.unwrap_or_else(|| "Included AI answers are not available right now. Choose Refresh usage in Settings → AI agent.".into())
+            }
+            _ => "The included assistant is unavailable right now. Retry shortly.".into(),
+        })
+    }
+    pub(super) async fn fetch(&self) -> Result<Access, String> {
         let (id, token) = self.token().await?;
         let access = self.read_access(id, &token).await?;
         self.accept_access(&access).await?;
