@@ -1,6 +1,6 @@
 use super::*;
 use sqlx::postgres::PgConnectOptions;
-use std::env::var;
+use std::{collections::HashMap, env::var};
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 
@@ -16,7 +16,8 @@ pub struct Config {
     pub provider: String,
     pub key: String,
     pub endpoint: String,
-    pub seconds: i64,
+    // Transcription each plan includes. Free is always present.
+    limits: HashMap<String, i64>,
     pub requests: i32,
     pub proxy: bool,
     pub billing: Option<billing::Billing>,
@@ -39,6 +40,33 @@ fn stripe(live: bool, endpoint: String) -> Result<Option<billing::Billing>> {
         }
         _ => Err(BAD),
     }
+}
+fn allowance(raw: &str) -> Result<i64> {
+    raw.trim()
+        .parse()
+        .ok()
+        .filter(|seconds| (1..=2_678_400).contains(seconds))
+        .ok_or(BAD)
+}
+// "plus=108000,pro=360000". Every plan on sale needs a limit, and a smaller one
+// than Free can only be a mistake.
+fn limits<'a>(
+    free: i64,
+    paid: &str,
+    mut sold: impl Iterator<Item = &'a String>,
+) -> Result<HashMap<String, i64>> {
+    let mut limits = HashMap::from([("free".into(), free)]);
+    for pair in paid.split(',').filter(|_| !paid.is_empty()) {
+        let (plan, seconds) = pair.trim().split_once('=').ok_or(BAD)?;
+        let seconds = allowance(seconds)?;
+        if seconds < free || limits.insert(plan.into(), seconds).is_some() {
+            return Err(BAD);
+        }
+    }
+    if !sold.all(|plan| limits.contains_key(plan)) {
+        return Err(BAD);
+    }
+    Ok(limits)
 }
 fn origin(raw: String, local: bool) -> Result<String> {
     let url = reqwest::Url::parse(&raw).map_err(|_| BAD)?;
@@ -107,14 +135,12 @@ impl Config {
             "fixture" if local => format!("{}/audio/transcriptions", binding.issuer),
             _ => return Err(BAD),
         };
-        let seconds = setting("BIRD_INCLUDED_SECONDS")?
-            .parse::<i64>()
-            .map_err(|_| BAD)?;
+        let free = allowance(&setting("BIRD_INCLUDED_SECONDS")?)?;
         let requests = var("BIRD_REQUESTS_PER_MINUTE")
             .unwrap_or_else(|_| "90".into())
             .parse::<i32>()
             .map_err(|_| BAD)?;
-        if !(1..=2678400).contains(&seconds) || !(1..=600).contains(&requests) {
+        if !(1..=600).contains(&requests) {
             return Err(BAD);
         }
         let public = setting("BIRD_SUPABASE_PUBLISHABLE_KEY")?;
@@ -127,20 +153,32 @@ impl Config {
         } else {
             "https://api.stripe.com".into()
         };
+        let billing = stripe(binding.environment == "production", stripe_api)?;
         Ok((
             Self {
-                billing: stripe(binding.environment == "production", stripe_api)?,
+                limits: limits(
+                    free,
+                    &setting("BIRD_PLAN_SECONDS").unwrap_or_default(),
+                    billing.iter().flat_map(|b| b.sold()),
+                )?,
+                billing,
                 public,
                 admin,
                 provider,
                 key: setting("BIRD_SPEECH_KEY")?,
                 endpoint,
-                seconds,
                 requests,
                 proxy: !local && var("BIRD_TRUST_PROXY").as_deref() == Ok("1"),
             },
             bind,
         ))
+    }
+    // A plan that is no longer configured keeps the Free limit.
+    pub fn included(&self, plan: &str) -> i64 {
+        self.limits
+            .get(plan)
+            .unwrap_or(&self.limits["free"])
+            .to_owned()
     }
 }
 
@@ -183,7 +221,7 @@ pub async fn verify_schema(db: &PgPool, cfg: &Binding) -> Result<()> {
             AND attname='checkout_until' AND NOT attisdropped AND atttypid='timestamptz'::regtype
         ) FROM unnest(ARRAY[
             'bird.accounts','bird.access','bird.events','bird.grants','bird.sessions',
-            'bird.rates','bird.chunks','bird.operational_summary'
+            'bird.rates','bird.chunks','bird.allowance','bird.operational_summary'
         ]) AS objects(name)",
     )
     .fetch_one(db)
@@ -229,4 +267,34 @@ pub(crate) async fn check(db: &PgPool, cfg: &Binding) -> Result<()> {
         .fetch_one(db)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_plan_on_sale_needs_a_limit() {
+        let sold = ["plus".to_string(), "pro".to_string()];
+        let read = |paid: &str, sold: &[String]| limits(60, paid, sold.iter()).ok();
+        let found = read("plus=600, pro=1200", &sold).unwrap();
+        assert_eq!(
+            (found["free"], found["plus"], found["pro"]),
+            (60, 600, 1200)
+        );
+        assert_eq!(read("", &[]).unwrap().len(), 1);
+        for paid in [
+            "",
+            "plus=600",
+            "plus=600,pro=59",
+            "plus=600,pro=0",
+            "plus=600,pro=2678401",
+            "plus=600,pro=1200,plus=700",
+            "plus=600,pro=1200,free=90",
+            "plus=600,pro=",
+            "plus=600,pro=1200,",
+        ] {
+            assert!(read(paid, &sold).is_none(), "{paid}");
+        }
+    }
 }

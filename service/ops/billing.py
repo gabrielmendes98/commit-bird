@@ -21,7 +21,7 @@ def lookup(db, environment, account=None, event=None, retry=False):
             account = row and row["account_id"]
         data = account and cursor.execute("""
             SELECT account_id, plan, state, customer_ref, subscription_ref, billing_status,
-                   billing_renews_at, billing_ends_at,
+                   billing_renews_at, billing_ends_at, allowance_since, allowance_until,
                    billing_problem, billing_attempts, billing_checked_at, billing_check_at
             FROM bird.access WHERE account_id=%s
         """, (account,)).fetchone()

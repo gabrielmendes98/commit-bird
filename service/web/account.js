@@ -38,6 +38,18 @@ const account = (() => {
       ? `Trial ends on ${day(renewsAt)}.`
       : `Renews on ${day(renewsAt)}.`;
   }
+  function length(seconds) {
+    const hours = Math.floor(seconds / 3600),
+      minutes = Math.floor((seconds % 3600) / 60);
+    if (seconds < 60) return seconds + " s";
+    return [hours && hours + " h", minutes && minutes + " min"]
+      .filter(Boolean)
+      .join(" ");
+  }
+  function included({ plans, includedSeconds }) {
+    const each = plans.map((p) => `${title(p)} ${length(includedSeconds[p])}`);
+    return `Transcription per month: ${each.join(", ")}.`;
+  }
   let token = null,
     verifier = "";
 
@@ -83,7 +95,7 @@ const account = (() => {
     part("offer").textContent =
       payments[sale.status] ||
       (sale.plans.length
-        ? "Choose a plan. Stripe shows the price before you pay."
+        ? included(sale) + " Stripe shows the price before you pay."
         : !access.billingOwner
           ? messages.owner_only
           : sale.manage

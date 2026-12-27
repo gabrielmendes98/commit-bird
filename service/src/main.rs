@@ -132,18 +132,32 @@ impl Service {
     }
     async fn access(&self, session: VerifiedSession) -> Result<Value> {
         let id = session.account_id;
-        let (email,plan,status,owner,used,reset):(String,String,String,bool,i64,DateTime<Utc>)=sqlx::query_as(
-            "SELECT email,plan,state,billing_owner=id,
-            COALESCE((SELECT sum(seconds) FROM bird.chunks WHERE account_id=id AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date AND (complete OR created>now()-interval '2 minutes')),0)::bigint,
-            (date_trunc('month', now() AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC'
-            FROM bird.accounts JOIN bird.access ON account_id=id WHERE id=$1 AND NOT deleting
+        let (email, plan, status, owner, used, reset): (
+            String,
+            String,
+            String,
+            bool,
+            i64,
+            DateTime<Utc>,
+        ) = sqlx::query_as(
+            "SELECT email,plan,state,billing_owner=id,used,resets_at
+            FROM bird.accounts JOIN bird.access x ON x.account_id=id
+            JOIN bird.allowance w ON w.account_id=id WHERE id=$1 AND NOT deleting
             AND EXISTS(SELECT 1 FROM bird.sessions WHERE session_id=$2 AND account_id=$1
-                AND expires>now() AND valid_until>now())")
-            .bind(id).bind(session.session_id).fetch_optional(&self.db).await?.ok_or(AUTH)?;
+                AND expires>now() AND valid_until>now())",
+        )
+        .bind(id)
+        .bind(session.session_id)
+        .fetch_optional(&self.db)
+        .await?
+        .ok_or(AUTH)?;
+        let included = self.cfg.included(&plan);
+        // Less than the shortest piece cannot be used, so it is not left either.
+        let left = Some(included - used).filter(|left| *left >= speech::SHORTEST.into());
         Ok(
             json!({"id":id,"email":email,"plan":plan,"state":status,"billingOwner":owner,
-            "coding":"personal_subscription","speechProvider":self.cfg.provider,"includedSeconds":self.cfg.seconds,
-            "remainingSeconds":(self.cfg.seconds-used).max(0),"resetsAt":reset,"refreshAfterSeconds":60}),
+            "coding":"personal_subscription","speechProvider":self.cfg.provider,"includedSeconds":included,
+            "remainingSeconds":left.unwrap_or(0),"resetsAt":reset,"refreshAfterSeconds":60}),
         )
     }
 }
@@ -413,7 +427,8 @@ async fn main() {
                 "DELETE FROM bird.grants WHERE expires<now()",
                 "DELETE FROM bird.sessions WHERE valid_until<now()",
                 "DELETE FROM bird.rates WHERE expires<now()",
-                "DELETE FROM bird.chunks WHERE created<=now()-interval '2 minutes' AND (NOT complete OR period<date_trunc('month',now() AT TIME ZONE 'UTC')::date)",
+                "DELETE FROM bird.chunks c USING bird.allowance w WHERE w.account_id=c.account_id
+                 AND c.created<=now()-interval '2 minutes' AND (NOT c.complete OR c.created<w.keeps)",
             ] {
                 let _ = sqlx::query(sql).execute(&cleanup.db).await;
             }

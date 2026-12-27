@@ -79,6 +79,10 @@ async function main() {
 
     await signIn("web-buyer", "/account#plans");
     assert.equal(await page.locator("#plan").innerText(), "Free");
+    assert.equal(
+      await page.locator("#offer").innerText(),
+      "Transcription per month: Plus 25 s, Pro 50 s. Stripe shows the price before you pay.",
+    );
     assert.deepEqual(await plans.allInnerTexts(), ["Get Plus", "Get Pro"]);
     assert.equal(await button("Manage billing").isVisible(), false);
     await page.getByText(/your own Claude Code or Codex/).waitFor();
@@ -163,6 +167,16 @@ async function main() {
         /in Manage billing/,
         0,
         "Trial ends on Feb 3, 2027 (UTC).",
+      ],
+      [
+        {
+          plans: ["plus", "pro"],
+          includedSeconds: { plus: 108000, pro: 361859 },
+          manage: true,
+          status: null,
+        },
+        /: Plus 30 h, Pro 100 h 30 min\. Stripe/,
+        2,
       ],
       [
         { plans: ["plus"], manage: true, status: "incomplete" },

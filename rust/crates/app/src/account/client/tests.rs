@@ -210,7 +210,7 @@ async fn desktop_session() {
     let (result, web) = tokio::join!(attempt.finish(&client), client.http.get(callback).send());
     assert!(web.unwrap().status().is_success());
     let (login, access) = result.unwrap();
-    assert_eq!(access.remaining_seconds, 2);
+    assert_eq!(access.remaining_seconds, 10);
     client.activate(&login, false).unwrap();
     let client = boot().client;
     let (one, two) = tokio::join!(client.token(), client.token());
@@ -232,8 +232,9 @@ async fn desktop_session() {
         .await
         .unwrap();
     assert_eq!(text, "local sample");
-    assert_eq!(client.update().await.unwrap().remaining_seconds, 1);
+    assert_eq!(client.update().await.unwrap().remaining_seconds, 5);
     let offer = client.billing().await.unwrap();
+    assert_eq!((offer.included["plus"], offer.included["pro"]), (25, 50));
     assert_eq!((offer.plans, offer.manage), (vec!["plus".into(), "pro".into()], false));
     let first = client.stripe_link(Some("plus")).await.unwrap();
     assert_eq!(client.stripe_link(Some("plus")).await.unwrap(), first);
