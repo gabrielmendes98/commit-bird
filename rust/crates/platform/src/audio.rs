@@ -199,6 +199,19 @@ impl CaptureHandle {
         self.streams.iter().find(|s| s.info.device == kind).map(|s| s.shared.meter.clone())
     }
 
+    /// Off-screen regression input. Only the disposable debug capture has
+    /// simulated endpoints. Never write to an actual device or the speech queue.
+    #[cfg(debug_assertions)]
+    pub fn simulate_meter(&self, kind: CaptureDevice, level: Option<f32>) {
+        if !synthetic_inputs() { return }
+        let Some(input) = self.input(kind) else { return };
+        if let Some(level) = level {
+            input.observe(&AudioFrame { device: kind, sample_rate: 16_000, channels: 1, samples: vec![level; 1600], at: Default::default() });
+        } else {
+            input.disconnect();
+        }
+    }
+
     pub fn error(&self) -> Option<String> {
         self.stopped_error.clone().or_else(|| self.streams.iter().find_map(|s| s.shared.error.lock().ok()?.clone()))
     }

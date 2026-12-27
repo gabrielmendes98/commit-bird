@@ -186,6 +186,17 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             return;
         }
         "trial" => return crate::ui::code::trial::command(&arg, store, cx),
+        #[cfg(debug_assertions)]
+        "meter" if commit_bird_platform::audio::synthetic_inputs() => {
+            use commit_bird_core::CaptureDevice::{Microphone, System};
+            if let Some(capture) = store.read(cx).services.as_ref().and_then(|s| s.capture.as_ref()) {
+                let Some((kind, signal)) = arg.split_once(' ') else { return };
+                let kind = match kind { "mic" => Microphone, "system" => System, _ => return };
+                let signal = match signal { "active" => Some(0.4), "quiet" => Some(0.), "lost" => None, _ => return };
+                capture.simulate_meter(kind, signal);
+            }
+            return;
+        }
         "time" => return crate::timing::command(&arg, store, cx),
         // scroll-main <pixels>: the page of the workspace, scrolled down by that much
         "scroll-main" => {

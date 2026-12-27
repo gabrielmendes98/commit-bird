@@ -25,6 +25,8 @@ pub enum Action {
     Account(crate::account::Command),
     // Session (`toggleCapture`, `stopListening`, `endPausedSession`).
     Capture,
+    /// A stopped input can be retried only for the meeting that offered it.
+    RetryListening(Instant),
     StartInterview,
     SetMeetingAudio(AudioSource),
     SetMeetingLayout(commit_bird_core::workbench::settings::MeetingLayout),
@@ -398,7 +400,7 @@ impl Store {
             return;
         }
         if self.started && !self.state.access.locked() && matches!(action,
-            Action::Capture | Action::StartInterview | Action::SessionHotkey | Action::OverlayAudio |
+            Action::Capture | Action::RetryListening(_) | Action::StartInterview | Action::SessionHotkey | Action::OverlayAudio |
             Action::Screenshot | Action::FullScreenshot | Action::Chat { screen: true, .. }) {
             self.recheck_capture_access(cx);
         }
@@ -547,6 +549,11 @@ impl Store {
             Action::Workbench(action) => self.workbench_action(action, cx),
             _ if !has_services => self.notify_user("This action is not available in preview mode.", true, cx),
             Action::Capture => self.toggle_capture(cx),
+            Action::RetryListening(started) => {
+                if self.state.session_started_at == Some(started) && !self.state.listening && !self.state.busy && !self.listening() {
+                    self.start_capture(false, cx);
+                }
+            }
             Action::StartInterview => self.start_interview(cx),
             Action::Pause => self.stop_listening(true, cx),
             Action::EndSession => {
@@ -858,6 +865,7 @@ impl Store {
     /// resets its transcript or creates a new transcription worker.
     pub fn route_audio(&mut self, source: AudioSource, devices: commit_bird_platform::audio::Selection,
                        retry: Option<commit_bird_core::CaptureDevice>, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.started && self.state.listening && retry.is_some() { self.recheck_capture_access(cx); }
         if self.state.work_locked() || self.capture_access.is_cancelled() { return Err("Check device access before retrying audio.".into()); }
         if self.state.busy { return Err("Wait for the current action to finish.".into()); }
         if self.state.listening {
@@ -1079,7 +1087,11 @@ impl Store {
                         return;
                     }
                     match event {
-                        LiveEvent::Transcript(text) => store.update_transcript(&text),
+                        LiveEvent::Transcript(text) => {
+                            let at = store.state.meeting_seconds();
+                            store.state.listening_status.confirmed(at);
+                            store.update_transcript(&text);
+                        }
                         LiveEvent::Activity => return store.heard_activity(cx),
                         LiveEvent::Error(_) if !store.state.listening => return, // Final flush owns this result.
                         LiveEvent::Error(message) => {

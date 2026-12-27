@@ -148,6 +148,7 @@ impl Chat {
 
     pub(super) fn reset_reader(&mut self, started: Option<std::time::Instant>, cx: &mut Context<Self>) {
         self.reader = Reader { started, ..Default::default() };
+        self.reader.text.words = self.rows.iter().map(|row| row.read(cx).line.text.clone()).collect();
         self.resume(cx);
     }
 
@@ -314,9 +315,11 @@ pub(in crate::ui) fn shortcut(
     let state = &view.store.read(cx).state;
     let visible = state.page == crate::model::Page::Transcript
         || (super::super::layout::split(state)
+            && (state.session_open() || !view.page_state.conversation.read(cx).is_empty())
+            && !matches!(view.audio.panel, crate::ui::audio::Panel::Quick | crate::ui::audio::Panel::Prep)
             && (super::super::layout::widths(window.viewport_size().width).1.is_some()
                 || view.page_state.split_transcript));
-    if !visible || state.stealth || state.focus_active() || view.onboarding.showing(state) {
+    if !visible || state.work_locked() || state.stealth || state.focus_active() || view.onboarding.showing(state) || kit::dialog_is_open(cx) {
         return;
     }
     let chat = &view.page_state.heard;

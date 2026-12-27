@@ -101,6 +101,10 @@ pub(super) fn status(view: &WorkspaceView, state: &AppState, cx: &Context<Worksp
     use crate::listening::Save;
     let health = &state.listening_status;
     if state.heard_elsewhere().is_some() { return None }
+    // Conversation already has transport, source and status in its header and
+    // sidebar. Reserve the steady strip for reader panes and actionable events.
+    if state.page == Page::Meeting && !super::layout::split(state) && health.events.is_empty()
+        && matches!(health.save, Save::None) { return None }
     let mut action = None;
     let mut message = health.detail();
     let store = view.store.read(cx);
@@ -130,7 +134,7 @@ pub(super) fn status(view: &WorkspaceView, state: &AppState, cx: &Context<Worksp
         Save::Pausing => message = "Capture stopped · Finishing last words…".into(),
         Save::None if !state.session_open() && health.events.is_empty() => return None,
         Save::None if !state.session_open() => message = "Meeting ended".into(),
-        Save::None if !state.listening && health.warning() => action = Some(("Retry", Action::Capture)),
+        Save::None if !state.listening && health.warning() => action = state.session_started_at.map(|at| ("Retry", Action::RetryListening(at))),
         Save::None if !state.listening => message = "Listening paused".into(),
         Save::None if message.is_empty() => {
             message = if !state.live { "Recording a clip" } else if state.transcript.is_empty() { "Listening for speech" } else { "Listening" }.into();

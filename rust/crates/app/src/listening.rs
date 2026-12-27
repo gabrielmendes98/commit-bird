@@ -165,6 +165,12 @@ impl Listening {
         changed
     }
 
+    // A new request can fail before the next meter tick. Close the previous
+    // delay at confirmation so that failure cannot reclassify a slow success.
+    pub fn confirmed(&mut self, at: u64) {
+        self.mark(Cause::Delay, at, false, End::Recovered);
+    }
+
     pub fn resume(&mut self, at: u64) {
         self.save = Save::None;
         for event in &mut self.events {
