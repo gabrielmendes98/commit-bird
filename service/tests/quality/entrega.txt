@@ -1,0 +1,41 @@
+Bom dia, pessoal. Vamos rápido hoje porque eu tenho outra reunião às dez. Primeiro o frete, depois o cupom e depois o que sobrar.
+
+Então, o frete. Tem cliente do interior pagando o frete da capital. Eu conferi ontem, são uns quarenta pedidos por semana. O sistema olha só o estado e não olha a cidade.
+
+E a gente está perdendo dinheiro com isso?
+
+Está, sim. Mais ou menos doze reais por pedido. Eu corrijo isso até sexta-feira, é só usar o CEP em vez do estado. Também vou deixar um teste com dez cidades do interior.
+
+Perfeito. Então o frete passa a ser calculado pelo CEP, até sexta. E os pedidos que já foram pagos?
+
+Esses ficam como estão. A gente não vai cobrar diferença de ninguém.
+
+Combinado, não cobramos diferença. Agora o cupom. O plano era lançar o cupom de primeira compra na semana que vem.
+
+Eu acho cedo. Se a pessoa cria outra conta com outro e-mail, ela usa o cupom de novo. A gente precisa limitar por CPF antes.
+
+Quanto tempo leva isso?
+
+Umas três semanas, com calma.
+
+Então a gente adia o cupom para março. Prefiro atrasar do que lançar com esse buraco. Você faz o limite por CPF?
+
+Faço.
+
+Ótimo. O que mais? Ah, o botão. No aplicativo o botão diz "Prosseguir com a solicitação" e ninguém entende. Muda para "Fazer pedido", por favor.
+
+Isso é rápido, mudo hoje mesmo.
+
+E o entregador que chega e não encontra ninguém em casa? Hoje ele volta com a comida.
+
+É, isso é chato. A gente podia deixar com o vizinho, mas nem todo mundo gosta. Não sei ainda.
+
+Também não sei. Vamos perguntar para uns clientes antes de decidir. Fica em aberto.
+
+E o relatório de vendas por bairro que o pessoal do comercial pediu?
+
+Agora não. Este trimestre não dá, a gente não vai fazer.
+
+Tudo bem, eu aviso o comercial.
+
+Então é isso. Obrigado, gente, bom trabalho.

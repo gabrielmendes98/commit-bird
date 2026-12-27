@@ -157,6 +157,14 @@ The provider receives the instructions, text and picture, with a request not to 
 
 Tests use a simulated provider. Before the first customer, test real answers for quality and length, and compare the token counts with what the plans assume. The code reads the reason why an answer ended and its token counts from the provider's reply. Neither was checked against the real provider yet.
 
+[quality.py](tests/quality.py) prepares that check. It sends [made-up meetings](tests/quality) through this service with the desktop's own code, counts what the notes, tickets and answers miss or invent, and measures tokens, waiting time and cost with answers of up to 1,500 and 4,000 tokens. Without `--paid` it costs nothing: the answers are pretended, and the script has to notice the bad ones. It needs PostgreSQL through the usual `PG` variables, psycopg 3, Pillow and the desktop's unit tests, built with `cargo test -p commit-bird --no-run` in `rust/`.
+
+```text
+python -B tests/quality.py target/debug/commit-bird-api ../rust/target/debug/deps/commit_bird-<hash>
+```
+
+With `--paid` it asks for an OpenAI key in the terminal and keeps it in memory. Use a project with its own spending limit. The script sends each planned request once and stops at the first refusal, or before the next request could pass `--ceiling` dollars. The report goes to `target/quality/`, which Git ignores. Read the answers there too, since the counts only compare patterns.
+
 ## Interrupted transcription and retries
 
 A request reserves whole seconds against the signed-in account before the provider receives a segment. Both devices see that reservation in the remaining allowance. An account may have two uploads in progress. An upload running while the allowance resets keeps its slot and request ID, and its seconds count toward the earlier period.

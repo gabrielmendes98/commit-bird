@@ -1,0 +1,101 @@
+Mira: This is the big one, so let's go through the list for the spring version and everybody says what they take. I'll go area by area. Let's start with accounts. Joel?
+
+Joel: Accounts. First, people can't change their email address today, they write to us. I'll build a page for that, with a confirmation link to the new address.
+
+Mira: Good. And closing an account?
+
+Joel: That too. Delete my account has to work without an email to support. And we keep the invoices for ten years, because we have to.
+
+Lena: You also said something about sign-in with a code.
+
+Joel: Yes. Sign-in with a six digit code by email instead of a password, for people who want that. I'll take it. That makes three.
+
+Mira: Great. Next is search. Lena?
+
+Lena: Search is bad with typos. If you type lader instead of ladder you get nothing. I'll fix that so small typos still find it.
+
+Mira: Yes please.
+
+Lena: Then I want a filter by distance. Only depots within five kilometers, or ten, or twenty five.
+
+Sam: And sort by price?
+
+Lena: Sorting by price, yes, that's a separate one, the API can't do it yet. I'll do both sides.
+
+Mira: And when there's no result?
+
+Lena: Right, the empty page. When nothing is found, we suggest similar tools instead of a blank page. That's mine as well.
+
+Mira: That's four for Lena. Now booking. Sam?
+
+Sam: Booking. The most wanted thing is booking several tools at once. A basket. You pick a drill and a sander and pay once.
+
+Mira: That's big.
+
+Sam: It is, but I want to do it first. Then, changing a booking. Moving it to another day without cancelling.
+
+Joel: Until when can they change it?
+
+Sam: Until twenty four hours before pickup. After that it's fixed.
+
+Mira: Okay, agreed, twenty four hours.
+
+Sam: Then a waiting list. If a tool is taken, you can ask to be told when it's free again. I'll do that one too.
+
+Mira: What about the calendar file?
+
+Sam: Oh yes. A button to add the pickup to your calendar. Small thing, I'll take it.
+
+Mira: Good, four for Sam. Payments is me. I want receipts as a PDF that people can download, because companies ask for them every week.
+
+Lena: With the tax number of the company?
+
+Mira: Yes, a field for the company's tax number, and it's printed on the receipt. I'd make that a separate piece, because it changes the checkout. Both are mine.
+
+Joel: And refunds?
+
+Mira: Refunds. When somebody cancels in time, the money should go back by itself. Today I do that by hand every Friday. I'll build that.
+
+Sam: Finally.
+
+Mira: Then the depots. The staff there need a few things. Joel, can you take the scanner?
+
+Joel: Yes. Staff scan the code on the tool with a phone when it comes back, and that closes the rental. I'll take it.
+
+Mira: And the damage photos?
+
+Joel: When something is broken, staff take a photo and it's attached to the rental. I can do that right after the scanner.
+
+Mira: Opening hours. Every depot should be able to change its own opening hours. Lena?
+
+Lena: I'll take that. They call me for that every holiday, so I have a personal interest.
+
+Mira: Ha. Good. Then things nobody sees. Sam, the nightly backup.
+
+Sam: We make backups, but we never tried to restore one. I want to test the restore every month, automatically, and get a message when it fails.
+
+Mira: Yes. Please. And the slow start page?
+
+Lena: That's the pictures. They're huge. I'll make smaller versions of the tool pictures so that the start page loads in under two seconds on a phone.
+
+Mira: And the last one, accessibility. We had a complaint that the booking form can't be used with a keyboard.
+
+Joel: I'll take that. The whole booking form has to work with the keyboard and with a screen reader.
+
+Mira: Okay. What do we leave out? The loyalty points. I know marketing wants them. Not in spring.
+
+Sam: Agreed, no loyalty points.
+
+Mira: And the second language for the site, we decide that in April. Not before.
+
+Lena: Okay.
+
+Mira: The spring version is on the twenty eighth of March. Everything has to be finished two weeks before that, so on the fourteenth of March, and then we only test. Is that clear for everybody?
+
+Joel: Fourteenth of March, then testing. Clear.
+
+Sam: Clear.
+
+Lena: Yes.
+
+Mira: Good. That's a lot, but it's a good list. Thank you all.

@@ -196,20 +196,7 @@ async fn desktop_session() {
     let store: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::default());
     let boot = || open(dir.path().to_owned(), store.clone()).unwrap();
     let client = boot().client;
-    assert!(client.base.starts_with("http://127.0.0.1:"));
-    let (attempt, url) = Attempt::start(&client).unwrap();
-    let url = reqwest::Url::parse(&url).unwrap();
-    let params: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-    let reply:serde_json::Value=response(client.http.post(format!("{}/v1/identity",client.base))
-        .header("origin",&client.base).json(&serde_json::json!({"email":"desktop@example.test","password":"password-marker","action":"login","challenge":params["challenge"]}))).await.unwrap();
-    let code = reply["code"].as_str().unwrap();
-    let callback = format!(
-        "http://127.0.0.1:{}/callback?code={code}&state={}",
-        params["port"], params["state"]
-    );
-    let (result, web) = tokio::join!(attempt.finish(&client), client.http.get(callback).send());
-    assert!(web.unwrap().status().is_success());
-    let (login, access) = result.unwrap();
+    let (login, access) = browser_login(&client, "desktop@example.test").await;
     assert_eq!(access.remaining_seconds, 25);
     client.activate(&login, false).unwrap();
     let client = boot().client;
@@ -261,6 +248,132 @@ async fn desktop_session() {
     assert_eq!(refused, refusal("unknown_plan"));
     client.end(false).await.unwrap();
     assert!(!boot().client.signed_in);
+}
+
+async fn browser_login(client: &Client, email: &str) -> (Login, Access) {
+    assert!(client.base.starts_with("http://127.0.0.1:"));
+    let (attempt, url) = Attempt::start(client).unwrap();
+    let url = reqwest::Url::parse(&url).unwrap();
+    let params: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    let reply:serde_json::Value=response(client.http.post(format!("{}/v1/identity",client.base))
+        .header("origin",&client.base).json(&serde_json::json!({"email":email,"password":"password-marker","action":"login","challenge":params["challenge"]}))).await.unwrap();
+    let code = reply["code"].as_str().unwrap();
+    let callback = format!(
+        "http://127.0.0.1:{}/callback?code={code}&state={}",
+        params["port"], params["state"]
+    );
+    let (result, web) = tokio::join!(attempt.finish(client), client.http.get(callback).send());
+    assert!(web.unwrap().status().is_success());
+    result.unwrap()
+}
+
+/// One made-up case of service/tests/quality.py, built with the code the app uses. It is judged there.
+#[derive(Deserialize)]
+struct Quality {
+    kind: String,
+    runs: usize,
+    language: String,
+    #[serde(default)]
+    transcript: String,
+    #[serde(default)]
+    question: String,
+    #[serde(default)]
+    archive: bool,
+    #[serde(default)]
+    speakers: Vec<String>,
+    #[serde(default)]
+    repositories: Vec<Named>,
+    #[serde(default)]
+    meetings: Vec<Saved>,
+    #[serde(default)]
+    picture: PathBuf,
+}
+#[derive(Deserialize)]
+struct Named {
+    id: String,
+    name: String,
+}
+#[derive(Deserialize)]
+struct Saved {
+    title: String,
+    transcript: String,
+}
+
+impl Quality {
+    fn request(&self) -> commit_bird_ai::request::AgentRequest {
+        use commit_bird_ai::request::{ArchivedMeeting, AskInput, archive_transcript, ask_with_context_request, full_screenshot_request};
+        let mode = commit_bird_core::modes::BUILT_IN_MODES.iter().find(|m| m.id == commit_bird_core::modes::DEFAULT_MODE_ID).unwrap().to_mode();
+        if self.kind == "screen" {
+            return full_screenshot_request(&std::fs::read(&self.picture).unwrap(), "", Some(&mode.instructions));
+        }
+        let archive = self.archive || self.kind == "archive";
+        let saved: Vec<_> = self.meetings.iter()
+            .map(|m| ArchivedMeeting { title: &m.title, started_at_ms: 1_764_316_800_000, transcript: &m.transcript, notes: "" })
+            .collect();
+        ask_with_context_request(&AskInput {
+            question: self.question.clone(),
+            transcript: Some(if saved.is_empty() { self.transcript.clone() } else { archive_transcript(&saved) }),
+            history: (!archive).then(Vec::new),
+            mode: (!archive).then_some(mode.instructions),
+            archive,
+            language: self.language.clone(),
+            ..Default::default()
+        })
+    }
+
+    async fn run(&self, answers: &crate::account::answers::Answers) -> serde_json::Value {
+        use commit_bird_ai::tickets::{RepositoryHint, TicketInput, meeting_tickets};
+        let going = CancellationToken::new();
+        if self.kind != "meeting" {
+            return match answers.answer(&self.request(), &mut |_| {}, going).await {
+                Ok(answer) => serde_json::json!({ "answer": answer }),
+                Err(error) => serde_json::json!({ "error": error }),
+            };
+        }
+        // Notes first, then tickets from the transcript and these notes, as after a meeting.
+        let started_at = 1_764_316_800_000;
+        let meeting = commit_bird_core::history::Meeting {
+            id: String::new(),
+            title: commit_bird_core::history::meeting_title(started_at),
+            started_at,
+            ended_at: started_at + 3_600_000,
+            transcript: self.transcript.clone(),
+            notes: String::new(),
+        };
+        let recap = match commit_bird_ai::notes::meeting_recap_with_cancel(answers, &meeting, &self.language, going.clone()).await {
+            Ok(recap) => recap,
+            Err(error) => return serde_json::json!({ "error": format!("notes: {error}") }),
+        };
+        let input = TicketInput {
+            title: recap.title.clone().unwrap_or(meeting.title),
+            transcript: meeting.transcript,
+            notes: recap.notes.clone(),
+            repositories: self.repositories.iter().map(|r| RepositoryHint { id: r.id.clone(), name: r.name.clone(), github: None }).collect(),
+            speakers: self.speakers.clone(),
+            language: self.language.clone(),
+        };
+        let (tickets, error) = match meeting_tickets(answers, &input, going).await {
+            Ok(tickets) => (tickets, None),
+            Err(error) => (Vec::new(), Some(format!("tickets: {error}"))),
+        };
+        serde_json::json!({"title":recap.title, "notes":recap.notes, "tickets":tickets, "error":error})
+    }
+}
+
+#[tokio::test]
+#[ignore = "Run via service/tests/quality.py"]
+async fn quality_session() {
+    let case: Quality = serde_json::from_slice(&std::fs::read(std::env::var_os("CB_QUALITY_CASE").unwrap()).unwrap()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::default());
+    let client = open(dir.path().to_owned(), store.clone()).unwrap().client;
+    let (login, _) = browser_login(&client, "quality@example.test").await;
+    client.activate(&login, false).unwrap();
+    let client = open(dir.path().to_owned(), store).unwrap().client;
+    let answers = crate::account::answers::Answers::new(client);
+    // The service answers three requests of one account at a time.
+    let runs = futures_util::future::join_all((0..case.runs.min(3)).map(|_| case.run(&answers))).await;
+    std::fs::write(std::env::var_os("CB_QUALITY_RESULT").unwrap(), serde_json::to_vec(&runs).unwrap()).unwrap();
 }
 
 async fn local_session(root: &Path, vault: Arc<Lockable>) -> (Arc<Client>, TcpListener, Uuid) {
