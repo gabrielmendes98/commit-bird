@@ -116,6 +116,11 @@ async function main() {
     await page.setViewportSize({ width: 1280, height: 780 });
     await signIn("web-paid");
     assert.equal(await page.locator("#plan").innerText(), "Plus");
+    const term = page.locator("#term");
+    assert.match(
+      await term.innerText(),
+      /^Renews on [A-Z][a-z]{2} \d{1,2}, \d{4} \(UTC\)\.$/,
+    );
     assert.equal(await plans.count(), 0);
     assert.equal(await button("Manage billing").isVisible(), true);
     await button("Sign out").click();
@@ -137,13 +142,27 @@ async function main() {
     await answer("/v1/plans", 200, { plans: [], manage: false });
     await signIn("web-late");
     await page.getByText("Plans aren't available yet.").waitFor();
+    assert.equal(await term.isVisible(), false);
     assert.equal(await plans.count(), 0);
     await page.unroute(api + "/v1/plans");
-    for (const [sale, text, offers] of [
+    const last = "2027-02-03T23:59:00Z";
+    for (const [sale, text, offers, dated = ""] of [
       [
         { plans: [], manage: true, status: "past_due" },
         /last payment failed/,
         0,
+      ],
+      [
+        { plans: [], manage: true, status: "active", endsAt: last },
+        /in Manage billing/,
+        0,
+        "Ends on Feb 3, 2027 (UTC), then Free.",
+      ],
+      [
+        { plans: [], manage: true, status: "trialing", renewsAt: last },
+        /in Manage billing/,
+        0,
+        "Trial ends on Feb 3, 2027 (UTC).",
       ],
       [
         { plans: ["plus"], manage: true, status: "incomplete" },
@@ -154,6 +173,8 @@ async function main() {
       await answer("/v1/plans", 200, sale);
       await signIn("web-late");
       await page.locator("#offer").filter({ hasText: text }).waitFor();
+      assert.equal(await term.innerText(), dated);
+      assert.equal(await term.isVisible(), dated !== "");
       assert.equal(await plans.count(), offers);
       assert.equal(await button("Manage billing").isVisible(), true);
       await page.unroute(api + "/v1/plans");

@@ -1,6 +1,7 @@
 """Exercise the compiled API against an EMPTY disposable PostgreSQL database and loopback fixtures."""
 import base64
 import concurrent.futures as futures
+from datetime import datetime, timezone
 import hashlib
 import hmac
 from http.client import HTTPConnection
@@ -742,9 +743,19 @@ def check_interrupted_uploads():
     print("PASS two-device last unit, interrupted upload settlement, refund and stale retry", flush=True)
 
 
+PERIOD_END = int(time.time()) + 30 * 86400
+
+
 def subscription(customer, status="active", created=1, price="price_plus", name="sub"):
     return {"id": f"{name}_{customer}", "object": "subscription", "status": status, "created": created,
-            "customer": customer, "livemode": False, "items": {"data": [{"price": {"id": price}}]}}
+            "customer": customer, "livemode": False, "cancel_at": None, "cancel_at_period_end": False,
+            "canceled_at": None, "trial_end": None,
+            "items": {"data": [{"price": {"id": price}, "current_period_end": PERIOD_END}]}}
+
+
+def offered(plans=(), manage=False, status=None, renews=None, ends=None):
+    day = lambda at: at and datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"plans": list(plans), "manage": manage, "status": status, "renewsAt": day(renews), "endsAt": day(ends)}
 
 
 def billing_event(customer, kind="customer.subscription.updated", **changes):
@@ -1014,6 +1025,7 @@ def remove(device, expect):
 
 
 def check_checkout():
+    global stripe_status
     import psycopg
     shopper, second, stranger = account("shopper"), account("shopper"), account("stranger")
     with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
@@ -1028,7 +1040,7 @@ def check_checkout():
         # The account page offers only what this account can do.
         def offer(device):
             return request("/v1/plans", token=device["token"])
-        assert offer(shopper) == {"plans": ["plus", "pro"], "manage": False, "status": None}
+        assert offer(shopper) == offered(["plus", "pro"])
         assert request("/v1/plans", token="x" * 43, expect=401) == {"error": "sign_in_again"}
 
         # Two devices click eight times. Values the client may not choose are ignored.
@@ -1117,7 +1129,7 @@ def check_checkout():
         # The same plan stays on offer, because choosing it finishes the payment.
         deliver(billing_event(name))
         settled(db, slow, "free", status="incomplete")
-        assert offer(slow) == {"plans": ["plus", "pro"], "manage": True, "status": "incomplete"}
+        assert offer(slow) == offered(["plus", "pro"], True, "incomplete")
         stripe_subscriptions[name] = [subscription(name, status="incomplete_expired", name="declined")]
         pay(url)
         assert buy(slow, expect=409) == "manage_subscription_first"
@@ -1154,7 +1166,37 @@ def check_checkout():
         print("PASS a customer whose row was busy is checked right after", flush=True)
 
         advance_rate_window()
-        assert offer(shopper) == {"plans": [], "manage": True, "status": "active"}
+        assert offer(shopper) == offered([], True, "active", renews=PERIOD_END)
+        # A renewal moves the date. A cancellation in Manage billing turns it into the end.
+        name = pages(shopper, "complete")[0]["customer"]
+        current = stripe_subscriptions[name][0]
+        later = PERIOD_END + 31 * 86400
+        for changes, period, dates in [({}, later, {"renews": later}),
+                                       ({"cancel_at_period_end": True, "canceled_at": 1}, later, {"ends": later}),
+                                       ({"cancel_at_period_end": False, "canceled_at": None}, later, {"renews": later}),
+                                       ({"cancel_at": later - 60, "canceled_at": 1}, later, {"ends": later - 60}),
+                                       # The check that follows the end is still to come.
+                                       ({"cancel_at": int(time.time()) - 60}, later, {}),
+                                       ({"cancel_at": None, "canceled_at": None}, int(time.time()) - 60, {}),
+                                       ({"cancel_at_period_end": True, "canceled_at": 1}, later, {"ends": later})]:
+            current.update(changes)
+            current["items"]["data"][0]["current_period_end"] = period
+            deliver(billing_event(name))
+            settled(db, shopper, "plus", status="active")
+            assert offer(second) == offered([], True, "active", **dates), (changes, offer(second))
+        # A failed check keeps the last known date.
+        stripe_status = 500
+        try:
+            deliver(billing_event(name))
+            settled(db, shopper, "plus", "stripe_unavailable", "active")
+            assert offer(shopper) == offered([], True, "active", ends=later)
+        finally:
+            stripe_status = 200
+        deliver(billing_event(name))
+        settled(db, shopper, "plus", status="active")
+        assert datetime.fromisoformat(support(0, "--account", shopper["id"])["billing_ends_at"]).timestamp() == later
+        print("PASS the renewal date moves, a cancellation shows the end and a failed check keeps it", flush=True)
+
         links = {request("/v1/portal", {}, d["token"])["url"] for d in (shopper, second)}
         assert len(links) == 2
         name = stripe_pages[next(iter(stripe_pages))]["customer"]
@@ -1163,8 +1205,8 @@ def check_checkout():
         db.execute("UPDATE bird.access SET billing_owner=%s WHERE account_id=%s", (stranger["id"], shopper["id"]))
         assert request("/v1/portal", {}, shopper["token"], 403) == {"error": "owner_only"}
         assert buy(shopper, expect=403) == "owner_only"
-        # Only the billing owner learns how the payments are going.
-        assert offer(shopper) == {"plans": [], "manage": False, "status": None}
+        # Only the billing owner learns how the payments are going and until when.
+        assert offer(shopper) == offered()
         db.execute("UPDATE bird.access SET billing_owner=account_id WHERE account_id=%s", (shopper["id"],))
     print("PASS only the billing owner opens Manage billing, with a new link each time", flush=True)
 
@@ -1326,7 +1368,7 @@ def check_disabled_billing(binary, env):
         confirm = {"X-Confirm-Delete": "delete-my-account"}
         for path in ("/v1/checkout", "/v1/portal"):
             assert request(path, {"plan": "plus"}, plain["token"], 409, api=other) == {"error": "billing_not_enabled"}
-        assert request("/v1/plans", token=linked["token"], api=other) == {"plans": [], "manage": False, "status": None}
+        assert request("/v1/plans", token=linked["token"], api=other) == offered()
         # Without Stripe nobody can tell whether a linked customer still pays.
         assert request("/v1/account", None, linked["token"], 409, confirm, "DELETE", other) == {"error": "billing_not_enabled"}
         request("/v1/account", None, plain["token"], 204, confirm, "DELETE", other)

@@ -456,7 +456,9 @@ impl Store {
         }
         let known = |s: &Status| {
             let plan = s.access.as_ref().map(|a| a.plan.clone());
-            (plan, s.billing.as_ref().and_then(|b| b.status.clone()))
+            // A cancellation in Manage billing changes only the dates.
+            let billing = s.billing.clone().unwrap_or_default();
+            (plan, billing.status, billing.renews, billing.ends)
         };
         let before = known(status);
         let Some(svc) = self.services.as_mut() else {

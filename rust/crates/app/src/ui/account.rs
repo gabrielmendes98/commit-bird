@@ -1,6 +1,9 @@
-use crate::account::{Command, Status, client::Access};
+use crate::account::{
+    Command, Status,
+    client::{Access, Billing},
+};
 use crate::controller::{Action, Store};
-use crate::ui::{kit, workspace::WorkspaceView};
+use crate::ui::{kit, probe::probe, workspace::WorkspaceView};
 use gpui_kit::*;
 
 /// Check current drafts at activation, including when returning from browser sign-in.
@@ -32,8 +35,9 @@ fn title_case(plan: &str) -> String {
         .unwrap_or_default()
 }
 
-/// What the account has now, and who pays for it.
-fn facts(access: &Access, status: Option<&str>) -> Vec<(&'static str, String)> {
+/// What the account has now, until when, and who pays for it.
+fn facts(access: &Access, billing: &Billing) -> Vec<(&'static str, String)> {
+    let status = billing.status.as_deref();
     let plan = title_case(&access.plan);
     let plan = match status {
         Some("trialing") => format!("{plan}, trial"),
@@ -44,6 +48,13 @@ fn facts(access: &Access, status: Option<&str>) -> Vec<(&'static str, String)> {
         _ => plan,
     };
     let mut rows = vec![("Signed in as", access.email.clone()), ("Plan", plan)];
+    let day = |at: chrono::DateTime<chrono::Utc>| at.format("%b %-d, %Y (UTC)").to_string();
+    if let Some(at) = billing.ends {
+        rows.push(("Ends on", format!("{}, then Free", day(at))));
+    } else if let Some(at) = billing.renews {
+        let trial = status == Some("trialing");
+        rows.push((if trial { "Trial ends on" } else { "Renews on" }, day(at)));
+    }
     if !access.billing_owner {
         rows.push(("Paid by", "Another account".into()));
     } else if status.is_some() {
@@ -172,11 +183,14 @@ pub(super) fn panel(state: &Status, plans: bool, act: impl Fn(Command) -> kit::C
     }
     panel = panel.child(div().font_weight(crate::theme::WEIGHT_NAME).child(title));
     if let Some(access) = state.access.as_ref().filter(|_| !state.confirming) {
-        let status = state.billing.as_ref().and_then(|b| b.status.as_deref());
-        let rows = facts(access, status).into_iter().map(|(name, value)| {
+        let billing = state.billing.clone().unwrap_or_default();
+        let status = billing.status.as_deref();
+        let rows = facts(access, &billing).into_iter().map(|(name, value)| {
             div()
+                .relative()
                 .flex()
                 .gap(px(12.))
+                .child(probe(format!("accountFact:{name}")))
                 .child(kit::help(name).flex_none().w(px(170.)))
                 .child(kit::help(value).flex_1().text_color(crate::theme::strong()))
         });
@@ -208,17 +222,40 @@ mod tests {
             "resetsAt":"2027-01-01T00:00:00Z", "billingOwner":true
         }))
         .unwrap();
-        let find = |access: &Access, status, name| {
-            let mut rows = facts(access, status).into_iter();
+        let row = |access: &Access, billing: &Billing, name| {
+            let mut rows = facts(access, billing).into_iter();
             rows.find(|r| r.0 == name).map(|r| r.1)
+        };
+        let find = |access: &Access, status: Option<&str>, name| {
+            let status = status.map(str::to_owned);
+            row(access, &Billing { status, ..Billing::default() }, name)
         };
         assert_eq!(find(&access, Some("active"), "Plan").unwrap(), "Plus");
         assert_eq!(find(&access, Some("active"), "Paid by").unwrap(), "You");
         assert_eq!(find(&access, None, "Paid by"), None);
         assert_eq!(
             find(&access, None, "Included transcription").unwrap(),
-            "27m 5s left of 30 min. Resets on Jan 01 (UTC)."
+            "27m 5s left of 30 min. Resets on Jan 1 (UTC)."
         );
+        // The dates as the service sends them. An odd one is left out.
+        let dated = |status: &str, renews: &str, ends: &str| -> Billing {
+            serde_json::from_value(serde_json::json!({
+                "plans":["pro"], "manage":true, "status":status, "renewsAt":renews, "endsAt":ends
+            }))
+            .unwrap()
+        };
+        const DAY: &str = "2027-02-03T23:59:00Z";
+        for (billing, name, value) in [
+            (dated("active", DAY, ""), "Renews on", "Feb 3, 2027 (UTC)"),
+            (dated("trialing", DAY, ""), "Trial ends on", "Feb 3, 2027 (UTC)"),
+            (dated("active", "", DAY), "Ends on", "Feb 3, 2027 (UTC), then Free"),
+        ] {
+            assert_eq!(row(&access, &billing, name).as_deref(), Some(value));
+            assert!(billing.manage && billing.plans == ["pro"]);
+            let names = ["Renews on", "Trial ends on", "Ends on"];
+            assert_eq!(names.iter().filter(|n| row(&access, &billing, n).is_some()).count(), 1);
+        }
+        assert_eq!(facts(&access, &dated("active", "soon", "")).len(), 5);
         for status in ["past_due", "unpaid", "paused", "incomplete"] {
             assert_ne!(find(&access, Some(status), "Plan").unwrap(), "Plus");
             assert!(payment_problem(Some(status)).is_some(), "{status}");

@@ -26,6 +26,7 @@ class Service(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.account, self.calls = str(uuid.uuid4()), []
         self.plan, self.status, self.manage, self.down = "free", None, False, False
+        self.renews = self.ends = None
         self.refusal = None
         self.base = f"http://127.0.0.1:{self.server_port}"
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -41,7 +42,8 @@ class Service(ThreadingHTTPServer):
                                     "billingOwner": True, "remainingSeconds": 600, "includedSeconds": 1800,
                                     "resetsAt": soon, "speechProvider": "Example"}}
         if call == "GET /v1/plans":
-            return 200, {"plans": [] if self.status else ["plus", "pro"], "manage": self.manage, "status": self.status}
+            return 200, {"plans": [] if self.status else ["plus", "pro"], "manage": self.manage, "status": self.status,
+                         "renewsAt": self.renews, "endsAt": self.ends}
         if call == "POST /v1/checkout":
             if self.refusal:
                 return 409, {"error": self.refusal}
@@ -116,22 +118,34 @@ def exercise(a, service):
     come_back()
     a.wait(lambda _: count("GET /v1/plans") > before)
     check("returning looks at the plan and it is still open", shown("accountBuy:pro"))
-    service.plan, service.status = "pro", "active"
+    service.plan, service.status, service.renews = "pro", "active", "2027-02-03T23:59:00Z"
     check("the paid plan appears without another click", gone("accountBuy:pro", 15) and shown("accountBilling"))
+    check("the paid plan shows when it renews", shown("accountFact:Renews on") and "accountFact:Ends on" not in a.probes())
     settled = count("GET /v1/plans")
     come_back()
     check("a known result ends the checks", count("GET /v1/plans") == settled)
 
     click("accountBilling")
     check("Manage billing opens the portal", link() == PORTAL)
+    # A cancellation leaves the plan and its status alone until the last paid day.
+    service.renews, service.ends = None, service.renews
+    looked = count("GET /v1/plans")
+    come_back()
+    check("a cancelled plan shows its last day without another click",
+          shown("accountFact:Ends on", "accountFact:Plan", "accountBilling") and gone("accountFact:Renews on"))
+    time.sleep(4)
+    check("the new date ends the checks", count("GET /v1/plans") == looked + 1, count("GET /v1/plans") - looked)
+    click("accountBilling")
+    link()
     service.down = True
     looked = count("GET /v1/session")
     come_back()
     a.wait(lambda _: count("GET /v1/session") > looked)
     check("an unreachable service keeps the plan on screen", shown("accountBilling", "accountRefresh"))
-    service.down, service.status = False, None
+    check("an unreachable service keeps the date on screen", "accountFact:Ends on" in a.probes())
+    service.down, service.status, service.ends = False, None, None
     click("accountRefresh")
-    check("a refresh shows the ended subscription", shown("accountBuy:plus"))
+    check("a refresh shows the ended subscription", shown("accountBuy:plus") and gone("accountFact:Ends on"))
 
     service.refusal = "manage_subscription_first"
     service.status = "active"

@@ -48,7 +48,7 @@ pub struct Access {
 }
 impl Access {
     pub fn resets(&self) -> String {
-        self.resets_at.format("%b %d (UTC)").to_string()
+        self.resets_at.format("%b %-d (UTC)").to_string()
     }
     /// Why included transcription is not available. A failed payment or a
     /// problem with a personal provider is reported elsewhere.
@@ -73,6 +73,16 @@ pub struct Billing {
     pub plans: Vec<String>,
     pub manage: bool,
     pub status: Option<String>,
+    /// At most one of these is set.
+    #[serde(rename = "renewsAt", deserialize_with = "date")]
+    pub renews: Option<DateTime<Utc>>,
+    #[serde(rename = "endsAt", deserialize_with = "date")]
+    pub ends: Option<DateTime<Utc>>,
+}
+/// An odd date must not hide the plans and Manage billing.
+fn date<'de, D: serde::Deserializer<'de>>(raw: D) -> Result<Option<DateTime<Utc>>, D::Error> {
+    let raw = serde_json::Value::deserialize(raw)?;
+    Ok(raw.as_str().and_then(|s| s.parse().ok()))
 }
 #[derive(Deserialize)]
 pub struct Session {

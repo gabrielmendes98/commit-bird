@@ -24,6 +24,20 @@ const account = (() => {
       "Your plan stopped because a payment failed. Check it in Manage billing.",
   };
   const title = (plan) => plan.charAt(0).toUpperCase() + plan.slice(1);
+  const day = (at) =>
+    new Date(at).toLocaleDateString("en-US", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+      year: "numeric",
+    }) + " (UTC)";
+  function term({ status, renewsAt, endsAt }) {
+    if (endsAt) return `Ends on ${day(endsAt)}, then Free.`;
+    if (!renewsAt) return "";
+    return status === "trialing"
+      ? `Trial ends on ${day(renewsAt)}.`
+      : `Renews on ${day(renewsAt)}.`;
+  }
   let token = null,
     verifier = "";
 
@@ -64,6 +78,8 @@ const account = (() => {
     ]);
     part("who").textContent = access.email;
     part("plan").textContent = title(access.plan);
+    part("term").textContent = term(sale);
+    part("term").hidden = !term(sale);
     part("offer").textContent =
       payments[sale.status] ||
       (sale.plans.length

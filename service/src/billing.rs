@@ -164,6 +164,8 @@ struct Subscription {
     status: String,
     created: i64,
     price: Option<String>,
+    renews: Option<DateTime<Utc>>,
+    ends: Option<DateTime<Utc>>,
 }
 
 impl Subscription {
@@ -188,6 +190,15 @@ impl Subscription {
             return None;
         }
         let items = value["items"]["data"].as_array()?;
+        // The dates are only shown, so a missing or odd one never rejects the
+        // reply. canceled_at is the time of the request, not the end.
+        let date = |v: &Value| DateTime::from_timestamp(v.as_i64()?, 0);
+        let period = match status {
+            "trialing" => date(&value["trial_end"]),
+            _ => items.first().and_then(|i| date(&i["current_period_end"])),
+        };
+        let ends = date(&value["cancel_at"])
+            .or(period.filter(|_| value["cancel_at_period_end"].as_bool() == Some(true)));
         Some(Self {
             id: value["id"].as_str()?.into(),
             status: status.into(),
@@ -196,6 +207,9 @@ impl Subscription {
                 [item] => item["price"]["id"].as_str().map(str::to_owned),
                 _ => None,
             },
+            // While a payment is overdue Stripe has already moved the period on.
+            renews: period.filter(|_| ends.is_none() && matches!(status, "active" | "trialing")),
+            ends: ends.filter(|_| matches!(status, "active" | "trialing" | "past_due")),
         })
     }
     fn ended(&self) -> bool {
@@ -213,6 +227,8 @@ struct Outcome {
     fetched: bool,
     subscription: Option<String>,
     status: Option<String>,
+    renews: Option<DateTime<Utc>>,
+    ends: Option<DateTime<Utc>>,
     // None keeps the current plan and schedules another attempt.
     plan: Option<String>,
     problem: Option<&'static str>,
@@ -238,6 +254,8 @@ fn decide(mut found: Vec<Subscription>, plans: &HashMap<String, String>) -> Outc
         },
         plan,
         status: current.as_ref().map(|s| s.status.clone()),
+        renews: current.as_ref().and_then(|s| s.renews),
+        ends: current.as_ref().and_then(|s| s.ends),
         subscription: current.map(|s| s.id),
     }
 }
@@ -617,16 +635,21 @@ pub async fn checkout(State(s): State<App>, h: HeaderMap, body: Bytes) -> Result
 pub async fn plans(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let session = s.identify(&h).await?;
     s.limit_account(session).await?;
+    type Date = Option<DateTime<Utc>>;
     // An unfinished first payment is completed by choosing the same plan again.
-    let (linked, subscribed, status): (bool, bool, Option<String>) = sqlx::query_as(
-        "SELECT customer_ref IS NOT NULL,
-             subscription_ref IS NOT NULL AND billing_status IS DISTINCT FROM 'incomplete',
-             billing_status
-         FROM bird.access WHERE account_id=$1",
-    )
-    .bind(session.account_id)
-    .fetch_one(&s.db)
-    .await?;
+    // A date that has passed waits for the next check instead of being shown.
+    let (linked, subscribed, status, renews, ends): (bool, bool, Option<String>, Date, Date) =
+        sqlx::query_as(
+            "SELECT customer_ref IS NOT NULL,
+                 subscription_ref IS NOT NULL AND billing_status IS DISTINCT FROM 'incomplete',
+                 billing_status,
+                 CASE WHEN billing_renews_at>now() THEN billing_renews_at END,
+                 CASE WHEN billing_ends_at>now() THEN billing_ends_at END
+             FROM bird.access WHERE account_id=$1",
+        )
+        .bind(session.account_id)
+        .fetch_one(&s.db)
+        .await?;
     let billing = s.cfg.billing.as_ref().filter(|_| session.billing_owner);
     let plans: Vec<&str> = match billing {
         Some(b) if !subscribed => b.offers.iter().map(|(plan, _)| plan.as_str()).collect(),
@@ -636,6 +659,8 @@ pub async fn plans(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         "plans": plans,
         "manage": billing.is_some() && linked,
         "status": billing.and(status),
+        "renewsAt": billing.and(renews),
+        "endsAt": billing.and(ends),
     })))
 }
 
@@ -776,6 +801,8 @@ async fn record(s: &Service, claim: &Claim, outcome: Outcome) -> Result<()> {
         "UPDATE bird.access SET
              subscription_ref=CASE WHEN $4 THEN $5 ELSE subscription_ref END,
              billing_status=CASE WHEN $4 THEN $6 ELSE billing_status END,
+             billing_renews_at=CASE WHEN $4 THEN $10 ELSE billing_renews_at END,
+             billing_ends_at=CASE WHEN $4 THEN $11 ELSE billing_ends_at END,
              billing_checked_at=CASE WHEN $4 THEN now() ELSE billing_checked_at END,
              plan=COALESCE($7,plan), billing_problem=$8,
              billing_attempts=CASE WHEN $9 THEN 0 ELSE billing_attempts+1 END,
@@ -795,6 +822,8 @@ async fn record(s: &Service, claim: &Claim, outcome: Outcome) -> Result<()> {
     .bind(outcome.plan)
     .bind(outcome.problem)
     .bind(settled)
+    .bind(outcome.renews)
+    .bind(outcome.ends)
     .execute(&mut *tx)
     .await?;
     if saved.rows_affected() == 1 && settled {
@@ -832,6 +861,8 @@ mod tests {
             status: status.into(),
             created,
             price: Some(price.into()),
+            renews: None,
+            ends: None,
         }
     }
 
@@ -1001,5 +1032,51 @@ mod tests {
         assert!(read("items", Value::Null).is_none());
         let two = json!({"data":[{"price":{"id":"price_a"}},{"price":{"id":"price_b"}}]});
         assert!(read("items", two).unwrap().price.is_none());
+    }
+
+    #[test]
+    fn dates_say_when_a_paid_plan_renews_or_ends() {
+        let check = |status: &str, changes: Value, renews: Option<i64>, ends: Option<i64>| {
+            let mut reply = json!({"id":"sub_1","status":status,"customer":"cus_1",
+                "livemode":false,"created":1,"canceled_at":50,"trial_end":200,
+                "cancel_at":null,"cancel_at_period_end":false,
+                "items":{"data":[{"price":{"id":"price_a"},"current_period_end":100}]}});
+            for (field, value) in changes.as_object().unwrap() {
+                reply[field] = value.clone();
+            }
+            let found = Subscription::read(&reply, "cus_1", false).unwrap();
+            let outcome = decide(vec![found], &billing().plans);
+            let seconds = |d: Option<DateTime<Utc>>| d.map(|d| d.timestamp());
+            assert_eq!(
+                (seconds(outcome.renews), seconds(outcome.ends)),
+                (renews, ends),
+                "{status} {changes}"
+            );
+        };
+        let period_end = json!({"cancel_at_period_end":true});
+        check("active", json!({}), Some(100), None);
+        check("active", period_end.clone(), None, Some(100));
+        check("active", json!({"cancel_at":150}), None, Some(150));
+        check(
+            "active",
+            json!({"cancel_at":150,"cancel_at_period_end":true}),
+            None,
+            Some(150),
+        );
+        check("trialing", json!({}), Some(200), None);
+        check("trialing", period_end.clone(), None, Some(200));
+        check("past_due", json!({}), None, None);
+        check("past_due", period_end.clone(), None, Some(100));
+        for status in ["unpaid", "paused", "incomplete", "canceled"] {
+            check(status, json!({}), None, None);
+            check(status, period_end.clone(), None, None);
+        }
+        // Missing or odd dates never reject the reply.
+        check("active", json!({"items":{"data":[]}}), None, None);
+        for odd in [Value::Null, "soon".into(), 1.5.into(), i64::MAX.into()] {
+            let items = json!({"data":[{"price":{"id":"price_a"},"current_period_end":odd}]});
+            check("active", json!({"items":items}), None, None);
+            check("active", json!({"cancel_at":odd}), Some(100), None);
+        }
     }
 }

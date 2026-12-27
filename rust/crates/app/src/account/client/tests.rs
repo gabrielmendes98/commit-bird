@@ -409,7 +409,7 @@ fn unavailable_transcription_names_its_own_cause() {
     };
     assert_eq!(access("active", 1).blocked(), None);
     let used_up = access("active", 0).blocked().unwrap();
-    assert!(used_up.contains("used up") && used_up.contains("Jan 01 (UTC)"));
+    assert!(used_up.contains("used up") && used_up.contains("Jan 1 (UTC)"));
     assert!(access("disabled", 9).blocked().unwrap().contains("turned off"));
 }
 
