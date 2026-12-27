@@ -17,7 +17,7 @@ use crate::notes::NOTES_SECTION_UNITS;
 use crate::openai::ABORTED_MESSAGE;
 use crate::prompts::response_language;
 use crate::request::AgentRequest;
-use crate::service::AgentProvider;
+use crate::service::{AgentProvider, CUT_NOTE};
 
 /// Instructions of a section request. A request is recognised by the phrase
 /// "draft tickets for a software team" (the mock relies on it).
@@ -114,6 +114,9 @@ fn section_payload(input: &TicketInput, section: &[u16], index: usize, count: us
     text
 }
 
+/// Half a list would look complete.
+const CUT_LIST: &str = "The list of tickets was too long for one AI answer. Create the tickets yourself or choose another provider in Settings → AI agent.";
+
 fn aborted() -> String {
     ABORTED_MESSAGE.to_string()
 }
@@ -136,7 +139,11 @@ where
         text: Some(text),
         images: Vec::new(),
     };
-    provider.answer(&request, &mut |_| {}, cancel.clone()).await
+    let answer = provider.answer(&request, &mut |_| {}, cancel.clone()).await?;
+    if answer.ends_with(CUT_NOTE) {
+        return Err(CUT_LIST.into());
+    }
+    Ok(answer)
 }
 
 /// Draft tickets for a saved meeting, written in `input.language`. Nothing to read (an
@@ -169,6 +176,9 @@ where
     } else {
         units.chunks(NOTES_SECTION_UNITS).collect()
     };
+    if sections.len() > 1 && !cancel.is_cancelled() {
+        provider.enough_for(sections.len() + 1, cancel.clone()).await?;
+    }
     let mut tickets = Vec::new();
     for (index, section) in sections.iter().enumerate() {
         let text = section_payload(input, section, index, sections.len());

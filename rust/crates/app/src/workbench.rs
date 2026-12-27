@@ -535,6 +535,8 @@ pub struct WorkbenchServices {
     gh_program: Option<PathBuf>,
     gh_cancel: Option<Cancel>,
     provider: Option<Arc<dyn AgentProvider>>,
+    /// For the included assistant. Set by `Store::start_workbench`.
+    account: Option<Arc<crate::account::client::Client>>,
     cancel: Option<CancellationToken>,
     /// Set when the tickets could not be read: adding some could reuse numbers.
     tickets_error: Option<String>,
@@ -617,7 +619,7 @@ impl WorkbenchServices {
             Ok(_) => {}
             Err(e) => problems.push(format!("The reviews could not be read. {e}")),
         }
-        Self { runtime: Some(runtime), agent, room: RoomWork::new(), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, extras, settings, auto: Default::default(), gh_program: None, gh_cancel: None, provider: None, cancel: None, tickets_error, problems }
+        Self { runtime: Some(runtime), agent, room: RoomWork::new(), dir, tickets, ignored, sessions, reviews, code: code::CodeWork::default(), pulls: Default::default(), projects, workspaces, meeting_workspaces, extras, settings, auto: Default::default(), gh_program: None, gh_cancel: None, provider: None, account: None, cancel: None, tickets_error, problems }
     }
 
     pub(crate) fn runtime(&self) -> &tokio::runtime::Runtime {
@@ -924,7 +926,7 @@ impl WorkbenchServices {
         if let Some(p) = &self.provider {
             return Ok(p.clone());
         }
-        let provider = crate::services::build_provider(env)?;
+        let provider = crate::services::build_provider(env, self.account.as_ref())?;
         self.provider = Some(provider.clone());
         Ok(provider)
     }
@@ -1227,6 +1229,7 @@ impl Store {
         let Some(s) = self.services.as_ref() else { return };
         let mut workbench = WorkbenchServices::new(s.data_dir.clone());
         workbench.gh_program = github::locate_here();
+        workbench.account = s.account.client.clone();
         workbench.code.isolated = std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some();
         workbench.code.find = code::terminals::find_programs;
         workbench.publish(&mut self.state.workbench);

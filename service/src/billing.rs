@@ -671,14 +671,18 @@ pub async fn plans(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         _ => Vec::new(),
     };
     let included: HashMap<&str, i64> = plans.iter().map(|p| (*p, s.cfg.included(p))).collect();
-    Ok(Json(json!({
+    let mut offer = json!({
         "plans": plans,
         "includedSeconds": included,
         "manage": billing.is_some() && linked,
         "status": billing.and(status),
         "renewsAt": billing.and(renews),
         "endsAt": billing.and(ends),
-    })))
+    });
+    if let Some(cfg) = &s.cfg.answers {
+        offer["includedAnswers"] = plans.iter().map(|p| (*p, cfg.included(p))).collect();
+    }
+    Ok(Json(offer))
 }
 
 pub async fn portal(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {

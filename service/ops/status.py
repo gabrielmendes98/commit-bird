@@ -15,13 +15,14 @@ def positive(value):
     return value
 
 
-def collect(db, environment, warn_seconds=None, warn_stalled=None, warn_overdue=None):
+def collect(db, environment, warn_seconds=None, warn_stalled=None, warn_overdue=None, warn_answers=None):
     # Explicit selection prevents a future view addition from reaching support output.
     with db.cursor(row_factory=dict_row) as cursor:
         cursor.execute("""
             SELECT environment, observed_at, completed_seconds, reserved_seconds,
                    stalled_uploads, pending_deletions, overdue_deletions, manual_review,
-                   active_sessions, billing_problems FROM bird.operational_summary WHERE environment = %s
+                   active_sessions, billing_problems, completed_answers,
+                   answer_tokens_in, answer_tokens_out FROM bird.operational_summary WHERE environment = %s
         """, (environment,))
         data = cursor.fetchone()
     if data is None:
@@ -30,6 +31,8 @@ def collect(db, environment, warn_seconds=None, warn_stalled=None, warn_overdue=
     warnings = []
     if warn_seconds and data["completed_seconds"] + data["reserved_seconds"] >= warn_seconds:
         warnings.append("speech_usage")
+    if warn_answers and data["completed_answers"] >= warn_answers:
+        warnings.append("answer_usage")
     if warn_stalled and data["stalled_uploads"] >= warn_stalled:
         warnings.append("stalled_uploads")
     if warn_overdue and data["overdue_deletions"] >= warn_overdue:
@@ -45,6 +48,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", choices=("local", "staging", "production"), required=True)
     parser.add_argument("--warn-seconds", type=positive)
+    parser.add_argument("--warn-answers", type=positive)
     parser.add_argument("--warn-stalled", type=positive)
     parser.add_argument("--warn-overdue", type=positive)
     args = parser.parse_args()

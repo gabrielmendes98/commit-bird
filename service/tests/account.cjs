@@ -81,7 +81,12 @@ async function main() {
     assert.equal(await page.locator("#plan").innerText(), "Free");
     assert.equal(
       await page.locator("#offer").innerText(),
-      "Transcription per month: Plus 25 s, Pro 50 s. Stripe shows the price before you pay.",
+      "Per month: Plus 25 s of transcription and 4 AI answers, Pro 50 s of transcription and 8 AI answers. Stripe shows the price before you pay.",
+    );
+    const left = page.locator("#left");
+    assert.match(
+      await left.innerText(),
+      /^Left until [A-Z][a-z]{2} 1, \d{4} \(UTC\): 10 s of transcription\.$/,
     );
     assert.deepEqual(await plans.allInnerTexts(), ["Get Plus", "Get Pro"]);
     assert.equal(await button("Manage billing").isVisible(), false);
@@ -124,6 +129,10 @@ async function main() {
     assert.match(
       await term.innerText(),
       /^Renews on [A-Z][a-z]{2} \d{1,2}, \d{4} \(UTC\)\.$/,
+    );
+    assert.match(
+      await left.innerText(),
+      /: 25 s of transcription and 4 AI answers\.$/,
     );
     assert.equal(await plans.count(), 0);
     assert.equal(await button("Manage billing").isVisible(), true);
@@ -175,7 +184,18 @@ async function main() {
           manage: true,
           status: null,
         },
-        /: Plus 30 h, Pro 100 h 30 min\. Stripe/,
+        /^Transcription per month: Plus 30 h, Pro 100 h 30 min\. Stripe/,
+        2,
+      ],
+      [
+        {
+          plans: ["plus", "pro"],
+          includedSeconds: { plus: 108000, pro: 360000 },
+          includedAnswers: { plus: 1, pro: 1500 },
+          manage: true,
+          status: null,
+        },
+        /: Plus 30 h of transcription and 1 AI answer, Pro 100 h of transcription and 1,500 AI answers\. Stripe/,
         2,
       ],
       [

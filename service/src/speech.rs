@@ -62,11 +62,7 @@ pub async fn transcribe(
     wav: Bytes,
 ) -> Result<Json<Value>> {
     let id = session.account_id;
-    let rid = h
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<Uuid>().ok())
-        .ok_or(BAD)?;
+    let rid = request_id(&h)?;
     let lang = h
         .get("x-audio-language")
         .and_then(|v| v.to_str().ok())
@@ -81,17 +77,7 @@ pub async fn transcribe(
     let seconds = duration(&wav)?;
     // Serialize reservations per account, then release all locks before upstream I/O.
     let mut tx = s.db.begin().await?;
-    let plan: String = sqlx::query_scalar(
-        "SELECT x.plan FROM bird.accounts a JOIN bird.access x ON x.account_id=a.id
-        JOIN bird.sessions s ON s.account_id=a.id
-        WHERE a.id=$1 AND NOT a.deleting AND x.state='active'
-        AND s.session_id=$2 AND s.expires>now() AND s.valid_until>now() FOR UPDATE OF a,x",
-    )
-    .bind(id)
-    .bind(session.session_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(AUTH)?;
+    let plan = lock_plan(&mut tx, session).await?;
     // Work already in progress keeps its slot and request ID when the
     // allowance resets, while its seconds count toward the earlier period.
     let (used, inflight, duplicate): (i64, i64, bool) = sqlx::query_as(

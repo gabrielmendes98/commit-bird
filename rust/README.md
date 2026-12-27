@@ -43,7 +43,7 @@ Configuration comes from a `.env` file in the working directory or next to the e
 
 | Key | Meaning |
 | --- | --- |
-| `AGENT_PROVIDER` | `openai`, `cursor` (Cursor SDK helper), `codex` or `claude` (installed CLI with its own sign-in) |
+| `AGENT_PROVIDER` | `openai`, `cursor` (Cursor SDK helper), `codex` or `claude` (installed CLI with its own sign-in), or `included` (the AI answers of a Commit Bird plan) |
 | `AGENT_MODEL` | e.g. `gpt-4.1-mini`, `gpt-6.2-sol`, or its paid tiers `gpt-6.2-sol-fast` and `gpt-6.2-sol-ultrafast` |
 | `AGENT_API_KEY` | Key for OpenAI or Cursor only |
 | `STT_PROVIDER` | `openai`, `groq`, or `macos` for local SpeechAnalyzer on a supported Mac |
@@ -246,6 +246,7 @@ python e2e/hidden_desktop.py target/debug/commit-bird.exe target/debug/commit-bi
 | `hidden_desktop.py` | overlay layouts, drafts, bookmarks, cue navigation, Esc, dragging, Ctrl+Enter and context errors |
 | `hidden_desktop_home.py` | the meeting pages: session panel, transcript, long saved meetings, files |
 | `hidden_desktop_notes.py` | delayed AI summaries, saved edits, title changes and in-progress drafts |
+| `hidden_desktop_plan.py`, `hidden_desktop_answers.py` | plan, purchase and dates in Settings, and the included assistant with its limit, against a fake account service |
 | `hidden_desktop_interview.py` | one-click interview capture, Stealth, temporary settings, pause, resume and startup failures |
 | `hidden_desktop_recap.py` | Briefing, action edits, local ticket selection, email drafts and reopening after restart |
 | `hidden_desktop_workbench.py` | Meeting focus, projects, tickets, the Board |

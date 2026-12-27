@@ -35,6 +35,8 @@ denied = threading.Event()
 blocked = threading.Event()
 unblock = threading.Event()
 upload_pending = threading.Event()
+asked = []
+cut_off = threading.Event()
 delete_failed = False
 deleted_ids = []
 stripe_subscriptions = {}
@@ -185,6 +187,8 @@ class Provider(BaseHTTPRequestHandler):
             if oversized_reply.is_set():
                 return self.reply({"text": "private-marker" * 11000})
             return self.reply({"text": "local sample"})
+        if self.path == "/chat/completions":
+            return self.answer(data)
         assert self.headers["apikey"] == "public-marker"
         identity_calls.append(self.path)
         if oversized_reply.is_set():
@@ -206,6 +210,26 @@ class Provider(BaseHTTPRequestHandler):
             login_waiting.set()
             release_login.wait(8)
         self.reply({"user": user, "access_token": email})
+
+    def answer(self, data):
+        # The size and price of an answer are fixed here, and nothing says who asks.
+        assert self.headers["Authorization"] == "Bearer answer-marker"
+        assert b"@fixture.test" not in data and not any(a["id"].encode() in data for a in accounts.values())
+        sent = json.loads(data)
+        system, user = sent.pop("messages")
+        assert sent == {"model": "gpt-6-luna", "max_completion_tokens": 600, "reasoning_effort": "none", "store": False}
+        assert system["role"] == "system" and "under 300 words" in system["content"]
+        asked.append(user["content"])
+        if blocked.is_set():
+            upload_pending.set()
+            unblock.wait(8)
+        if denied.is_set():
+            return self.reply({"error": "provider-marker"}, 503)
+        if oversized_reply.is_set():
+            return self.reply({"choices": [{"message": {"content": "private-marker" * 11000}}]})
+        self.reply({"choices": [{"message": {"content": "local answer"},
+                                 "finish_reason": "length" if cut_off.is_set() else "stop"}],
+                    "usage": {"prompt_tokens": 1200, "completion_tokens": 80}})
 
     def do_PUT(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -282,6 +306,14 @@ def audio(token, rid, expect=200, data=None):
                    {"Content-Type": "audio/wav", "Idempotency-Key": rid, "X-Audio-Language": "pt"})
 
 
+QUESTION = {"instructions": "instruction-marker", "text": "question-marker"}
+
+
+def ask(device, rid=None, expect=200, api=None, **changes):
+    return request("/v1/answers", dict(QUESTION, **changes), device["token"], expect,
+                   {"Idempotency-Key": rid or str(uuid.uuid4())}, api=api)
+
+
 def advance_rate_window():
     # The next scenario comes from the same loopback address. Simulate a new
     # minute in this disposable database instead of relaxing the API limits.
@@ -306,7 +338,7 @@ def check_commands(binary, env):
     run(2, "--private-marker")
     run(2, "--migrate-only", "--check-config")
     staging = dict(env, BIRD_ENV="staging", BIRD_ORIGIN="https://api.example.test",
-                   BIRD_SUPABASE_URL="https://auth.example.test", BIRD_PROVIDER="groq",
+                   BIRD_SUPABASE_URL="https://auth.example.test", BIRD_PROVIDER="groq", BIRD_ANSWER_PROVIDER="openai",
                    BIRD_DATABASE_URL="postgresql://postgres@db.example.test/db?sslmode=verify-full")
     run(0, "--check-config", settings=staging)
     run(2, "--check-config", settings=staging, BIRD_PROVIDER="fixture")
@@ -323,6 +355,15 @@ def check_commands(binary, env):
     for wrong in ("", "plus=25", "plus=25,pro=9", "plus=25,pro=marker"):
         run(2, "--check-config", BIRD_PLAN_SECONDS=wrong)
     run(0, "--check-config", BIRD_PLAN_SECONDS="", **unset)
+    for wrong in ("", "plus=4", "plus=4,pro=0", "plus=4,pro=8,free=1", "plus=4,pro=100001"):
+        run(2, "--check-config", BIRD_PLAN_ANSWERS=wrong)
+    for name, wrong in (("PROVIDER", ""), ("PROVIDER", "marker"), ("KEY", ""), ("TOKENS", "499"), ("TOKENS", "8001")):
+        run(2, "--check-config", **{"BIRD_ANSWER_" + name: wrong})
+    run(0, "--check-config", BIRD_ANSWER_TOKENS="", BIRD_ANSWER_PROVIDER="openai")
+    no_answers = {"BIRD_ANSWER_PROVIDER": "", "BIRD_ANSWER_KEY": "", "BIRD_PLAN_ANSWERS": ""}
+    run(0, "--check-config", **no_answers)
+    run(0, "--check-config", settings=staging, **no_answers)
+    run(2, "--check-config", settings=staging, BIRD_ANSWER_PROVIDER="fixture")
     run(2, "--check-config", settings=staging, BIRD_ENV="production")
     run(0, "--check-config", settings=staging, BIRD_ENV="production", BIRD_STRIPE_KEY="rk_live_marker")
     run(3, "--check-database", BIRD_DATABASE_URL=offline)
@@ -754,6 +795,9 @@ def check_interrupted_uploads():
 
 PERIOD_END = int(time.time()) + 30 * 86400
 INCLUDED = {"plus": 25, "pro": 50}
+ANSWERS = {"plus": 4, "pro": 8}
+# Requests one account may make in a minute.
+REQUESTS = 16
 
 
 def subscription(customer, status="active", created=1, price="price_plus", name="sub"):
@@ -766,7 +810,8 @@ def subscription(customer, status="active", created=1, price="price_plus", name=
 
 def offered(plans=(), manage=False, status=None, renews=None, ends=None):
     day = lambda at: at and datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {"plans": list(plans), "includedSeconds": {plan: INCLUDED[plan] for plan in plans}, "manage": manage, "status": status, "renewsAt": day(renews), "endsAt": day(ends)}
+    return {"plans": list(plans), "includedSeconds": {plan: INCLUDED[plan] for plan in plans},
+            "includedAnswers": {plan: ANSWERS[plan] for plan in plans}, "manage": manage, "status": status, "renewsAt": day(renews), "endsAt": day(ends)}
 
 
 def billing_event(customer, kind="customer.subscription.updated", **changes):
@@ -1330,6 +1375,159 @@ def check_plan_allowance():
         print("PASS lost renewals are checked, odd dates count more and a canceled plan returns to Free", flush=True)
 
 
+def check_answers():
+    import psycopg
+    device, second = account("answers"), account("answers")
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\npicture-marker").decode()
+
+    def left(expected, included=4):
+        advance_rate_window()
+        for d in (device, second):
+            found = request("/v1/access", token=d["token"])["access"]
+            assert (found["includedAnswers"], found["remainingAnswers"]) == (included, expected), found
+
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        def stored():
+            return db.execute("SELECT count(*), count(*) FILTER (WHERE complete) FROM bird.answers "
+                              "WHERE account_id=%s", (device["id"],)).fetchone()
+
+        def change(**fields):
+            db.execute("UPDATE bird.access SET " + ",".join(f"{k}=%s" for k in fields) + " WHERE account_id=%s",
+                       (*fields.values(), device["id"]))
+
+        # Free has none, and nothing is counted or sent for a refused request.
+        assert request("/v1/access", token=device["token"])["access"]["answerProvider"] == "fixture"
+        left(0, 0)
+        assert ask(device, expect=403) == {"error": "answers_not_included"}
+        rates = db.execute("SELECT count(*),sum(count) FROM bird.rates").fetchone()
+        for bad in (None, "x" * 43):
+            assert ask({"token": bad}, expect=401) == {"error": "sign_in_again"}
+        assert db.execute("SELECT count(*),sum(count) FROM bird.rates").fetchone() == rates
+        change(plan="plus", allowance_since=datetime.now(timezone.utc) - timedelta(days=2),
+               allowance_until=datetime.now(timezone.utc) + timedelta(days=28))
+        left(4)
+        for wrong, code in (({"text": " "}, 400), ({"instructions": ""}, 400), ({"text": 7}, 422),
+                            ({"image": {"mime": "image/jpeg", "data": png}}, 400),
+                            ({"image": {"mime": "image/png", "data": "%"}}, 400),
+                            ({"text": "x" * 240_000}, 413), ({"text": "x" * 5_000_000}, 413)):
+            ask(device, expect=code, **wrong)
+        assert request("/v1/answers", QUESTION, device["token"], 400) == {"error": "invalid_request"}
+        assert stored() == (0, 0) and not asked
+        advance_rate_window()
+
+        rid = str(uuid.uuid4())
+        for broken in (denied, oversized_reply):
+            broken.set()
+            try:
+                ask(device, rid, 503)
+            finally:
+                broken.clear()
+            assert stored() == (0, 0)
+        reply = ask(device, rid, image={"mime": "image/png", "data": png})
+        assert (reply["text"], reply["cutOff"], reply["access"]["remainingAnswers"]) == ("local answer", False, 3)
+        assert reply["access"]["remainingSeconds"] == 25
+        assert asked[-1] == [{"type": "text", "text": "question-marker"}, {"type": "image_url", "image_url": {
+            "url": "data:image/png;base64," + png, "detail": "high"}}]
+        assert ask(device, rid, 409) == {"error": "already_submitted"}
+        left(3)
+        cut_off.set()
+        try:
+            assert ask(device, text="", image={"mime": "image/png", "data": png})["cutOff"] is True
+        finally:
+            cut_off.clear()
+        assert [part["type"] for part in asked[-1]] == ["image_url"]
+        left(2)
+        found = db.execute("SELECT to_jsonb(n)::text FROM bird.answers n WHERE account_id=%s", (device["id"],)).fetchall()
+        assert len(found) == 2 and all('"tokens_in": 1200' in row and '"tokens_out": 80' in row
+                                       and "marker" not in row for row, in found)
+        print("PASS AI answers need a plan, count once, are refunded on failure and store no text", flush=True)
+
+        # Two devices share the last answers. One that is running counts already,
+        # even when the desktop that asked is gone or signed out.
+        def held(work):
+            advance_rate_window()
+            upload_pending.clear()
+            unblock.clear()
+            blocked.set()
+            try:
+                return work()
+            finally:
+                blocked.clear()
+                unblock.set()
+
+        def abandon():
+            connection = HTTPConnection("127.0.0.1", api_port, timeout=8)
+            try:
+                connection.request("POST", "/v1/answers", json.dumps(QUESTION), {
+                    "Content-Type": "application/json", "Authorization": "Bearer " + device["token"],
+                    "Idempotency-Key": str(uuid.uuid4())})
+                assert upload_pending.wait(5)
+            finally:
+                connection.close()
+            assert request("/v1/access", token=second["token"])["access"]["remainingAnswers"] == 1
+
+        held(abandon)
+        for _ in range(100):
+            if stored() == (3, 3):
+                break
+            time.sleep(.05)
+        assert stored() == (3, 3)
+        with futures.ThreadPoolExecutor(4) as pool:
+            def last():
+                calls = [pool.submit(lambda d: request("/v1/answers", QUESTION, d["token"], 200, {
+                    "Idempotency-Key": str(uuid.uuid4())}), d) for d in (device, second)]
+                assert upload_pending.wait(5)
+                refused = next(futures.as_completed(calls, timeout=5))
+                assert "403" in str(refused.exception())
+                return next(c for c in calls if c is not refused)
+            assert held(last).result()["access"]["remainingAnswers"] == 0
+            left(0)
+            assert ask(second, expect=403) == {"error": "allowance_exhausted"}
+            change(plan="pro")
+            left(4, 8)
+
+            def three():
+                calls = [pool.submit(ask, device) for _ in range(3)]
+                for _ in range(100):
+                    if stored()[0] == 7:
+                        break
+                    time.sleep(.05)
+                assert ask(second, expect=429) == {"error": "retry_later"}
+                return calls
+            assert all(c.result()["text"] == "local answer" for c in held(three))
+            left(1, 8)
+
+            def leave(end):
+                call = pool.submit(ask, second, None, 401)
+                assert upload_pending.wait(5)
+                end()
+                return call
+            change(plan="pro", state="disabled")
+            assert ask(second, expect=401) == {"error": "sign_in_again"}
+            change(state="active")
+            db.execute("DELETE FROM bird.answers WHERE account_id=%s AND request_id IN "
+                       "(SELECT request_id FROM bird.answers WHERE account_id=%s LIMIT 1)", (device["id"],) * 2)
+            for end in (lambda: change(state="disabled"),
+                        lambda: request("/v1/logout", {}, second["token"], 204)):
+                assert held(lambda: leave(end)).result() == {"error": "sign_in_again"}
+                change(state="active")
+        assert stored() == (8, 8)
+        second = account("answers")
+        left(0, 8)
+        print("PASS the last answers are shared, abandoned ones count and a revoked login gets no text", flush=True)
+
+        # The same reset as for speech, and going back to Free ends them.
+        change(allowance_since=datetime.now(timezone.utc))
+        left(8, 8)
+        change(plan="free", allowance_since=None, allowance_until=None)
+        left(0, 0)
+        assert ask(device, expect=403) == {"error": "answers_not_included"}
+        assert stored() == (8, 8)
+        remove(device, 204)
+        assert stored() == (0, 0)
+    print("PASS a renewal resets AI answers, Free has none and deletion removes the records", flush=True)
+
+
 def check_checkout_failures():
     global stripe_status
     unlucky, other = account("unlucky"), account("other-buyer")
@@ -1473,7 +1671,7 @@ def check_disabled_billing(binary, env):
     linked, plain = account("linked"), account("plain")
     buy(linked)
     other = f"http://127.0.0.1:{port()}"
-    off = {k: v for k, v in env.items() if not k.startswith("BIRD_STRIPE_")}
+    off = {k: v for k, v in env.items() if not k.startswith(("BIRD_STRIPE_", "BIRD_ANSWER_", "BIRD_PLAN_ANSWERS"))}
     p = subprocess.Popen([binary, "--serve-only"], env=dict(off, PORT=other.rsplit(":", 1)[1]),
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
@@ -1487,7 +1685,12 @@ def check_disabled_billing(binary, env):
         confirm = {"X-Confirm-Delete": "delete-my-account"}
         for path in ("/v1/checkout", "/v1/portal"):
             assert request(path, {"plan": "plus"}, plain["token"], 409, api=other) == {"error": "billing_not_enabled"}
-        assert request("/v1/plans", token=linked["token"], api=other) == offered()
+        nothing = offered()
+        del nothing["includedAnswers"]
+        assert request("/v1/plans", token=linked["token"], api=other) == nothing
+        # An app that can use AI answers sees that there are none here.
+        assert "Answer" not in json.dumps(request("/v1/access", token=linked["token"], api=other))
+        assert ask(linked, expect=409, api=other) == {"error": "answers_not_enabled"}
         # Without Stripe nobody can tell whether a linked customer still pays.
         assert request("/v1/account", None, linked["token"], 409, confirm, "DELETE", other) == {"error": "billing_not_enabled"}
         request("/v1/account", None, plain["token"], 204, confirm, "DELETE", other)
@@ -1495,7 +1698,7 @@ def check_disabled_billing(binary, env):
     finally:
         p.terminate()
         assert b"marker" not in p.communicate(timeout=10)[0]
-    print("PASS without Stripe settings nothing can be bought and linked accounts stay", flush=True)
+    print("PASS without Stripe or answer settings nothing is offered and linked accounts stay", flush=True)
 
 
 def check_account_page():
@@ -1573,6 +1776,10 @@ def prepare_rollover():
                                 (8, month - timedelta(days=45))):
                 db.execute("INSERT INTO bird.chunks(account_id,request_id,seconds,created,complete) "
                            "VALUES(%s,%s,%s,%s,true)", (device["id"], uuid.uuid4(), seconds, at))
+                db.execute("INSERT INTO bird.answers(account_id,request_id,created,complete,tokens_in) "
+                           "VALUES(%s,%s,%s,true,%s)", (device["id"], uuid.uuid4(), at, seconds))
+        db.execute("INSERT INTO bird.answers(account_id,request_id,created) VALUES(%s,%s,now()-interval '3 minutes')",
+                   (paid["id"], uuid.uuid4()))
     return renewed, paid, free
 
 
@@ -1581,19 +1788,20 @@ def check_rollover(devices):
     device, paid, free = devices
     # The startup cleanup must retain both live requests from before the renewal.
     with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
-        def kept(d):
-            return [s for s, in db.execute("SELECT seconds FROM bird.chunks WHERE account_id=%s ORDER BY 1", (d["id"],))]
+        def kept(d, table="chunks", size="seconds"):
+            return [s for s, in db.execute(f"SELECT {size} FROM bird.{table} WHERE account_id=%s ORDER BY 1", (d["id"],))]
 
         for _ in range(100):
             pending = db.execute("SELECT request_id FROM bird.chunks WHERE account_id=%s",
                                  (device["id"],)).fetchall()
-            if len(pending) == 2 and kept(free) == [5]:
+            if len(pending) == 2 and kept(free) == [5] and len(kept(free, "answers", "tokens_in")) == 1:
                 break
             time.sleep(.05)
         assert len(pending) == 2
         # Free drops last month. A paid period that began before the first keeps
         # its usage, plus one month in case the renewal turns out to be unpaid.
         assert (kept(paid), kept(free)) == ([5, 6, 7], [5])
+        assert [kept(d, "answers", "tokens_in") for d in (paid, free)] == [[5, 6, 7], [5]]
         for d, left in ((device, 25), (paid, 14), (free, 5)):
             assert request("/v1/access", token=d["token"])["access"]["remainingSeconds"] == left
         audio(device["token"], str(pending[0][0]), 409)
@@ -1708,7 +1916,7 @@ def check():
     request("/v1/refresh",{"refresh":b["refresh"]},expect=401)
     one = request("/v1/exchange",grant("user@c.test"))
     two = request("/v1/exchange",grant("user@d.test"))
-    for _ in range(12):
+    for _ in range(REQUESTS):
         request("/v1/session",token=one["token"])
     request("/v1/session",token=one["token"],expect=429)
     request("/v1/session",token=two["token"])
@@ -1727,10 +1935,12 @@ if __name__ == "__main__":
                    BIRD_ORIGIN=origin,BIRD_DATABASE_URL=os.environ["TEST_DATABASE_URL"],
                    BIRD_SUPABASE_URL="http://127.0.0.1:"+str(server.server_port),
                    BIRD_SUPABASE_PUBLISHABLE_KEY="public-marker",BIRD_SUPABASE_SECRET_KEY="admin-marker",
-                   BIRD_INCLUDED_SECONDS="10", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE="12",
+                   BIRD_INCLUDED_SECONDS="10", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE=str(REQUESTS),
                    BIRD_STRIPE_KEY="rk_test_marker", BIRD_STRIPE_WEBHOOK_SECRET="whsec_marker",
                    BIRD_STRIPE_PLANS="price_plus=plus,price_pro=pro",
-                   BIRD_PLAN_SECONDS=",".join(f"{plan}={seconds}" for plan, seconds in INCLUDED.items()))
+                   BIRD_PLAN_SECONDS=",".join(f"{plan}={seconds}" for plan, seconds in INCLUDED.items()),
+                   BIRD_ANSWER_PROVIDER="fixture", BIRD_ANSWER_KEY="answer-marker", BIRD_ANSWER_TOKENS="600",
+                   BIRD_PLAN_ANSWERS=",".join(f"{plan}={count}" for plan, count in ANSWERS.items()))
         check_commands(binary, env)
         p = subprocess.Popen([binary],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         try:
@@ -1753,6 +1963,7 @@ if __name__ == "__main__":
                 check_billing_races(binary, env)
                 check_checkout()
                 check_plan_allowance()
+                check_answers()
                 check_checkout_failures()
                 check_deletion_and_checkout()
                 check_disabled_billing(binary, env)
@@ -1762,6 +1973,11 @@ if __name__ == "__main__":
                                env=dict(os.environ, BIRD_ORIGIN=origin), check=True,timeout=65)
                 check_account_page()
             if os.getenv("CB_DESKTOP_CONTRACT"):
+                import psycopg
+                desktop = request("/v1/exchange", grant("desktop@example.test"))
+                with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+                    db.execute("UPDATE bird.access SET plan='plus',allowance_since=now(),"
+                               "allowance_until=now()+interval '30 days' WHERE account_id=%s", (desktop["id"],))
                 subprocess.run(["cargo", "test", "--locked", "-p", "commit-bird",
                                 "account::client::tests::desktop_session", "--", "--ignored", "--exact"],
                                env=dict(os.environ, COMMIT_BIRD_TEST_API=origin, COMMIT_BIRD_DATA_DIR="test-profile"),

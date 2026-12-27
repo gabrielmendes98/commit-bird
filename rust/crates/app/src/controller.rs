@@ -301,7 +301,7 @@ impl Store {
         self.state.settings = public.values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         self.state.shortcut_defaults = public.shortcut_defaults.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         self.state.has_agent_key = public.has_agent_key;
-        self.state.agent_ready = commit_bird_core::config::missing_agent_keys(&s.env).is_ok_and(|missing| missing.is_empty());
+        self.state.agent_ready = s.agent_ready();
         self.state.has_stt_key = public.has_transcription_key;
         self.state.configuration_error = s.configuration_error();
         self.state.live = commit_bird_core::config::read_transcription_config(&s.env).map(|c| c.mode != commit_bird_core::config::TranscriptionMode::Clip).unwrap_or(true);
@@ -444,6 +444,8 @@ impl Store {
                     Page::History if has_services => self.search_meetings(self.state.meeting_search.clone(), cx),
                     Page::Projects => self.check_repositories(cx),
                     Page::Code => self.code_opened(cx),
+                    // Answers and speech may have used some of the plan since.
+                    Page::Settings => self.sync_account(),
                     _ => {}
                 }
                 cx.emit(StoreEvent::OpenPage(page));

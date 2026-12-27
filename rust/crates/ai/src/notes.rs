@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 use crate::js;
 use crate::prompts::{COMBINE_NOTES_PROMPT, NOTES_PROMPT, response_language};
 use crate::request::AgentRequest;
-use crate::service::AgentProvider;
+use crate::service::{AgentProvider, CUT_NOTE};
 
 /// Section size in UTF-16 code units (`/[\s\S]{1,60000}/g`).
 pub const NOTES_SECTION_UNITS: usize = 60_000;
@@ -108,7 +108,12 @@ where
     P: AgentProvider + ?Sized,
 {
     let units: Vec<u16> = transcript.encode_utf16().collect();
+    let sections = units.len().div_ceil(NOTES_SECTION_UNITS);
+    if sections > 1 && !cancel.is_cancelled() {
+        provider.enough_for(sections + 1, cancel.clone()).await?;
+    }
     let mut notes = Vec::new();
+    let mut cut = false;
     for section in units.chunks(NOTES_SECTION_UNITS) {
         let mut text = String::from("{\"transcript\":");
         js::write_json_units(section, &mut text);
@@ -122,7 +127,14 @@ where
             text: Some(text),
             images: Vec::new(),
         };
-        notes.push(ask(provider, &request, &cancel).await?);
+        let note = ask(provider, &request, &cancel).await?;
+        // The final notes would leave the remark out or place it anywhere.
+        if sections > 1 && let Some(rest) = note.strip_suffix(CUT_NOTE) {
+            cut = true;
+            notes.push(rest.to_owned());
+        } else {
+            notes.push(note);
+        }
     }
     if notes.len() <= 1 {
         return Ok(notes.pop().unwrap_or_default());
@@ -140,7 +152,11 @@ where
         text: Some(text),
         images: Vec::new(),
     };
-    ask(provider, &request, &cancel).await
+    let mut combined = ask(provider, &request, &cancel).await?;
+    if cut && !combined.ends_with(CUT_NOTE) {
+        combined.push_str(CUT_NOTE);
+    }
+    Ok(combined)
 }
 
 async fn ask<P: AgentProvider + ?Sized>(

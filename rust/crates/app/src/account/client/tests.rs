@@ -1,5 +1,5 @@
 use super::*;
-use commit_bird_ai::live::Transcribe;
+use commit_bird_ai::{live::Transcribe, service::AgentProvider};
 use commit_bird_core::MemorySecretStore;
 use tokio_util::sync::CancellationToken;
 
@@ -210,9 +210,25 @@ async fn desktop_session() {
     let (result, web) = tokio::join!(attempt.finish(&client), client.http.get(callback).send());
     assert!(web.unwrap().status().is_success());
     let (login, access) = result.unwrap();
-    assert_eq!(access.remaining_seconds, 10);
+    assert_eq!(access.remaining_seconds, 25);
     client.activate(&login, false).unwrap();
     let client = boot().client;
+    // The account has a paid plan with four answers.
+    let answers = crate::account::answers::Answers::new(client.clone());
+    let question = commit_bird_ai::request::AgentRequest {
+        instructions: "instruction-marker".into(),
+        text: Some("question-marker".into()),
+        images: vec![commit_bird_ai::request::ImageInput::png(b"\x89PNG\r\n\x1a\n")],
+    };
+    let mut seen = Vec::new();
+    let mut on_text = |text: &str| seen.push(text.to_owned());
+    let reply = answers.answer(&question, &mut on_text, CancellationToken::new()).await;
+    assert_eq!((reply.unwrap(), seen), ("local answer".into(), vec!["local answer".to_owned()]));
+    let left = client.access.read().unwrap().clone().unwrap();
+    assert_eq!((left.included_answers, left.remaining_answers), (Some(4), Some(3)));
+    answers.enough_for(3, CancellationToken::new()).await.unwrap();
+    let short = answers.enough_for(4, CancellationToken::new()).await.unwrap_err();
+    assert!(short.contains("needs 4 AI answers and you have 3 left"), "{short}");
     let (one, two) = tokio::join!(client.token(), client.token());
     assert!(one.unwrap().1 == two.unwrap().1);
     let speech = crate::account::Speech {
@@ -232,9 +248,10 @@ async fn desktop_session() {
         .await
         .unwrap();
     assert_eq!(text, "local sample");
-    assert_eq!(client.update().await.unwrap().remaining_seconds, 5);
+    assert_eq!(client.update().await.unwrap().remaining_seconds, 20);
     let offer = client.billing().await.unwrap();
     assert_eq!((offer.included["plus"], offer.included["pro"]), (25, 50));
+    assert_eq!((offer.answers["plus"], offer.answers["pro"]), (4, 8));
     assert_eq!((offer.plans, offer.manage), (vec!["plus".into(), "pro".into()], false));
     let first = client.stripe_link(Some("plus")).await.unwrap();
     assert_eq!(client.stripe_link(Some("plus")).await.unwrap(), first);
@@ -373,6 +390,67 @@ async fn refused_or_unsafe_purchases_open_nothing_and_say_why() {
         reply(&listener, "POST /v1/portal ", "200 OK", json(paid))
     );
     assert!(portal.is_ok());
+}
+
+#[tokio::test]
+async fn refused_answers_say_why_and_are_never_asked_again() {
+    use commit_bird_ai::{openai::ABORTED_MESSAGE, request::AgentRequest, service::CUT_NOTE};
+    let root = tempfile::tempdir().unwrap();
+    let (client, listener, id) = local_session(root.path(), Default::default()).await;
+    let answers = crate::account::answers::Answers::new(client.clone());
+    let access = |included: u64, left: u64| {
+        serde_json::json!({
+            "id":id, "email":"test@example.test", "plan":"plus", "state":"active",
+            "remainingSeconds":10, "includedSeconds":30, "speechProvider":"fixture",
+            "resetsAt":"2027-01-01T00:00:00Z", "includedAnswers":included, "remainingAnswers":left
+        })
+    };
+    let question = |length: usize| AgentRequest {
+        instructions: "Answer.".into(),
+        text: Some("x".repeat(length)),
+        images: Vec::new(),
+    };
+    let ask = async |length: usize, cancel: &CancellationToken| {
+        answers.answer(&question(length), &mut |_| {}, cancel.clone()).await
+    };
+    let going = CancellationToken::new();
+    let error = |code: &str| serde_json::json!({ "error": code });
+    for (status, body, now, expected) in [
+        ("401 Unauthorized", error("sign_in_again"), None, SIGN_IN),
+        ("404 Not Found", error("not_found"), None, NO_ANSWERS),
+        ("409 Conflict", error("answers_not_enabled"), None, NO_ANSWERS),
+        ("413 Payload Too Large", error("request_too_large"), None, "too long"),
+        ("426 Upgrade Required", error("update_required"), None, UPDATE),
+        ("429 Too Many Requests", error("retry_later"), None, BUSY),
+        ("503 Service Unavailable", error("temporarily_unavailable"), None, "Retry shortly"),
+        ("409 Conflict", error("already_submitted"), None, "Retry shortly"),
+        ("403 Forbidden", error("allowance_exhausted"), Some(access(4, 0)), "They reset on Jan 1 (UTC)"),
+        ("403 Forbidden", error("answers_not_included"), Some(access(0, 0)), "Your plan has no AI answers"),
+        ("403 Forbidden", error("allowance_exhausted"), Some(access(4, 4)), "Refresh usage"),
+    ] {
+        let service = async {
+            reply(&listener, "POST /v1/answers ", status, body).await;
+            if let Some(access) = now {
+                reply(&listener, "GET /v1/session ", "200 OK", serde_json::json!({ "access": access })).await;
+            }
+        };
+        let (got, ()) = tokio::join!(ask(1, &going), service);
+        let got = got.unwrap_err();
+        assert!(got.contains(expected), "{status}: {got}");
+    }
+    let whole = serde_json::json!({"text":"Half", "cutOff":true, "access":access(4, 3)});
+    let (got, ()) = tokio::join!(ask(1, &going), reply(&listener, "POST /v1/answers ", "200 OK", whole));
+    assert_eq!(got.unwrap(), format!("Half{CUT_NOTE}"));
+    assert_eq!(client.access.read().unwrap().as_ref().unwrap().remaining_answers, Some(3));
+    // A question that is too long, stopped or no longer wanted reaches nobody.
+    assert!(ask(240_000, &going).await.unwrap_err().contains("too long"));
+    let stopped = CancellationToken::new();
+    stopped.cancel();
+    assert_eq!(ask(1, &stopped).await.unwrap_err(), ABORTED_MESSAGE);
+    answers.dispose().await;
+    assert_eq!(ask(1, &going).await.unwrap_err(), ABORTED_MESSAGE);
+    let nobody = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+    assert!(nobody.is_err());
 }
 
 #[tokio::test]

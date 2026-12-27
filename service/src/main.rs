@@ -1,3 +1,4 @@
+mod answers;
 mod auth;
 mod billing;
 mod config;
@@ -89,6 +90,28 @@ fn bearer(headers: &HeaderMap) -> Result<Vec<u8>> {
         .map(hash)
         .ok_or(AUTH)
 }
+fn request_id(headers: &HeaderMap) -> Result<Uuid> {
+    headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .ok_or(BAD)
+}
+// The plan of an account that may use included services now. The lock keeps two
+// requests from taking the same rest of an allowance.
+async fn lock_plan(tx: &mut sqlx::PgConnection, session: VerifiedSession) -> Result<String> {
+    sqlx::query_scalar(
+        "SELECT x.plan FROM bird.accounts a JOIN bird.access x ON x.account_id=a.id
+        JOIN bird.sessions s ON s.account_id=a.id
+        WHERE a.id=$1 AND NOT a.deleting AND x.state='active'
+        AND s.session_id=$2 AND s.expires>now() AND s.valid_until>now() FOR UPDATE OF a,x",
+    )
+    .bind(session.account_id)
+    .bind(session.session_id)
+    .fetch_optional(tx)
+    .await?
+    .ok_or(AUTH)
+}
 #[derive(Clone, Copy, sqlx::FromRow)]
 struct VerifiedSession {
     session_id: Uuid,
@@ -132,15 +155,16 @@ impl Service {
     }
     async fn access(&self, session: VerifiedSession) -> Result<Value> {
         let id = session.account_id;
-        let (email, plan, status, owner, used, reset): (
+        let (email, plan, status, owner, used, reset, answers): (
             String,
             String,
             String,
             bool,
             i64,
             DateTime<Utc>,
+            i64,
         ) = sqlx::query_as(
-            "SELECT email,plan,state,billing_owner=id,used,resets_at
+            "SELECT email,plan,state,billing_owner=id,used,resets_at,answers
             FROM bird.accounts JOIN bird.access x ON x.account_id=id
             JOIN bird.allowance w ON w.account_id=id WHERE id=$1 AND NOT deleting
             AND EXISTS(SELECT 1 FROM bird.sessions WHERE session_id=$2 AND account_id=$1
@@ -154,11 +178,17 @@ impl Service {
         let included = self.cfg.included(&plan);
         // Less than the shortest piece cannot be used, so it is not left either.
         let left = Some(included - used).filter(|left| *left >= speech::SHORTEST.into());
-        Ok(
-            json!({"id":id,"email":email,"plan":plan,"state":status,"billingOwner":owner,
+        let mut access = json!({"id":id,"email":email,"plan":plan,"state":status,"billingOwner":owner,
             "coding":"personal_subscription","speechProvider":self.cfg.provider,"includedSeconds":included,
-            "remainingSeconds":left.unwrap_or(0),"resetsAt":reset,"refreshAfterSeconds":60}),
-        )
+            "remainingSeconds":left.unwrap_or(0),"resetsAt":reset,"refreshAfterSeconds":60});
+        // Missing where answers are off, so that the desktop doesn't offer them.
+        if let Some(cfg) = &self.cfg.answers {
+            let included = cfg.included(&plan);
+            access["includedAnswers"] = included.into();
+            access["remainingAnswers"] = (included - answers).max(0).into();
+            access["answerProvider"] = cfg.provider.as_str().into();
+        }
+        Ok(access)
     }
 }
 
@@ -188,15 +218,15 @@ async fn guard(State(s): State<App>, mut req: Request, next: Next) -> Result<Res
     if path.starts_with("/v1/") {
         config::check(&s.db, &s.binding).await?;
     }
-    // Authenticate uploads before buffering audio or changing rate counters.
-    let upload = if path == "/v1/transcriptions" {
+    // Authenticate uploads before buffering them or changing rate counters.
+    let upload = if matches!(path, "/v1/transcriptions" | "/v1/answers") {
         Some(s.identify(req.headers()).await?)
     } else {
         None
     };
     if matches!(
         path,
-        "/v1/identity" | "/v1/exchange" | "/v1/refresh" | "/v1/transcriptions"
+        "/v1/identity" | "/v1/exchange" | "/v1/refresh" | "/v1/transcriptions" | "/v1/answers"
     ) {
         let peer = req
             .extensions()
@@ -310,6 +340,10 @@ fn routes(s: App) -> Router {
         .route(
             "/v1/transcriptions",
             post(speech::transcribe).layer(DefaultBodyLimit::max(1_920_044)),
+        )
+        .route(
+            "/v1/answers",
+            post(answers::answer).layer(DefaultBodyLimit::max(answers::BODY)),
         )
         .fallback(|| async { Failure(StatusCode::NOT_FOUND, "unknown_route") })
         .layer(DefaultBodyLimit::max(8192))
@@ -429,6 +463,8 @@ async fn main() {
                 "DELETE FROM bird.rates WHERE expires<now()",
                 "DELETE FROM bird.chunks c USING bird.allowance w WHERE w.account_id=c.account_id
                  AND c.created<=now()-interval '2 minutes' AND (NOT c.complete OR c.created<w.keeps)",
+                "DELETE FROM bird.answers n USING bird.allowance w WHERE w.account_id=n.account_id
+                 AND n.created<=now()-interval '2 minutes' AND (NOT n.complete OR n.created<w.keeps)",
             ] {
                 let _ = sqlx::query(sql).execute(&cleanup.db).await;
             }

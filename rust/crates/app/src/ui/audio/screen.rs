@@ -430,7 +430,7 @@ pub(in crate::ui) fn prep(v: &WorkspaceView, s: &AppState, window: &Window, cx: 
     } else {
         "OpenAI"
     };
-    let agent = match s.setting("AGENT_PROVIDER").as_str() { "codex" => "Codex CLI", "claude" => "Claude Code", "cursor" => "Cursor", _ => "OpenAI API" };
+    let agent = match s.setting("AGENT_PROVIDER").as_str() { "codex" => "Codex CLI", "claude" => "Claude Code", "cursor" => "Cursor", "included" => "Commit Bird", _ => "OpenAI API" };
     let providers = row()
         .child(kit::icon(icons::TRANSCRIPT, 16.))
         .child(kit::help("Transcription"))

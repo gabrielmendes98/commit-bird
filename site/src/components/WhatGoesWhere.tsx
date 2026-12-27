@@ -10,7 +10,7 @@ const STAYS = [
 ];
 
 /** Who the app can be set to use, and for what. */
-const PROVIDERS = ["openai", "groq", "codex", "cursor"];
+const PROVIDERS = ["openai", "groq", "codex", "cursor", "commitbird"];
 
 /** Each thing that leaves this PC, and what comes back for it. */
 const GOES = ["audio", "question", "screenshot", "notes"];
@@ -78,7 +78,7 @@ export function WhatGoesWhere() {
                     </div>
                 </div>
                 <div id="permissions" className="privacy-questions">
-                    {["audio", "accounts", "beta", "github"].map((topic) => (
+                    {["audio", "accounts", "beta", "answers", "github"].map((topic) => (
                         <details key={topic}>
                             <summary>
                                 {t(`site.where.${topic}.title`)}

@@ -80,6 +80,7 @@ fn assistant(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) -> D
         Some(false) => "Install Codex and sign in to use it here.",
         None => "Checking for Codex…",
     };
+    let answers = state.account.access.as_ref().is_some_and(|a| a.answers_blocked().is_none());
     col().gap(px(10.)).child(heading("Choose your assistant", "Your assistant answers questions and writes meeting notes."))
         .child(choice("setupCodex", "Codex CLI", desc, icons::Mark::Codex, selected == Codex, Event::ChooseAssistant(Codex), cx))
         .when(o.claude == Some(true) || selected == Claude, |d| {
@@ -92,12 +93,19 @@ fn assistant(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) -> D
         })
         .child(choice("setupOpenAI", "OpenAI API", "Connect with your own OpenAI key.", icons::LOCK, selected == OpenAi, Event::ChooseAssistant(OpenAi), cx))
         .when(selected == OpenAi, |d| d.child(key(o, state, Assistant, "OpenAI API key", "setupAgentKey")))
+        // Most accounts have none yet, so it is not offered to them.
+        .when(selected == Included || answers, |d| {
+            d.child(choice("setupIncluded", "Commit Bird", "AI answers included in your plan.", icons::AGENT, selected == Included, Event::ChooseAssistant(Included), cx))
+        })
+        // Only to sign in or see what is missing. It would push the next step out of view.
+        .when(selected == Included && !answers, |d| d.child(crate::ui::account::panel(&state.account, false, |cmd| act(cx, Event::Manage(cmd)))))
         .when(o.codex == Some(false) || o.claude == Some(false), |d| d.child(button("checkCodex", "Check again", Event::Detect, cx).icon(icons::REFRESH)))
         .child(button("setupSkipAssistant", "Continue with transcription only", Event::SkipAssistant, cx).quiet())
         .child(note(match selected {
             Claude => "Claude Code uses your own account. Meeting requests have no coding tools.",
             Codex => "Codex uses your own account. You can set up an assistant later.",
             OpenAi => "Your key goes into the system credential store. The first request checks access.",
+            Included => "Your question goes to Commit Bird and its AI provider with the meeting text it needs.",
         }))
 }
 
@@ -155,6 +163,7 @@ pub(super) fn details(s: &AppState, step: Step) -> &'static str {
         Assistant if s.setting("AGENT_PROVIDER") == "claude" => "Claude Code",
         Assistant if s.setting("AGENT_PROVIDER") == "codex" => "Codex CLI",
         Assistant if s.setting("AGENT_PROVIDER") == "cursor" => "Cursor",
+        Assistant if s.setting("AGENT_PROVIDER") == "included" => "Commit Bird",
         Assistant => "OpenAI API",
         Transcription if s.setting("STT_PROVIDER") == "included" => "Commit Bird",
         Transcription if s.local_transcription() => "On-device",

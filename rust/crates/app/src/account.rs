@@ -1,4 +1,5 @@
 //! Product account controls. Credentials stay in Services and out of render state.
+pub mod answers;
 pub mod client;
 #[cfg(test)]
 mod transition_tests;
@@ -131,6 +132,10 @@ fn browse(url: &str, cx: &mut Context<Store>) {
     cx.open_url(url);
 }
 
+/// Said where an included service is chosen and nobody is signed in.
+pub const SIGN_IN_FIRST: &str =
+    "Sign in to Commit Bird in Settings → Transcription.";
+
 pub struct Speech {
     pub account: Arc<Client>,
     pub language: String,
@@ -208,6 +213,7 @@ impl Store {
                 state.label = "Refresh usage to check your access.".into();
             }
         }
+        self.state.agent_ready = self.services.as_ref().is_some_and(|s| s.agent_ready());
     }
     /// Recheck on the final press. A worker may have started since opening
     /// the browser or asking for deletion. Pure reads can finish or be dropped.
