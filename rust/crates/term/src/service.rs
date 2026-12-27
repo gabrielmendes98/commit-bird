@@ -163,6 +163,17 @@ fn random() -> io::Result<[u8; 32]> {
 // Fresh challenges in both directions. A recycled loopback port must never
 // receive a typed character, a reusable credential or a terminal screen.
 fn authenticate(socket: &mut TcpStream, secret: &[u8; 32], host: bool) -> io::Result<()> {
+    // A later tab can be started with inherited standard handles on
+    // Windows. Its helper must never keep this desktop connection alive.
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation};
+        // SAFETY: socket owns this valid handle for the duration of the call.
+        unsafe {
+            SetHandleInformation(HANDLE(socket.as_raw_socket() as *mut _), HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0))?;
+        }
+    }
     socket.set_nodelay(true)?;
     socket.set_read_timeout(Some(TIMEOUT))?;
     socket.set_write_timeout(Some(TIMEOUT))?;

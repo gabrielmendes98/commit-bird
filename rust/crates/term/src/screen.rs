@@ -258,6 +258,7 @@ impl Screen {
     }
 
     pub fn selected_text(&mut self) -> Option<String> {
+        self.term.selection.as_ref()?;
         self.mark_wraps();
         let mut text = self.term.selection_to_string()?;
         // A copied line does not press Enter when it is pasted.

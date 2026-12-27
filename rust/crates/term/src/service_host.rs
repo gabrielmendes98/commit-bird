@@ -60,7 +60,7 @@ fn run() -> io::Result<()> {
     loop {
         let (tx, rx) = mpsc::sync_channel(8);
         *attached.lock().unwrap() = Some(tx.clone());
-        let _ = connection(&mut socket, &session, tx, rx);
+        let _ = connection(&socket, &session, tx, rx);
         *attached.lock().unwrap() = None;
         drop(socket);
         if setup.location.is_none() || !session.is_running() {
@@ -111,12 +111,12 @@ enum Notice {
 }
 
 fn connection(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     session: &Session,
     tx: mpsc::SyncSender<Notice>,
     rx: mpsc::Receiver<Notice>,
 ) -> io::Result<()> {
-    let mut reader = stream.try_clone()?;
+    let mut reader = stream;
     std::thread::scope(|scope| {
         scope.spawn(move || {
             while let Ok(input) = receive::<Input>(&mut reader) {
@@ -157,13 +157,13 @@ fn connection(
             }
             let _ = tx.send(Notice::Disconnect);
         });
-        let result = draw(stream, session, rx);
+        let result = draw(&mut &*stream, session, rx);
         let _ = stream.shutdown(Shutdown::Both);
         result
     })
 }
 
-fn draw(stream: &mut TcpStream, session: &Session, rx: mpsc::Receiver<Notice>) -> io::Result<()> {
+fn draw(stream: &mut &TcpStream, session: &Session, rx: mpsc::Receiver<Notice>) -> io::Result<()> {
     let mut title = String::new();
     let mut generation = 0;
     loop {

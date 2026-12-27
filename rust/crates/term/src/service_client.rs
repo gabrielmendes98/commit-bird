@@ -24,7 +24,7 @@ pub struct Client {
     state: Arc<Mutex<State>>,
     tx: mpsc::SyncSender<Request>,
     waiting: Arc<AtomicUsize>,
-    socket: TcpStream,
+    socket: Arc<TcpStream>,
     owner: Option<(Location, [u8; 32])>,
     released: AtomicBool,
     querying: Mutex<()>,
@@ -108,13 +108,16 @@ impl Client {
             ..State::default()
         }));
         let waiting = Arc::new(AtomicUsize::new(0));
-        let mut writer = socket.try_clone()?;
-        let mut reader = socket.try_clone()?;
+        // Share one non-inheritable socket. Duplicating it on Windows
+        // can give a subsequently spawned helper an inheritable handle.
+        let socket = Arc::new(socket);
+        let writer = socket.clone();
+        let reader = socket.clone();
         let pending = waiting.clone();
         std::thread::spawn(move || {
             while let Ok((input, size)) = rx.recv() {
                 pending.fetch_sub(size, Ordering::Relaxed);
-                if send(&mut writer, &input).is_err() {
+                if send(&mut &*writer, &input).is_err() {
                     break;
                 }
             }
@@ -126,7 +129,7 @@ impl Client {
         std::thread::spawn(move || {
             events(Event::Changed);
             loop {
-                let event = match receive::<Output>(&mut reader) {
+                let event = match receive::<Output>(&mut &*reader) {
                     Ok(Output::Screen(screen, selection)) => {
                         let mut state = incoming.lock().unwrap();
                         state.screen = screen;
