@@ -15,6 +15,12 @@ Use the buttons at the left of the title bar to collapse the navigation, find a 
 
 Drag the border beside navigation, the details panel, the live transcript or a terminal pane to resize it. **Reset panel layout** in Commands returns to the default widths. The app remembers window bounds and maximization. If the monitor is gone, it brings the window back inside the nearest available work area.
 
+## Meeting setup
+
+In **Assistant**, choose **Claude Code** to use your own Claude sign-in. If Commit Bird cannot find it, install Claude Code, sign in and choose **Check again**. You can also continue with transcription only and set up the assistant later.
+
+To capture both sides of a call, choose **System audio + mic**. It's the first option under **Check your audio** and is marked **Recommended**. Choose **System audio** to capture only what plays on your computer or **Microphone** for an in-person conversation. Reviewing the options keeps your saved choice and leaves capture off until you [test audio or start listening](commit-bird-audio.md).
+
 ## Coding without tickets
 
 Every workspace has a **Code** entry. Open a folder through **Projects → Open in Code**. Start a tool, then use **+** to add another terminal, Codex or Claude Code. Select **Side by side** or **Stack terminals**. With one tab, splitting adds a shell. With multiple tabs, it pairs the active tab with another one. Click a pane to move the keyboard to it. Select the active split button again to return to one pane.

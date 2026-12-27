@@ -51,6 +51,12 @@ def exercise(a):
     a.type("setup-speech-example")
     click("setupNext")
     check("audio test is opt-in", shown("setupTest") and a.state()["hasSttKey"])
+    options = a.probes()
+    x, y, w, h = options["testBoth"]
+    check("system audio + mic comes first", y + h <= options["testSystem"][1] < options["testMic"][1])
+    bx, by, bw, bh = options["setupAudioRecommended"]
+    check("the recommendation is visible inside the combined audio option",
+          x <= bx < bx + bw <= x + w and y <= by < by + bh <= y + h)
     click("testBoth")
     click("setupNext")
     check("finish shows the chosen providers and source", shown("setupSummary"))
@@ -137,14 +143,31 @@ def exercise(a):
     a.kill()
     for name in ("settings.json", "onboarding.json"):
         os.remove(a.path(name))
-    a.env.pop("COMMIT_BIRD_CLAUDE", None)
+    # Start without Claude Code, then simulate installing it while setup stays open.
+    fake_cli = Path(a.env["COMMIT_BIRD_CLAUDE"])
+    a.env["COMMIT_BIRD_CLAUDE"] = str(fake_cli.with_name("new-claude.exe"))
     a.start()
     click("setupStart")
     check("no CLI defaults to the OpenAI key field", shown("setupAgentKey"))
+    check("Claude Code stays visible when it is not installed", shown("setupClaude"))
+    click("setupClaude")
+    check("missing Claude Code offers a recheck without asking for an OpenAI key",
+          shown("checkCodex") and "setupAgentKey" not in a.probes())
+    click("checkCodex")
+    click("setupNext")
+    check("an unavailable Claude Code cannot be saved", shown("setupClaude") and "sttOpenAI" not in a.probes()
+          and a.state()["settings"].get("AGENT_PROVIDER") != "claude")
     click("setupCodex")
     check("a missing CLI offers a recheck", shown("checkCodex"))
     click("skipSetup")
     check("skipping guided setup also leads to the checklist", shown("setupTranscription"))
+    click("setupAssistant")
+    click("setupClaude")
+    shutil.copyfile(fake_cli, a.env["COMMIT_BIRD_CLAUDE"])
+    click("checkCodex")
+    click("setupNext")
+    check("Check again enables newly installed Claude Code without restarting",
+          shown("setupAudio") and a.state()["settings"]["AGENT_PROVIDER"] == "claude")
 
 
 def main():

@@ -45,6 +45,13 @@ fn side(step: Step, cx: &Context<WorkspaceView>) -> Div {
 }
 
 fn choice(id: &'static str, title: &'static str, text: &'static str, icon: impl Into<icons::Mark>, selected: bool, event: Event, cx: &Context<WorkspaceView>) -> Stateful<Div> {
+    let title = kit::section_title(title);
+    let title = if matches!(&event, Event::Source(AudioSource::Both)) {
+        row().flex_wrap().child(title)
+            .child(kit::tag("Recommended", kit::Tone::Good).relative().child(probe("setupAudioRecommended")))
+    } else {
+        title
+    };
     div().id(id).relative().flex_none().flex().items_center().gap(px(14.)).p(px(14.))
         .rounded(t::RADIUS_12).border_1().border_color(if selected { t::brand() } else { t::border() })
         .bg(if selected { t::mention() } else { t::card() })
@@ -53,8 +60,7 @@ fn choice(id: &'static str, title: &'static str, text: &'static str, icon: impl 
         .focus_visible(|s| s.border_color(t::focus_ring()).bg(t::selected()))
         .active(|s| s.bg(t::selected()))
         .child(symbol(icon, selected))
-        .child(col().flex_1().min_w_0().gap(px(3.)).child(div().type_heading().text_color(t::strong()).child(title))
-            .child(kit::help(text)))
+        .child(col().flex_1().min_w_0().gap(px(3.)).child(title).child(kit::help(text)))
         .child(kit::icon(if selected { icons::CHOSEN } else { icons::NOT_CHOSEN }, 18.)
             .text_color(if selected { t::brand() } else { t::muted() }))
         .child(probe(id)).on_click(act(cx, event))
@@ -75,22 +81,20 @@ fn key(o: &Onboarding, state: &AppState, step: Step, label: &'static str, id: &'
 fn assistant(o: &Onboarding, state: &AppState, cx: &Context<WorkspaceView>) -> Div {
     use AssistantChoice::*;
     let selected = o.selected();
-    let desc = match o.codex {
+    let codex_desc = match o.codex {
         Some(true) => "Detected. Use your Codex sign-in.",
         Some(false) => "Install Codex and sign in to use it here.",
         None => "Checking for Codex…",
     };
+    let claude_desc = match o.claude {
+        Some(true) => "Detected. Use your Claude Code sign-in.",
+        Some(false) => "Install Claude Code and sign in to use it here.",
+        None => "Checking for Claude Code…",
+    };
     let answers = state.account.access.as_ref().is_some_and(|a| a.answers_blocked().is_none());
     col().gap(px(10.)).child(heading("Choose your assistant", "Your assistant answers questions and writes meeting notes."))
-        .child(choice("setupCodex", "Codex CLI", desc, icons::Mark::Codex, selected == Codex, Event::ChooseAssistant(Codex), cx))
-        .when(o.claude == Some(true) || selected == Claude, |d| {
-            let desc = match o.claude {
-                Some(true) => "Detected. Use your Claude Code sign-in.",
-                Some(false) => "Install Claude Code and sign in to use it here.",
-                None => "Checking for Claude Code…",
-            };
-            d.child(choice("setupClaude", "Claude Code", desc, icons::AGENT, selected == Claude, Event::ChooseAssistant(Claude), cx))
-        })
+        .child(choice("setupCodex", "Codex CLI", codex_desc, icons::Mark::Codex, selected == Codex, Event::ChooseAssistant(Codex), cx))
+        .child(choice("setupClaude", "Claude Code", claude_desc, icons::AGENT, selected == Claude, Event::ChooseAssistant(Claude), cx))
         .child(choice("setupOpenAI", "OpenAI API", "Connect with your own OpenAI key.", icons::LOCK, selected == OpenAi, Event::ChooseAssistant(OpenAi), cx))
         .when(selected == OpenAi, |d| d.child(key(o, state, Assistant, "OpenAI API key", "setupAgentKey")))
         // Most accounts have none yet, so it is not offered to them.
@@ -129,9 +133,9 @@ fn audio_options(o: &Onboarding, audio: &crate::ui::audio::Readiness, cx: &Conte
     let testing = audio.testing();
     let mut options = col().gap(px(8.)).child(heading("Check your audio", "Choose what Commit Bird should listen to."));
     for (id, source, text, icon) in [
+        ("testBoth", AudioSource::Both, "Include both sides of the conversation.", icons::AUDIO),
         ("testSystem", AudioSource::System, "Hear the other people on your call.", icons::LISTEN),
         ("testMic", AudioSource::Microphone, "Capture your voice or an in-person meeting.", icons::MIC),
-        ("testBoth", AudioSource::Both, "Include both sides of the conversation.", icons::AUDIO),
     ] {
         if source != AudioSource::System && !crate::readiness::mic_supported() { continue; }
         options = options.child(choice(id, audio_label(source), text, icon, o.source == source, Event::Source(source), cx));
