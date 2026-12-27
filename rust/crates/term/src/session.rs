@@ -53,7 +53,7 @@ const WHEEL_MAX: u32 = 50;
 
 /// The size of a terminal in cells. Values outside of 2 to 1000 columns and 1 to 500 rows
 /// are brought into that range.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
     pub columns: u16,
     pub rows: u16,
@@ -138,7 +138,7 @@ impl std::error::Error for StartError {}
 
 /// What a session tells. Never one per byte: changes are collected and sent at most 60 times
 /// a second, and the last change is always followed by an event.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     /// The screen changed. Take a new [`Snapshot`] when the next frame is drawn.
     Changed,
@@ -157,7 +157,7 @@ pub enum Event {
 }
 
 /// How a session ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Exit {
     pub code: u32,
     /// Ended by [`Session::kill`] and not by itself.
@@ -631,6 +631,25 @@ impl Drop for Session {
         self.shared.silent.store(true, Ordering::Release);
         self.kill();
     }
+}
+
+/// The same binary in terminal-only mode. The anonymous pipes are for
+/// startup alone. Neither the key nor any terminal input appears in argv.
+pub(crate) fn spawn_owner(executable: &Path, flag: &str) -> std::io::Result<std::process::Child> {
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(executable);
+    command.arg(flag).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command.spawn()
 }
 
 fn has(text: &std::ffi::OsStr, c: char) -> bool {

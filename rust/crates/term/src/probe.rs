@@ -11,6 +11,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 fn main() {
+    if commit_bird_term::service::requested() {
+        commit_bird_term::service::serve();
+        return;
+    }
     let program = std::env::current_exe().expect("own path");
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if args == ["--wait"] {

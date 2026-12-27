@@ -75,7 +75,7 @@ impl Section {
     /// Short name for the checks, its name, icon and sentence, and the settings in it for the search.
     fn about(self) -> (&'static str, &'static str, IconName, &'static str, &'static str) {
         match self {
-            Self::Agent => ("agent", "AI agent", icons::AGENT, "Writes your answers and meeting notes. Changes count once you save them.", "provider model api key openai cursor codex claude code cli sign in"),
+            Self::Agent => ("agent", "AI agent", icons::AGENT, "Writes your answers and meeting notes. Changes count once you save them.", "provider model api key openai cursor codex claude code cli sign in included commit bird plan answers usage"),
             Self::Transcription => (
                 "transcription",
                 "Transcription",

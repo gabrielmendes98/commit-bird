@@ -206,6 +206,33 @@ def exercise(a, folder, log):
         and a.state()["code"]["active"] == 2
         and [t["id"] for t in a.state()["code"]["tabs"]][:2] == first_tabs,
     )
+    # Two CLI conversations and an ordinary shell in one checkout. The saved
+    # active pane must survive even if the UI never runs its quit hook.
+    click("codeTab1")
+    layout = json.loads(a.read("terminal-layout.json"))
+    check("Selecting a pane checkpoints all three tabs immediately",
+          layout["active"] == first_tabs[0] and len(layout["tabs"]) == 3)
+    a.kill()
+    a.start()
+
+    def reattached(active):
+        s = a.wait(lambda s: "secondTerminal" in s["probes"] and "codeTerminal" in s["probes"]
+                   and len(s["code"]["tabs"]) == 3
+                   and all(t["running"] and not t["starting"] for t in s["code"]["tabs"]), 25)
+        return (s["code"]["projectSession"] == main and s["code"]["active"] == active
+                and [t["id"] for t in s["code"]["tabs"]][:2] == first_tabs
+                and all(t["running"] and not t["starting"] for t in s["code"]["tabs"])
+                and "secondTerminal" in s["probes"] and len(starts()) == 2)
+
+    check("A hard desktop exit preserves both CLIs, the shell and the selected split pane", reattached(1))
+    click("codeTab2")
+    a.cmd("quit")
+    assert shown("codeKeepRunning")
+    click("codeKeepRunning")
+    assert a.ended()
+    a.kill()
+    a.start()
+    check("Keep terminals running reconnects without launching either CLI again", reattached(2))
     click("focusView")
     click("sessionSwitch")
     click("selectSession-" + review)

@@ -106,6 +106,10 @@ fn sync_theme(saved: theme::Appearance, cx: &mut App) {
 }
 
 fn main() {
+    if commit_bird_term::service::requested() {
+        commit_bird_term::service::serve();
+        return;
+    }
     let shot = shots::parse_args();
     // `app.requestSingleInstanceLock()` + `second-instance` (`src/main.ts:1011`).
     let instance = if shot.is_none() {
@@ -306,7 +310,7 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
     .detach();
 
     cx.on_app_quit(|cx| {
-        // `before-quit`: save a session that is still open, then end the terminals. Windows
+        // `before-quit`: save the meeting, then detach or stop the terminals. Windows
         // shutting down comes here too, without the question of `Action::Quit`.
         let store = cx.global::<AppWindows>().store.clone();
         store.update(cx, |s, _| s.end_on_quit());

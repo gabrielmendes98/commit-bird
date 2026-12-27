@@ -28,7 +28,11 @@ Previously saved tabs keep their names, including **Main**. Use the Code session
 
 **Changes** lists the current checkout’s tracked changes against HEAD and its untracked paths. Isolated sessions also show committed changes from the merge base. The session bar reports CLI process state. An explicit bell or terminal notification requests attention. A process exit carries no claim about task success.
 
-On normal quit, `terminal-layout.json` saves tab identities, kinds, folder references and selection. `desktop-layout.json` saves split orientation, panel sizes and window placement. Closing a tab updates the saved layout before waiting for its process to exit. Closing a ticket session removes its tabs together. Startup checks folder associations and restores stopped tabs. **Reopen** starts a fresh process after validating the project and path again. No terminal output, commands or generated titles are saved in these files.
+Commit Bird checkpoints tab IDs, kinds, groups and selection in `terminal-layout.json` as tabs open, change or close. The window layout keeps split orientation, order and sizes. Closing a tab or a session ends its processes. Closing the app with idle shells keeps them available. If a program is running, choose **Keep terminals running** to leave it working or **Stop and quit** to end all shells and their children.
+
+Each tab has a local helper that owns the PTY, process tree and terminal emulator. Reopening the app after a disconnect or desktop crash reattaches to the same shell, current directory, running jobs, CLI conversation, screen and up to 10,000 lines of scrollback. The helper accepts a single desktop connection over loopback. A private file under `terminal-services` in the local profile holds a random connection key and the tab’s original scope. Startup checks the project, folder, session and terminal kind before reattaching. Keep the profile private. Commands, terminal output and generated titles stay out of the layout files. No command is replayed.
+
+A machine shutdown or stopping the helper ends live processes and clears their in-memory screens. Tabs still reopen in their groups. **Reopen** starts a fresh process in the validated project or worktree. **Resume chat** opens the Claude Code or Codex conversation picker after the normal subscription check. Several tabs can share one checkout, so Commit Bird never guesses which conversation is yours.
 
 `ProjectFolder` is separate from stored `CodeSession` worktrees. It uses `Task::Open` with the CLI's usual interactive permissions and no initial prompt. Opening a terminal never generates a ticket, writes `TICKET.md` or updates the board. A meeting action can target a named project session directly.
 
@@ -356,7 +360,7 @@ The everyday Ctrl shortcuts of the app are registered system-wide while the over
 
 ### Quitting
 
-`Action::Quit` asks when a program runs in a terminal: `code.quit` holds how many, and the workspace comes to the front. A second Quit does not ask twice and does not go through. Without a running program the app quits as before. On the way out the open meeting is saved first, then the terminals end. A Windows shutdown goes there directly, without the question.
+Quit shows the number of busy terminals on any page. The meeting is saved before the desktop releases the terminals. A system shutdown stops all terminal processes without a prompt.
 
 ### When something fails in the middle
 

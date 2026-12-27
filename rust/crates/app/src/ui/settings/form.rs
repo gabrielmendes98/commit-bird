@@ -126,7 +126,7 @@ impl WorkspaceView {
             displays.push(Opt::new(saved_display.clone(), "Disconnected display"));
         }
         let mut form = SettingsForm {
-            provider: fields::new_select(vec![Opt::new("openai", "OpenAI"), Opt::new("codex", "Codex CLI · Your own sign-in").icon(crate::ui::kit::icons::Mark::Codex), Opt::new("claude", "Claude Code · Your own sign-in").icon(crate::ui::kit::icons::AGENT), Opt::new("cursor", "Cursor")], &provider, window, cx),
+            provider: fields::new_select(vec![Opt::new("openai", "OpenAI"), Opt::new("codex", "Codex CLI · Your own sign-in").icon(crate::ui::kit::icons::Mark::Codex), Opt::new("claude", "Claude Code · Your own sign-in").icon(crate::ui::kit::icons::AGENT), Opt::new("cursor", "Cursor"), Opt::new("included", "Commit Bird · Included")], &provider, window, cx),
             model: fields::new_select(model_options(&provider), if known { &model } else { "__custom__" }, window, cx),
             custom_model: fields::new_input(if known { "" } else { &model }, "Enter a model ID supported by the provider", false, window, cx),
             agent_key: fields::new_input("", key_prompt(state.has_agent_key), true, window, cx),
@@ -236,7 +236,7 @@ impl SettingsForm {
         let model = self.model_value(cx);
         let provider = fields::select_value(&f.provider, cx);
         // Its field is not on the page with a CLI. Empty keeps the saved key.
-        let agent_key = if matches!(provider.as_str(), "codex" | "claude") { String::new() } else { fields::input_value(&f.agent_key, cx) };
+        let agent_key = if matches!(provider.as_str(), "codex" | "claude" | "included") { String::new() } else { fields::input_value(&f.agent_key, cx) };
         let mut out = vec![
             ("AGENT_PROVIDER".to_string(), provider),
             ("AGENT_MODEL".to_string(), model),

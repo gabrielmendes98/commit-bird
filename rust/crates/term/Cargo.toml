@@ -19,6 +19,8 @@ alacritty_terminal = { version = "0.26.0", default-features = false }
 # ConPTY on Windows, openpty elsewhere.
 portable-pty = "0.9.0"
 serde_json.workspace = true
+serde = { workspace = true, features = ["rc"] }
+ring = "0.17"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

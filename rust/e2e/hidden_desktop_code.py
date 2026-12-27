@@ -829,7 +829,12 @@ def main():
         tree = session["trees"][0]
         s = expect("without work every repository has the switch", lambda s: "codeNoChange0" in s["probes"] and "codeNoChange1" in s["probes"])
         bottom = {n: s["probes"][n][1] + s["probes"][n][3] for n in ("codeTerminal", "codeCreatePull", "userPanel")}
-        check("the terminal, the button and the panel of the person end on one edge", max(bottom.values()) - min(bottom.values()) <= 1, bottom)
+        # The sidebar toolbar is flush with the bottom of the window. The
+        # Code page reserves the 8 px content inset plus a 1 px divider.
+        check("the terminal and Create pull request end on one edge",
+              abs(bottom["codeTerminal"] - bottom["codeCreatePull"]) <= 1, bottom)
+        check("the Code page keeps its bottom inset above the docked toolbar edge",
+              abs(bottom["userPanel"] - bottom["codeTerminal"] - 9) <= 1, bottom)
         press("codeCreatePull")
         time.sleep(0.5)
         check("without commits Create pull request is off", state()["pulls"]["create"] is None and "dialog" not in state()["probes"], state()["pulls"]["create"])

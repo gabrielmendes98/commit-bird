@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::openai::ABORTED_MESSAGE;
 use crate::request::AgentRequest;
-use crate::service::AgentProvider;
+use crate::service::{AgentProvider, CUT_NOTE};
 use crate::tickets::*;
 
 /// Answers with the queued replies in order (the last one repeats) and records the
@@ -49,6 +49,10 @@ impl AgentProvider for Scripted {
             let mut replies = self.replies.lock().unwrap();
             if replies.len() > 1 { replies.remove(0) } else { replies[0].clone() }
         })
+    }
+
+    fn enough_for(&self, requests: usize, _cancel: CancellationToken) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move { if requests > 3 { Err(format!("needs {requests}")) } else { Ok(()) } })
     }
 }
 
@@ -418,6 +422,19 @@ async fn cancellation_reaches_every_provider_call() {
     let transcript = "c".repeat(60_001);
     assert_eq!(meeting_tickets(&provider, &input(&transcript), token).await.unwrap_err(), ABORTED_MESSAGE);
     assert_eq!(*provider.1.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn a_list_that_was_cut_off_or_cannot_be_finished_makes_no_tickets() {
+    // It can even be readable, and would still look complete.
+    let whole = answer(json!([ticket("A")]));
+    let provider = Scripted::says(&format!("{whole}{CUT_NOTE}"));
+    let error = meeting_tickets(&provider, &input("text"), CancellationToken::new()).await.unwrap_err();
+    assert!(error.contains("too long for one AI answer"), "{error}");
+    let provider = Scripted::says(&whole);
+    let long = input(&"c".repeat(180_000));
+    assert_eq!(meeting_tickets(&provider, &long, CancellationToken::new()).await.unwrap_err(), "needs 4");
+    assert!(provider.requests().is_empty());
 }
 
 #[tokio::test]

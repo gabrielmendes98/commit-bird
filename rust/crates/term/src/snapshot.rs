@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// A colour of 8 bits per channel.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rgb {
     pub r: u8,
     pub g: u8,
@@ -18,7 +18,7 @@ impl Rgb {
 }
 
 /// A colour as the program named it. The palette belongs to the UI.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Colour {
     /// The default foreground or background of the terminal.
     #[default]
@@ -47,7 +47,7 @@ pub fn indexed_rgb(index: u8) -> Option<Rgb> {
 }
 
 /// How the cells of a [`Run`] look.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Style {
     pub foreground: Colour,
     pub background: Colour,
@@ -68,7 +68,7 @@ pub struct Style {
 /// A wide character (CJK, most emoji) is always a run of its own with `columns` 2, so that
 /// the UI can place every run at `column` and a font with other widths cannot shift the rest.
 /// Every other character takes one column; combining marks are in `text` and take none.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     /// First column, from 0.
     pub column: u16,
@@ -80,7 +80,7 @@ pub struct Run {
 }
 
 /// One visible row. Cells that no run covers are blank, in the default colours.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub runs: Vec<Run>,
     /// The columns that are selected, to draw behind the text.
@@ -104,7 +104,7 @@ impl Row {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CursorShape {
     #[default]
     Block,
@@ -113,7 +113,7 @@ pub enum CursorShape {
 }
 
 /// Where the next character goes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cursor {
     pub row: u16,
     pub column: u16,
@@ -129,7 +129,7 @@ pub struct Cursor {
 ///
 /// The console of Windows 10 keeps three of them to itself: `alternate_screen`,
 /// `application_cursor` and `mouse` are always false there, also while such a program runs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modes {
     /// A full-screen program (an editor, a pager) has its own screen without scrollback.
     pub alternate_screen: bool,
@@ -146,7 +146,7 @@ pub struct Modes {
 }
 
 /// Where the view is in the scrollback.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScrollState {
     /// Lines above the newest view. 0 is the bottom, `history` is the top.
     pub offset: usize,
@@ -155,7 +155,7 @@ pub struct ScrollState {
 }
 
 /// The visible part of a terminal at one moment.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     /// Grows with every change. Two snapshots of one session with the same number are equal.
     pub generation: u64,
@@ -176,7 +176,7 @@ impl Snapshot {
 
 /// The colours that are told to a program that asks for them (a CLI asks for the background
 /// to choose a light or a dark theme). They change nothing in a [`Snapshot`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
     pub foreground: Rgb,
     pub background: Rgb,

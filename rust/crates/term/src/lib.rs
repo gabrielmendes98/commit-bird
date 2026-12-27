@@ -94,6 +94,7 @@ mod meeting;
 mod notify;
 mod screen;
 mod session;
+pub mod service;
 mod shells;
 mod snapshot;
 mod tree;

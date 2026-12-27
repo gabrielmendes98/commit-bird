@@ -10,6 +10,22 @@ pub struct Binding {
     pub issuer: String,
 }
 
+// Included AI answers. Absent while they are not configured.
+pub struct Answers {
+    pub provider: String,
+    pub key: String,
+    pub endpoint: String,
+    // The longest answer, in tokens.
+    pub tokens: u32,
+    limits: HashMap<String, i64>,
+}
+impl Answers {
+    // Free and a plan that is no longer configured have none.
+    pub fn included(&self, plan: &str) -> i64 {
+        self.limits.get(plan).copied().unwrap_or(0)
+    }
+}
+
 pub struct Config {
     pub public: String,
     pub admin: String,
@@ -21,6 +37,7 @@ pub struct Config {
     pub requests: i32,
     pub proxy: bool,
     pub billing: Option<billing::Billing>,
+    pub answers: Option<Answers>,
 }
 fn setting(name: &str) -> Result<String> {
     var(name).ok().filter(|s| !s.trim().is_empty()).ok_or(BAD)
@@ -41,11 +58,12 @@ fn stripe(live: bool, endpoint: String) -> Result<Option<billing::Billing>> {
         _ => Err(BAD),
     }
 }
-fn allowance(raw: &str) -> Result<i64> {
+const MONTH: i64 = 2_678_400;
+fn allowance(raw: &str, most: i64) -> Result<i64> {
     raw.trim()
         .parse()
         .ok()
-        .filter(|seconds| (1..=2_678_400).contains(seconds))
+        .filter(|amount| (1..=most).contains(amount))
         .ok_or(BAD)
 }
 // "plus=108000,pro=360000". Every plan on sale needs a limit, and a smaller one
@@ -53,13 +71,14 @@ fn allowance(raw: &str) -> Result<i64> {
 fn limits<'a>(
     free: i64,
     paid: &str,
+    most: i64,
     mut sold: impl Iterator<Item = &'a String>,
 ) -> Result<HashMap<String, i64>> {
     let mut limits = HashMap::from([("free".into(), free)]);
     for pair in paid.split(',').filter(|_| !paid.is_empty()) {
-        let (plan, seconds) = pair.trim().split_once('=').ok_or(BAD)?;
-        let seconds = allowance(seconds)?;
-        if seconds < free || limits.insert(plan.into(), seconds).is_some() {
+        let (plan, amount) = pair.trim().split_once('=').ok_or(BAD)?;
+        let amount = allowance(amount, most)?;
+        if amount < free || limits.insert(plan.into(), amount).is_some() {
             return Err(BAD);
         }
     }
@@ -67,6 +86,42 @@ fn limits<'a>(
         return Err(BAD);
     }
     Ok(limits)
+}
+// The first three settings belong together. With none of them answers stay off.
+fn answers<'a>(
+    binding: &Binding,
+    sold: impl Iterator<Item = &'a String>,
+) -> Result<Option<Answers>> {
+    let [provider, key, plans, tokens] = [
+        "BIRD_ANSWER_PROVIDER",
+        "BIRD_ANSWER_KEY",
+        "BIRD_PLAN_ANSWERS",
+        "BIRD_ANSWER_TOKENS",
+    ]
+    .map(|name| setting(name).ok());
+    let (provider, key, plans) = match (provider, key, plans) {
+        (None, None, None) => return Ok(None),
+        (Some(provider), Some(key), Some(plans)) => (provider, key, plans),
+        _ => return Err(BAD),
+    };
+    let endpoint = match provider.as_str() {
+        "openai" => "https://api.openai.com/v1/chat/completions".into(),
+        "fixture" if binding.environment == "local" => {
+            format!("{}/chat/completions", binding.issuer)
+        }
+        _ => return Err(BAD),
+    };
+    let tokens = tokens.map_or(Ok(1500), |raw| raw.trim().parse());
+    Ok(Some(Answers {
+        provider,
+        key,
+        endpoint,
+        tokens: tokens
+            .ok()
+            .filter(|n| (500..=8000).contains(n))
+            .ok_or(BAD)?,
+        limits: limits(0, &plans, 100_000, sold)?,
+    }))
 }
 fn origin(raw: String, local: bool) -> Result<String> {
     let url = reqwest::Url::parse(&raw).map_err(|_| BAD)?;
@@ -135,7 +190,7 @@ impl Config {
             "fixture" if local => format!("{}/audio/transcriptions", binding.issuer),
             _ => return Err(BAD),
         };
-        let free = allowance(&setting("BIRD_INCLUDED_SECONDS")?)?;
+        let free = allowance(&setting("BIRD_INCLUDED_SECONDS")?, MONTH)?;
         let requests = var("BIRD_REQUESTS_PER_MINUTE")
             .unwrap_or_else(|_| "90".into())
             .parse::<i32>()
@@ -159,8 +214,10 @@ impl Config {
                 limits: limits(
                     free,
                     &setting("BIRD_PLAN_SECONDS").unwrap_or_default(),
+                    MONTH,
                     billing.iter().flat_map(|b| b.sold()),
                 )?,
+                answers: answers(binding, billing.iter().flat_map(|b| b.sold()))?,
                 billing,
                 public,
                 admin,
@@ -221,7 +278,7 @@ pub async fn verify_schema(db: &PgPool, cfg: &Binding) -> Result<()> {
             AND attname='checkout_until' AND NOT attisdropped AND atttypid='timestamptz'::regtype
         ) FROM unnest(ARRAY[
             'bird.accounts','bird.access','bird.events','bird.grants','bird.sessions',
-            'bird.rates','bird.chunks','bird.allowance','bird.operational_summary'
+            'bird.rates','bird.chunks','bird.answers','bird.allowance','bird.operational_summary'
         ]) AS objects(name)",
     )
     .fetch_one(db)
@@ -276,7 +333,7 @@ mod tests {
     #[test]
     fn every_plan_on_sale_needs_a_limit() {
         let sold = ["plus".to_string(), "pro".to_string()];
-        let read = |paid: &str, sold: &[String]| limits(60, paid, sold.iter()).ok();
+        let read = |paid: &str, sold: &[String]| limits(60, paid, MONTH, sold.iter()).ok();
         let found = read("plus=600, pro=1200", &sold).unwrap();
         assert_eq!(
             (found["free"], found["plus"], found["pro"]),

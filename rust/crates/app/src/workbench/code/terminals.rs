@@ -16,12 +16,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use commit_bird_core::workbench::new_id;
-use commit_bird_term::{Cli, Event, Run, Start, Task};
+use commit_bird_term::{Cli, Event, Run, Start, Task, service::Location};
 
 use super::*;
 
 /// The live terminal of the app.
-pub type Live = commit_bird_term::Session;
+pub type Live = commit_bird_term::service::Client;
 
 /// What the view of a terminal registers: it draws itself again, usually
 /// `view.update(cx, |_, cx| cx.notify())`.
@@ -465,6 +465,13 @@ fn term_cli(kind: CliKind) -> Cli {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Opening {
+    New,
+    Restart,
+    Reconnect,
+}
+
 struct Launch {
     review: Option<String>,
     folder: PathBuf,
@@ -511,9 +518,11 @@ struct Launched {
 
 impl Launch {
     /// Account checks and checkout validation run off the UI thread.
-    fn run(self, check: LaunchCheck, send: impl Fn(Signal) + Send + 'static) -> Result<Launched, String> {
+    fn run(self, location: Location, opening: Opening, check: LaunchCheck, send: impl Fn(Signal) + Send + 'static) -> Result<Launched, String> {
+        let reconnect = opening == Opening::Reconnect || location.exists();
+        let wanted = location.shell().or(self.shell);
         let mut shells = commit_bird_term::shells();
-        let at = shells.iter().position(|s| Some(s.id) == self.shell.as_deref()).unwrap_or(0);
+        let at = shells.iter().position(|s| Some(s.id) == wanted.as_deref()).unwrap_or(0);
         if shells.is_empty() {
             return Err("No shell was found on this PC.".into());
         }
@@ -522,6 +531,20 @@ impl Launch {
         let (name, own) = (shell.name.clone(), if shell.id == "git-bash" { 2 } else { 1 });
         if !self.folder.is_dir() {
             return Err("This folder is no longer available. Check the path in Projects.".into());
+        }
+        let events = move |event| {
+            send(match event {
+                Event::Changed => Signal::Output,
+                Event::Title(title) => Signal::Title(title),
+                Event::Bell => Signal::Bell,
+                Event::Exited { code, killed } => Signal::Exited(Ended { code, killed }),
+            });
+        };
+        if reconnect {
+            check.verify(&self.place)?;
+            let terminal = Live::attach(location, events)
+                .map_err(|_| "The previous terminal is unavailable. No command was repeated.".to_string())?;
+            return Ok(Launched { terminal, shell: name, own, review: None });
         }
         let mut start = Start::new(shell, self.folder);
         if let Some((kind, task)) = self.cli {
@@ -537,16 +560,9 @@ impl Launch {
             start.clean = true;
             start.env = vec![("HOME".into(), data.into()), ("GIT_CONFIG_GLOBAL".into(), data.join("gitconfig").into()), ("GIT_CONFIG_NOSYSTEM".into(), "1".into())];
         }
-        let events = move |event| {
-            send(match event {
-                Event::Changed => Signal::Output,
-                Event::Title(title) => Signal::Title(title),
-                Event::Bell => Signal::Bell,
-                Event::Exited { code, killed } => Signal::Exited(Ended { code, killed }),
-            });
-        };
         check.verify(&self.place)?;
-        let terminal = Live::start(start, events).map_err(|e| e.to_string())?;
+        let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+        let terminal = Live::spawn(&executable, Some(location), start, events).map_err(|e| e.to_string())?;
         Ok(Launched { terminal, shell: name, own, review: self.review })
     }
 }
@@ -643,11 +659,28 @@ impl Store {
             code.select(&id);
         }
         let task = if code.folder(session).is_some() { Task::Open } else { task };
-        self.launch(id, Launch { review, folder, shell, cli: cli.map(|kind| (kind, task)), place }, true, cx);
+        self.launch(id, Launch { review, folder, shell, cli: cli.map(|kind| (kind, task)), place }, Opening::New, cx);
         Ok(())
     }
 
-    pub(super) fn restart_tab(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
+    /// Only validated tabs with a matching local service may come back to life.
+    /// Legacy layouts and a cold machine boot must never run a shell or CLI here.
+    pub(crate) fn reconnect_terminals(&mut self, cx: &mut Context<Self>) {
+        let Some(w) = &self.workbench else { return };
+        let ids: Vec<_> = self.state.workbench.code.tabs.iter()
+            .filter(|t| !t.running && !t.starting && !self.terminals.current.contains_key(&t.id))
+            .filter(|t| Location::new(&w.dir, &t.id, String::new()).is_ok_and(|l| l.exists()))
+            .map(|t| t.id.clone()).collect();
+        for id in ids {
+            let _ = self.reopen(&id, Opening::Reconnect, Task::Open, cx);
+        }
+    }
+
+    pub(super) fn restart_tab(&mut self, id: &str, task: Task, cx: &mut Context<Self>) -> Result<(), String> {
+        self.reopen(id, Opening::Restart, task, cx)
+    }
+
+    fn reopen(&mut self, id: &str, opening: Opening, task: Task, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(w) = self.workbench.as_ref() else { return Ok(()) };
         let code = &mut self.state.workbench.code;
         let Some(tab) = code.tab(id).cloned() else { return Ok(()) };
@@ -661,19 +694,22 @@ impl Store {
         code.finished_clis.remove(id);
         // The first message was sent already. The person goes on from what is there.
         let cli = match tab.kind {
-            TabKind::Cli(kind) => Some((kind, Task::Open)),
+            TabKind::Cli(kind) => Some((kind, task)),
             TabKind::Shell => None,
         };
         if let Some(tab) = code.tab_mut(id) {
             (tab.starting, tab.running, tab.program, tab.exit, tab.started_at) = (true, true, cli.is_some(), None, now_ms());
             tab.title.clone_from(&tab.name);
         }
-        self.launch(id.into(), Launch { review: None, folder, shell, cli, place }, false, cx);
+        self.launch(id.into(), Launch { review: None, folder, shell, cli, place }, opening, cx);
         Ok(())
     }
 
     /// Starts the shell of a tab on a worker. `fresh`: the tab goes away when that fails.
-    fn launch(&mut self, tab: String, launch: Launch, fresh: bool, cx: &mut Context<Self>) {
+    fn launch(&mut self, tab: String, launch: Launch, opening: Opening, cx: &mut Context<Self>) {
+        if opening != Opening::Reconnect {
+            self.save_sessions();
+        }
         self.read_events(cx);
         let Some(w) = self.workbench.as_ref() else { return };
         let cli = launch.cli.is_some();
@@ -681,19 +717,22 @@ impl Store {
         let state = &self.state.workbench;
         let session = state.code.tab(&tab).map(|t| t.session.as_str()).unwrap_or_default();
         let parallel = state.code.folder(session).filter(|f| f.isolated.is_some()).cloned();
+        let scope = serde_json::to_string(&(session, &launch.folder, launch.cli.map(|(kind, _)| kind)));
+        let location = scope.map_err(|_| "This terminal folder cannot be saved.".to_string())
+            .and_then(|scope| Location::new(&w.dir, &tab, scope).map_err(|e| e.to_string()));
         let heads = launch.review.as_ref().map(|id| super::pair::review_heads(state, session, id)).transpose();
         let lifetime = Arc::downgrade(&self.terminals.current[&tab].lifetime);
         let running = w.runtime().spawn_blocking(move || {
-            launch.run(LaunchCheck { lifetime, parallel, heads: heads?.unwrap_or_default() }, send)
+            launch.run(location?, opening, LaunchCheck { lifetime, parallel, heads: heads?.unwrap_or_default() }, send)
         });
         cx.spawn(async move |this, cx| {
             let result = running.await.unwrap_or_else(|_| Err("It stopped while it was starting.".into()));
-            let _ = this.update(cx, |store, cx| store.launched(&tab, run, cli, fresh, result, cx));
+            let _ = this.update(cx, |store, cx| store.launched(&tab, run, cli, opening, result, cx));
         })
         .detach();
     }
 
-    fn launched(&mut self, id: &str, run: u64, cli: bool, fresh: bool, result: Result<Launched, String>, cx: &mut Context<Self>) {
+    fn launched(&mut self, id: &str, run: u64, cli: bool, opening: Opening, result: Result<Launched, String>, cx: &mut Context<Self>) {
         let code = &mut self.state.workbench.code;
         match result {
             Ok(Launched { terminal, shell, own, review }) => {
@@ -725,15 +764,18 @@ impl Store {
                 if !current {
                     return;
                 }
-                if fresh {
+                if opening == Opening::New {
                     self.terminals.remove(id);
                     code.remove_tab(id);
                     // A session switch can already have saved the starting tab.
                     self.save_sessions();
                 } else if let Some(tab) = code.tab_mut(id) {
                     (tab.starting, tab.running, tab.program) = (false, false, false);
+                    if opening == Opening::Reconnect { tab.started_at = 0; }
                 }
-                self.workbench_message(Message::error(format!("The terminal did not open. {error}")), cx);
+                if opening != Opening::Reconnect {
+                    self.workbench_message(Message::error(format!("The terminal did not open. {error}")), cx);
+                }
             }
         }
         self.code_changed(cx);
@@ -941,7 +983,10 @@ impl Store {
                         store.terminals.asking = false;
                         store.programs_counted(&counts, cx);
                         match open_programs(&store.state.workbench.code) {
-                            0 => cx.emit(StoreEvent::Quit),
+                            0 => {
+                                store.keep_terminals = true;
+                                cx.emit(StoreEvent::Quit);
+                            }
                             open => {
                                 store.state.workbench.code.quit = Some(open);
                                 cx.emit(StoreEvent::WorkspaceRequested);
@@ -955,7 +1000,16 @@ impl Store {
         }
     }
 
-    /// The app ends: after the open meeting was saved, and without a question.
+    /// Detach before GPUI drops the last view so the helper keeps its shell.
+    pub fn detach_terminals(&mut self) {
+        for entry in self.terminals.live.values() {
+            entry.terminal.detach();
+        }
+        self.terminals.live.clear();
+        self.terminals.current.clear();
+    }
+
+    /// Explicit stop, or a profile whose layout could not be saved.
     pub fn end_terminals(&mut self) {
         self.terminals.end_all();
     }

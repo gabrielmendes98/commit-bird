@@ -103,6 +103,27 @@ fn included_speech_requires_only_its_own_signed_in_allowance() {
 }
 
 #[test]
+fn included_answers_can_be_chosen_only_with_a_plan_that_has_them() {
+    let mut state = fresh();
+    state.account.signed_in = true;
+    state.settings.insert("AGENT_PROVIDER".into(), "included".into());
+    assert_eq!(AssistantChoice::configured(&state), Some(AssistantChoice::Included));
+    assert!(!assistant_ready(&state, Some(true), Some(true)), "no other assistant stands in");
+    state.agent_ready = true;
+    assert!(assistant_ready(&state, None, None));
+    assert_eq!(screen::details(&state, Assistant), "Commit Bird");
+    let access = |included: Option<u64>, left: u64| serde_json::from_value::<crate::account::client::Access>(serde_json::json!({
+        "id": uuid::Uuid::nil(), "email": "a@example.test", "plan": "plus", "state": "active", "remainingSeconds": 0, "includedSeconds": 60,
+        "resetsAt": "2027-01-01T00:00:00Z", "speechProvider": "Example", "includedAnswers": included, "remainingAnswers": left
+    })).unwrap();
+    for (access, text) in [(access(None, 0), "aren't available yet"), (access(Some(0), 0), "no AI answers"), (access(Some(9), 0), "reset on Jan 1 (UTC)")] {
+        assert!(access.answers_blocked().unwrap().contains(text), "{text}");
+    }
+    // Used up transcription is another matter.
+    assert_eq!(access(Some(9), 1).answers_blocked(), None);
+}
+
+#[test]
 fn claude_detection_is_independent_of_codex() {
     use AssistantChoice::*;
     assert_eq!(AssistantChoice::preferred(Some(false), Some(true)), Claude);

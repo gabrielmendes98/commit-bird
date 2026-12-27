@@ -4,7 +4,7 @@
 use alacritty_terminal::term::TermMode;
 
 /// A key that is not plain typed text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
     /// A letter, digit or sign together with Ctrl or Alt. See [`crate::Session::key`].
     Char(char),
@@ -27,7 +27,7 @@ pub enum Key {
 }
 
 /// The modifier keys that are held.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Modifiers {
     pub shift: bool,
     pub alt: bool,

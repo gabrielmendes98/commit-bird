@@ -68,6 +68,9 @@ impl Saved {
             .filter(|id| c.folder(id).is_some_and(|f| f.workspace == w.active_workspace))
         {
             c.activate_folder(&id);
+            if let Some(active) = self.active.filter(|tab| c.tab(tab).is_some_and(|t| t.session == id)) {
+                c.select(&active);
+            }
         } else if let Some(id) = self.active
             && w.code.tab(&id).is_some_and(|tab| w.tab_available(tab)) {
             w.code.select(&id);
@@ -110,21 +113,41 @@ mod tests {
         assert_eq!(saved["last"], serde_json::json!({}));
         assert!(saved["active"].is_null());
         assert_eq!(saved["folders"][0]["id"], "session-a");
+        let mut current = restore("source");
+        let mut shell = current.tabs[0].clone();
+        shell.id = "second".into();
+        shell.title = "private terminal output".into();
+        shell.running = true;
+        shell.kind = TabKind::Cli(super::super::CliKind::Claude);
+        current.tabs.push(shell);
+        current.select("second");
+        let json = serde_json::to_string(&Saved::from_code(&current)).unwrap();
+        assert!(!json.contains("private terminal output"));
+        let mut w = WorkbenchState::default();
+        w.active_workspace = "personal".into();
+        w.code.folders = current.folders;
+        serde_json::from_str::<Saved>(&json).unwrap().restore(&mut w);
+        assert_eq!(w.code.tabs.len(), 2);
+        assert_eq!(w.code.active.as_deref(), Some("second"));
+        assert!(w.code.tabs.iter().all(|t| !t.running && !t.starting));
+
         let moved = restore("new-path");
         assert!(moved.tabs.is_empty() && moved.folders.is_empty() && moved.active.is_none());
     }
 }
 
 impl Store {
-    pub(crate) fn save_sessions(&self) {
-        if self.layout_save_blocked { return; }
-        let Some(s) = &self.services else { return };
+    pub(crate) fn save_sessions(&self) -> bool {
+        if self.layout_save_blocked || !self.started { return false; }
+        let Some(s) = &self.services else { return false };
         let file = s.data_dir.join("terminal-layout.json");
         let mut snapshot = Saved::from_code(&self.state.workbench.code);
         snapshot.open = self.state.page == crate::model::Page::Code;
         if let Err(e) = commit_bird_core::history::write_private_json(&file, &snapshot) {
             eprintln!("Unable to save terminal layout: {e}");
+            return false;
         }
+        true
     }
     pub(crate) fn restore_sessions(&mut self) {
         let Some(s) = &self.services else { return };

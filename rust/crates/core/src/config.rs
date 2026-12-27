@@ -52,6 +52,8 @@ pub enum AgentProviderKind {
     /// Only in the Rust app: the Codex CLI with its own sign-in, without a key.
     Codex,
     Claude,
+    /// The AI answers of the Commit Bird account.
+    Included,
 }
 
 /// Use the model chosen by the installed CLI.
@@ -64,6 +66,7 @@ impl AgentProviderKind {
             Self::Cursor => "cursor",
             Self::Codex => "codex",
             Self::Claude => "claude",
+            Self::Included => "included",
         }
     }
 }
@@ -133,9 +136,10 @@ pub fn read_agent_config(env: &Env) -> Result<AgentConfig, String> {
         "openai" => (AgentProviderKind::OpenAi, "gpt-4.1-mini"),
         "codex" => (AgentProviderKind::Codex, CODEX_DEFAULT_MODEL),
         "claude" => (AgentProviderKind::Claude, CODEX_DEFAULT_MODEL),
+        "included" => (AgentProviderKind::Included, CODEX_DEFAULT_MODEL),
         _ => {
             return Err(format!(
-                "Unknown AGENT_PROVIDER \"{provider}\". Choose openai, cursor, codex or claude."
+                "Unknown AGENT_PROVIDER \"{provider}\". Choose openai, cursor, codex, claude or included."
             ));
         }
     };
@@ -148,6 +152,8 @@ pub fn read_agent_config(env: &Env) -> Result<AgentConfig, String> {
     let model = match provider {
         // The names of the paid tiers are ours, Codex does not know them.
         AgentProviderKind::Claude | AgentProviderKind::Codex if [CODEX_DEFAULT_MODEL, "gpt-6.2-sol-fast", "gpt-6.2-sol-ultrafast"].contains(&model) => "",
+        // The service chooses its model.
+        AgentProviderKind::Included => "",
         _ if service_tier.is_some() => "gpt-6.2-sol",
         _ => model,
     };
@@ -163,7 +169,7 @@ pub fn read_agent_config(env: &Env) -> Result<AgentConfig, String> {
 /// `missingAgentKeys`.
 pub fn missing_agent_keys(env: &Env) -> Result<Vec<String>, String> {
     let config = read_agent_config(env)?;
-    Ok(if config.api_key.is_empty() && !matches!(config.provider, AgentProviderKind::Codex | AgentProviderKind::Claude) {
+    Ok(if config.api_key.is_empty() && !matches!(config.provider, AgentProviderKind::Codex | AgentProviderKind::Claude | AgentProviderKind::Included) {
         vec!["AGENT_API_KEY".into()]
     } else {
         Vec::new()

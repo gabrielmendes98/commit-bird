@@ -3,6 +3,7 @@ use crate::account::{
     client::{Access, Billing},
 };
 use crate::controller::{Action, Store};
+use crate::model::AppState;
 use crate::ui::{kit, probe::probe, workspace::WorkspaceView};
 use gpui_kit::*;
 
@@ -27,6 +28,20 @@ pub(super) fn manage(view: &WorkspaceView, cmd: Command, cx: &mut App) -> Result
     Ok(())
 }
 
+/// The account in Settings, with the plans.
+pub(super) fn section(view: &WorkspaceView, state: &AppState) -> Div {
+    panel(&state.account, true, |cmd| {
+        let weak = view.view.clone();
+        Box::new(move |_, _, cx| {
+            let _ = weak.update(cx, |view, cx| {
+                if let Err(reason) = manage(view, cmd, cx) {
+                    view.store.update(cx, |s, cx| s.notify_user(reason, true, cx));
+                }
+            });
+        })
+    })
+}
+
 fn title_case(plan: &str) -> String {
     let mut letters = plan.chars();
     letters
@@ -45,13 +60,33 @@ fn length(seconds: u64) -> String {
     }
 }
 
-/// What the plans on sale include. An older service doesn't say.
+/// "1,500 AI answers".
+fn answers(count: u64) -> String {
+    let digits = count.to_string();
+    let mut grouped = String::new();
+    for (n, digit) in digits.chars().enumerate() {
+        if n > 0 && (digits.len() - n) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    format!("{grouped} AI answer{}", if count == 1 { "" } else { "s" })
+}
+
+/// What the plans on sale include, in the words of the account page. An older
+/// service doesn't say, and one without AI answers names only transcription.
 fn included(billing: &Billing) -> Option<String> {
+    let with_answers = !billing.answers.is_empty();
     let each = billing.plans.iter().map(|plan| {
-        Some(format!("{} {}", title_case(plan), length(*billing.included.get(plan)?)))
+        let time = format!("{} {}", title_case(plan), length(*billing.included.get(plan)?));
+        if !with_answers {
+            return Some(time);
+        }
+        Some(format!("{time} of transcription and {}", answers(*billing.answers.get(plan)?)))
     });
     let each = each.collect::<Option<Vec<_>>>()?.join(", ");
-    Some(format!("Transcription per month: {each}."))
+    let what = if with_answers { "Per month" } else { "Transcription per month" };
+    Some(format!("{what}: {each}."))
 }
 
 /// What the account has now, until when, and who pays for it.
@@ -89,6 +124,16 @@ fn facts(access: &Access, billing: &Billing) -> Vec<(&'static str, String)> {
         ),
     ));
     rows.push(("Transcribed by", access.speech_provider.clone()));
+    if let Some(all) = access.included_answers {
+        let left = access.remaining_answers.unwrap_or(0);
+        rows.push(("Included AI answers", match all {
+            0 => "None on this plan".into(),
+            _ => format!("{left} left of {all}. Resets on {}.", access.resets()),
+        }));
+        if let Some(provider) = access.answer_provider.clone().filter(|_| all > 0) {
+            rows.push(("Answered by", provider));
+        }
+    }
     rows
 }
 
@@ -164,7 +209,11 @@ pub(super) fn panel(state: &Status, plans: bool, act: impl Fn(Command) -> kit::C
             .child(button("accountDeleteConfirm", "Delete permanently", Delete));
     } else if state.signed_in {
         title = "Commit Bird account";
-        message = "Included transcription sends meeting audio to Commit Bird and its speech provider. On every plan, code changes need your own Claude Code or Codex subscription. Sign out to switch profiles. Save edits before restarting.";
+        message = if state.access.as_ref().is_some_and(|a| a.included_answers.is_some()) {
+            "Included transcription sends meeting audio to Commit Bird and its speech provider. Included AI answers send your question and the meeting text it needs to Commit Bird and its AI provider. On every plan, code changes need your own Claude Code or Codex subscription. Sign out to switch profiles. Save edits before restarting."
+        } else {
+            "Included transcription sends meeting audio to Commit Bird and its speech provider. On every plan, code changes need your own Claude Code or Codex subscription. Sign out to switch profiles. Save edits before restarting."
+        };
         if let Some(billing) = state.billing.as_ref().filter(|_| plans) {
             for (n, plan) in billing.plans.iter().enumerate() {
                 let id = SharedString::from(format!("accountBuy:{plan}"));
@@ -280,6 +329,27 @@ mod tests {
         );
         assert_eq!(included(&sale(serde_json::json!({"plus":108_000}))), None);
         assert_eq!(included(&serde_json::from_str(r#"{"plans":["plus"]}"#).unwrap()), None);
+        let mut both = sale(serde_json::json!({"plus":108_000, "pro":360_000}));
+        both.answers = [("plus".into(), 1), ("pro".into(), 1_500)].into();
+        assert_eq!(
+            included(&both).as_deref(),
+            Some("Per month: Plus 30 h of transcription and 1 AI answer, Pro 100 h of transcription and 1,500 AI answers.")
+        );
+        both.answers.remove("pro");
+        assert_eq!(included(&both), None);
+        assert_eq!((answers(999), answers(1_234_567)), ("999 AI answers".into(), "1,234,567 AI answers".into()));
+        // Nothing about AI answers where the service has none.
+        const ANSWERS: &str = "Included AI answers";
+        assert_eq!(find(&access, None, ANSWERS), None);
+        access.included_answers = Some(500);
+        access.remaining_answers = Some(12);
+        access.answer_provider = Some("Example".into());
+        assert_eq!(find(&access, None, ANSWERS).unwrap(), "12 left of 500. Resets on Jan 1 (UTC).");
+        assert_eq!(find(&access, None, "Answered by").unwrap(), "Example");
+        access.included_answers = Some(0);
+        assert_eq!(find(&access, None, ANSWERS).unwrap(), "None on this plan");
+        assert_eq!(find(&access, None, "Answered by"), None);
+        access.included_answers = None;
         // The dates as the service sends them. An odd one is left out.
         let dated = |status: &str, renews: &str, ends: &str| -> Billing {
             serde_json::from_value(serde_json::json!({

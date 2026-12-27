@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use commit_bird_term::{CursorShape, Session, Snapshot};
+use commit_bird_term::{CursorShape, service::Client as Session, Snapshot};
 use gpui_kit::base::ScrollbarHandle;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

@@ -62,19 +62,19 @@ const ALLOWED: &[Allowed] = &[
     Allowed {
         fixture: "agent_config",
         case: "readAgentConfig: unknown provider",
-        port: Port::Error("Unknown AGENT_PROVIDER \"anthropic\". Choose openai, cursor, codex or claude."),
+        port: Port::Error("Unknown AGENT_PROVIDER \"anthropic\". Choose openai, cursor, codex, claude or included."),
         reason: "The desktop also lists both supported CLI assistants in the error.",
     },
     Allowed {
         fixture: "agent_config",
         case: "missingAgentKeys: unknown provider",
-        port: Port::Error("Unknown AGENT_PROVIDER \"anthropic\". Choose openai, cursor, codex or claude."),
+        port: Port::Error("Unknown AGENT_PROVIDER \"anthropic\". Choose openai, cursor, codex, claude or included."),
         reason: "The desktop also lists both supported CLI assistants in the error.",
     },
     Allowed {
         fixture: "agent_config",
         case: "missingKeys (env.ts, process.env): invalid agent provider throws",
-        port: Port::Error("Unknown AGENT_PROVIDER \"bad\". Choose openai, cursor, codex or claude."),
+        port: Port::Error("Unknown AGENT_PROVIDER \"bad\". Choose openai, cursor, codex, claude or included."),
         reason: "The desktop also lists both supported CLI assistants in the error.",
     },
     Allowed {

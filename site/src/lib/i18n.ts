@@ -445,6 +445,9 @@ const en: Record<string, string> = {
     "site.where.beta.title": "How does included transcription work?",
     "site.where.beta.body":
         "When beta access is available, sign in to Commit Bird and choose included transcription. Short audio clips go to Commit Bird and its speech provider. Settings shows your remaining time and reset date. If you run out, wait for the reset or choose your own provider. The app never switches providers on its own.",
+    "site.where.answers.title": "How do included AI answers work?",
+    "site.where.answers.body":
+        "When a plan with AI answers is available, you can choose Commit Bird as your assistant. Your question then goes to Commit Bird and its AI provider, with the transcript, notes, documents and earlier answers it needs. A screenshot goes with it only when you ask about your screen. Notes and ticket drafts send the transcript the same way. Commit Bird records how many answers you used and their size, not their text. If you run out, wait for the reset or choose another assistant. The app never switches on its own.",
     "site.where.github.title": "What can reach GitHub and the coding tools?",
     "site.where.github.body":
         "On Windows, connecting GitHub uses the GitHub CLI to list organizations and repositories. Profile pictures are fetched from GitHub and cached locally. Coding tools can read project files and the ticket context you share. You choose when to publish a ticket, create a pull request or post a review.",
@@ -469,6 +472,8 @@ const en: Record<string, string> = {
     "site.where.provider.codex.does": "Answers and notes with your Codex sign-in on Windows",
     "site.where.provider.cursor": "Cursor",
     "site.where.provider.cursor.does": "Answers and meeting notes",
+    "site.where.provider.commitbird": "Commit Bird",
+    "site.where.provider.commitbird.does": "Included speech and answers, via AI providers",
     "site.where.back.to": "Comes back as:",
     "site.where.back.audio": "The words that were said",
     "site.where.back.question": "An answer",

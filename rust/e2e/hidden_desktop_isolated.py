@@ -216,11 +216,17 @@ def exercise(a, repo, log):
     a.kill()
     a.start()
     shown("reviewMerge")
+    # Let the checkout verification finish before changing its HEAD. The CLI
+    # exited above, so only its original idle shell should come back.
+    restored = a.wait(lambda s: "codeTerminal" in s["probes"]
+                      and not s["code"]["tabs"][0]["starting"], 25)
     check(
-        "Restart restores worktree identity and stopped tabs only",
+        "Restart reconnects the isolated shell in its original worktree",
         current()["isolated"] == two["isolated"]
         and current()["id"] == two["id"]
-        and not a.state()["code"]["tabs"][0]["running"],
+        and restored["code"]["tabs"][0]["running"]
+        and "codeTerminal" in restored["probes"],
+        a.notice(restored),
     )
     git(q, "merge", "--no-edit", "-X", "ours", "main")
     click("reviewMerge")

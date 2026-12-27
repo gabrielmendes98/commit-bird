@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use crate::shells::{Lookup, path_folders};
 
 /// A coding CLI the app can start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cli {
     ClaudeCode,
     Codex,
@@ -48,7 +48,7 @@ impl Cli {
 }
 
 /// What the CLI is asked to do with the `TICKET.md` in the folder of the session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Task {
     /// Read and plan, change nothing: the plan mode of Claude Code, the read-only sandbox of
     /// Codex.
@@ -59,10 +59,13 @@ pub enum Task {
     Fix,
     /// Only open the CLI, without a first message.
     Open,
+    /// Let the user choose an existing conversation. Never guess the newest
+    /// one in a folder shared between several tabs.
+    Resume,
 }
 
 /// A CLI to start in a terminal.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     /// From [`find_cli`].
     pub cli: PathBuf,
@@ -92,11 +95,11 @@ pub(crate) fn terminal_args(kind: Cli, task: Task) -> Vec<&'static str> {
         // "File reads inside your working directories ... Everything else prompts." Named
         // here because a terminal session without the flag starts in the auto mode since
         // version 2.1.283, where a classifier answers instead of the person.
-        (Cli::ClaudeCode, Task::Work | Task::Fix | Task::Open) => vec!["--permission-mode", "default"],
+        (Cli::ClaudeCode, Task::Work | Task::Fix | Task::Open | Task::Resume) => vec!["--permission-mode", "default"],
         // "Select the sandbox policy for model-generated shell commands." and "Control when
         // Codex pauses for human approval before running a command."
         (Cli::Codex, Task::Plan) => vec!["--sandbox", "read-only", "--ask-for-approval", "on-request"],
-        (Cli::Codex, Task::Work | Task::Fix | Task::Open) => {
+        (Cli::Codex, Task::Work | Task::Fix | Task::Open | Task::Resume) => {
             vec!["--sandbox", "workspace-write", "--ask-for-approval", "on-request"]
         }
     };
@@ -107,6 +110,7 @@ pub(crate) fn terminal_args(kind: Cli, task: Task) -> Vec<&'static str> {
         Task::Work => args.push(WORK),
         Task::Fix => args.push(FIX),
         Task::Open => {}
+        Task::Resume => args.push(match kind { Cli::Codex => "resume", Cli::ClaudeCode => "--resume" }),
     }
     args
 }
@@ -396,7 +400,7 @@ mod tests {
     use super::*;
 
     const CLIS: [Cli; 2] = [Cli::ClaudeCode, Cli::Codex];
-    const TASKS: [Task; 4] = [Task::Plan, Task::Work, Task::Fix, Task::Open];
+    const TASKS: [Task; 5] = [Task::Plan, Task::Work, Task::Fix, Task::Open, Task::Resume];
     /// Words of the flags and values that switch the questions of a CLI off.
     const FORBIDDEN: [&str; 8] =
         ["dangerously", "bypass", "yolo", "full-auto", "never", "skip-permissions", "approve-for-me", "danger-full"];
@@ -414,6 +418,8 @@ mod tests {
         assert_eq!(terminal_args(Codex, Task::Work), [&codex("workspace-write")[..], &[WORK]].concat());
         assert_eq!(terminal_args(Codex, Task::Fix), [&codex("workspace-write")[..], &[FIX]].concat());
         assert_eq!(terminal_args(Codex, Task::Open), codex("workspace-write"));
+        assert_eq!(terminal_args(ClaudeCode, Task::Resume), ["--permission-mode", "default", "--resume"]);
+        assert_eq!(terminal_args(Codex, Task::Resume), [&codex("workspace-write")[..], &["resume"]].concat());
         let claude_review = "-p|MESSAGE|--output-format|json|--permission-mode|dontAsk|--tools|Read,Grep,Glob|\
              --disallowedTools|mcp__*|--strict-mcp-config|--setting-sources|user|--no-session-persistence";
         let codex_review = "exec|--sandbox|read-only|--skip-git-repo-check|--ephemeral|--ignore-user-config|\

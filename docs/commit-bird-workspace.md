@@ -42,7 +42,11 @@ Select a session in the sidebar, use **Ctrl+K** to search by name, or open the s
 
 Closing an unused isolated session also cleans it up. Unmerged commits, changed files, untracked files and ignored files prevent cleanup. If a merge succeeded but the workspace was kept, move the local files you want to keep and use **Close session** again.
 
-A normal quit saves the tab layout and which tools were open. The next launch restores the tabs. Use **Reopen** to start a fresh process. Commands, terminal output, approval prompts and CLI conversation state are never replayed. A moved or removed project folder must be selected again.
+### Picking up where you left off
+
+Leave the tabs you want open. If Commit Bird asks when you quit, choose **Keep terminals running**. Idle shells stay open automatically. When you reopen the app, the same tabs return, including their working folders, scrollback, active conversations and running servers. The selected tab and split layout are saved as you work. You can also reconnect after a desktop app crash.
+
+Choose **Stop and quit** to end all terminal processes. Turning off the computer also ends the processes and clears the in-memory scrollback. For a stopped tab, choose **Reopen** for a fresh start or **Resume chat** to pick an existing Codex or Claude Code conversation. Commit Bird never repeats your commands. If you moved a project folder, select its new location first.
 
 ## Windows verification · 26 December 2026
 
