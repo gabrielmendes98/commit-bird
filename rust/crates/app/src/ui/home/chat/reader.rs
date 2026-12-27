@@ -319,7 +319,9 @@ pub(in crate::ui) fn shortcut(
             && !matches!(view.audio.panel, crate::ui::audio::Panel::Quick | crate::ui::audio::Panel::Prep)
             && (super::super::layout::widths(window.viewport_size().width).1.is_some()
                 || view.page_state.split_transcript));
-    if !visible || state.work_locked() || state.stealth || state.focus_active() || view.onboarding.showing(state) || kit::dialog_is_open(cx) {
+    // Sessions deliberately enable the focused meeting shell. The visible
+    // reader there needs the same shortcuts even while capture is paused.
+    if !visible || state.work_locked() || state.stealth || view.onboarding.showing(state) || kit::dialog_is_open(cx) {
         return;
     }
     let chat = &view.page_state.heard;
