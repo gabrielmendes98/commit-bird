@@ -168,10 +168,8 @@ impl Render for Companion {
         let active = s.session_open();
         let remote = s.workbench.agent.active().is_some() || s.workbench.agent.sending;
         let room = s.workbench.room.active().is_some();
-        let heading = if s.listening {
-            "Listening"
-        } else if active {
-            "Listening paused"
+        let heading = if active {
+            s.capture_label()
         } else if room {
             "Voice room in progress"
         } else if remote {

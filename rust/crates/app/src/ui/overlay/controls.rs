@@ -116,9 +116,9 @@ impl OverlayView {
 
     fn live(&self, state: &AppState, compact: bool) -> Div {
         let (status, action, hint) = if state.listening {
-            (if state.live { "Listening" } else { "Recording" }, icons::PAUSE, "Pause audio")
+            (state.capture_label(), icons::PAUSE, "Pause audio")
         } else if state.session_open() {
-            ("Paused", icons::PLAY, "Resume audio")
+            (state.capture_label(), icons::PLAY, "Resume audio")
         } else if let Some(source) = state.heard_elsewhere().filter(|s| !s.over && state.overlay.status != Status::Error) {
             (if source.room { "Voice room" } else { "Meeting agent" }, icons::LISTEN, "Start local listening")
         } else {
@@ -126,7 +126,7 @@ impl OverlayView {
         };
         div().flex().items_center().gap(px(7.)).min_w_0()
             .when(state.listening, |d| d.child(div().w(px(48.)).h(px(22.)).flex_none().child(self.waveform.clone())))
-            .when(!compact || !state.session_open(), |d| d.child(div().cut().text_size(px(13.)).font_weight(t::WEIGHT_NAME)
+            .when(!compact || !state.session_open() || state.listening_status.warning(), |d| d.child(div().cut().text_size(px(13.)).font_weight(t::WEIGHT_NAME)
                 .text_color(if state.overlay.status == Status::Error { t::yellow_text() } else { t::strong() })
                 .child(status.to_owned())))
             .children(state.clock().map(|clock| kit::small(clock).flex_none()))

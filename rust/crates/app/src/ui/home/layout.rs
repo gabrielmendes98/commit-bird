@@ -1,6 +1,7 @@
 //! Meeting presentation only. Capture, transcript and the question field belong to the window.
 use commit_bird_core::workbench::settings::MeetingLayout;
 use gpui_kit::*;
+use gpui_kit::prelude::FluentBuilder as _;
 
 use crate::controller::{Action, Store};
 use crate::model::{AppState, Page};
@@ -60,7 +61,9 @@ fn transcript(view: &WorkspaceView, state: &AppState, cx: &App) -> AnyElement {
     div().size_full().flex().flex_col().bg(t::chrome())
         .child(div().flex().gap(px(8.)).items_center().px(t::PAGE_PAD).py(px(14.)).type_label()
             .text_color(if live { t::green_text() } else { t::muted() })
-            .child(kit::icon(icons::AUDIO, 16.)).child(if live { "Live transcript" } else { "Transcript" }))
+            .child(kit::icon(icons::AUDIO, 16.)).child(if state.session_open() && state.capture_label() != "Listening" { state.capture_label() } else if live { "Live transcript" } else { "Transcript" }).child(div().flex_1())
+            .child(super::chat::reader::find_button(heard)))
+        .when(heard.read(cx).is_empty(), |d| d.child(heard.clone()))
         .child(div().flex_1().min_h_0().child(body)).into_any_element()
 }
 

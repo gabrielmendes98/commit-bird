@@ -164,6 +164,7 @@ pub fn base_state() -> AppState {
         transcript: Default::default(),
         heard_at: Default::default(),
         listen_problem: String::new(),
+        listening_status: Default::default(),
         busy: false,
         listening: false,
         meeting_audio: None,

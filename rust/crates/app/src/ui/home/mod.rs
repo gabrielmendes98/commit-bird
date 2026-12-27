@@ -16,6 +16,7 @@ mod after;
 mod agent;
 mod card;
 mod chat;
+pub(super) use chat::reader::shortcut as transcript_shortcut;
 mod context;
 mod layout;
 mod meeting;
@@ -209,6 +210,10 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
             "edited": meeting_edited(ps, cx),
         },
         "heardAt": state.heard_at.as_slice(),
+        "transcriptView": ps.heard.read(cx).json(),
+        "captureLabel": state.session_open().then(|| state.capture_label()),
+        "captureDetail": state.listening_status.detail(),
+        "interruptions": state.listening_status.events.iter().map(|marker| (marker.label(), marker.detail())).collect::<Vec<_>>(),
         "said": ps.said.json(),
         "recap": ps.recap.json(ps, cx),
         "historyAnswer": ps.history_answer,

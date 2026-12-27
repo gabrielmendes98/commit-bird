@@ -239,6 +239,38 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             let (title, instructions) = arg.split_once('|').unwrap_or((&arg, ""));
             Action::SaveMode { id: None, title: title.into(), instructions: instructions.into(), references: None }
         }
+        "transcript-key" | "transcript-query" | "transcript-drag" => {
+            if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() || store.read(cx).state.page != Page::Transcript { return }
+            let Some((handle, view, _)) = cx.global::<AppWindows>().workspace.clone() else { return };
+            let _ = handle.update(cx, |_, window, cx| {
+                if cmd == "transcript-drag" {
+                    use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point, px};
+                    let Some((from, to)) = arg.split_once(' ') else { return };
+                    let bounds = |row: &str| crate::ui::probe::get(&format!("passage{row}"));
+                    let (Some([x, y, _, h]), Some([u, v, w, height])) = (bounds(from), bounds(to)) else { return };
+                    let button = MouseButton::Left;
+                    let position = point(px(x + 0.5), px(y + h / 2.));
+                    window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, click_count: 1, ..Default::default() }), cx);
+                    let position = point(px(u + w - 1.), px(v + height / 2.));
+                    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(button), ..Default::default() }), cx);
+                    window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, click_count: 1, ..Default::default() }), cx);
+                } else if cmd == "transcript-query" {
+                    let chat = view.read(cx).page_state.heard.clone();
+                    chat.update(cx, |chat, cx| chat.replay_query(arg, window, cx));
+                } else {
+                    let key = match arg.as_str() {
+                        "copy" => if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" },
+                        "find" => if cfg!(target_os = "macos") { "cmd-f" } else { "ctrl-f" },
+                        "enter" => "enter",
+                        "shift-enter" => "shift-enter",
+                        "escape" => "escape",
+                        _ => return,
+                    };
+                    if let Ok(key) = gpui_kit::Keystroke::parse(key) { window.dispatch_keystroke(key, cx); }
+                }
+            });
+            return;
+        }
         "find-meeting" | "history-filter" | "history-back" | "history-forward" | "rename-open-meeting" => {
             if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() { return; }
             let Some((handle, view, _)) = cx.global::<AppWindows>().workspace.clone() else { return };
@@ -922,6 +954,9 @@ fn state_snapshot(store: &Entity<Store>, notified: u64, clock: Instant, cx: &App
             // Render counters are sampled on the UI thread. File polling can lag either endpoint.
             all.insert("renderTime".into(), clock.elapsed().as_secs_f64().into());
             all.insert("renders".into(), crate::ui::probe::renders());
+            if s.page == Page::Transcript {
+                all.insert("transcriptClipboard".into(), serde_json::json!(crate::clipboard::text(cx)));
+            }
             all.insert("times".into(), crate::timing::state());
             if let serde_json::Value::Object(home) = crate::ui::home::json(view.read(cx), s, cx) {
                 all.extend(home);

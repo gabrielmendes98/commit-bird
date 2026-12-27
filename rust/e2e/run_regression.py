@@ -19,7 +19,7 @@ GROUPS = (
     ("pulls",),
     ("people", "github", "projects", "notes"),
     ("code", "main", "codex"),
-    ("direct", "rooms", "agent", "audio", "onboarding", "listener", "recovery"),
+    ("direct", "rooms", "agent", "audio", "onboarding", "listener", "recovery", "live"),
     ("shared", "recap", "terminal"),
 )
 FIRST = ("stage",)

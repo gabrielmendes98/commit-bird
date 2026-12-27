@@ -17,6 +17,7 @@ import tempfile
 import time
 
 import meeting_archive
+import live_transcript
 
 
 SHORTCUTS = (
@@ -220,6 +221,7 @@ class Desktop:
         self.wait("overlay appears", lambda s: s.get("overlayShown") is True and s.get("overlayVisible") is True)
         self.command("toggle-overlay")
         self.wait("overlay hides", lambda s: s.get("overlayShown") is False and s.get("overlayVisible") is False)
+        live_transcript.exercise(self.command, self.wait)
         meeting_archive.exercise(self.command, self.wait, self.data, records)
         self.quit()
         self.start()

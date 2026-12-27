@@ -38,10 +38,12 @@ pub(super) fn panels(view: &WorkspaceView, state: &AppState, place: Place) -> Di
 
 /// Active capture, elapsed time and transport controls.
 pub(super) fn session(view: &WorkspaceView, state: &AppState) -> Div {
-    let (word, color, sign) = match (state.listening, state.live) {
-        (true, true) => ("Listening", t::green_text(), icons::AUDIO),
-        (true, false) => ("Recording", t::green_text(), icons::RECORD),
-        (false, _) => ("Paused", t::yellow(), icons::PAUSE),
+    let word = state.capture_label();
+    let (color, sign) = match (state.listening, state.live) {
+        _ if state.listening_status.warning() => (t::yellow(), icons::WARNING),
+        (true, true) => (t::green_text(), icons::AUDIO),
+        (true, false) => (t::green_text(), icons::RECORD),
+        (false, _) => (t::yellow(), icons::PAUSE),
     };
     let line = match state.clock() {
         Some(clock) => format!("{} / {clock}", Page::Meeting.title()),

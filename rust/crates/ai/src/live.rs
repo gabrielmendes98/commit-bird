@@ -130,6 +130,7 @@ struct Job {
 
 #[derive(Default)]
 struct State {
+    request: Option<Instant>,
     transcript: String,
     stopping: bool,
     failure: Option<String>,
@@ -213,11 +214,13 @@ impl Shared {
         }
         let prompt = prompt_tail(&self.state().transcript);
         let name = format!("{:04}.wav", job.index);
+        self.state().request = Some(Instant::now());
         let result = tokio::select! {
             biased;
-            _ = self.cancel.cancelled() => return Err(self.halt_message()),
+            _ = self.cancel.cancelled() => Err(self.halt_message()),
             result = transcriber.transcribe(wav, &name, prompt.as_deref(), self.cancel.child_token()) => result,
         };
+        self.state().request = None;
         match result {
             Ok(text) => {
                 let text = js::trim(&text);
@@ -257,6 +260,11 @@ pub struct LiveSession {
 }
 
 impl LiveSession {
+    /// This clock starts on a real voiced request, never on capture or silence.
+    pub fn request_age(&self) -> Option<Duration> {
+        self.shared.state().request.map(|at| at.elapsed())
+    }
+
     /// Starts listening to `frames` (the receiving end of the capture's sender).
     pub fn start(
         frames: Receiver<AudioFrame>,

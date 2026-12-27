@@ -1,0 +1,315 @@
+//! Per-meeting observations. No marker text or audio enters the transcript,
+//! archive, clipboard or provider prompts.
+use crate::model::AppState;
+use commit_bird_core::CaptureDevice::{self, Microphone, System};
+use commit_bird_platform::audio::{self, Reading};
+use std::time::Duration;
+
+// An early visual warning at 1/6 of the hosted provider's 60-second timeout.
+// This is not a deadline. Never cancel, retry or duplicate a slow request.
+const DELAY: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Input {
+    #[default]
+    Off,
+    Quiet,
+    Active,
+    Stalled,
+    Lost,
+}
+
+impl Input {
+    fn from(enabled: bool, reading: Option<Reading>) -> Self {
+        if !enabled {
+            return Self::Off;
+        }
+        match reading {
+            None | Some(Reading { disconnected: true, .. }) => Self::Lost,
+            Some(r) if r.stalled => Self::Stalled,
+            Some(r) if r.receiving => Self::Active,
+            _ => Self::Quiet,
+        }
+    }
+
+    fn problem(self) -> bool {
+        matches!(self, Self::Lost | Self::Stalled)
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Quiet => "quiet",
+            Self::Active => "active",
+            Self::Stalled => "no signal",
+            Self::Lost => "lost",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cause {
+    Input(CaptureDevice),
+    Delay,
+    Pause,
+    Failure,
+    Permission,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Recovered,
+    Stopped,
+    Disabled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Marker {
+    cause: Cause,
+    start: u64,
+    end: Option<(u64, End)>,
+}
+
+fn clock(seconds: u64) -> String {
+    format!("{:02}:{:02}", seconds / 60, seconds % 60)
+}
+
+impl Marker {
+    pub fn label(&self) -> String {
+        let cause = match self.cause {
+            Cause::Input(Microphone) => "Microphone interrupted",
+            Cause::Input(System) => "System audio interrupted",
+            Cause::Delay => "Transcript delayed",
+            Cause::Pause => "Paused",
+            Cause::Failure => "Transcription stopped",
+            Cause::Permission => "Access interrupted",
+        };
+        format!("{}  {cause}", clock(self.start))
+    }
+
+    pub fn detail(&self) -> String {
+        match self.end {
+            None => "Ongoing".into(),
+            Some((at, end)) => {
+                let outcome = match (end, self.cause) {
+                    (End::Disabled, _) => "Disabled",
+                    (End::Stopped, _) => "Ended",
+                    (_, Cause::Pause | Cause::Permission | Cause::Failure) => "Resumed",
+                    _ => "Recovered",
+                };
+                format!("{outcome} · {}s", at.saturating_sub(self.start))
+            }
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub enum Save {
+    #[default]
+    None,
+    Pausing,
+    Saving,
+    Failed,
+    Saved(String),
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Listening {
+    inputs: [Input; 2],
+    pub events: Vec<Marker>,
+    pub save: Save,
+    pub incomplete: bool,
+}
+
+impl Listening {
+    fn active(&self, cause: Cause) -> bool {
+        self.events.iter().rev().any(|m| m.cause == cause && m.end.is_none())
+    }
+
+    fn mark(&mut self, cause: Cause, at: u64, open: bool, outcome: End) {
+        if let Some(m) = self.events.iter_mut().rev().find(|m| m.cause == cause && m.end.is_none()) {
+            if !open {
+                m.end = Some((at, outcome));
+            }
+        } else if open {
+            self.events.push(Marker { cause, start: at, end: None });
+        }
+    }
+
+    pub fn observe(
+        &mut self,
+        at: u64,
+        source: commit_bird_core::AudioSource,
+        inputs: [Option<Reading>; 2],
+        request: Option<Duration>,
+    ) -> bool {
+        let mut changed = false;
+        for (index, kind) in [Microphone, System].into_iter().enumerate() {
+            let status = Input::from(audio::enabled(source, kind), inputs[index]);
+            if self.inputs[index] != status {
+                self.inputs[index] = status;
+                self.mark(
+                    Cause::Input(kind),
+                    at,
+                    status.problem(),
+                    if status == Input::Off { End::Disabled } else { End::Recovered },
+                );
+                changed = true;
+            }
+        }
+        let delayed = request.is_some_and(|elapsed| elapsed >= DELAY);
+        if self.active(Cause::Delay) != delayed {
+            self.mark(Cause::Delay, at, delayed, End::Recovered);
+            changed = true;
+        }
+        changed
+    }
+
+    pub fn resume(&mut self, at: u64) {
+        self.save = Save::None;
+        for event in &mut self.events {
+            if event.end.is_none() {
+                event.end = Some((at, End::Recovered));
+            }
+        }
+        self.inputs = Default::default();
+    }
+
+    pub fn stop(&mut self, at: u64, pause: bool) {
+        self.close(at);
+        self.save = if pause { Save::Pausing } else { Save::Saving };
+        if pause {
+            self.mark(Cause::Pause, at, true, End::Stopped);
+        }
+    }
+
+    pub fn failed(&mut self, at: u64, permission: bool) {
+        self.close(at);
+        self.save = Save::None;
+        self.incomplete = true;
+        self.mark(if permission { Cause::Permission } else { Cause::Failure }, at, true, End::Stopped);
+    }
+
+    pub fn close(&mut self, at: u64) {
+        self.inputs = Default::default();
+        for event in &mut self.events {
+            if event.end.is_none() {
+                event.end = Some((at, End::Stopped));
+            }
+        }
+    }
+
+    pub fn warning(&self) -> bool {
+        self.inputs.iter().any(|i| i.problem())
+            || self.active(Cause::Delay)
+            || self.active(Cause::Failure)
+            || self.active(Cause::Permission)
+            || self.save == Save::Failed
+    }
+
+    pub fn detail(&self) -> String {
+        if self.active(Cause::Failure) {
+            return "Capture stopped. Some speech may be missing. Resume to retry.".into();
+        }
+        if self.active(Cause::Permission) {
+            return "Capture stopped. Check device access before resuming.".into();
+        }
+        if self.active(Cause::Delay) {
+            return "Audio active. Transcript delayed.".into();
+        }
+        if self.inputs.iter().any(|i| i.problem()) {
+            return format!("Mic {} · System audio {}", self.inputs[0].label(), self.inputs[1].label());
+        }
+        String::new()
+    }
+}
+
+impl AppState {
+    pub fn meeting_seconds(&self) -> u64 {
+        self.session_started_at.map_or(0, |started| started.elapsed().as_secs())
+    }
+
+    pub fn capture_label(&self) -> &'static str {
+        let health = &self.listening_status;
+        match health.save {
+            Save::Pausing => return "Pausing",
+            Save::Saving => return "Saving",
+            Save::Failed => return "Save failed",
+            _ => {}
+        }
+        if !self.listening {
+            return if health.warning() || !self.listen_problem.is_empty() { "Stopped" } else { "Paused" };
+        }
+        if health.inputs.iter().any(|i| i.problem()) {
+            return "Check audio";
+        }
+        if health.active(Cause::Delay) {
+            return "Transcript delayed";
+        }
+        if self.live { "Listening" } else { "Recording" }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use commit_bird_core::AudioSource::{Both, Microphone as MicOnly};
+
+    #[test]
+    fn loss_is_independent_deduplicated_and_recovers_after_eight_seconds() {
+        let mut health = Listening::default();
+        let active = Some(Reading { receiving: true, ..Default::default() });
+        let quiet = Some(Reading::default());
+        let lost = Some(Reading { disconnected: true, ..Default::default() });
+        health.observe(0, Both, [active, quiet], None);
+        assert!(!health.warning());
+        for at in 1..9 {
+            health.observe(at, Both, [active, lost], None);
+        }
+        assert_eq!(health.events.len(), 1);
+        assert_eq!(health.detail(), "Mic active · System audio lost");
+        assert_eq!(health.events[0].detail(), "Ongoing");
+        health.observe(9, Both, [quiet, active], None);
+        assert_eq!(health.events[0].detail(), "Recovered · 8s");
+        health.observe(10, Both, [lost, active], None);
+        assert_eq!(health.detail(), "Mic lost · System audio active");
+        health.observe(11, MicOnly, [active, lost], None);
+        assert_eq!(health.inputs, [Input::Active, Input::Off]);
+        assert_eq!(health.events.len(), 2);
+    }
+
+    #[test]
+    fn silence_is_not_delay_and_slow_success_is_not_a_gap() {
+        let mut health = Listening::default();
+        let quiet = [Some(Reading::default()); 2];
+        health.observe(120, Both, quiet, None);
+        health.observe(129, Both, quiet, Some(DELAY - Duration::from_secs(1)));
+        assert!(health.events.is_empty());
+        for t in 130..135 {
+            health.observe(t, Both, quiet, Some(DELAY));
+        }
+        assert_eq!(health.events.len(), 1);
+        assert_eq!(health.detail(), "Audio active. Transcript delayed.");
+        health.observe(135, Both, quiet, None);
+        assert_eq!(health.events[0].detail(), "Recovered · 5s");
+        assert!(!health.incomplete && !health.warning());
+    }
+
+    #[test]
+    fn pause_failure_revocation_and_end_have_distinct_boundaries() {
+        let mut health = Listening::default();
+        health.stop(12, true);
+        assert_eq!(health.save, Save::Pausing);
+        health.resume(18);
+        assert_eq!(health.events[0].detail(), "Resumed · 6s");
+        health.failed(20, false);
+        assert!(health.incomplete && health.warning());
+        health.resume(23);
+        health.failed(25, true);
+        health.close(29);
+        assert_eq!(health.events[1].cause, Cause::Failure);
+        assert_eq!(health.events[2].cause, Cause::Permission);
+        assert_eq!(health.events[2].detail(), "Ended · 4s");
+        assert!(health.events.iter().all(|m| m.end.is_some()));
+    }
+}

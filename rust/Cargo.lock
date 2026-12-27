@@ -1114,6 +1114,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "raw-window-handle",
+ "regex",
  "reqwest",
  "ring",
  "semver",

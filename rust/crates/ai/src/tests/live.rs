@@ -308,3 +308,26 @@ fn prompt_tail_keeps_about_200_characters_from_a_word_boundary() {
     let unspaced = "会议".repeat(150);
     assert_eq!(prompt_tail(&unspaced).unwrap().chars().count(), 200);
 }
+
+#[tokio::test]
+async fn pending_age_is_limited_to_voiced_provider_work() {
+    let stt = FakeStt::new(vec![Step::Text("final", 200)]);
+    let (session, mut events, frames) = start(&stt, options());
+    send(&frames, 0, 1_000, 0.);
+    session.flush_and_transcript().await.unwrap();
+    assert!(session.request_age().is_none());
+    send(&frames, 1_000, 2_000, 0.4);
+    let observe = async {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while session.request_age().is_none() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }).await.unwrap();
+    };
+    let (result, _) = tokio::join!(session.flush_and_transcript(), observe);
+    assert_eq!(result.unwrap(), "final");
+    assert!(session.request_age().is_none());
+    assert_eq!(stt.calls().len(), 1);
+    assert_eq!(drain(&mut events), [LiveEvent::Transcript("final".into())]);
+    session.stop().await;
+}
