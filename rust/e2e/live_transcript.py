@@ -21,7 +21,7 @@ def exercise(command, wait):
     wait("forward wraps", lambda s: reader(s).get("result") == "1 of 3")
     command("transcript-key enter")
     wait("second match highlighted", lambda s: reader(s).get("result") == "2 of 3")
-    wait("target rows in view", lambda s: {"passage16", "passage17"} <= s["probes"].keys())
+    wait("target rows in view", lambda s: s.get("transcriptMatchVisible") is True)
     command("transcript-drag 16 17")
     wait("select across rows", lambda s: reader(s).get("selected"))
     rows.extend(["Café [a].", "Next.", "Staging again.", "Done."])

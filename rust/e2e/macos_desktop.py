@@ -164,6 +164,8 @@ class Desktop:
                 "stealth", "stealthAvailable", "busy", "configurationError", "notice")
         report = {key: self.last_state.get(key) for key in keys}
         report["navigation"] = self.last_state.get("navigation")
+        report["transcriptView"] = self.last_state.get("transcriptView")
+        report["matchVisible"] = self.last_state.get("transcriptMatchVisible")
         report["archiveView"] = self.last_state.get("archiveView")
         report["workspaceFrames"] = (self.last_state.get("renders") or {}).get("workspace")
         report["resultCount"] = len(self.last_state.get("meetings") or [])

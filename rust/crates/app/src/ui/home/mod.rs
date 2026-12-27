@@ -211,6 +211,7 @@ pub fn json(view: &WorkspaceView, state: &AppState, cx: &App) -> serde_json::Val
         },
         "heardAt": state.heard_at.as_slice(),
         "transcriptView": ps.heard.read(cx).json(),
+        "transcriptMatchVisible": ps.heard.read(cx).match_visible(cx),
         "captureLabel": state.session_open().then(|| state.capture_label()),
         "captureDetail": state.listening_status.detail(),
         "interruptions": state.listening_status.events.iter().map(|marker| (marker.label(), marker.detail())).collect::<Vec<_>>(),

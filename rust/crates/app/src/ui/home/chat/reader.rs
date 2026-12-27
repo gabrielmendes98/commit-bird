@@ -218,6 +218,17 @@ impl Chat {
         cx.notify();
     }
 
+    pub(crate) fn match_visible(&self, cx: &App) -> bool {
+        self.reader.text.hit().is_some_and(|hit| self.passage_bounds(hit.row, cx).is_some())
+    }
+
+    pub(crate) fn passage_bounds(&self, row: usize, cx: &App) -> Option<Bounds<Pixels>> {
+        let view = self.rows.get(row)?.read(cx);
+        view.height.get()?;
+        let bounds = view.measurement.get()?;
+        self.list.viewport_bounds().contains(&bounds.center()).then_some(bounds)
+    }
+
     pub(crate) fn replay_query(&self, value: String, window: &mut Window, cx: &mut App) {
         if let Some(find) = &self.reader.find {
             find.field.update(cx, |input, cx| {
@@ -388,7 +399,14 @@ impl MessageView {
             .cursor_text()
             .child(words)
             .when(std::env::var_os("COMMIT_BIRD_AUTOMATION").is_some(), |d| {
-                d.child(probe::probe(format!("passage{row}")))
+                let measured = self.measurement.clone();
+                d.child(
+                    canvas(move |bounds, _, _| measured.set(Some(bounds)), |_, _, _, _| {})
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                )
             })
             .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                 let at = start.index_for_position(event.position).unwrap_or_else(|end| end);

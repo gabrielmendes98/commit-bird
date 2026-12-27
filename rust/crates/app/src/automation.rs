@@ -257,12 +257,17 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
                 if cmd == "transcript-drag" {
                     use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point, px};
                     let Some((from, to)) = arg.split_once(' ') else { return };
-                    let bounds = |row: &str| crate::ui::probe::get(&format!("passage{row}"));
-                    let (Some([x, y, _, h]), Some([u, v, w, height])) = (bounds(from), bounds(to)) else { return };
+                    let chat = view.read(cx).page_state.heard.clone();
+                    let bounds = |row: &str| chat.read(cx).passage_bounds(row.parse().ok()?, cx);
+                    let (Some(first), Some(last)) = (bounds(from), bounds(to)) else {
+                        eprintln!("Transcript replay needs two painted rows in the viewport");
+                        return;
+                    };
                     let button = MouseButton::Left;
-                    let position = point(px(x + 0.5), px(y + h / 2.));
+                    let position = point(first.left() + px(1.), first.center().y);
+                    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
                     window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, click_count: 1, ..Default::default() }), cx);
-                    let position = point(px(u + w - 1.), px(v + height / 2.));
+                    let position = point((last.left() + px(220.)).min(last.right() - px(1.)), last.center().y);
                     window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(button), ..Default::default() }), cx);
                     window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, click_count: 1, ..Default::default() }), cx);
                 } else if cmd == "transcript-query" {

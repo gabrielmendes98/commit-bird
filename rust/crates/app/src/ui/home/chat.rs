@@ -342,7 +342,7 @@ impl Chat {
                 .map(|line| {
                     let (store, line, time, tag) = (self.store.clone(), line.clone(), time.clone(), tag.clone().filter(|_| seen));
                     let reader = (self.of == Of::Transcript).then(|| cx.weak_entity());
-                    cx.new(|_| MessageView { reader, index: Cell::new(0), store, line, time, mode: tag, mode_is_new: false, pointed: false, height: Rc::default(), at: Rc::default() })
+                    cx.new(|_| MessageView { measurement: Default::default(), reader, index: Cell::new(0), store, line, time, mode: tag, mode_is_new: false, pointed: false, height: Rc::default(), at: Rc::default() })
                 })
                 .collect();
             self.list.splice(old.clone(), added.len());
@@ -543,6 +543,9 @@ impl Render for Chat {
 
 /// One message.
 struct MessageView {
+    // The test driver may run between frames. Keep the last painted speech
+    // bounds for the lifetime of this cached row, just like its height.
+    measurement: Rc<Cell<Option<Bounds<Pixels>>>>,
     reader: Option<WeakEntity<Chat>>,
     index: Cell<usize>,
     store: Entity<Store>,
