@@ -71,6 +71,9 @@ impl Access {
 #[serde(default)]
 pub struct Billing {
     pub plans: Vec<String>,
+    /// Transcription per billing month for each plan on sale.
+    #[serde(rename = "includedSeconds")]
+    pub included: std::collections::HashMap<String, u64>,
     pub manage: bool,
     pub status: Option<String>,
     /// At most one of these is set.

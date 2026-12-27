@@ -2,6 +2,10 @@ use super::*;
 use axum::body::Bytes;
 use reqwest::multipart::{Form, Part};
 
+// The provider bills short pieces as at least ten seconds. Counting at least
+// five keeps the real cost at no more than twice the counted time.
+pub const SHORTEST: i32 = 5;
+
 fn duration(wav: &[u8]) -> Result<i32> {
     // Only the desktop mixer's canonical mono, 16 kHz 16-bit PCM layout.
     if wav.len() < 46
@@ -15,7 +19,7 @@ fn duration(wav: &[u8]) -> Result<i32> {
     {
         return Err(BAD);
     }
-    Ok((wav.len() - 44).div_ceil(32_000) as i32)
+    Ok(((wav.len() - 44).div_ceil(32_000) as i32).max(SHORTEST))
 }
 impl Service {
     async fn upload(&self, wav: Bytes, lang: &str) -> Result<String> {
@@ -77,8 +81,8 @@ pub async fn transcribe(
     let seconds = duration(&wav)?;
     // Serialize reservations per account, then release all locks before upstream I/O.
     let mut tx = s.db.begin().await?;
-    sqlx::query(
-        "SELECT 1 FROM bird.accounts a JOIN bird.access x ON x.account_id=a.id
+    let plan: String = sqlx::query_scalar(
+        "SELECT x.plan FROM bird.accounts a JOIN bird.access x ON x.account_id=a.id
         JOIN bird.sessions s ON s.account_id=a.id
         WHERE a.id=$1 AND NOT a.deleting AND x.state='active'
         AND s.session_id=$2 AND s.expires>now() AND s.valid_until>now() FOR UPDATE OF a,x",
@@ -88,15 +92,15 @@ pub async fn transcribe(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AUTH)?;
-    // The monthly allowance resets at midnight UTC. Work already in progress
-    // keeps its slot and request ID even when it crosses that boundary.
+    // Work already in progress keeps its slot and request ID when the
+    // allowance resets, while its seconds count toward the earlier period.
     let (used, inflight, duplicate): (i64, i64, bool) = sqlx::query_as(
-        "SELECT COALESCE(sum(seconds) FILTER (
-             WHERE period=date_trunc('month',now() AT TIME ZONE 'UTC')::date
-         ),0)::bigint, count(*) FILTER (WHERE NOT complete),
-         COALESCE(bool_or(request_id=$2),false)
-         FROM bird.chunks WHERE account_id=$1
-         AND (complete OR created>now()-interval '2 minutes')",
+        "SELECT used,
+         (SELECT count(*) FROM bird.chunks WHERE account_id=$1
+          AND NOT complete AND created>now()-interval '2 minutes'),
+         EXISTS(SELECT 1 FROM bird.chunks WHERE account_id=$1 AND request_id=$2
+          AND (complete OR created>now()-interval '2 minutes'))
+         FROM bird.allowance WHERE account_id=$1",
     )
     .bind(id)
     .bind(rid)
@@ -105,7 +109,7 @@ pub async fn transcribe(
     if duplicate {
         return Err(Failure(StatusCode::CONFLICT, "already_submitted"));
     }
-    if used + i64::from(seconds) > s.cfg.seconds {
+    if used + i64::from(seconds) > s.cfg.included(&plan) {
         return Err(Failure(StatusCode::FORBIDDEN, "allowance_exhausted"));
     }
     if inflight >= 2 {
@@ -114,10 +118,10 @@ pub async fn transcribe(
     // Reclaim an expired reservation immediately, even between cleanup runs.
     // Its database timestamp identifies this particular attempt at settlement.
     let created: DateTime<Utc> = sqlx::query_scalar(
-        "INSERT INTO bird.chunks AS old(account_id, request_id, seconds, period)
-         VALUES($1,$2,$3,date_trunc('month',now() AT TIME ZONE 'UTC')::date)
+        "INSERT INTO bird.chunks AS old(account_id, request_id, seconds)
+         VALUES($1,$2,$3)
          ON CONFLICT(account_id, request_id) DO UPDATE
-         SET seconds=excluded.seconds, period=excluded.period, created=excluded.created
+         SET seconds=excluded.seconds, created=excluded.created
          WHERE NOT old.complete AND old.created<=now()-interval '2 minutes'
          RETURNING created",
     )
@@ -192,5 +196,21 @@ mod tests {
     fn duration_rejects_fake_sizes() {
         assert!(duration(&[]).is_err());
         assert!(duration(&[0; 65536]).is_err());
+    }
+    #[test]
+    fn a_short_piece_counts_as_five_seconds() {
+        let counted = |samples: u32| {
+            let bytes = samples * 2;
+            let mut wav = b"RIFF".to_vec();
+            wav.extend((bytes + 36).to_le_bytes());
+            wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data");
+            wav.extend(bytes.to_le_bytes());
+            wav.resize(44 + bytes as usize, 0);
+            duration(&wav).ok()
+        };
+        for (samples, seconds) in [(1, 5), (16_000, 5), (80_000, 5), (80_001, 6), (960_000, 60)] {
+            assert_eq!(counted(samples), Some(seconds), "{samples}");
+        }
+        assert_eq!(counted(960_001), None);
     }
 }

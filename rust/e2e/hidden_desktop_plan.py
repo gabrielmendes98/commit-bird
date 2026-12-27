@@ -42,8 +42,9 @@ class Service(ThreadingHTTPServer):
                                     "billingOwner": True, "remainingSeconds": 600, "includedSeconds": 1800,
                                     "resetsAt": soon, "speechProvider": "Example"}}
         if call == "GET /v1/plans":
-            return 200, {"plans": [] if self.status else ["plus", "pro"], "manage": self.manage, "status": self.status,
-                         "renewsAt": self.renews, "endsAt": self.ends}
+            return 200, {"plans": [] if self.status else ["plus", "pro"],
+                         "includedSeconds": {} if self.status else {"plus": 108000, "pro": 360000},
+                         "manage": self.manage, "status": self.status, "renewsAt": self.renews, "endsAt": self.ends}
         if call == "POST /v1/checkout":
             if self.refusal:
                 return 409, {"error": self.refusal}

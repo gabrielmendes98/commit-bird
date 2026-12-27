@@ -35,6 +35,25 @@ fn title_case(plan: &str) -> String {
         .unwrap_or_default()
 }
 
+/// A length of time in whole minutes, or in seconds when less than one is left.
+fn length(seconds: u64) -> String {
+    match (seconds / 3600, seconds % 3600 / 60) {
+        (0, 0) => format!("{seconds} s"),
+        (0, minutes) => format!("{minutes} min"),
+        (hours, 0) => format!("{hours} h"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
+}
+
+/// What the plans on sale include. An older service doesn't say.
+fn included(billing: &Billing) -> Option<String> {
+    let each = billing.plans.iter().map(|plan| {
+        Some(format!("{} {}", title_case(plan), length(*billing.included.get(plan)?)))
+    });
+    let each = each.collect::<Option<Vec<_>>>()?.join(", ");
+    Some(format!("Transcription per month: {each}."))
+}
+
 /// What the account has now, until when, and who pays for it.
 fn facts(access: &Access, billing: &Billing) -> Vec<(&'static str, String)> {
     let status = billing.status.as_deref();
@@ -63,10 +82,9 @@ fn facts(access: &Access, billing: &Billing) -> Vec<(&'static str, String)> {
     rows.push((
         "Included transcription",
         format!(
-            "{}m {}s left of {} min. Resets on {}.",
-            access.remaining_seconds / 60,
-            access.remaining_seconds % 60,
-            access.included_seconds / 60,
+            "{} left of {}. Resets on {}.",
+            length(access.remaining_seconds),
+            length(access.included_seconds),
             access.resets()
         ),
     ));
@@ -100,7 +118,7 @@ pub(super) fn panel(state: &Status, plans: bool, act: impl Fn(Command) -> kit::C
     };
     let mut panel = div().flex().flex_col().gap(px(8.)).mb(px(24.));
     let mut buy = div().flex().flex_wrap().gap(px(8.));
-    let mut offer = None;
+    let mut offer: Option<SharedString> = None;
     let title;
     let message;
     if state.busy {
@@ -161,16 +179,20 @@ pub(super) fn panel(state: &Status, plans: bool, act: impl Fn(Command) -> kit::C
                 buy = buy.child(button("accountBilling", "Manage billing", ManageBilling));
             }
             offer = if !billing.plans.is_empty() {
-                Some("Plans open in your browser. Stripe shows the price before you pay.")
+                let price = "Plans open in your browser. Stripe shows the price before you pay.";
+                Some(match included(billing) {
+                    Some(included) => format!("{included} {price}").into(),
+                    None => price.into(),
+                })
             } else if billing.manage {
-                Some("Change or cancel your plan, update your card and find invoices in Manage billing.")
+                Some("Change or cancel your plan, update your card and find invoices in Manage billing.".into())
             } else if state.access.as_ref().is_some_and(|a| a.billing_owner) {
-                Some("Plans aren't available yet.")
+                Some("Plans aren't available yet.".into())
             } else {
                 None
             };
         } else if plans && state.access.is_some() {
-            offer = Some("Plans could not be loaded. Choose Refresh usage to try again.");
+            offer = Some("Plans could not be loaded. Choose Refresh usage to try again.".into());
         }
         row = row
             .child(button("accountRefresh", "Refresh usage", Refresh))
@@ -235,8 +257,29 @@ mod tests {
         assert_eq!(find(&access, None, "Paid by"), None);
         assert_eq!(
             find(&access, None, "Included transcription").unwrap(),
-            "27m 5s left of 30 min. Resets on Jan 1 (UTC)."
+            "27 min left of 30 min. Resets on Jan 1 (UTC)."
         );
+        for (seconds, text) in [
+            (0, "0 s"),
+            (59, "59 s"),
+            (60, "1 min"),
+            (3_599, "59 min"),
+            (3_600, "1 h"),
+            (107_999, "29 h 59 min"),
+            (360_000, "100 h"),
+        ] {
+            assert_eq!(length(seconds), text);
+        }
+        // The hours per plan are left out when the service doesn't send them all.
+        let sale = |seconds: serde_json::Value| -> Billing {
+            serde_json::from_value(serde_json::json!({"plans":["plus","pro"], "includedSeconds":seconds})).unwrap()
+        };
+        assert_eq!(
+            included(&sale(serde_json::json!({"plus":108_000, "pro":360_000}))).as_deref(),
+            Some("Transcription per month: Plus 30 h, Pro 100 h.")
+        );
+        assert_eq!(included(&sale(serde_json::json!({"plus":108_000}))), None);
+        assert_eq!(included(&serde_json::from_str(r#"{"plans":["plus"]}"#).unwrap()), None);
         // The dates as the service sends them. An odd one is left out.
         let dated = |status: &str, renews: &str, ends: &str| -> Billing {
             serde_json::from_value(serde_json::json!({
