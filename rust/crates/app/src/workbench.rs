@@ -1072,6 +1072,7 @@ fn with_stored(mut form: WorkbenchSettings, stored: &WorkbenchSettings) -> Workb
     form.agent = form.agent.or_else(|| stored.agent.clone());
     form.rooms = form.rooms.or_else(|| stored.rooms.clone());
     form.appearance = form.appearance.or(stored.appearance);
+    form.meeting_detection = form.meeting_detection.or(stored.meeting_detection);
     form.sessions_folder = form.sessions_folder.or_else(|| stored.sessions_folder.clone());
     form.shell = form.shell.or_else(|| stored.shell.clone());
     form.code_cli = form.code_cli.or_else(|| stored.code_cli.clone());

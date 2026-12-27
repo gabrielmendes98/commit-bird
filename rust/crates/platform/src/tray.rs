@@ -165,14 +165,14 @@ mod imp {
                 .map_err(|e| format!("Could not update the tray icon: {e}"))
         }
 
-        pub fn set_session_icon(&self, png: &[u8], paused: bool) -> Result<(), String> {
+        pub fn set_status_icon(&self, png: &[u8], dot: [u8; 4]) -> Result<(), String> {
             let mut image = image::load_from_memory(png).map_err(|e| e.to_string())?.to_rgba8();
             let (w, h) = image.dimensions();
             let r = w.min(h) as i32 / 5;
             for (x, y, pixel) in image.enumerate_pixels_mut() {
                 let distance = (x as i32 - w as i32 + r + 1).pow(2) + (y as i32 - h as i32 + r + 1).pow(2);
                 if distance <= r * r {
-                    *pixel = image::Rgba(if paused { [255, 196, 95, 255] } else { [76, 220, 147, 255] });
+                    *pixel = image::Rgba(dot);
                 } else if distance <= (r + 2).pow(2) {
                     *pixel = image::Rgba([32, 33, 37, 255]);
                 }
@@ -209,7 +209,7 @@ mod imp {
             Err(crate::not_supported("The tray icon"))
         }
         pub fn on_left_click(&mut self, _: &str) {}
-        pub fn set_session_icon(&self, _: &[u8], _: bool) -> Result<(), String> {
+        pub fn set_status_icon(&self, _: &[u8], _: [u8; 4]) -> Result<(), String> {
             Err(crate::not_supported("The tray icon"))
         }
         pub fn set_items(&mut self, _items: &[TrayItem]) -> Result<(), String> {

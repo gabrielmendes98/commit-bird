@@ -8,6 +8,7 @@ mod assets;
 mod access;
 mod automation;
 mod avatars;
+mod call_detection;
 mod clipboard;
 mod codex;
 mod controller;
@@ -260,7 +261,10 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
                     }
                 }
                 let window_shown = cx.global::<AppWindows>().workspace.as_ref().is_some_and(|x| win::visible(x.2));
-                store.update(cx, |s, cx| s.follow_recording(window_shown, cx));
+                store.update(cx, |s, cx| {
+                    s.follow_recording(window_shown, cx);
+                    s.poll_calls(resumed, cx);
+                });
                 let (overlay_in_front, workspace_in_front) = {
                     let fg = win::foreground();
                     let w = cx.global::<AppWindows>();

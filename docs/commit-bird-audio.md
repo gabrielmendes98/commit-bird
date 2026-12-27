@@ -2,6 +2,16 @@
 
 **Start listening** uses the audio devices on this PC. **Quick check** and **Device check** are optional. Opening either panel lists devices. Only **Test audio** or **Start listening** starts capture. Listening uses your selected microphone, system audio, or both. No bot joins the call.
 
+## Detect meetings
+
+Commit Bird checks for an ongoing call when you open it, after waking the computer and while it runs, including in the tray. On Windows and macOS 14.2 or later, **Settings → Meeting and overlay → Detect meetings** is on by default. Turn it off and save to stop checking.
+
+When Commit Bird sees sustained call activity, a **Possible call** banner appears in the workspace and the tray icon gets a blue dot. The app stays in the background if you are using another window. Check the audio source, let everyone know and choose **Start listening**. If you need a transcription service, **Set up transcription** opens its settings. **Not now** dismisses the suggestion for the current call. A different client or a break in activity can bring it back.
+
+Detection checks which supported apps have active audio streams. It does not request microphone samples, read window titles, join a meeting, contact a service or save a call history. It never starts, resumes or ends a recording. Your normal [audio checks](#quick-check) and manual controls still work.
+
+The detector looks for microphone activity from Zoom, Teams, Webex and FaceTime. Browsers and chat apps such as Slack and Discord also need active output. Browser calls such as Google Meet appear under the browser name. A microphone test or unrelated tabs can resemble a call. Muting, joining without a microphone or using an unrecognized client can prevent detection.
+
 ## Quick check
 
 In **Meeting**, select **Quick check**. Enable both inputs to check both sides of a call. Select the microphone you speak into and the output where the call plays. Choose **Test audio**, then speak and play a sound on that output.

@@ -6,6 +6,12 @@
 
 Show which inputs are available and whether words are arriving. Build on [independent capture and recovery](06-meetings.md) and the existing tray, overlay and meeting controls. Start with the current speech pipeline. Keep recording user-initiated. This feature adds no meeting bot, automatic recording or background audio upload.
 
+## Local meeting detection
+
+[Detect meetings](../commit-bird-audio.md#detect-meetings) offers an optional start prompt on Windows and macOS 14.2+. Check existing audio sessions at startup and after wake, then poll on a worker every four seconds. Confirm a candidate after two seconds. A missing signal hides the prompt. Retain a dismissal or completed start across short gaps, then rearm after twelve seconds without a match. No prompt while recording, paused, in a voice room, using a meeting agent, in stealth or blocked on access. Keep activity in memory and never expose a call hint through the shared overlay.
+
+[Platform classification](../../rust/crates/platform/src/meeting.rs), [prompt lifecycle](../../rust/crates/app/src/call_detection.rs) and [Windows desktop regression](../../rust/e2e/hidden_desktop_detection.py) cover this behavior. The desktop regression uses simulated activity and synthetic audio. For a real-device check, join a supported call before launch and again after launch. Confirm the selected source and lack of capture before clicking, dismiss once, end the call and repeat with a non-default headset. Check a video-only tab, a muted call, a disconnected device, sleep and wake, and a saved opt-out.
+
 ## State model
 
 Track each selected input independently from the transcription service. Measure elapsed time from the same meeting clock used by [transcript turns](21-speech-and-speakers.md). A zero meter alone cannot establish a disconnection. Only report missing speech as possible when the contents of a gap are unknown.

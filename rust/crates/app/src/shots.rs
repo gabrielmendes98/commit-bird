@@ -155,6 +155,7 @@ pub fn base_state() -> AppState {
     let settings = defaults();
     AppState {
         page: Page::Meeting,
+        calls: Default::default(),
         overlay: OverlayState::default(),
         overlay_visible: false,
         overlay_opacity: 1.0,

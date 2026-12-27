@@ -174,6 +174,8 @@ impl Render for Companion {
             "Voice room in progress"
         } else if remote {
             "Meeting agent active"
+        } else if s.call_prompt().is_some() {
+            "Possible call detected"
         } else {
             "Background listener"
         };
@@ -215,7 +217,14 @@ impl Render for Companion {
                             })
                             .child(heading),
                     )
-                    .children(s.clock().map(kit::help)),
+                    .children(s.clock().map(kit::help))
+                    .children(s.call_prompt().map(|prompt| {
+                        let store = self.store.clone();
+                        div().relative()
+                            .child(kit::icon_button("tray-dismiss-call", icons::CLOSE, "Dismiss this call")
+                                .on_click(move |_, _, cx| Store::dispatch(&store, Action::DismissDetected(prompt), cx)))
+                            .child(probe::companion("dismissCall"))
+                    })),
             );
         let expand = measured(
             "open",

@@ -29,6 +29,7 @@ pub struct SettingsForm {
     pub stt_provider: SelectBox,
     pub audio_source: SelectBox,
     pub auto_answer: bool,
+    pub meeting_detection: bool,
     pub meeting_language: SelectBox,
     pub output_language: SelectBox,
     pub stt_key: Entity<InputState>,
@@ -151,6 +152,7 @@ impl WorkspaceView {
                 cx,
             ),
             auto_answer: v("AUTO_ANSWER") == "on",
+            meeting_detection: state.workbench.settings.meeting_detection.unwrap_or(true),
             meeting_language: fields::new_select(languages.clone(), &v("MEETING_AUDIO_LANGUAGE"), window, cx),
             output_language: fields::new_select(languages, &v("OUTPUT_LANGUAGE"), window, cx),
             stt_key: fields::new_input("", key_prompt(state.has_stt_key), true, window, cx),
@@ -199,6 +201,7 @@ impl WorkspaceView {
         let stored = &state.workbench;
         let code = [workbench.shell.is_some(), workbench.code_cli.is_some(), workbench.review_cli.is_some(), workbench.pair_programming.is_some(), workbench.sessions_folder.is_some()].contains(&true);
         f.appearance != stored.settings.appearance.unwrap_or_default()
+            || f.meeting_detection != stored.settings.meeting_detection.unwrap_or(true)
             || code || workbench.rooms.is_some() || !f.rooms.typed_keys(cx).is_empty() || workbench.agent.is_some() ||!f.agent.typed_key(cx).0.trim().is_empty() || workbench.focus_hotkey != stored.focus_hotkey || workbench.repo_folders != stored.repo_folders || f.input(cx) != f.filled
     }
 
@@ -216,6 +219,7 @@ impl SettingsForm {
     fn workbench_input(&self, state: &AppState, cx: &App) -> WorkbenchSettings {
         let mut input = self.workbench.input();
         input.appearance = Some(self.appearance);
+        input.meeting_detection = Some(self.meeting_detection);
         input.focus_hotkey = self.shortcuts.iter().find(|s| s.key == FOCUS_HOTKEY).map(Shortcut::stored).unwrap_or_default();
         self.code.fill(&mut input, &state.workbench.settings, cx);
         if crate::agents::CAN_SEND_AGENT {

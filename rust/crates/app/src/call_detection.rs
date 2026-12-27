@@ -1,0 +1,275 @@
+//! A local hint, never an instruction to capture. Two consecutive observations
+//! confirm a call. Keep a dismissal across short device changes and mute gaps.
+use std::time::{Duration, Instant};
+
+use commit_bird_platform::meeting::{self, Client, Scan};
+use gpui_kit::Context;
+
+use crate::{controller::Store, model::AppState};
+
+const CONFIRM: Duration = Duration::from_secs(2);
+const POLL: Duration = Duration::from_secs(4);
+const REARM: Duration = Duration::from_secs(12);
+const STALE: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Prompt {
+    pub client: Client,
+    since: Instant,
+}
+
+#[derive(Default, Clone, Debug)]
+pub(crate) struct Calls {
+    current: Option<Prompt>,
+    candidate: Option<Prompt>,
+    last_seen: Option<Instant>,
+    present: bool,
+    handled: bool,
+}
+
+impl Calls {
+    fn observe(&mut self, scan: Scan, now: Instant, in_session: bool) {
+        if self.last_seen.is_some_and(|at| now.duration_since(at) >= REARM) {
+            *self = Self::default();
+        }
+        self.present = false;
+        let Scan::Call(client) = scan else {
+            self.candidate = None;
+            return;
+        };
+        if self.current.is_some_and(|p| p.client == client) {
+            self.candidate = None;
+        } else {
+            let candidate = *self.candidate.get_or_insert(Prompt { client, since: now });
+            if candidate.client != client || now.duration_since(candidate.since) >= STALE {
+                self.candidate = Some(Prompt { client, since: now });
+                return;
+            }
+            if now.duration_since(candidate.since) < CONFIRM {
+                return;
+            }
+            self.current = self.candidate.take();
+            self.handled = false;
+        }
+        self.present = true;
+        self.last_seen = Some(now);
+        self.handled |= in_session;
+    }
+
+    fn prompt(&self, now: Instant) -> Option<Prompt> {
+        if !self.present || self.handled || now.duration_since(self.last_seen?) >= STALE {
+            return None;
+        }
+        self.current
+    }
+
+    pub(crate) fn consumed(&mut self) {
+        self.handled = true;
+    }
+}
+
+impl AppState {
+    fn detection_enabled(&self) -> bool {
+        self.workbench.settings.meeting_detection.unwrap_or(true) && !self.work_locked() && !self.stealth
+    }
+
+    fn in_meeting(&self) -> bool {
+        self.session_open()
+            || self.workbench.room.active().is_some()
+            || self.workbench.agent.active().is_some()
+            || self.workbench.agent.sending
+    }
+
+    pub(crate) fn call_prompt(&self) -> Option<Prompt> {
+        if !self.detection_enabled() || self.in_meeting() || self.busy {
+            return None;
+        }
+        self.calls.prompt(Instant::now())
+    }
+}
+
+enum Source {
+    Off,
+    Native,
+    Fixture(std::path::PathBuf),
+}
+
+impl Source {
+    fn new() -> Self {
+        // A sandboxed profile never observes activity on the actual computer.
+        if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_some() {
+            if std::env::var_os("COMMIT_BIRD_TEST_CALLS").is_some()
+                && let Some(dir) = std::env::var_os("COMMIT_BIRD_AUTOMATION")
+            {
+                return Self::Fixture(std::path::PathBuf::from(dir).join("call.txt"));
+            }
+            return Self::Off;
+        }
+        if meeting::supported() { Self::Native } else { Self::Off }
+    }
+
+    fn scan(&self) -> Scan {
+        match self {
+            Self::Native => meeting::scan(),
+            Self::Off => Scan::Unavailable,
+            Self::Fixture(path) => match std::fs::read_to_string(path).unwrap_or_default().trim() {
+                "teams" => Scan::Call(Client::Teams),
+                "zoom" => Scan::Call(Client::Zoom),
+                "browser" => Scan::Call(Client::Chrome),
+                "error" => Scan::Unavailable,
+                _ => Scan::Quiet,
+            },
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Poller {
+    next: Option<Instant>,
+    pending: bool,
+    generation: u64,
+    enabled: bool,
+}
+
+impl Store {
+    /// Called by the existing main loop. Only one background query can be in
+    /// flight, including over sleep, profile changes and preference changes.
+    pub(crate) fn poll_calls(&mut self, wake: bool, cx: &mut Context<Self>) {
+        static SOURCE: std::sync::OnceLock<Source> = std::sync::OnceLock::new();
+        let source = SOURCE.get_or_init(Source::new);
+        if matches!(source, Source::Off) {
+            return;
+        }
+        let poll = &mut self.call_poller;
+        let enabled = self.state.detection_enabled();
+        if poll.enabled != enabled || wake {
+            poll.generation = poll.generation.wrapping_add(1);
+            poll.next = None;
+            poll.enabled = enabled;
+            let visible = self.state.calls.present;
+            self.state.calls = Calls::default();
+            if visible {
+                cx.notify();
+            }
+        }
+        if !enabled || poll.pending || poll.next.is_some_and(|at| at > Instant::now()) {
+            return;
+        }
+        let generation = poll.generation;
+        poll.pending = true;
+        let job = cx.background_executor().spawn(async move { source.scan() });
+        cx.spawn(async move |this, cx| {
+            let scan = job.await;
+            let _ = this.update(cx, |store, cx| {
+                store.call_poller.pending = false;
+                if store.call_poller.generation != generation || !store.state.detection_enabled() {
+                    return;
+                }
+                let now = Instant::now();
+                let occupied = store.state.in_meeting();
+                let calls = &mut store.state.calls;
+                let before = calls.prompt(now);
+                let was_present = calls.present;
+                calls.observe(scan, now, occupied);
+                store.call_poller.next = Some(now + if calls.candidate.is_some() { CONFIRM } else { POLL });
+                if before != calls.prompt(now) || was_present != calls.present {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_confirms_an_existing_call_but_not_a_single_probe() {
+        let mut calls = Calls::default();
+        let now = Instant::now();
+        let sample = Scan::Call(Client::Teams);
+        calls.observe(sample, now, false);
+        assert_eq!(calls.prompt(now), None);
+        calls.observe(Scan::Quiet, now + CONFIRM, false);
+        calls.observe(sample, now + POLL, false);
+        assert_eq!(calls.prompt(now + POLL), None);
+        let confirmed = now + POLL + CONFIRM;
+        calls.observe(sample, confirmed, false);
+        assert_eq!(calls.prompt(confirmed).unwrap().client, Client::Teams);
+        assert!(calls.prompt(confirmed + STALE).is_none());
+        calls.observe(Scan::Unavailable, confirmed + POLL, false);
+        assert_eq!(calls.prompt(confirmed + POLL), None);
+    }
+
+    #[test]
+    fn dismissal_survives_an_input_change_but_the_next_call_gets_a_new_prompt() {
+        let mut calls = Calls::default();
+        let now = Instant::now();
+        let sample = Scan::Call(Client::Zoom);
+        let at = |sec| now + Duration::from_secs(sec);
+        calls.observe(sample, now, false);
+        calls.observe(sample, at(2), false);
+        let first = calls.prompt(at(2)).unwrap();
+        calls.consumed();
+        calls.observe(Scan::Quiet, at(6), false);
+        calls.observe(sample, at(10), false);
+        assert!(calls.prompt(at(10)).is_none());
+        calls.observe(Scan::Quiet, at(22), false);
+        calls.observe(sample, at(26), false);
+        assert!(calls.prompt(at(26)).is_none());
+        calls.observe(sample, at(28), false);
+        assert_ne!(calls.prompt(at(28)).unwrap(), first);
+    }
+
+    #[test]
+    fn changing_client_reconfirms_and_stale_actions_cannot_target_the_next_call() {
+        let mut calls = Calls::default();
+        let now = Instant::now();
+        let sample = Scan::Call(Client::Chrome);
+        calls.observe(sample, now, false);
+        calls.observe(sample, now + CONFIRM, false);
+        let original = calls.prompt(now + CONFIRM).unwrap();
+        calls.consumed();
+        calls.observe(Scan::Call(Client::Teams), now + POLL, false);
+        assert_eq!(calls.prompt(now + POLL), None);
+        calls.observe(Scan::Call(Client::Teams), now + POLL + CONFIRM, false);
+        let next = calls.prompt(now + POLL + CONFIRM).unwrap();
+        assert_ne!(next, original);
+        assert_eq!(next.client, Client::Teams);
+    }
+
+    #[test]
+    fn existing_session_consumes_the_hint_even_when_started_manually() {
+        let mut calls = Calls::default();
+        let now = Instant::now();
+        let sample = Scan::Call(Client::Slack);
+        calls.observe(sample, now, true);
+        calls.observe(sample, now + CONFIRM, true);
+        calls.observe(sample, now + POLL + CONFIRM, false);
+        assert_eq!(calls.prompt(now + POLL + CONFIRM), None);
+    }
+
+    #[test]
+    fn hidden_locked_paused_and_disabled_states_do_not_offer_to_record() {
+        let now = Instant::now();
+        let mut s = crate::shots::base_state();
+        s.calls.observe(Scan::Call(Client::Teams), now - CONFIRM, false);
+        s.calls.observe(Scan::Call(Client::Teams), now, false);
+        assert!(s.call_prompt().is_some());
+        s.stealth = true;
+        assert!(s.call_prompt().is_none());
+        s.stealth = false;
+        s.session_started_at = Some(now);
+        assert!(s.call_prompt().is_none());
+        s.session_started_at = None;
+        s.access = crate::access::Gate::Checking;
+        assert!(s.call_prompt().is_none());
+        s.access = crate::access::Gate::Ready;
+        s.workbench.settings.meeting_detection = Some(false);
+        assert!(s.call_prompt().is_none());
+        s.workbench.settings.meeting_detection = Some(true);
+        assert!(s.call_prompt().is_some());
+    }
+}

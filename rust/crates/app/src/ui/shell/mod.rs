@@ -110,11 +110,51 @@ pub fn body_width(window: &Window) -> Pixels {
     (window.viewport_size().width - crate::ui::desktop::nav() - px(1.)).min(BODY_MAX) - t::PAGE_PAD * 2.
 }
 
+const CALL_HEIGHT: Pixels = px(52.);
+
+/// A stable, non-modal prompt inside the workspace. Never open or focus a
+/// window on detection, and keep the controls out of the shared overlay.
+fn call_prompt(view: &WorkspaceView, state: &AppState) -> Option<Div> {
+    if state.page == Page::Settings { return None; }
+    let prompt = state.call_prompt()?;
+    let ready = state.transcription_ready();
+    let action = if ready {
+        kit::button("call-start", "Start listening").icon(icons::AUDIO).probe("callStart")
+            .on_click(view.act(Action::StartDetected(prompt)))
+    } else {
+        let weak = view.view.clone();
+        kit::button("call-setup", "Set up transcription").probe("callSetup")
+            .on_click(move |_, _, cx| {
+                let _ = weak.update(cx, |v, cx| {
+                    if v.store.read(cx).state.call_prompt() == Some(prompt) {
+                        v.open_settings_at(crate::ui::settings::Section::Transcription, cx);
+                    }
+                });
+            })
+    };
+    let detail = if ready {
+        format!("{} · Let everyone know before listening.", crate::ui::home::audio_label(state.audio_source()))
+    } else {
+        "Choose a transcription service before listening.".to_owned()
+    };
+    Some(div().relative().flex_none().h(CALL_HEIGHT).w_full().flex().items_center()
+        .px(px(16.)).gap(px(12.)).bg(t::wash(t::brand())).border_b_1().border_color(t::wash_border(t::brand()))
+        .child(kit::icon(icons::LISTEN, 20.).text_color(t::brand()))
+        .child(div().flex_1().min_w_0().flex().flex_col()
+            .child(kit::section_title(format!("Possible call in {}", prompt.client.label())).cut())
+            .child(kit::small(detail).text_color(t::help()).cut()))
+        .child(kit::button("call-dismiss", "Not now").quiet().probe("callDismiss")
+            .on_click(view.act(Action::DismissDetected(prompt))))
+        .child(action.primary().disabled(view.audio.testing()))
+        .child(probe("callPrompt")))
+}
+
 /// Available height on a standard page without a footer, after page padding,
 /// the title bar divider, and the optional focus banner.
 pub fn body_height(window: &Window, state: &AppState) -> Pixels {
     let banner = if state.focus_active() && !state.session_open() { px(48.) } else { px(0.) };
-    (window.viewport_size().height - crate::ui::desktop::title() - t::HEADER - px(41.) - banner - session_height(state))
+    let call = if state.call_prompt().is_some() { CALL_HEIGHT } else { px(0.) };
+    (window.viewport_size().height - crate::ui::desktop::title() - t::HEADER - px(41.) - banner - call - session_height(state))
         .max(px(0.))
         .floor()
 }
@@ -143,6 +183,7 @@ pub fn window(view: &WorkspaceView, state: &AppState, frame: Frame, window: &Win
         .font_family(t::FONT)
         .type_label()
         .when(!window.is_fullscreen(), |d| d.child(titlebar::titlebar(view, state, place, window)))
+        .children(call_prompt(view, state))
         .child(
             div()
                 .flex_1()

@@ -52,6 +52,14 @@ pub(super) fn section(view: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div 
             .control(crate::ui::onboarding::resume(cx).disabled(view.settings_changed(&view.store.read(cx).state, cx)
                 || view.store.read(cx).state.session_open() || !view.store.read(cx).state.conversation.is_empty()))
             .width(super::CONTROL))
+        .child(if commit_bird_platform::meeting::supported() {
+            kit::settings_row("Detect meetings", "Check local audio activity when Commit Bird opens and while it runs. Ask before listening.")
+                .control(kit::switch("meeting-detection", f.meeting_detection).probe("meetingDetection")
+                    .on_change(view.edit(|f, on| f.meeting_detection = on))).width(super::CONTROL)
+        } else {
+            kit::settings_row("Detect meetings", "Available on Windows and macOS 14.2 or later. You can still start listening manually.")
+                .width(super::CONTROL)
+        })
         .child(kit::settings_row("Audio checks", "Test levels or choose input and output devices before listening.")
             .control(crate::ui::audio::launchers(view, cx)).width(super::CONTROL))
         .child(kit::settings_row("Floating overlay", "Choose a layout for the floating window. Changes apply immediately.")

@@ -1267,6 +1267,14 @@ fn the_branches_of_a_ticket_are_its_own() {
 }
 
 #[test]
+fn a_partial_settings_update_preserves_the_meeting_detection_opt_out() {
+    let saved = WorkbenchSettings { meeting_detection: Some(false), ..Default::default() };
+    assert_eq!(with_stored(WorkbenchSettings::default(), &saved).meeting_detection, Some(false));
+    let enabled = WorkbenchSettings { meeting_detection: Some(true), ..Default::default() };
+    assert_eq!(with_stored(enabled, &saved).meeting_detection, Some(true));
+}
+
+#[test]
 fn a_form_without_the_sessions_folder_keeps_the_stored_one() {
     let folder = std::env::temp_dir().join("code sessions");
     let form = |folder: Option<PathBuf>| WorkbenchSettings { sessions_folder: folder, ..WorkbenchSettings::default() };

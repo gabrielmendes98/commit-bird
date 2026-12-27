@@ -10,6 +10,7 @@ pub mod autostart;
 pub mod gh;
 pub mod git;
 pub mod hotkeys;
+pub mod meeting;
 pub mod permissions;
 
 /// Cache the native version, rather than spawning sw_vers for each frame.

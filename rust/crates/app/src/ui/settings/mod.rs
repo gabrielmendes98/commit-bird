@@ -97,7 +97,7 @@ impl Section {
                 "Every project has a voice room for your team, on a server of your own. One of you can take the notes for everybody.",
                 "livekit server address api key secret passphrase encryption voice call talk microphone headphones guest pass name",
             ),
-            Self::Meeting => ("meeting", "Meeting and overlay", icons::WIDGET, "Check your audio, adjust the overlay and manage Meeting focus.", "opacity audio microphone speakers quick check device check meeting setup focus shortcut repository folders board"),
+            Self::Meeting => ("meeting", "Meeting and overlay", icons::WIDGET, "Check your audio, adjust the overlay and manage Meeting focus.", "opacity audio microphone speakers quick check device check meeting setup focus shortcut repository folders board detect calls prompts automatic detection"),
             Self::Shortcuts => ("shortcuts", "Shortcuts", icons::KEYBOARD, "Click a shortcut, then press the new keys.", "keyboard keys hotkey session screen improve new chat screenshot stealth"),
             Self::OverlayShortcuts => (
                 "overlay-shortcuts",

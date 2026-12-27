@@ -25,6 +25,7 @@ pub fn full_window(view: &WorkspaceView, state: &AppState, body: impl IntoElemen
         } else {
             titlebar::titlebar(view, state, places::place_of(view, state), window)
         })
+        .children(super::call_prompt(view, state))
         .child(
             div()
                 .relative()

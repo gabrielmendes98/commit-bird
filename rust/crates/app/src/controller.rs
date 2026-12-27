@@ -25,6 +25,8 @@ pub enum Action {
     Account(crate::account::Command),
     // Session (`toggleCapture`, `stopListening`, `endPausedSession`).
     Capture,
+    StartDetected(crate::call_detection::Prompt),
+    DismissDetected(crate::call_detection::Prompt),
     /// A stopped input can be retried only for the meeting that offered it.
     RetryListening(Instant),
     StartInterview,
@@ -189,6 +191,7 @@ pub struct Store {
     pub state: AppState,
     pub(crate) started: bool,
     pub(crate) permission_epoch: u64,
+    pub(crate) call_poller: crate::call_detection::Poller,
     capture_access: CancellationToken,
     pub services: Option<Services>,
     pub audio_devices: commit_bird_platform::audio::Selection,
@@ -236,6 +239,7 @@ impl Store {
             state,
             started: false,
             permission_epoch: 0,
+            call_poller: Default::default(),
             capture_access: CancellationToken::new(),
             services: None,
             audio_devices: Default::default(),
@@ -402,7 +406,7 @@ impl Store {
             return;
         }
         if self.started && !self.state.access.locked() && matches!(action,
-            Action::Capture | Action::RetryListening(_) | Action::StartInterview | Action::SessionHotkey | Action::OverlayAudio |
+            Action::Capture | Action::StartDetected(_) | Action::RetryListening(_) | Action::StartInterview | Action::SessionHotkey | Action::OverlayAudio |
             Action::Screenshot | Action::FullScreenshot | Action::Chat { screen: true, .. }) {
             self.recheck_capture_access(cx);
         }
@@ -558,6 +562,16 @@ impl Store {
             Action::Workbench(action) => self.workbench_action(action, cx),
             _ if !has_services => self.notify_user("This action is not available in preview mode.", true, cx),
             Action::Capture => self.toggle_capture(cx),
+            Action::StartDetected(prompt) => {
+                // An old or double click must never pause an existing recording.
+                if self.state.call_prompt() == Some(prompt) && self.state.transcription_ready()
+                    && !self.stealth_transition && !self.listening() {
+                    self.start_capture(false, cx);
+                }
+            }
+            Action::DismissDetected(prompt) => {
+                if self.state.call_prompt() == Some(prompt) { self.state.calls.consumed(); }
+            }
             Action::RetryListening(started) => {
                 if self.state.session_started_at == Some(started) && !self.state.listening && !self.state.busy && !self.listening() {
                     self.start_capture(false, cx);
@@ -1077,6 +1091,7 @@ impl Store {
         let elapsed = self.state.meeting_seconds();
         self.state.listening_status.resume(elapsed);
         self.state.listening = true;
+        self.state.calls.consumed();
         self.watch_listening(current.clone(), cx);
         self.state.busy = false;
         cx.notify();
