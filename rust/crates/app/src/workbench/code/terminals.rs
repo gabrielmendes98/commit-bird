@@ -1000,7 +1000,7 @@ impl Store {
         }
     }
 
-    /// Dropping a view normally owns cleanup. Release it before GPUI drops its Arcs.
+    /// Detach before GPUI drops the last view so the helper keeps its shell.
     pub fn detach_terminals(&mut self) {
         for entry in self.terminals.live.values() {
             entry.terminal.detach();

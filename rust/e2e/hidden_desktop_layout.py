@@ -363,6 +363,12 @@ def exercise(a, folder, starts):
         and Path(restarted[-1]["cwd"]) == folder,
         ([row["cli"] for row in restarted], state["code"]["tabs"], a.notice(state), sorted(state["probes"])),
     )
+    # A hard exit intentionally leaves the PTY alive. Explicitly stop it
+    # before the test removes this disposable checkout.
+    a.cmd("quit")
+    assert shown("codeQuitNow")
+    click("codeQuitNow")
+    assert a.ended(15)
 
 
 def main():
