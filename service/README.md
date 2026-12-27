@@ -137,7 +137,7 @@ Answers are off until `BIRD_ANSWER_PROVIDER`, `BIRD_ANSWER_KEY` and `BIRD_PLAN_A
 
 One answer is one request: a question, a screenshot, or one pass over a transcript for notes or ticket drafts. The desktop splits a long transcript into sections and combines them with one more request. The limit resets together with [transcription](#included-transcription-per-plan), and the view `bird.allowance` in the [answers migration](migrations/0011_included_answers.sql) counts both. When it is used up, requests stop with `allowance_exhausted`. Nothing is charged on top.
 
-The service fixes everything that decides the price of an answer. A client cannot change it.
+The service sets the model and these limits. A client cannot change them.
 
 | What | Limit |
 | --- | --- |
@@ -146,6 +146,8 @@ The service fixes everything that decides the price of an answer. A client canno
 | Picture | One PNG or JPEG up to 3 MB, read by the provider at a bounded size |
 | Answer | `BIRD_ANSWER_TOKENS`, 1,500 by default and between 500 and 8,000 |
 | At the same time | Three per account |
+
+The text limit counts bytes. Digits, code, Chinese or text made to be expensive can have several times more tokens than ordinary text of the same size, and a picture adds its own. So this limits the cost of an answer, but not to exactly 60,000 tokens. Compare `answer_tokens_in` in the [operational summary](#read-only-operations-check) with what the plans assume.
 
 The service asks the model to stay well below the longest answer. An answer that still reaches it counts, and comes back with `cutOff` set to true. The desktop then says so, and creates no tickets from half a list.
 

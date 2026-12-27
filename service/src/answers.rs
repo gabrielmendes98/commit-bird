@@ -1,10 +1,10 @@
 use super::*;
 use base64::engine::general_purpose::STANDARD;
 
-// The model and every size are fixed here. A request must not be able to cost
-// more than the plan limits assume.
+// The model and every size are fixed here, so a request cannot choose them.
 const MODEL: &str = "gpt-6-luna";
-// About 60,000 tokens of ordinary text.
+// Bytes, not tokens: about 60,000 tokens of ordinary text, but more for dense
+// text such as digits, code or Chinese. The records have the real counts.
 const TEXT: usize = 240_000;
 // Three megabytes, encoded.
 const PICTURE: usize = 4_000_000;
