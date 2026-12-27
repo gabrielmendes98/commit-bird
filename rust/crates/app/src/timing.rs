@@ -112,13 +112,17 @@ pub fn command(what: &str, store: &Entity<Store>, cx: &mut App) {
             begin("answer", Until::Answer);
             Store::dispatch(store, Action::Chat { question: text.into(), screen: false, smart: false }, cx);
         }
-        "segment" => {
+        "segment" | "phrase" => {
+            if !store.read(cx).state.listening { return; }
             let length = store.read(cx).state.transcript.len();
             let Ok(mut timing) = TIMING.lock() else { return };
             let Some((audio, since)) = timing.audio.clone() else { return };
             let at = since.elapsed().max(timing.spoken);
-            timing.spoken = at + SEGMENT;
-            let _ = audio.send(AudioFrame { device: CaptureDevice::System, sample_rate: RATE, channels: 1, samples: tone(), at });
+            // Leave room on both sides of the chunk boundary when testing
+            // faults. A full segment can also produce a short trailing request.
+            let duration = if what == "phrase" { Duration::from_secs(1) } else { SEGMENT };
+            timing.spoken = at + duration;
+            let _ = audio.send(AudioFrame { device: CaptureDevice::System, sample_rate: RATE, channels: 1, samples: tone(duration), at });
             timing.watch = Some(Watch { name: "segment", from: Instant::now(), until: Until::Transcript(length) });
         }
         "stops" => {
@@ -152,8 +156,8 @@ pub fn command(what: &str, store: &Entity<Store>, cx: &mut App) {
 }
 
 /// Ten seconds of sound that end in a short silence, where the transcription cuts.
-fn tone() -> Vec<f32> {
-    let all = SEGMENT.as_secs() as usize * RATE as usize;
+fn tone(duration: Duration) -> Vec<f32> {
+    let all = duration.as_secs() as usize * RATE as usize;
     let silence = RATE as usize / 20;
     (0..all).map(|n| if n + silence < all { 0.3 * (n as f32 * 0.173).sin() } else { 0. }).collect()
 }

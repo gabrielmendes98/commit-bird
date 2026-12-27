@@ -246,6 +246,7 @@ pub struct AppState {
     pub heard_at: std::sync::Arc<Vec<(usize, i64)>>,
     /// Why listening did not start, or stopped by itself. Empty once it works again.
     pub listen_problem: String,
+    pub listening_status: crate::listening::Listening,
     pub busy: bool,
     pub listening: bool,
     /// Chosen on Meeting for the next session, including any resumes.

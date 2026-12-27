@@ -17,6 +17,7 @@ import tempfile
 import time
 
 import meeting_archive
+import live_transcript
 
 
 SHORTCUTS = (
@@ -163,6 +164,8 @@ class Desktop:
                 "stealth", "stealthAvailable", "busy", "configurationError", "notice")
         report = {key: self.last_state.get(key) for key in keys}
         report["navigation"] = self.last_state.get("navigation")
+        report["transcriptView"] = self.last_state.get("transcriptView")
+        report["matchVisible"] = self.last_state.get("transcriptMatchVisible")
         report["archiveView"] = self.last_state.get("archiveView")
         report["workspaceFrames"] = (self.last_state.get("renders") or {}).get("workspace")
         report["resultCount"] = len(self.last_state.get("meetings") or [])
@@ -220,6 +223,7 @@ class Desktop:
         self.wait("overlay appears", lambda s: s.get("overlayShown") is True and s.get("overlayVisible") is True)
         self.command("toggle-overlay")
         self.wait("overlay hides", lambda s: s.get("overlayShown") is False and s.get("overlayVisible") is False)
+        live_transcript.exercise(self.command, self.wait)
         meeting_archive.exercise(self.command, self.wait, self.data, records)
         self.quit()
         self.start()

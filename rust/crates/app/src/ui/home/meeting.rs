@@ -140,7 +140,9 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
         return Frame::new(header, audio::quick(view, state, window, cx)).foot(Some(super::foot(view, input, cx)));
     }
     if !messages {
-        header.line = if state.session_open() { "Session in progress" } else { "New session" }.into();
+        header.line = if !state.session_open() { "New session" }
+            else if state.listening && state.live && state.transcript.is_empty() { "Listening for speech" }
+            else { state.capture_label() }.into();
         if view.onboarding.paused() && !state.session_open() {
             header = header.tool(crate::ui::onboarding::resume(cx));
         }
@@ -192,7 +194,7 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
             )
         ).into_any_element()
     };
-    let body = super::fill(view, state, window).children(top).children(audio::live_panel(view, state, cx)).children(super::agent::line(view, state)).child(div().flex_1().min_h_0().relative().child(content).child(probe("conversation")));
+    let body = super::fill(view, state, window).children(top).children(super::transcript::status(view, state, cx)).children(audio::live_panel(view, state, cx)).children(super::agent::line(view, state)).child(div().flex_1().min_h_0().relative().child(content).child(probe("conversation")));
     let input = composer(view, state, ask_first, wide, cx);
     let foot = if messages && view.audio.panel != Panel::Monitor && state.session_open() && !waits(state) && !state.busy && !view.page_state.written {
         let mut prompts = div().flex().flex_wrap().gap(px(6.)).mb(px(8.));
@@ -504,7 +506,11 @@ fn interview_hint(state: &AppState) -> String {
 fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<WorkspaceView>) -> Div {
     let open = state.session_open();
     let ready = !open && state.listen_problem.is_empty() && state.transcription_ready();
-    let (title, detail) = if state.listening && state.live {
+    let (title, detail) = if open && matches!(state.listening_status.save, crate::listening::Save::Saving | crate::listening::Save::Pausing) {
+        (state.capture_label(), "Capture stopped. Waiting for the last words.")
+    } else if open && state.listening_status.warning() {
+        (state.capture_label(), "Check the meeting status above for details.")
+    } else if state.listening && state.live {
         ("Listening", if state.audio_source() == AudioSource::Both { "Microphone on the left · System audio on the right" }
             else { "Open Transcript to follow along, or ask about the conversation below." })
     } else if state.listening {

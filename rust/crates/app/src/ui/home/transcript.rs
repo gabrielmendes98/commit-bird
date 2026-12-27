@@ -78,6 +78,7 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
         _ if empty => (icons::LISTEN, t::muted(), "Ready to listen"),
         _ => (icons::TRANSCRIPT, t::muted(), "Meeting ended"),
     };
+    let line = if state.session_open() { state.capture_label() } else { line };
     let bar = kit::composer()
         .child(kit::icon(sign, 16.).flex_none().text_color(ink))
         .child(div().type_label().text_color(ink).child(line))
@@ -90,8 +91,77 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
             let open = kit::button("open-meeting", "Open Meeting").icon(icons::MEETING).probe("openMeeting").on_click(view.act(Action::OpenPage(Page::Meeting)));
             d.child(if other.is_some() { open } else { open.primary() })
         });
-    let body = super::fill(view, state, window).children(super::agent::line(view, state)).child(div().flex_1().min_h_0().relative().child(words).child(probe("transcript")));
-    Frame::new(page_header(Page::Transcript).tool(copy), body).foot(Some(super::foot(view, bar, cx)))
+    let body = super::fill(view, state, window).children(status(view, state, cx)).children(super::agent::line(view, state)).when(empty, |d| d.child(chat.clone())).child(div().flex_1().min_h_0().relative().child(words).child(probe("transcript")));
+    Frame::new(page_header(Page::Transcript).tool(super::chat::reader::find_button(chat)).tool(copy), body).foot(Some(super::foot(view, bar, cx)))
+}
+
+/// Keep the interruption log outside the virtualized speech rows. Its button
+/// has a stable height even while an interruption opens or recovers.
+pub(super) fn status(view: &WorkspaceView, state: &AppState, cx: &Context<WorkspaceView>) -> Option<Div> {
+    use crate::listening::Save;
+    let health = &state.listening_status;
+    if state.heard_elsewhere().is_some() { return None }
+    // Conversation already has transport, source and status in its header and
+    // sidebar. Reserve the steady strip for reader panes and actionable events.
+    if state.page == Page::Meeting && !super::layout::split(state) && health.events.is_empty()
+        && matches!(health.save, Save::None) { return None }
+    let mut action = None;
+    let mut message = health.detail();
+    let store = view.store.read(cx);
+    match &health.save {
+        Save::Saved(id) => {
+            let failed = store.failed_notes.contains(id);
+            let preparing = store.pending_auto_notes.contains(id) || store.rewriting_notes.as_ref() == Some(id);
+            let ready = state.meetings.iter().any(|m| &m.id == id && m.has_notes);
+            message = if failed {
+                action = Some(("Retry recap", Action::GenerateNotes(id.clone())));
+                "Transcript saved · Recap failed"
+            } else if preparing {
+                "Transcript saved · Preparing recap"
+            } else if ready {
+                "Recap ready"
+            } else {
+                "Transcript saved"
+            }.into();
+            if action.is_none() { action = Some(("Open", Action::OpenMeeting(id.clone()))); }
+            if health.incomplete { message.push_str(" · Some speech may be missing"); }
+        }
+        Save::Failed => {
+            message = "Transcript not saved · Keep this meeting open".into();
+            action = Some(("Retry save", Action::EndSession));
+        }
+        Save::Saving => message = "Capture stopped · Saving transcript…".into(),
+        Save::Pausing => message = "Capture stopped · Finishing last words…".into(),
+        Save::None if !state.session_open() && health.events.is_empty() => return None,
+        Save::None if !state.session_open() => message = "Meeting ended".into(),
+        Save::None if !state.listening && health.warning() => action = state.session_started_at.map(|at| ("Retry", Action::RetryListening(at))),
+        Save::None if !state.listening => message = "Listening paused".into(),
+        Save::None if message.is_empty() => {
+            message = if !state.live { "Recording a clip" } else if state.transcript.is_empty() { "Listening for speech" } else { "Listening" }.into();
+            message.push_str(" · ");
+            message.push_str(super::meeting::audio_label(state.audio_source()));
+        }
+        _ => {}
+    }
+    let mut strip = div().flex_none().flex().items_center().gap(px(8.)).px(px(16.)).h(px(40.))
+        .border_b_1().border_color(t::divider()).child(probe("listeningStatus"))
+        .child(kit::icon(if health.warning() { icons::WARNING } else { icons::AUDIO }, 15.)
+            .text_color(if health.warning() { t::yellow_text() } else { t::muted() }))
+        .child(kit::help(message).flex_1().min_w_0().cut());
+    if let Some((label, what)) = action {
+        strip = strip.child(kit::button("listening-action", label).quiet().disabled(state.busy)
+            .probe("listeningAction").on_click(view.act(what)));
+    }
+    if !health.events.is_empty() {
+        let store = view.store.clone();
+        strip = strip.child(kit::button("interruptions", format!("Events · {}", health.events.len())).quiet()
+            .icon(icons::DOWN).probe("listeningEvents").menu(move |_, cx| {
+                store.read(cx).state.listening_status.events.iter().rev().map(|event| {
+                    kit::menu_row(event.label()).hint(event.detail()).into()
+                }).collect()
+            }));
+    }
+    Some(strip.relative())
 }
 
 #[cfg(test)]

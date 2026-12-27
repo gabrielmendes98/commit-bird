@@ -176,10 +176,20 @@ impl Drop for InputStream {
 }
 
 impl CaptureHandle {
-    pub fn stop(&mut self) {
+    /// Close every native stream before the final cut. Keep the channel alive
+    /// until the speech worker has drained pre-stop frames, so an intentional
+    /// stop cannot be mistaken for a device failure.
+    pub fn stop_inputs(&mut self) {
+        for stream in &self.streams {
+            stream.shared.active.store(false, Ordering::Release);
+        }
         self.delivered = self.frames_delivered();
         self.stopped_error = self.error();
         self.streams.clear();
+    }
+
+    pub fn stop(&mut self) {
+        self.stop_inputs();
         self.tx = None;
     }
 
@@ -187,6 +197,19 @@ impl CaptureHandle {
 
     pub fn input(&self, kind: CaptureDevice) -> Option<InputMeter> {
         self.streams.iter().find(|s| s.info.device == kind).map(|s| s.shared.meter.clone())
+    }
+
+    /// Off-screen regression input. Only the disposable debug capture has
+    /// simulated endpoints. Never write to an actual device or the speech queue.
+    #[cfg(debug_assertions)]
+    pub fn simulate_meter(&self, kind: CaptureDevice, level: Option<f32>) {
+        if !synthetic_inputs() { return }
+        let Some(input) = self.input(kind) else { return };
+        if let Some(level) = level {
+            input.observe(&AudioFrame { device: kind, sample_rate: 16_000, channels: 1, samples: vec![level; 1600], at: Default::default() });
+        } else {
+            input.disconnect();
+        }
     }
 
     pub fn error(&self) -> Option<String> {
@@ -682,7 +705,12 @@ mod tests {
         assert_eq!(levels(&capture), (0., 1.));
         capture.switch_with(AudioSource::System, &defaults, None, open).unwrap();
         assert!(capture.input(Microphone).is_none());
+        capture.stop_inputs();
+        packet(&system, System, 0.9); // A late callback after Pause cannot leak audio.
+        assert!(capture.tx.is_some());
+        assert_eq!(system.frames.load(Ordering::Relaxed), 3);
         capture.stop();
+        assert!(capture.tx.is_none());
         assert_eq!(capture.frames_delivered(), 5);
     }
 

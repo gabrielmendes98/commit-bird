@@ -284,6 +284,7 @@ impl WorkspaceView {
         subs.extend(page_state.room.subscriptions(window, cx));
         let settings_subs = Self::subscribe_settings(&settings, window, cx);
         let focus = cx.focus_handle();
+        page_state.heard.update(cx, |chat, _| chat.root_focus = Some(focus.clone()));
         window.focus(&focus, cx);
         let desktop = super::desktop::Desktop::load(store.read(cx));
         subs.push(cx.observe_window_appearance(window, |v, _, cx| {
@@ -486,6 +487,7 @@ impl Render for WorkspaceView {
         shown
             .opacity(opacity)
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(pages::transcript_shortcut))
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() && super::audio::escape(view, cx) {
                     cx.stop_propagation();

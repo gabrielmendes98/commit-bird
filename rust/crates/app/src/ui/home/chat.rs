@@ -6,6 +6,7 @@
 //! it is, so a message that is done is measured once and then drawn at that height. While an answer
 //! grows, the others are built again only when the page is full and a new line moves them
 //! (`renders` in `state.json` counts it).
+pub(super) mod reader;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -172,7 +173,19 @@ fn transcript(text: &str, marks: &[(usize, i64)]) -> Vec<Line> {
         let before = std::mem::replace(&mut minute, at.map(|ms| ms.div_euclid(60_000)));
         Line { at: at.filter(|_| minute != before), ..Line::new(if ix == 0 { Kind::Heard } else { Kind::HeardMore }, words.to_string()) }
     };
-    paragraphs(text).into_iter().enumerate().map(line).collect()
+    // The speech worker joins confirmed chunks with a single space. Show
+    // each such confirmation as a row without changing the stored words.
+    // Ignore partial corrections, which may point into a UTF-8 character.
+    let mut start = 0;
+    let mut pieces = Vec::new();
+    for &(offset, _) in marks {
+        if offset > start && text.get(offset..).is_some_and(|rest| rest.starts_with(' ')) {
+            pieces.extend(paragraphs(&text[start..offset]));
+            start = offset;
+        }
+    }
+    pieces.extend(paragraphs(&text[start..]));
+    pieces.into_iter().enumerate().map(line).collect()
 }
 
 /// What an agent heard: a message for everybody who spoke, with their name.
@@ -226,6 +239,8 @@ pub enum Of {
 
 /// Messages on a page.
 pub struct Chat {
+    reader: reader::Reader,
+    pub root_focus: Option<FocusHandle>,
     of: Of,
     earlier: bool,
     store: Entity<Store>,
@@ -247,6 +262,13 @@ pub struct Chat {
 /// Brings the messages to what the app has now. `seen` is false for what was there before this
 /// window: nobody knows when it was said.
 pub fn follow(chat: &Entity<Chat>, seen: bool, cx: &mut App) {
+    let this = chat.read(cx);
+    let state = &this.store.read(cx).state;
+    let started = state.session_started_at;
+    if this.of == Of::Transcript && ((started.is_some() && started != this.reader.started)
+        || state.account.changing_profile || (!this.heard.is_empty() && state.transcript.is_empty() && state.heard_elsewhere().is_none())) {
+        chat.update(cx, |chat, cx| chat.reset_reader(started, cx));
+    }
     let this = chat.read(cx);
     let state = &this.store.read(cx).state;
     let (next, mode) = match this.of {
@@ -279,7 +301,7 @@ impl Chat {
             pane.set_follow_mode(FollowMode::Tail);
             pane
         });
-        Self { of, earlier: false, split_list, store: store.clone(), list, rows: Vec::new(), heard: Default::default(), asked: None, width: px(0.), moved: Rc::default() }
+        Self { of, reader: Default::default(), root_focus: None, earlier: false, split_list, store: store.clone(), list, rows: Vec::new(), heard: Default::default(), asked: None, width: px(0.), moved: Rc::default() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -297,7 +319,7 @@ impl Chat {
     pub fn json(&self) -> serde_json::Value {
         let view = self.list.viewport_bounds();
         let visible = (0..self.rows.len()).filter(|ix| self.list.bounds_for_item(*ix).is_some_and(|row| row.intersects(&view))).count();
-        serde_json::json!({ "messages": self.rows.len(), "visible": visible, "following": self.list.is_following_tail(), "moved": self.moved.get() })
+        serde_json::json!({ "messages": self.rows.len(), "visible": visible, "following": self.list.is_following_tail(), "moved": self.moved.get(), "reader": self.reader.json() })
     }
 
     fn show(&mut self, next: Vec<Line>, tag: Option<SharedString>, seen: bool, cx: &mut Context<Self>) {
@@ -319,7 +341,8 @@ impl Chat {
                 .iter()
                 .map(|line| {
                     let (store, line, time, tag) = (self.store.clone(), line.clone(), time.clone(), tag.clone().filter(|_| seen));
-                    cx.new(|_| MessageView { store, line, time, mode: tag, mode_is_new: false, pointed: false, height: Rc::default(), at: Rc::default() })
+                    let reader = (self.of == Of::Transcript).then(|| cx.weak_entity());
+                    cx.new(|_| MessageView { measurement: Default::default(), reader, index: Cell::new(0), store, line, time, mode: tag, mode_is_new: false, pointed: false, height: Rc::default(), at: Rc::default() })
                 })
                 .collect();
             self.list.splice(old.clone(), added.len());
@@ -327,8 +350,10 @@ impl Chat {
             self.rows.splice(old, added);
             changed = true;
         }
+        if self.of == Of::Transcript { self.read_lines(&next, cx); }
         for (ix, line) in next.into_iter().enumerate() {
             let row = self.rows[ix].clone();
+            row.read(cx).index.set(ix);
             if row.read(cx).line == line {
                 continue;
             }
@@ -464,6 +489,7 @@ impl Render for Chat {
         {
             return self.speaker(cx);
         }
+        if self.rows.is_empty() { return div().flex_none().w_full().children(self.toolbar(cx)).into_any_element(); }
         let split = super::layout::split(state);
         let viewport = window.viewport_size().width;
         let width = match super::layout::widths(viewport) {
@@ -495,24 +521,33 @@ impl Render for Chat {
         });
         let name = if self.of == Of::Conversation { "conversation" } else { "heard" };
         let behind = !pane.is_following_tail() && !self.rows.is_empty();
-        div()
-            .size_full()
-            .relative()
+        let jump_label = if of == Of::Conversation { "Jump to the newest".to_string() }
+            else if !state.session_open() { "Last line".to_string() }
+            else if self.reader.text.unread == 0 { "Return to live".to_string() }
+            else { format!("Return to live · {} new", self.reader.text.unread) };
+        let body = div().flex_1().min_h_0().relative()
             .child(rows.size_full().pt(px(4.)).pb(px(24.)))
             .child(kit::scrollbar(name.into(), pane))
             .when(behind, |d| {
-                let target = pane.clone();
-                let jump = kit::button((name, 1_usize), "Jump to the newest").raised().icon(icons::DOWN).on_click(cx.listener(move |_, _, _, cx| {
-                    target.set_follow_mode(FollowMode::Tail);
-                    cx.notify();
-                }));
+                let jump = kit::button((name, 1_usize), jump_label).raised().icon(icons::DOWN)
+                    .probe(if of == Of::Transcript { "returnLive" } else { "returnChat" })
+                    .on_click(cx.listener(move |chat, _, _, cx| chat.resume(cx)));
                 d.child(div().absolute().bottom(px(8.)).left_0().right_0().flex().justify_center().child(kit::floating_panel().occlude().child(jump)))
-            }).into_any_element()
+            });
+        div().size_full().flex().flex_col().children(self.toolbar(cx)).child(body)
+            .on_mouse_up(MouseButton::Left, cx.listener(|chat, _, _, _| chat.reader.drag = false))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|chat, _, _, _| chat.reader.drag = false))
+            .into_any_element()
     }
 }
 
 /// One message.
 struct MessageView {
+    // The test driver may run between frames. Keep the last painted speech
+    // bounds for the lifetime of this cached row, just like its height.
+    measurement: Rc<Cell<Option<Bounds<Pixels>>>>,
+    reader: Option<WeakEntity<Chat>>,
+    index: Cell<usize>,
     store: Entity<Store>,
     line: Line,
     /// When it was first seen in this window.
@@ -629,9 +664,9 @@ impl Render for MessageView {
             // PM, which the first one has: there is room for the digits only.
             Kind::HeardMore => kit::message_more(("message", key), None)
                 .children(line.at.map(clock).map(|time| SharedString::from(time.split(' ').next().unwrap_or_default().to_string())).map(|time| div().absolute().left(t::PAGE_PAD).top(px(7.)).child(kit::small(time))))
-                .child(kit::spoken(line.text.clone()))
+                .child(self.speech(cx))
                 .into_any_element(),
-            Kind::Heard => message.body(first(kit::spoken(line.text.clone()).into_any_element())).into_any_element(),
+            Kind::Heard => message.body(first(self.speech(cx).into_any_element())).into_any_element(),
             Kind::Asked => message.body(first(line.text.clone().into_any_element())).into_any_element(),
             Kind::Working => message.body(first(div().flex().items_center().gap(px(8.)).text_color(t::help()).child(kit::spinner(16.)).child(line.text.clone()).into_any_element())).into_any_element(),
             Kind::Failed => message.error(true).body(first(div().font_weight(t::WEIGHT_ATTENTION).child("Something needs attention").into_any_element())).body(line.text.clone()).into_any_element(),

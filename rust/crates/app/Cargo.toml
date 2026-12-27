@@ -27,6 +27,7 @@ serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
 gpui-kit = "0.11.0"
+regex = "1"
 anyhow = "1"
 async-channel = "2"
 global-hotkey = "0.10"

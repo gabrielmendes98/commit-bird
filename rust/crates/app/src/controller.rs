@@ -25,6 +25,8 @@ pub enum Action {
     Account(crate::account::Command),
     // Session (`toggleCapture`, `stopListening`, `endPausedSession`).
     Capture,
+    /// A stopped input can be retried only for the meeting that offered it.
+    RetryListening(Instant),
     StartInterview,
     SetMeetingAudio(AudioSource),
     SetMeetingLayout(commit_bird_core::workbench::settings::MeetingLayout),
@@ -400,7 +402,7 @@ impl Store {
             return;
         }
         if self.started && !self.state.access.locked() && matches!(action,
-            Action::Capture | Action::StartInterview | Action::SessionHotkey | Action::OverlayAudio |
+            Action::Capture | Action::RetryListening(_) | Action::StartInterview | Action::SessionHotkey | Action::OverlayAudio |
             Action::Screenshot | Action::FullScreenshot | Action::Chat { screen: true, .. }) {
             self.recheck_capture_access(cx);
         }
@@ -556,6 +558,11 @@ impl Store {
             Action::Workbench(action) => self.workbench_action(action, cx),
             _ if !has_services => self.notify_user("This action is not available in preview mode.", true, cx),
             Action::Capture => self.toggle_capture(cx),
+            Action::RetryListening(started) => {
+                if self.state.session_started_at == Some(started) && !self.state.listening && !self.state.busy && !self.listening() {
+                    self.start_capture(false, cx);
+                }
+            }
             Action::StartInterview => self.start_interview(cx),
             Action::Pause => self.stop_listening(true, cx),
             Action::EndSession => {
@@ -853,6 +860,7 @@ impl Store {
         self.state.workbench.listening_workspace = Some(self.state.workbench.listening_destination().id);
         self.checkpoint = Some(crate::meetings::Checkpoint::default());
         self.state.session_started_at = Some(Instant::now());
+        self.state.listening_status = Default::default();
         self.state.latest_reply.clear();
         self.state.reply_edit = Default::default();
         self.state.conversation.clear();
@@ -866,6 +874,8 @@ impl Store {
     /// resets its transcript or creates a new transcription worker.
     pub fn route_audio(&mut self, source: AudioSource, devices: commit_bird_platform::audio::Selection,
                        retry: Option<commit_bird_core::CaptureDevice>, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.started && self.state.listening && retry.is_some() { self.recheck_capture_access(cx); }
+        if self.state.work_locked() || self.capture_access.is_cancelled() { return Err("Check device access before retrying audio.".into()); }
         if self.state.busy { return Err("Wait for the current action to finish.".into()); }
         if self.state.listening {
             let monitor = self.auto_answer_for(source);
@@ -1064,7 +1074,10 @@ impl Store {
         s.capture = Some(capture);
         s.live = Some(session);
         self.begin_session();
+        let elapsed = self.state.meeting_seconds();
+        self.state.listening_status.resume(elapsed);
         self.state.listening = true;
+        self.watch_listening(current.clone(), cx);
         self.state.busy = false;
         cx.notify();
         // Live transcript and unexpected stops (`onTranscript`, `onUnexpectedExit`).
@@ -1083,10 +1096,17 @@ impl Store {
                         return;
                     }
                     match event {
-                        LiveEvent::Transcript(text) => store.update_transcript(&text),
+                        LiveEvent::Transcript(text) => {
+                            let at = store.state.meeting_seconds();
+                            store.state.listening_status.confirmed(at);
+                            store.update_transcript(&text);
+                        }
                         LiveEvent::Activity => return store.heard_activity(cx),
+                        LiveEvent::Error(_) if !store.state.listening => return, // Final flush owns this result.
                         LiveEvent::Error(message) => {
                             store.quiet.cancel();
+                            let at = store.state.meeting_seconds();
+                            store.state.listening_status.failed(at, false);
                             let transcript = store.state.transcript.to_string();
                             store.svc().paused_transcript = transcript;
                             store.teardown_capture();
@@ -1101,6 +1121,34 @@ impl Store {
             }
         })
         .detach();
+    }
+
+    /// The window and overlay may both be closed. Observe the active session
+    /// once at the store, never from individual views or a device test.
+    fn watch_listening(&self, current: std::sync::Weak<LiveSession>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let mut second = None;
+            loop {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                let keep = this.update(cx, |store, cx| {
+                    use commit_bird_core::CaptureDevice::{Microphone, System};
+                    let Some(s) = store.services.as_ref() else { return false };
+                    let (Some(capture), Some(live)) = (&s.capture, &s.live) else { return false };
+                    if !store.state.listening || !current.ptr_eq(&Arc::downgrade(live)) { return false; }
+                    let at = store.state.meeting_seconds();
+                    let source = store.state.audio_source();
+                    let inputs = [Microphone, System].map(|kind| capture.input(kind).map(|meter| meter.read()));
+                    let request = if store.state.live { live.request_age() } else { None };
+                    let changed = store.state.listening_status.observe(at, source, inputs, request);
+                    if changed || second != Some(at) {
+                        second = Some(at);
+                        cx.notify();
+                    }
+                    true
+                });
+                if !matches!(keep, Ok(true)) { break }
+            }
+        }).detach();
     }
 
     /// A native picker can outlive a denial and a subsequent grant. Only the
@@ -1124,6 +1172,8 @@ impl Store {
         self.cancel_capture_start(cx);
         if let Some(live) = self.svc().live.clone() {
             let confirmed = live.transcript();
+            let at = self.state.meeting_seconds();
+            self.state.listening_status.failed(at, true);
             self.teardown_capture();
             if !confirmed.trim().is_empty() { self.update_transcript(&confirmed); }
             self.svc().paused_transcript = self.state.transcript.to_string();
@@ -1178,8 +1228,13 @@ impl Store {
             return;
         };
         self.state.busy = true;
+        if let Some(capture) = self.svc().capture.as_mut() { capture.stop_inputs(); }
+        self.state.listening = false;
+        let at = self.state.meeting_seconds();
+        self.state.listening_status.stop(at, pause);
         cx.notify();
         let access = self.capture_access.clone();
+        let current = Arc::downgrade(&live);
         let flush = self.svc().runtime.spawn(async move {
             let text = live.flush_and_transcript().await;
             live.stop().await;
@@ -1193,18 +1248,21 @@ impl Store {
                     cx.notify();
                     return;
                 }
-                if let Some(mut c) = store.svc().capture.take() {
-                    c.stop();
-                }
+                let Some(live) = store.svc().live.clone().filter(|live| current.ptr_eq(&Arc::downgrade(live))) else { return };
+                store.svc().capture = None;
                 store.svc().live = None;
-                store.state.listening = false;
-                if let Ok(text) = &result {
-                    store.update_transcript(text);
-                }
+                store.state.listening_status.save = crate::listening::Save::None;
+                let confirmed = live.transcript();
+                if !confirmed.is_empty() { store.update_transcript(&confirmed); }
                 let transcript = store.state.transcript.to_string();
                 store.svc().paused_transcript = transcript;
                 store.state.busy = false;
                 let failed = matches!(&result, Err(e) if e != commit_bird_ai::live::NOT_LISTENING_MESSAGE && e != commit_bird_ai::live::STOPPED_MESSAGE);
+                if failed {
+                    let at = store.state.meeting_seconds();
+                    store.state.listening_status.failed(at, false);
+                    store.state.listen_problem = "Transcription stopped. Some speech may be missing.".into();
+                }
                 let saved = !pause && !(failed && quitting) && store.archive_session(quitting, cx);
                 match result {
                     Err(e) if e != commit_bird_ai::live::NOT_LISTENING_MESSAGE && e != commit_bird_ai::live::STOPPED_MESSAGE => store.send_state(Status::Error, e, None, cx),
@@ -1248,6 +1306,7 @@ impl Store {
         if !transcript.is_empty() {
             let workspace = self.state.workbench.listening_workspace.clone();
             if let Err(e) = self.link_capture_owner() {
+                self.state.listening_status.save = crate::listening::Save::Failed;
                 self.notify_user(format!("Could not save the meeting account. Keep this recording open and retry End. {e}"), true, cx);
                 return false;
             }
@@ -1270,14 +1329,18 @@ impl Store {
                             self.notify_user(format!("Transcript saved without timestamps. {e}"), true, cx);
                         }
                     }
+                    self.state.listening_status.save = crate::listening::Save::Saved(meeting.id.clone());
                     cx.emit(StoreEvent::MeetingArchived(meeting.id))
                 },
                 Err(e) => {
-                    self.notify_user(e, true, cx);
+                    self.state.listening_status.save = crate::listening::Save::Failed;
+                    self.notify_user(format!("Transcript not saved. Retry End. {e}"), true, cx);
                     return false;
                 }
             }
         }
+        let at = self.state.meeting_seconds();
+        self.state.listening_status.close(at);
         self.close_checkpoint();
         self.svc().session_started_ms = None;
         self.state.session_started_at = None;

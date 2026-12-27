@@ -59,8 +59,8 @@ For implementation and verification, use the [technical launch plan](docs/specs/
 
 Follow the [four-phase meeting plan](docs/specs/README.md#meeting-experience). Select the phases for the next release and keep engineering results in the linked specs.
 
-- [ ] **P0 · Search a live transcript.** Find, select and copy earlier speech, see new lines and return to live. [Live transcript](docs/specs/19-live-transcript.md)
-- [ ] **P0 · Explain listening status.** Show which input stopped, what still works and where speech may be missing. Separate capture problems from recognition delays. [Listening intelligence](docs/specs/20-listening-intelligence.md)
+- [x] **P0 · Search a live transcript.** Find, select and copy earlier speech, see new lines and return to live. [Windows and Mac verification](docs/specs/19-live-transcript.md#evidence)
+- [ ] **P0 · Explain listening status.** Show which input stopped, what still works and where speech may be missing. Separate capture problems from recognition delays. [Listening checks and remaining headset tests](docs/specs/20-listening-intelligence.md#evidence)
 - [ ] **P1 · Preserve speech timing and source.** Keep stable turn IDs, verified audio labels and a mixed fallback. Measure the cost and quality of separate streams. [Speech and speakers](docs/specs/21-speech-and-speakers.md)
 - [ ] **P1 · Review participants and speakers.** Support silent listeners and corrections scoped to the meeting. [Meeting participants](docs/specs/22-meeting-participants.md)
 - [ ] **P1 · Correct the transcript and keep private notes.** Support undo and crash recovery. Verify private text stays out of default exports and AI requests. [Transcript editing](docs/specs/23-transcript-editing.md)

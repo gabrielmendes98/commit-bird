@@ -186,6 +186,17 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             return;
         }
         "trial" => return crate::ui::code::trial::command(&arg, store, cx),
+        #[cfg(debug_assertions)]
+        "meter" if commit_bird_platform::audio::synthetic_inputs() => {
+            use commit_bird_core::CaptureDevice::{Microphone, System};
+            if let Some(capture) = store.read(cx).services.as_ref().and_then(|s| s.capture.as_ref()) {
+                let Some((kind, signal)) = arg.split_once(' ') else { return };
+                let kind = match kind { "mic" => Microphone, "system" => System, _ => return };
+                let signal = match signal { "active" => Some(0.4), "quiet" => Some(0.), "lost" => None, _ => return };
+                capture.simulate_meter(kind, signal);
+            }
+            return;
+        }
         "time" => return crate::timing::command(&arg, store, cx),
         // scroll-main <pixels>: the page of the workspace, scrolled down by that much
         "scroll-main" => {
@@ -238,6 +249,43 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
         "save-mode" => {
             let (title, instructions) = arg.split_once('|').unwrap_or((&arg, ""));
             Action::SaveMode { id: None, title: title.into(), instructions: instructions.into(), references: None }
+        }
+        "transcript-key" | "transcript-query" | "transcript-drag" => {
+            if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() || store.read(cx).state.page != Page::Transcript { return }
+            let Some((handle, view, _)) = cx.global::<AppWindows>().workspace.clone() else { return };
+            let _ = handle.update(cx, |_, window, cx| {
+                if cmd == "transcript-drag" {
+                    use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point, px};
+                    let Some((from, to)) = arg.split_once(' ') else { return };
+                    let chat = view.read(cx).page_state.heard.clone();
+                    let bounds = |row: &str| chat.read(cx).passage_bounds(row.parse().ok()?, cx);
+                    let (Some(first), Some(last)) = (bounds(from), bounds(to)) else {
+                        eprintln!("Transcript replay needs two painted rows in the viewport");
+                        return;
+                    };
+                    let button = MouseButton::Left;
+                    let position = point(first.left() + px(1.), first.center().y);
+                    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
+                    window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, click_count: 1, ..Default::default() }), cx);
+                    let position = point((last.left() + px(220.)).min(last.right() - px(1.)), last.center().y);
+                    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(button), ..Default::default() }), cx);
+                    window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, click_count: 1, ..Default::default() }), cx);
+                } else if cmd == "transcript-query" {
+                    let chat = view.read(cx).page_state.heard.clone();
+                    chat.update(cx, |chat, cx| chat.replay_query(arg, window, cx));
+                } else {
+                    let key = match arg.as_str() {
+                        "copy" => if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" },
+                        "find" => if cfg!(target_os = "macos") { "cmd-f" } else { "ctrl-f" },
+                        "enter" => "enter",
+                        "shift-enter" => "shift-enter",
+                        "escape" => "escape",
+                        _ => return,
+                    };
+                    if let Ok(key) = gpui_kit::Keystroke::parse(key) { window.dispatch_keystroke(key, cx); }
+                }
+            });
+            return;
         }
         "find-meeting" | "history-filter" | "history-back" | "history-forward" | "rename-open-meeting" => {
             if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() { return; }
@@ -922,6 +970,9 @@ fn state_snapshot(store: &Entity<Store>, notified: u64, clock: Instant, cx: &App
             // Render counters are sampled on the UI thread. File polling can lag either endpoint.
             all.insert("renderTime".into(), clock.elapsed().as_secs_f64().into());
             all.insert("renders".into(), crate::ui::probe::renders());
+            if s.page == Page::Transcript {
+                all.insert("transcriptClipboard".into(), serde_json::json!(crate::clipboard::text(cx)));
+            }
             all.insert("times".into(), crate::timing::state());
             if let serde_json::Value::Object(home) = crate::ui::home::json(view.read(cx), s, cx) {
                 all.extend(home);

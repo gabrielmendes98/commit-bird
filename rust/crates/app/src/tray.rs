@@ -61,9 +61,9 @@ pub fn refresh(cx: &mut App) {
         return;
     }
     let next = items(cx);
-    let (session, busy) = {
+    let (session, busy, label) = {
         let s = &cx.global::<AppWindows>().store.read(cx).state;
-        (s.session_open().then_some(s.listening), s.busy)
+        (s.session_open().then_some(s.listening), s.busy, format!("Commit Bird — {} {}", s.capture_label(), s.clock().unwrap_or_default()))
     };
     let state = cx.global_mut::<TrayState>();
     let Some(tray) = state.tray.as_mut() else { return };
@@ -89,8 +89,7 @@ pub fn refresh(cx: &mut App) {
         }
     }
     if let Err(error) = tray.set_tooltip(match session {
-        Some(true) => "Commit Bird — listening",
-        Some(false) => "Commit Bird — paused",
+        Some(_) => &label,
         None if busy => "Commit Bird — working",
         None => commit_bird_platform::APP_NAME,
     }) {
