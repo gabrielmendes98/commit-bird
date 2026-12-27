@@ -55,6 +55,17 @@ For implementation and verification, use the [technical launch plan](docs/specs/
   - [ ] Guide users through each required permission before they can use the app. Explain its purpose, check the actual grant and provide a path back from system settings.
   - [ ] Test denial, partial grants, relaunch, revocation and OS-specific requirements. Keep normal app entry points locked until all required checks pass.
 
+## Improve the meeting experience
+
+Follow the [four-phase meeting plan](docs/specs/README.md#meeting-experience). Select the phases for the next release and keep engineering results in the linked specs.
+
+- [ ] **P0 · Search a live transcript.** Find, select and copy earlier speech, see new lines and return to live. [Live transcript](docs/specs/19-live-transcript.md)
+- [ ] **P0 · Explain listening status.** Show which input stopped, what still works and where speech may be missing. Separate capture problems from recognition delays. [Listening intelligence](docs/specs/20-listening-intelligence.md)
+- [ ] **P1 · Preserve speech timing and source.** Keep stable turn IDs, verified audio labels and a mixed fallback. Measure the cost and quality of separate streams. [Speech and speakers](docs/specs/21-speech-and-speakers.md)
+- [ ] **P1 · Review participants and speakers.** Support silent listeners and corrections scoped to the meeting. [Meeting participants](docs/specs/22-meeting-participants.md)
+- [ ] **P1 · Correct the transcript and keep private notes.** Support undo and crash recovery. Verify private text stays out of default exports and AI requests. [Transcript editing](docs/specs/23-transcript-editing.md)
+- [ ] **P2 · Trace decisions and tickets to the conversation.** Review supporting words, owner and destination. Recheck changed sources and prevent duplicate tickets. [Traceable actions](docs/specs/24-traceable-actions.md)
+
 ## Build accounts and billing
 
 - [ ] **Provision the production service and data store.**

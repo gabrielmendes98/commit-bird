@@ -2,7 +2,7 @@
 
 **Draft for review on `main`.** Start with the [support matrix](01-desktop.md), then prove one complete meeting on Windows and macOS. In parallel, agree on the [account and access contract](02-backend.md) so the desktop, payment service and site can use the same examples.
 
-Use the [launch checklist](../../TODO.md) for product decisions and launch sign-off. These specs cover 128 technical acceptance checks across 18 areas. The [Commit Bird identity](18-brand.md#identity) applies to the desktop app, company website and releases.
+Use the [launch checklist](../../TODO.md) for product decisions and launch sign-off. These specs cover 166 technical acceptance checks across 24 areas. The [Commit Bird identity](18-brand.md#identity) applies to the desktop app, company website and releases.
 
 ## Current verification
 
@@ -46,6 +46,25 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | [THEME · Light, Dark and Auto](16-appearance.md) | 7 | THEME-02. Verify existing preferences before migration. |
 | [PERM · Required permissions at launch](17-permission-onboarding.md) | 7 | PERM-01. Check required grants on each supported OS. |
 | [BRAND · Commit Bird identity and migration](18-brand.md) | 8 | BRAND-01. Audit the new names and verify the repository rename. |
+| [LIVE · Live transcript](19-live-transcript.md) | 6 | LIVE-01. Find a passage while new speech arrives. |
+| [LISTEN · Listening intelligence](20-listening-intelligence.md) | 7 | LISTEN-02. Disconnect one input during a call. |
+| [TURN · Speech and speakers](21-speech-and-speakers.md) | 7 | TURN-01. Replay reordered speech with stable turn IDs. |
+| [PEOPLE · Meeting participants](22-meeting-participants.md) | 5 | PEOPLE-01. Add a listener who never speaks. |
+| [EDIT · Transcript editing and private notes](23-transcript-editing.md) | 7 | EDIT-01. Correct a line while the next one arrives. |
+| [TRACE · Traceable meeting actions](24-traceable-actions.md) | 6 | TRACE-01. Connect one proposed action to two supporting turns. |
+
+## Meeting experience
+
+These proposals adapt the Wispr Flow meeting review to Commit Bird. The four phases describe an implementation sequence for the [meeting backlog](../../TODO.md#improve-the-meeting-experience). Decide which phases to ship when setting the release scope. The existing MEET, WORK and SEC checks still apply.
+
+| Phase | Priority and scope | Evidence before expanding |
+| --- | --- | --- |
+| 1. Read back during a call | P0 · LIVE and LISTEN together | A reader can find, copy and return to live speech during a source interruption. Search adds no speech requests. |
+| 2. Preserve each passage | P1 · TURN | Existing meetings still open. Turn IDs and timing survive retries. Measure separate audio streams before changing the mixed default. |
+| 3. Review and recover | P1 · PEOPLE and EDIT together, using TURN records | Corrections survive a crash, silent listeners stay unassigned and private notes stay out of default requests and exports. |
+| 4. Trace meeting outcomes | P2 · TRACE using TURN references and EDIT revisions | A changed source triggers review. Retrying a confirmed action produces one ticket in the intended project. |
+
+Use the same disposable meeting on Windows and macOS across phases. Include two overlapping voices, a silent listener, a headset disconnect, a private note and the [conditional release example](24-traceable-actions.md#example-review). Record simulated and physical-device results separately. General dictation, cross-app voice commands, calendar integration, automatic voice identification and cloud sharing are outside this sequence.
 
 ## Delivery order
 
