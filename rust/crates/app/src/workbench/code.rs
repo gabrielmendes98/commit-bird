@@ -74,6 +74,7 @@ pub enum CodeAction {
     CloseTab { id: String, confirmed: bool },
     /// A new shell in a tab; the CLI is opened again without a first message.
     RestartTab(String),
+    ResumeChat(String),
     SetNoChange { session: String, repository: String, on: bool },
     /// Reads branches, commits and files of a session.
     RefreshWork(String),
@@ -85,6 +86,7 @@ pub enum CodeAction {
     DismissClose,
     /// The answer to the question before quitting.
     AnswerQuit(bool),
+    QuitKeepingTerminals,
     CopySessionPath(String),
     CopyBranch { session: String, repository: String },
     /// Tries again to move a ticket whose session is open.
@@ -611,8 +613,7 @@ pub fn running_text(count: usize) -> String {
 pub fn quit_lines(count: usize, meeting: bool) -> Vec<String> {
     let mut lines = vec![running_text(count)];
     if count > 0 {
-        let them = it_or_them(count);
-        lines.push(format!("Quitting ends what runs in {them}, also windows that were opened from {them}. The folders and the commits stay."));
+        lines.push("Keep terminals running to reconnect when you reopen Commit Bird. Stop and quit ends all terminals and their programs.".into());
     }
     if meeting {
         lines.push("The meeting ends too. What was said so far is saved.".into());
@@ -1441,6 +1442,7 @@ impl Store {
                 | CodeAction::OpenShell(_)
                 | CodeAction::OpenCli { .. }
                 | CodeAction::RestartTab(_)
+                | CodeAction::ResumeChat(_)
                 | CodeAction::RefreshWork(_)
                 | CodeAction::AskClose(_)
                 | CodeAction::CloseSession(_)
@@ -1456,6 +1458,9 @@ impl Store {
             }
             return;
         }
+        let save_shell = matches!(action, CodeAction::SetShell(_));
+        let before = self.state.workbench.code.active.clone();
+        let direct = self.state.workbench.code.direct.clone();
         let result = match action {
             CodeAction::Choose(ticket) => self.choose_ticket(&ticket, cx),
             CodeAction::ProjectSession(action) => self.project_session(action, cx),
@@ -1545,7 +1550,8 @@ impl Store {
             CodeAction::NextTab => self.step_tab(1),
             CodeAction::PreviousTab => self.step_tab(-1),
             CodeAction::CloseTab { id, confirmed } => self.close_tab(id, confirmed, cx),
-            CodeAction::RestartTab(id) => self.restart_tab(&id, cx),
+            CodeAction::RestartTab(id) => self.restart_tab(&id, Task::Open, cx),
+            CodeAction::ResumeChat(id) => self.restart_tab(&id, Task::Resume, cx),
             CodeAction::SetNoChange { session, repository, on } => match self.workbench.as_mut() {
                 Some(w) => w.set_no_change(&mut self.state.workbench, &session, &repository, on),
                 None => Ok(()),
@@ -1559,8 +1565,16 @@ impl Store {
                 }
                 Ok(())
             }
+            CodeAction::QuitKeepingTerminals => {
+                if self.state.workbench.code.quit.take().is_some() {
+                    self.keep_terminals = true;
+                    cx.emit(StoreEvent::Quit);
+                }
+                Ok(())
+            }
             CodeAction::AnswerQuit(yes) => {
                 if self.state.workbench.code.quit.take().is_some() && yes {
+                    self.keep_terminals = false;
                     cx.emit(StoreEvent::Quit);
                 }
                 // The question can be on the page during Meeting focus too.
@@ -1579,6 +1593,11 @@ impl Store {
         };
         if let Err(error) = result {
             self.workbench_message(Message::error(error), cx);
+        }
+        let code = &self.state.workbench.code;
+        if save_shell || code.active != before || code.direct != direct {
+            self.save_sessions();
+            self.reconnect_terminals(cx);
         }
         self.code_changed(cx);
     }

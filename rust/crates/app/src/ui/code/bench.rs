@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use commit_bird_term::{CellPoint, Event, Session, Start};
+use commit_bird_term::{CellPoint, Event, service::Client as Session, Start};
 use gpui_kit::*;
 use serde_json::{Value, json};
 

@@ -164,13 +164,16 @@ impl Desktop {
         cx.notify();
     }
     pub fn cancel_resize(&mut self) {
-        self.resize = None;
+        if self.resize.take().is_some_and(|r| matches!(r.panel, Panel::Across | Panel::Stacked)) {
+            self.flush();
+        }
     }
     pub fn measure(&mut self, state: &AppState, window: &mut Window, cx: &mut Context<WorkspaceView>) -> f32 {
         let code = &state.workbench.code;
-        self.layout
-            .split_sizes
-            .retain(|id, _| code.folder(id).is_some() || code.session(id).is_some());
+        // The shell may render before access is granted and folders have been restored.
+        if !state.access.locked() && (!code.folders.is_empty() || !code.sessions.is_empty()) {
+            self.layout.split_sizes.retain(|id, _| code.folder(id).is_some() || code.session(id).is_some());
+        }
         let l = &self.layout;
         let w = f32::from(window.viewport_size().width);
         let side = if l.focus || l.folded {

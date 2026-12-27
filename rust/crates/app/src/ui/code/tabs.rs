@@ -159,14 +159,15 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, id: &str, wind
             use crate::ui::desktop::{Panel, handle};
             let mut main = pane(&store, tab, terminal, true, cx);
             let views = &mut view.code.views;
-            view.desktop
-                .layout
-                .splits
-                .retain(|_, (a, b, _)| c.tab(a).is_some() && c.tab(b).is_some());
-            if let Some((a, b, stack)) = view.desktop.layout.splits.get_mut(id) {
-                if tab.id != *a && tab.id != *b {
-                    *b = tab.id.clone();
-                }
+            let pairs = &mut view.desktop.layout.splits;
+            let before = pairs.len();
+            pairs.retain(|session, (a, b, _)| a != b && [a, b].iter().all(|id| c.tab(id).is_some_and(|t| t.session == *session)));
+            let replaced = if let Some((a, b, _)) = pairs.get_mut(id) && tab.id != *a && tab.id != *b {
+                *b = tab.id.clone();
+                true
+            } else { false };
+            if replaced || before != pairs.len() { view.desktop.flush(); }
+            if let Some((a, b, stack)) = view.desktop.layout.splits.get(id) {
                 let (first, stack) = (*a == tab.id, *stack);
                 let other = if first { b.clone() } else { a.clone() };
                 if let Some(second) = c.tab(&other).filter(|t| t.session == id && t.id != tab.id) {
@@ -372,6 +373,7 @@ fn strip(view: &WorkspaceView, c: &CodeState, session: &str, tabs: &[&Tab]) -> D
                             v.desktop.layout.splits.insert(session.clone(), (a, b, stack));
                         }
                     }
+                    v.desktop.flush();
                     v.desktop.changed(cx);
                 });
             })
@@ -530,7 +532,13 @@ fn ended(view: &WorkspaceView, tab: &Tab) -> kit::Banner {
         .raised()
         .probe("codeRestart")
         .on_click(view.act(code(CodeAction::RestartTab(tab.id.clone()))));
-    kit::banner(Tone::Plain, text).action(close).action(again)
+    let banner = kit::banner(Tone::Plain, text).action(close).action(again);
+    if matches!(tab.kind, TabKind::Cli(_)) {
+        banner.action(kit::button("code-resume-chat", "Resume chat").primary().probe("codeResumeChat")
+            .on_click(view.act(code(CodeAction::ResumeChat(tab.id.clone())))))
+    } else {
+        banner
+    }
 }
 
 #[cfg(test)]

@@ -60,13 +60,17 @@ pub(crate) fn quit_question(view: &WorkspaceView, state: &AppState, window: &mut
         let (store, lines) = (view.store.clone(), quit_lines(count, state.session_open()));
         kit::dialog_when(true, "code-quit", window, cx, move |_, _| {
             let (quit, keep) = (store.clone(), store.clone());
-            let button = kit::button("code-quit", "Quit").danger().probe("codeQuitNow").on_click(move |_, _, cx| Store::dispatch(&quit, code(CodeAction::AnswerQuit(true)), cx));
+            let background = store.clone();
+            let resume = kit::button("code-keep-terminals", "Keep terminals running").primary().probe("codeKeepRunning")
+                .on_click(move |_, _, cx| Store::dispatch(&background, code(CodeAction::QuitKeepingTerminals), cx));
+            let button = kit::button("code-quit", "Stop and quit").danger().probe("codeQuitNow").on_click(move |_, _, cx| Store::dispatch(&quit, code(CodeAction::AnswerQuit(true)), cx));
             let rest = div().flex().flex_col().gap(px(8.)).children(lines.iter().skip(1).map(|line| kit::help(line.clone())));
+            let rest = rest.child(button);
             kit::dialog("Quit Commit Bird?")
                 .sentence(lines.first().cloned().unwrap_or_default())
                 .body(rest)
-                .cancel("Keep open")
-                .action(button)
+                .cancel("Cancel")
+                .action(resume)
                 .on_close(move |_, cx| Store::dispatch(&keep, code(CodeAction::AnswerQuit(false)), cx))
         });
     }

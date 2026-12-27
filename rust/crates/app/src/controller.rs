@@ -199,6 +199,7 @@ pub struct Store {
     pub(crate) rewriting_notes: Option<String>,
     pub(crate) failed_notes: std::collections::HashSet<String>,
     pub(crate) layout_save_blocked: bool,
+    pub(crate) keep_terminals: bool,
     pub(crate) checkpoint: Option<crate::meetings::Checkpoint>,
     pub(crate) recovery: std::collections::BTreeMap<String, crate::meetings::Work>,
     pub workbench: Option<WorkbenchServices>,
@@ -243,6 +244,7 @@ impl Store {
             rewriting_notes: None,
             failed_notes: Default::default(),
             layout_save_blocked: false,
+            keep_terminals: false,
             checkpoint: None,
             recovery: Default::default(),
             workbench: None,
@@ -405,7 +407,8 @@ impl Store {
         if self.state.access.locked() && !(self.state.stealth && matches!(action, Action::ToggleStealth))
             && !matches!(action, Action::Quit | Action::OpenPrivacy(_) | Action::DismissOverlay |
             Action::OpenWorkspace | Action::EndSession | Action::Pause | Action::CancelChat |
-            Action::Workbench(WorkbenchAction::Code(crate::workbench::code::CodeAction::AnswerQuit(_)))) {
+            Action::Workbench(WorkbenchAction::Code(crate::workbench::code::CodeAction::AnswerQuit(_) |
+                crate::workbench::code::CodeAction::QuitKeepingTerminals))) {
             if !self.state.stealth { cx.emit(StoreEvent::WorkspaceRequested); }
             cx.notify();
             return;
@@ -434,7 +437,9 @@ impl Store {
                 if self.state.stealth || (page.is_work() && self.state.focus_active()) {
                     return;
                 }
+                let changed = self.state.page != page && (self.state.page == Page::Code || page == Page::Code);
                 self.state.page = page;
+                if changed { self.save_sessions(); }
                 match page {
                     Page::History if has_services => self.search_meetings(self.state.meeting_search.clone(), cx),
                     Page::Projects => self.check_repositories(cx),
@@ -456,6 +461,8 @@ impl Store {
                 if !location.available(w, &w.active_workspace) { return; }
                 w.code.restore_location(&location, tab.as_deref());
                 self.state.page = Page::Code;
+                self.save_sessions();
+                self.reconnect_terminals(cx);
                 cx.emit(StoreEvent::WorkbenchChanged);
                 cx.emit(StoreEvent::OpenPage(Page::Code));
             }
@@ -1290,14 +1297,17 @@ impl Store {
     }
 
     /// The last step of the app, also when Windows shuts down: the open meeting first, then the
-    /// terminals with everything that runs in them.
+    /// terminal layout. Detach only if the tabs can be reached again.
     pub fn end_on_quit(&mut self) {
         #[cfg(target_os = "macos")]
         if let Some(cancel) = self.audio_start.take() { cancel.cancel(); }
         self.save_on_quit();
         self.save_room_on_quit();
-        self.save_sessions();
-        self.end_terminals();
+        if self.save_sessions() && self.keep_terminals {
+            self.detach_terminals();
+        } else {
+            self.end_terminals();
+        }
         // Some milliseconds each. The files of a question must not outlive the app.
         crate::codex::end_all(Duration::from_secs(2));
     }

@@ -1252,7 +1252,8 @@ impl Store {
     pub fn workbench_started(&mut self, cx: &mut Context<Self>) {
         self.check_repositories(cx);
         // A restored Code page bypasses OpenPage. Discover tools just as on
-        // normal navigation, leaving all restored terminal tabs stopped.
+        // normal navigation. Reconnect live services without starting programs.
+        self.reconnect_terminals(cx);
         if self.state.page == Page::Code {
             self.code_opened(cx);
         }

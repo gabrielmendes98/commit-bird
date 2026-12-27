@@ -30,7 +30,7 @@ const MARKS_MAX: usize = 8;
 const CELL: (u16, u16) = (8, 16);
 
 /// A place in the visible grid, from 0, as the mouse gives it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CellPoint {
     pub row: u16,
     pub column: u16,
