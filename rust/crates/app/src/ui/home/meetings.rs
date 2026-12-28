@@ -78,6 +78,7 @@ pub fn history_failed(v: &mut WorkspaceView, window: &mut Window, cx: &mut Conte
 pub fn meeting_shown(v: &mut WorkspaceView, cx: &mut App) {
     let speakers = v.page_state.selected_meeting.as_ref().map(|id| v.store.read(cx).state.workbench.speakers(id).to_vec()).unwrap_or_default();
     let ps = &mut v.page_state;
+    ps.source_state=ps.selected_meeting.as_deref().and_then(|id|v.store.read(cx).services.as_ref()?.history.review(id).ok()).as_ref().map(super::review::evidence::Summary::new).unwrap_or_default();
     if let Some(marks) = v
         .store
         .read(cx)

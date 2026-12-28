@@ -56,6 +56,7 @@ pub struct PublishDialog {
     pub check: Option<BoardCheck>,
     pub excerpt: BTreeSet<String>,
     pub understood: bool,
+    pub unavailable:Vec<String>,
 }
 
 fn eligible(ticket: &Ticket, project: &Project) -> bool {
@@ -102,10 +103,12 @@ impl PublishDialog {
             check: None,
             excerpt: BTreeSet::new(),
             understood: false,
+            unavailable:vec![],
         })
     }
 
     pub(super) fn toggle(&mut self, id: String) {
+        if self.unavailable.contains(&id) {return}
         if self
             .drafts
             .iter()

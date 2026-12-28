@@ -541,7 +541,35 @@ impl TicketStore {
                 "A meeting can have at most {DRAFTS_PER_MEETING_MAX} draft tickets."
             ));
         }
-        self.insert_drafts(Some(meeting), project, workspace, drafts)
+        self.insert_drafts(Some(meeting), project, workspace, drafts,None)
+    }
+
+    pub fn add_proposals(&mut self,meeting:&MeetingRef,project:Option<&str>,owner:&str,drafts:&[DraftTicket],reserved:&[String])->Result<Vec<Ticket>,String>{
+        if drafts.len()!=reserved.len() || !is_id(&meeting.id) || project.is_some_and(|id|!is_id(id)) || owner!=PERSONAL_WORKSPACE && !is_id(owner){
+            return Err("Review the meeting and ticket destination.".into())
+        }
+        let mut seen=HashSet::new();
+        let mut pending=vec![];let mut ids=vec![];let mut linked=vec![];
+        for (draft,id) in drafts.iter().zip(reserved){
+            if !is_id(id){return Err("Invalid ticket link.".into())}
+            if !seen.insert(id){continue}
+            if let Some(t)=self.tickets.iter().find(|t|t.id==*id){
+                if t.meeting_id.as_deref()!=Some(&meeting.id)||t.workspace!=owner||t.project_id.as_deref()!=project{
+                    return Err("The original ticket moved. Review its destination.".into())
+                }
+                linked.push(t.clone());
+            }else{
+                if self.file(id)?.try_exists().map_err(|e|e.to_string())?{return Err("Reload the board to reconcile this ticket.".into())}
+                pending.push(normalize_draft(draft).ok_or("A draft needs a title.")?);
+                ids.push(id.clone());
+            }
+        }
+        if self.tickets.iter().filter(|t|t.meeting_id.as_deref()==Some(&meeting.id)).count()+pending.len()>DRAFTS_PER_MEETING_MAX{
+            return Err("Too many drafts from this meeting.".into())
+        }
+        if !pending.is_empty(){linked.extend(self.insert_drafts(Some(meeting),project,owner,pending,Some(&ids))?)}
+        Ok(linked)
+
     }
 
     /// A local To do card. No meeting, issue, or approval is implied.
@@ -565,7 +593,7 @@ impl TicketStore {
             repository_ids: repository.map(String::from).into_iter().collect(),
             ..Default::default()
         };
-        self.insert_drafts(None, Some(project), workspace, vec![draft])?
+        self.insert_drafts(None, Some(project), workspace, vec![draft],None)?
             .pop()
             .ok_or_else(|| "Could not create the ticket.".into())
     }
@@ -576,16 +604,17 @@ impl TicketStore {
         project: Option<&str>,
         workspace: &str,
         drafts: Vec<DraftTicket>,
+        reserved:Option<&[String]>,
     ) -> Result<Vec<Ticket>, String> {
         let now = now_ms();
         let meeting_title = meeting.map(|m| clamp_text(&m.title, TITLE_MAX));
         let mut number = self.next_number;
         let tickets: Vec<Ticket> = drafts
             .into_iter()
-            .map(|draft| {
+            .enumerate().map(|(index,draft)| {
                 number += 1;
                 Ticket {
-                    id: new_id(),
+                    id: reserved.map_or_else(new_id,|ids|ids[index].clone()),
                     number: number - 1,
                     title: draft.title,
                     description: draft.description,

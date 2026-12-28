@@ -1,4 +1,5 @@
 //! Local, optional meeting data. Never pass this record to a provider, export or index.
+pub mod evidence;
 use crate::workbench::{is_id, new_id};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -66,7 +67,7 @@ impl Turn {
     }
     fn valid(&self) -> bool {
         is_id(&self.id)
-            && self.revision > 0
+            && (1..u64::MAX).contains(&self.revision)
             && !self.text.trim().is_empty()
             && self.join.chars().all(char::is_whitespace)
             && self.time.is_none_or(|(a, b)| a <= b)
@@ -100,6 +101,12 @@ pub struct Review {
     pub generation: u64,
     pub turns: Vec<Turn>,
     pub people: Vec<Person>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub private_notes: String,
+    #[serde(default)]
+    pub recap_needs_review: bool,
+    #[serde(default)]
+    pub proposals: Vec<evidence::Proposal>,
     pub events: Vec<Interruption>,
     undo: Vec<Vec<Turn>>,
 }
@@ -111,6 +118,9 @@ impl Review {
             generation: 0,
             turns: vec![],
             people: vec![],
+            private_notes: String::new(),
+            recap_needs_review: false,
+            proposals: vec![],
             events: vec![],
             undo: vec![],
         }
@@ -148,9 +158,10 @@ impl Review {
         // Equal capture offsets use the ID allocated before delivery as a stable tie breaker.
         let i = match t.time {
             None => self.turns.len(),
-            Some((at, _)) => self
-                .turns
-                .partition_point(|old| old.time.is_none_or(|(start, _)| (start, &old.id) < (at, &t.id))),
+            Some((at, _)) => self.turns.partition_point(|old| {
+                old.time
+                    .is_none_or(|(start, _)| (start, &old.id) < (at, &t.id))
+            }),
         };
         self.turns.insert(i, t);
         Ok(true)
@@ -159,11 +170,13 @@ impl Review {
         let mut offset = 0;
         let mut marks = Vec::new();
         for (i, t) in self.turns.iter().enumerate() {
-            if i > 0 {
-                offset += t.join.len()
-            }
+            // The shared transcript reader splits confirmed speech at the
+            // separator, before trimming leading whitespace for display.
             if let Some((ms, _)) = t.time {
                 marks.push((offset, start.saturating_add(ms.min(i64::MAX as u64) as i64)))
+            }
+            if i > 0 {
+                offset += t.join.len();
             }
             offset += t.text.len();
         }
@@ -181,7 +194,9 @@ impl Review {
     }
     pub fn valid(&self, meeting: &str, plain: &str) -> bool {
         let mut ids = HashSet::new();
-        self.version == 1
+        self.generation < u64::MAX
+            && self.sources_valid()
+            && self.version == 1
             && self.meeting == meeting
             && is_id(meeting)
             && self.plain() == plain
@@ -190,26 +205,42 @@ impl Review {
                 .iter()
                 .all(|p| is_id(&p.id) && !p.name.trim().is_empty() && ids.insert(&p.id))
             && self.turns.iter().all(|t| {
-                t.valid() && ids.insert(&t.id) && t.person.as_ref().is_none_or(|id| self.people.iter().any(|p| &p.id == id))
+                t.valid()
+                    && ids.insert(&t.id)
+                    && t.person
+                        .as_ref()
+                        .is_none_or(|id| self.people.iter().any(|p| &p.id == id))
             })
-            && self.events.iter().all(|e| e.end.is_none_or(|at| at >= e.start))
             && self
-                .undo
+                .events
                 .iter()
-                .flatten()
-                .all(|t| t.valid() && self.turns.iter().any(|now| now.id == t.id && now.revision > t.revision))
+                .all(|e| e.end.is_none_or(|at| at >= e.start))
+            && self.undo.iter().flatten().all(|t| {
+                t.valid()
+                    && self
+                        .turns
+                        .iter()
+                        .any(|now| now.id == t.id && now.revision > t.revision)
+            })
     }
     pub fn speaker(&self, t: &Turn) -> String {
         if let Some(id) = &t.person {
             return self.person_label(id);
         }
-        t.voice.map_or_else(|| "Unknown speaker".into(), |n| format!("Speaker {n}"))
+        t.voice
+            .map_or_else(|| "Unknown speaker".into(), |n| format!("Speaker {n}"))
     }
     pub fn person_label(&self, id: &str) -> String {
         let Some((i, p)) = self.people.iter().enumerate().find(|(_, p)| p.id == id) else {
             return "Unknown speaker".into();
         };
-        if self.people.iter().filter(|other| other.name == p.name).count() > 1 {
+        if self
+            .people
+            .iter()
+            .filter(|other| other.name == p.name)
+            .count()
+            > 1
+        {
             format!("{} · #{}", p.name, i + 1)
         } else {
             p.name.clone()
@@ -222,9 +253,14 @@ impl Review {
         attendance: Attendance,
         listener: bool,
     ) -> Result<String, String> {
-        let name = crate::workbench::meetings::speaker_name(name).ok_or("Enter a participant name.")?;
+        let name =
+            crate::workbench::meetings::speaker_name(name).ok_or("Enter a participant name.")?;
         if let Some(id) = id {
-            let p = self.people.iter_mut().find(|p| p.id == id).ok_or("Participant removed.")?;
+            let p = self
+                .people
+                .iter_mut()
+                .find(|p| p.id == id)
+                .ok_or("Participant removed.")?;
             if p.name != name {
                 for t in &mut self.turns {
                     if t.person.as_deref() == Some(id) {
@@ -248,7 +284,13 @@ impl Review {
         }
     }
     pub fn remove(&mut self, id: &str, expected: usize) -> Result<(), String> {
-        if self.turns.iter().filter(|t| t.person.as_deref() == Some(id)).count() != expected {
+        if self
+            .turns
+            .iter()
+            .filter(|t| t.person.as_deref() == Some(id))
+            .count()
+            != expected
+        {
             return Err("The affected passages changed. Review removal again.".into());
         }
         self.people.retain(|p| p.id != id);
@@ -267,7 +309,12 @@ impl Review {
         }
         Ok(())
     }
-    fn change(&mut self, id: &str, revision: u64, mut edit: impl FnMut(&mut Turn, &Turn)) -> Result<usize, String> {
+    fn change(
+        &mut self,
+        id: &str,
+        revision: u64,
+        mut edit: impl FnMut(&mut Turn, &Turn),
+    ) -> Result<usize, String> {
         let prior = self
             .turns
             .iter()
@@ -292,10 +339,18 @@ impl Review {
     pub fn affected(&self, turn: &Turn) -> usize {
         self.turns
             .iter()
-            .filter(|t| t.id == turn.id || (turn.voice.is_some() && t.voice == turn.voice && !t.single))
+            .filter(|t| {
+                t.id == turn.id || (turn.voice.is_some() && t.voice == turn.voice && !t.single)
+            })
             .count()
     }
-    pub fn assign(&mut self, id: &str, revision: u64, person: Option<&str>, group: bool) -> Result<usize, String> {
+    pub fn assign(
+        &mut self,
+        id: &str,
+        revision: u64,
+        person: Option<&str>,
+        group: bool,
+    ) -> Result<usize, String> {
         if person.is_some_and(|id| !self.people.iter().any(|p| p.id == id)) {
             return Err("Unknown participant.".into());
         }
@@ -322,12 +377,48 @@ impl Review {
             }
         })
     }
+    pub fn original<'a>(&'a self, t: &'a Turn) -> &'a str {
+        self.undo
+            .iter()
+            .flatten()
+            .find(|old| old.id == t.id)
+            .unwrap_or(t)
+            .text
+            .as_str()
+    }
+    pub fn correct(&mut self, id: &str, revision: u64, text: &str) -> Result<(), String> {
+        let text = crate::text::bounded_text(Some(text), 120_000, "Passage", false)?;
+        self.change(id, revision, |t, _| {
+            if t.id == id {
+                t.text.clone_from(&text)
+            }
+        })?;
+        Ok(())
+    }
+    pub fn private(&mut self, text: &str) -> Result<(), String> {
+        if text.chars().count() > 120_000 {
+            return Err("Keep private notes under 120,000 characters.".into());
+        }
+        self.private_notes = text.to_owned();
+        Ok(())
+    }
+    /// Explicit one-shot destination. Never store this projection or a consent flag.
+    pub fn copy_with_selection(&self, markdown: &str, fragment: &str) -> Result<String, String> {
+        if fragment.trim().is_empty() || !self.private_notes.contains(fragment) {
+            return Err("Select part of the saved private note.".into());
+        }
+        Ok(format!("{markdown}\n\n## Shared note\n\n{fragment}"))
+    }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
     pub fn undo(&mut self) -> Result<(), String> {
         for mut old in self.undo.pop().ok_or("No correction to undo.")? {
-            let t = self.turns.iter_mut().find(|t| t.id == old.id).ok_or("Missing passage.")?;
+            let t = self
+                .turns
+                .iter_mut()
+                .find(|t| t.id == old.id)
+                .ok_or("Missing passage.")?;
             old.revision = t.revision + 1;
             *t = old;
         }

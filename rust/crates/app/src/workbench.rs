@@ -1312,7 +1312,7 @@ impl Store {
                 let message = match checked {
                     Ok(m) => {
                         state.last_project = Some(project.clone());
-                        w.finish_tickets(state, &MeetingRef { id: m.id, title: m.title }, project.as_deref(), false, Ok(drafts))
+                        w.approve_actions(state,&s.history,&MeetingRef{id:m.id,title:m.title},project.as_deref(),drafts)
                     }
                     Err(e) => Message::error(e),
                 };
@@ -1876,6 +1876,7 @@ let (Some(w), Some(s)) = (self.workbench.as_mut(), self.services.as_ref()) else 
 
 mod links;
 pub(crate) mod auto;
+mod evidence;
 pub mod code;
 pub mod people;
 pub mod pulls;

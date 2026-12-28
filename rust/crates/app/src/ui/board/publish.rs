@@ -44,7 +44,7 @@ pub(super) fn dialog(view: &WorkspaceView, state: &AppState, window: &mut Window
             .sentence("Each one becomes an issue on GitHub, so that your team can see it and take it.")
             .body(body(&store, d))
             .on_close(move |_, cx| send(&cancel, WorkbenchAction::PublishCancel, cx))
-            .action(kit::button("publish-confirm", "Publish").primary().disabled(!allowed(d) || held(state)).probe("publishConfirm").on_click(act(&store, WorkbenchAction::PublishConfirm)))
+            .action(kit::button("publish-confirm", if d.unavailable.is_empty(){"Publish"}else{"Publish without source"}).primary().disabled(!allowed(d) || held(state)).probe("publishConfirm").on_click(act(&store, WorkbenchAction::PublishConfirm)))
     });
 }
 
@@ -71,7 +71,8 @@ fn body(store: &Entity<crate::controller::Store>, d: &PublishDialog) -> Div {
                     .child(div().flex_1().min_w_0().type_label().font_weight(t::WEIGHT_NAME).text_color(t::strong()).child(issue.title.clone())),
             )
             .child(kit::small(issue.labels.join("  ·  ")))
-            .when(ticket.with_excerpt.is_some(), |row| {
+            .when(d.unavailable.contains(&ticket.id),|row|row.child(kit::help("Original source unavailable. Review the draft before publishing without it.")))
+            .when(ticket.with_excerpt.is_some()&&!d.unavailable.contains(&ticket.id), |row| {
                 row.child(kit::checkbox(SharedString::from(format!("excerpt-{}", ticket.id)), on, "Include what was said in the meeting").on_change(move |_, window, cx| click(&ClickEvent::default(), window, cx)))
             })
             .child(kit::help(issue.visible_body().trim_end().to_string()).relative().child(probe(format!("publishBody{n}"))))

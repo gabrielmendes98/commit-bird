@@ -107,7 +107,10 @@ fn restore(
     // visible in search. A failed link must never expose it in Personal.
     prepare()?;
     if !snapshot.marks.is_empty() {
-        write_private_json(&history.time_file(id)?, &(snapshot.started, &snapshot.marks))?;
+        write_private_json(
+            &history.time_file(id)?,
+            &(snapshot.started, &snapshot.marks),
+        )?;
     }
     history.save_reviewed(
         id,
@@ -147,12 +150,20 @@ impl Store {
         if c.review.turns.is_empty() && !plain.is_empty() {
             c.review.append_plain(plain);
         }
-        c.review.events = self.state.listening_status.events.iter().map(|m| m.record()).collect();
+        c.review.events = self
+            .state
+            .listening_status
+            .events
+            .iter()
+            .map(|m| m.record())
+            .collect();
         Some(c.review.clone())
     }
 
     pub(crate) fn receive_passages(&mut self, live: &LiveSession) {
-        let Some(c) = self.checkpoint.as_mut() else { return };
+        let Some(c) = self.checkpoint.as_mut() else {
+            return;
+        };
         let turns = live.passages(c.seen);
         if turns.is_empty() {
             return;
@@ -204,7 +215,11 @@ impl Store {
         if let Some(c) = self.checkpoint.as_ref().filter(|c| c.id == id) {
             return Ok(c.review.clone());
         }
-        self.services.as_ref().ok_or("Profile unavailable.")?.history.review(id)
+        self.services
+            .as_ref()
+            .ok_or("Profile unavailable.")?
+            .history
+            .review(id)
     }
 
     pub(crate) fn change_review(
@@ -227,7 +242,13 @@ impl Store {
         next.generation += 1;
         let s = self.services.as_ref().ok_or("Profile unavailable.")?;
         if let Some(c) = live {
-            next.events = self.state.listening_status.events.iter().map(|m| m.record()).collect();
+            next.events = self
+                .state
+                .listening_status
+                .events
+                .iter()
+                .map(|m| m.record())
+                .collect();
             let text = next.plain();
             if !next.valid(id, &text) {
                 return Err("Review data is invalid.".into());
@@ -244,10 +265,14 @@ impl Store {
                 transcript: text.clone(),
                 review: Some(next.clone()),
                 marks: next.marks(started),
-                project: w.meeting_project().filter(|p| p.workspace == owner).map(|p| p.id.clone()),
+                project: w
+                    .meeting_project()
+                    .filter(|p| p.workspace == owner)
+                    .map(|p| p.id.clone()),
                 owner,
             };
-            write_private_json(&file, &snapshot).map_err(|_| "Could not save locally. Keep this editor open and retry.")?;
+            write_private_json(&file, &snapshot)
+                .map_err(|_| "Could not save locally. Keep this editor open and retry.")?;
             q.pending = None;
             q.failed = false;
             drop(q);
@@ -257,8 +282,12 @@ impl Store {
                 self.set_confirmed_text(text)
             }
         } else {
+            if prior.turns != next.turns {
+                next.recap_needs_review = true;
+            }
             let m = s.history.commit_review(prior, &next)?;
-            if matches!(&self.state.listening_status.save,crate::listening::Save::Saved(last) if last==id) {
+            if matches!(&self.state.listening_status.save,crate::listening::Save::Saved(last) if last==id)
+            {
                 self.state.transcript = m.transcript.into();
                 self.state.heard_at = next.marks(m.started_at).into();
             }
@@ -276,14 +305,17 @@ impl Store {
         let Some(started) = s.session_started_ms else {
             return;
         };
-        if self.state.transcript.trim().is_empty() && review.as_ref().is_none_or(|r| r.generation == 0) {
+        if self.state.transcript.trim().is_empty()
+            && review.as_ref().is_none_or(|r| r.generation == 0)
+        {
             return;
         }
         let w = &self.state.workbench;
         let owner = w.listening_destination().id;
         let mut q = c.queue.lock().unwrap();
         if q.failed {
-            self.state.listen_problem = "Could not back up this recording. Check free space before quitting.".into();
+            self.state.listen_problem =
+                "Could not back up this recording. Check free space before quitting.".into();
         }
         q.pending = Some(Snapshot {
             review,
@@ -291,7 +323,10 @@ impl Store {
             updated: now_ms().max(started),
             transcript: self.state.transcript.to_string(),
             marks: self.state.heard_at.as_ref().clone(),
-            project: w.meeting_project().filter(|p| p.workspace == owner).map(|p| p.id.clone()),
+            project: w
+                .meeting_project()
+                .filter(|p| p.workspace == owner)
+                .map(|p| p.id.clone()),
             owner,
         });
         if !q.writing {
@@ -299,7 +334,8 @@ impl Store {
             let queue = c.queue.clone();
             let gate = c.gate.clone();
             let file = s.data_dir.join(DIR).join(format!("{}.json", c.id));
-            s.runtime.spawn_blocking(move || drain(&queue, &gate, &file));
+            s.runtime
+                .spawn_blocking(move || drain(&queue, &gate, &file));
         }
     }
 
@@ -340,7 +376,8 @@ impl Store {
                     .filter(|x| is_id(x))
                     .ok_or("Invalid recording name.")?;
                 let snapshot: Snapshot =
-                    serde_json::from_slice(&fs::read(&file).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                    serde_json::from_slice(&fs::read(&file).map_err(|e| e.to_string())?)
+                        .map_err(|e| e.to_string())?;
                 let history = MeetingHistory::new(self.services.as_ref().unwrap().history.dir());
                 recovered |= restore(&history, id, &snapshot, || {
                     let w = &mut self.state.workbench;
@@ -348,10 +385,16 @@ impl Store {
                         return Err("The original meeting account is unavailable.".into());
                     }
                     let project = snapshot.project.clone().filter(|id| {
-                        w.all_projects.iter().any(|p| p.id == *id && p.workspace == snapshot.owner)
-                            && snapshot.transcript.chars().count() >= crate::workbench::auto::TRANSCRIPT_MIN
+                        w.all_projects
+                            .iter()
+                            .any(|p| p.id == *id && p.workspace == snapshot.owner)
+                            && snapshot.transcript.chars().count()
+                                >= crate::workbench::auto::TRANSCRIPT_MIN
                     });
-                    let service = self.workbench.as_mut().ok_or("The profile is unavailable.")?;
+                    let service = self
+                        .workbench
+                        .as_mut()
+                        .ok_or("The profile is unavailable.")?;
                     service.belongs_to(w, id, Some(&snapshot.owner))?;
                     self.remember_interrupted(id, project)
                 })?;
@@ -399,7 +442,12 @@ mod tests {
         assert!(history.get(&id).is_err());
         assert!(restore(&history, &id, &snap, || Ok(())).unwrap());
         let edited = history.edit(&id, "Edited", "Keep these notes").unwrap();
-        assert!(!restore(&history, &id, &snap, || panic!("must preserve existing scope")).unwrap());
+        assert!(
+            !restore(&history, &id, &snap, || panic!(
+                "must preserve existing scope"
+            ))
+            .unwrap()
+        );
         assert_eq!(history.get(&id).unwrap(), edited);
         assert!(history.time_file(&id).unwrap().is_file());
         fs::remove_dir_all(root).unwrap();

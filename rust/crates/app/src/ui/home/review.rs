@@ -12,6 +12,8 @@ use std::{
     rc::Rc,
 };
 
+mod edit;
+pub(crate) mod evidence;
 const PANEL: &str = "meeting-review";
 const PERSON: &str = "review-person";
 const PASSAGE: &str = "review-passage";
@@ -44,7 +46,10 @@ pub(super) fn button(view: Entity<WorkspaceView>, id: Option<String>) -> kit::Bu
         .on_click(move |_, window, cx| {
             let store = view.read(cx).store.read(cx);
             let Some(s) = &store.services else { return };
-            let Some(id) = id.as_deref().or_else(|| store.checkpoint.as_ref().map(|c| c.id.as_str())) else {
+            let Some(id) = id
+                .as_deref()
+                .or_else(|| store.checkpoint.as_ref().map(|c| c.id.as_str()))
+            else {
                 return;
             };
             match store.review_record(id) {
@@ -59,7 +64,9 @@ pub(super) fn button(view: Entity<WorkspaceView>, id: Option<String>) -> kit::Bu
                     kit::open_dialog(PANEL, window, cx, move |_, cx| p.render(cx));
                 }
                 Err(e) => kit::open_dialog(PANEL, window, cx, move |_, _| {
-                    kit::dialog("Review unavailable").sentence(e.clone()).done("Close")
+                    kit::dialog("Review unavailable")
+                        .sentence(e.clone())
+                        .done("Close")
                 }),
             }
         })
@@ -74,12 +81,19 @@ impl Panel {
         let mut r = self.record.borrow_mut();
         if let Some(c) = &store.checkpoint
             && c.id == r.meeting
-            && (c.review.turns.len() != r.turns.len() || c.review.generation != r.generation || c.review.events != r.events)
+            && (c.review.turns.len() != r.turns.len()
+                || c.review.generation != r.generation
+                || c.review.events != r.events)
         {
             *r = c.review.clone()
         }
     }
-    fn save(&self, window: &mut Window, cx: &mut App, edit: impl FnOnce(&mut Review) -> Result<(), String>) -> bool {
+    fn save(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+        edit: impl FnOnce(&mut Review) -> Result<(), String>,
+    ) -> bool {
         if !self.allowed(cx) {
             return false;
         }
@@ -89,11 +103,21 @@ impl Panel {
         let saved = result.is_ok();
         match result {
             Ok(next) => {
-                if next.plain() != old.plain() {
+                {
                     self.view.update(cx, |v, cx| {
                         let ps = &mut v.page_state;
                         if ps.selected_meeting.as_deref() == Some(&old.meeting) {
-                            ps.meeting_transcript = next.plain();
+                            ps.source_state = evidence::Summary::new(&next);
+                            if next.plain() == old.plain() {
+                                cx.notify();
+                                return;
+                            }
+                            let start = ps.meeting_times.map_or(0, |t| t.0);
+                            ps.meeting_transcript = crate::model::timed_transcript(
+                                &next.plain(),
+                                start,
+                                &next.marks(start),
+                            );
                             ps.said = super::Said::new(
                                 &ps.meeting_transcript,
                                 v.store.read(cx).state.workbench.speakers(&old.meeting),
@@ -116,10 +140,17 @@ impl Panel {
         }
         self.refresh(cx);
         let r = self.record.borrow();
+        let notes = self.clone();
         let add = self.clone();
         let undo = self.clone();
         let mut body = column().children(error(&self.error.borrow())).child(
             row()
+                .child(
+                    kit::button("review-private", "Private notes")
+                        .raised()
+                        .probe("reviewPrivate")
+                        .on_click(move |_, w, c| notes.private(w, c)),
+                )
                 .child(
                     kit::button("review-add", "Add participant")
                         .raised()
@@ -136,12 +167,23 @@ impl Panel {
                         }),
                 ),
         );
+        if r.recap_needs_review {
+            let p = self.clone();
+            body=body.child(kit::help("The transcript changed. Review the recap and linked drafts before using them. Your notes are unchanged."))
+                .child(kit::button("reviewed-recap","Mark recap reviewed").quiet()
+                    .tip(kit::Tip::new("Linked passages still require individual review"))
+                    .on_click(move|_,w,c|{p.save(w,c,|r|{r.recap_needs_review=false;Ok(())});}));
+        }
         for (i, p) in r.people.iter().enumerate() {
             let edit = self.clone();
             let remove = self.clone();
             let person = p.clone();
             let id = p.id.clone();
-            let n = r.turns.iter().filter(|t| t.person.as_ref() == Some(&id)).count();
+            let n = r
+                .turns
+                .iter()
+                .filter(|t| t.person.as_ref() == Some(&id))
+                .count();
             let label = r.person_label(&id);
             let line = format!(
                 "{:?}{} · {n} passages",
@@ -165,36 +207,40 @@ impl Panel {
         let page = self.page.get().min(pages - 1);
         let prev = self.clone();
         let after = self.clone();
-        body =
-            body.child(
-                row()
-                    .child(words(format!("Passages · {}", r.turns.len())).text_color(t::brand()))
-                    .child(div().flex_1())
-                    .when(pages > 1, |d| {
-                        d.child(kit::button("review-prev", "Previous").quiet().disabled(page == 0).on_click(
-                            move |_, w, _| {
+        body = body.child(
+            row()
+                .child(words(format!("Passages · {}", r.turns.len())).text_color(t::brand()))
+                .child(div().flex_1())
+                .when(pages > 1, |d| {
+                    d.child(
+                        kit::button("review-prev", "Previous")
+                            .quiet()
+                            .disabled(page == 0)
+                            .on_click(move |_, w, _| {
                                 prev.page.set(page.saturating_sub(1));
                                 w.refresh()
-                            },
-                        ))
-                        .child(kit::small(format!("{} / {pages}", page + 1)))
-                        .child(
-                            kit::button("review-next", "Next")
-                                .quiet()
-                                .disabled(page + 1 == pages)
-                                .on_click(move |_, w, _| {
-                                    after.page.set(page + 1);
-                                    w.refresh()
-                                }),
-                        )
-                    }),
-            );
+                            }),
+                    )
+                    .child(kit::small(format!("{} / {pages}", page + 1)))
+                    .child(
+                        kit::button("review-next", "Next")
+                            .quiet()
+                            .disabled(page + 1 == pages)
+                            .on_click(move |_, w, _| {
+                                after.page.set(page + 1);
+                                w.refresh()
+                            }),
+                    )
+                }),
+        );
         if r.turns.is_empty() {
             body = body.child(kit::help(
                 "Confirmed speech will appear here. You can add people at any time.",
             ));
         }
         for (i, t) in r.turns.iter().enumerate().skip(page * 12).take(12) {
+            let edit = self.clone();
+            let current = t.clone();
             let turn = t.clone();
             let panel = self.clone();
             let label = format!(
@@ -210,12 +256,21 @@ impl Panel {
                     .border_b_1()
                     .border_color(t::divider())
                     .child(
-                        row().child(kit::small(label)).child(div().flex_1()).child(
-                            kit::button(("attribute", i), "Speaker")
-                                .quiet()
-                                .probe(format!("reviewSpeaker{i}"))
-                                .on_click(move |_, w, c| panel.speaker(&turn, w, c)),
-                        ),
+                        row()
+                            .child(kit::small(label))
+                            .child(div().flex_1())
+                            .child(
+                                kit::button(("correct", i), "Edit")
+                                    .quiet()
+                                    .probe(format!("reviewEdit{i}"))
+                                    .on_click(move |_, w, c| edit.correct(&current, w, c)),
+                            )
+                            .child(
+                                kit::button(("attribute", i), "Speaker")
+                                    .quiet()
+                                    .probe(format!("reviewSpeaker{i}"))
+                                    .on_click(move |_, w, c| panel.speaker(&turn, w, c)),
+                            ),
                     )
                     .child(words(t.text.clone())),
             );
@@ -243,7 +298,10 @@ impl Panel {
             cx,
         );
         let role = fields::new_select(
-            vec![Opt::new("guest", "Participant"), Opt::new("listener", "Listener")],
+            vec![
+                Opt::new("guest", "Participant"),
+                Opt::new("listener", "Listener"),
+            ],
             if old.is_some_and(|p| p.listener) {
                 "listener"
             } else {
@@ -258,7 +316,11 @@ impl Panel {
             }
             let body = column()
                 .child(kit::text_field(&name).label("Name").probe("reviewName"))
-                .child(kit::select(&attendance).label("Attendance").probe("reviewAttendance"))
+                .child(
+                    kit::select(&attendance)
+                        .label("Attendance")
+                        .probe("reviewAttendance"),
+                )
                 .child(kit::select(&role).label("Role").probe("reviewRole"))
                 .children(error(&p.error.borrow()));
             let text = fields::input_value(&name, cx);
@@ -269,33 +331,51 @@ impl Panel {
             };
             let listener = fields::select_value(&role, cx) == "listener";
             let (p, id) = (p.clone(), id.clone());
-            kit::dialog(if id.is_some() { "Edit participant" } else { "Add participant" })
-                .body(body)
-                .focus_first(name.focus_handle(cx))
-                .action(
-                    kit::button("person-ok", "Save")
-                        .primary()
-                        .disabled(text.trim().is_empty() || text.chars().count() > 80)
-                        .probe("reviewSavePerson")
-                        .on_click(move |_, w, c| {
-                            if p.save(w, c, |r| r.person(id.as_deref(), &text, status, listener).map(|_| ())) {
-                                kit::close_dialog(PERSON, w, c);
-                            }
-                        }),
-                )
+            kit::dialog(if id.is_some() {
+                "Edit participant"
+            } else {
+                "Add participant"
+            })
+            .body(body)
+            .focus_first(name.focus_handle(cx))
+            .action(
+                kit::button("person-ok", "Save")
+                    .primary()
+                    .disabled(text.trim().is_empty() || text.chars().count() > 80)
+                    .probe("reviewSavePerson")
+                    .on_click(move |_, w, c| {
+                        if p.save(w, c, |r| {
+                            r.person(id.as_deref(), &text, status, listener).map(|_| ())
+                        }) {
+                            kit::close_dialog(PERSON, w, c);
+                        }
+                    }),
+            )
         });
     }
     fn speaker(self: &Rc<Self>, turn: &Turn, w: &mut Window, cx: &mut App) {
         let r = self.record.borrow();
         let affected = r.affected(turn);
         let mut options = vec![Opt::new("none", "Unassigned")];
-        options.extend(r.people.iter().map(|p| Opt::new(p.id.clone(), r.person_label(&p.id))));
+        options.extend(
+            r.people
+                .iter()
+                .map(|p| Opt::new(p.id.clone(), r.person_label(&p.id))),
+        );
         let person = fields::new_select(options, turn.person.as_deref().unwrap_or("none"), w, cx);
         let mut voices = vec![Opt::new("0", "Unknown speaker")];
-        let groups: std::collections::BTreeSet<_> = r.turns.iter().filter_map(|t| t.voice).collect();
+        let groups: std::collections::BTreeSet<_> =
+            r.turns.iter().filter_map(|t| t.voice).collect();
         let next = groups.last().copied().unwrap_or(0).saturating_add(1);
-        voices.extend(groups.into_iter().map(|n| Opt::new(n.to_string(), format!("Speaker {n}"))));
-        voices.push(Opt::new(next.to_string(), format!("New voice · Speaker {next}")));
+        voices.extend(
+            groups
+                .into_iter()
+                .map(|n| Opt::new(n.to_string(), format!("Speaker {n}"))),
+        );
+        voices.push(Opt::new(
+            next.to_string(),
+            format!("New voice · Speaker {next}"),
+        ));
         let voice = fields::new_select(voices, &turn.voice.unwrap_or(0).to_string(), w, cx);
         let scope = fields::new_select(
             vec![
@@ -312,14 +392,23 @@ impl Panel {
                 return kit::dialog("Profile changed").done("Close");
             }
             let choice = fields::select_value(&person, cx);
-            let chosen = fields::select_value(&voice, cx).parse::<u32>().ok().filter(|n| *n > 0);
+            let chosen = fields::select_value(&voice, cx)
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n > 0);
             let multi = t.voice.is_some() && t.voice == chosen && affected > 1;
             let all = multi && fields::select_value(&scope, cx) == "all";
             let body = column()
                 .child(words(t.text.clone()))
-                .child(kit::select(&voice).label("Voice you recognize").probe("reviewVoice"))
+                .child(
+                    kit::select(&voice)
+                        .label("Voice you recognize")
+                        .probe("reviewVoice"),
+                )
                 .child(kit::select(&person).label("Participant").probe("reviewWho"))
-                .when(multi, |d| d.child(kit::select(&scope).label("Apply to").probe("reviewScope")))
+                .when(multi, |d| {
+                    d.child(kit::select(&scope).label("Apply to").probe("reviewScope"))
+                })
                 .children(error(&panel.error.borrow()));
             let (panel, t) = (panel.clone(), t.clone());
             kit::dialog("Confirm speaker")

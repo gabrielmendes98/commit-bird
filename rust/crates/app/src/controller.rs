@@ -206,6 +206,7 @@ pub struct Store {
     pub(crate) layout_save_blocked: bool,
     pub(crate) keep_terminals: bool,
     pub(crate) checkpoint: Option<crate::meetings::Checkpoint>,
+    pub(crate) private_drafts: std::collections::HashMap<(std::path::PathBuf,String),String>,
     pub(crate) recovery: std::collections::BTreeMap<String, crate::meetings::Work>,
     pub workbench: Option<WorkbenchServices>,
     /// The live terminals of the Code page. Not in the state, which is cloned.
@@ -251,7 +252,7 @@ impl Store {
             failed_notes: Default::default(),
             layout_save_blocked: false,
             keep_terminals: false,
-            checkpoint: None,
+            checkpoint: None,private_drafts:Default::default(),
             recovery: Default::default(),
             workbench: None,
             terminals: Default::default(),
@@ -681,8 +682,20 @@ impl Store {
                 if self.state.busy {
                     return self.notify_user("Wait for the current action to finish.", true, cx);
                 }
+                let root=self.svc().data_dir.clone();
+                // A leftover interrupted capture must never resurrect a deleted meeting.
+                if self.svc().history.contains_file(&id) {
+                    let checkpoint=root.join("interrupted-captures").join(format!("{id}.json"));
+                    if let Err(e)=std::fs::remove_file(checkpoint) && e.kind()!=std::io::ErrorKind::NotFound{
+                        return self.notify_user("Could not remove the recovery copy. Retry deletion.",true,cx)
+                    }
+                }
                 match self.svc().history.delete(&id) {
                     Ok(()) => {
+                        self.private_drafts.remove(&(root,id.clone()));
+                        if matches!(&self.state.listening_status.save,crate::listening::Save::Saved(last) if last==&id){
+                            self.state.transcript=String::new().into();self.state.heard_at=Default::default();self.state.listening_status=Default::default();
+                        }
                         self.pending_auto_notes.remove(&id);
                         self.failed_notes.remove(&id);
                         let link_failed = self.meeting_projects.get(&id).is_some() && self.meeting_projects.set(id.clone(), None).is_err();

@@ -236,22 +236,7 @@ class Desktop:
         self.quit()
         self.start()
         meeting_archive.after_restart(self.command, self.wait, self.data, records)
-        self.command("find-meeting")
-        self.wait("archive returns for local review", lambda s: "meeting0" in s["probes"])
-        self.command("open-first-meeting")
-        self.wait("local review opens from legacy history", lambda s: "reviewMeeting" in s["probes"])
-        for control, target in [("reviewMeeting", "reviewAdd"), ("reviewAdd", "reviewName")]:
-            self.command("review-click " + control)
-            self.wait(target + " in meeting review", lambda s: target in s["probes"])
-        self.command("review-click dialogCancel")
-        self.wait("cancel keeps the original roster", lambda s: "reviewName" not in s["probes"] and "reviewSpeaker0" in s["probes"])
-        self.command("review-click reviewSpeaker0")
-        self.wait("unknown speaker is editable", lambda s: "reviewVoice" in s["probes"])
-        self.command("review-click dialogCancel")
-        self.wait("cancel preserves the source", lambda s: "reviewVoice" not in s["probes"])
-        self.command("review-click dialogCancel")
-        self.wait("close returns without changing the meeting", lambda s: "dialog" not in s["probes"]
-                  and "reviewMeeting" in s["probes"] and meeting_archive.preserved(self.data, records))
+        meeting_archive.review(self.command, self.wait, self.data, records)
         self.command("page settings")
         self.wait("Settings page opens", lambda s: s.get("page") == "Settings" and s.get("workspaceShown") is True)
 
