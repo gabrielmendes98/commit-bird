@@ -150,6 +150,9 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     } else if state.session_open() {
         header.line = audio_label(state.audio_source()).into();
     }
+    if state.session_open() {
+        header=header.tool(super::review::button(cx.entity(),None));
+    }
     if messages && listen_in_header(state) {
         header = header.tool(kit::icon_button("capture", icons::LISTEN, "Listen").shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture)));
     }

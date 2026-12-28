@@ -83,9 +83,13 @@ pub fn meeting_shown(v: &mut WorkspaceView, cx: &mut App) {
         .read(cx)
         .services
         .as_ref()
-        .and_then(|s| s.history.time_file(ps.selected_meeting.as_deref()?).ok())
-        .and_then(|p| std::fs::read(p).ok())
-        .and_then(|s| serde_json::from_slice::<(i64, Vec<(usize, i64)>)>(&s).ok())
+        .and_then(|s|{
+            let id=ps.selected_meeting.as_deref()?;
+            s.history.recorded_marks(id).ok()?.or_else(||{
+                let bytes=std::fs::read(s.history.time_file(id).ok()?).ok()?;
+                serde_json::from_slice(&bytes).ok()
+            })
+        })
     {
         ps.meeting_transcript = crate::model::timed_transcript(&ps.meeting_transcript, marks.0, &marks.1);
     }
@@ -412,6 +416,7 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
                 v.main_scroll.set_offset(point(px(0.), px(0.)));
                 cx.notify();
             })))
+        .tool(super::review::button(cx.entity(),Some(id.to_string())))
         .tool(kit::icon_button("export-meeting", icons::EXPORT, "Export Markdown").on_click(export(false)))
         .tool(kit::icon_button("copy-meeting", icons::COPY, "Copy Markdown").on_click(export(true)))
         .tool(kit::icon_button("meeting-more", icons::MORE, "More").probe("meetingMore").menu(move |_, _| {

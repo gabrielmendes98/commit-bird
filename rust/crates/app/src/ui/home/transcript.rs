@@ -92,7 +92,9 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
             d.child(if other.is_some() { open } else { open.primary() })
         });
     let body = super::fill(view, state, window).children(status(view, state, cx)).children(super::agent::line(view, state)).when(empty, |d| d.child(chat.clone())).child(div().flex_1().min_h_0().relative().child(words).child(probe("transcript")));
-    Frame::new(page_header(Page::Transcript).tool(super::chat::reader::find_button(chat)).tool(copy), body).foot(Some(super::foot(view, bar, cx)))
+    let mut header=page_header(Page::Transcript);
+    if state.session_open(){header=header.tool(super::review::button(cx.entity(),None));}
+    Frame::new(header.tool(super::chat::reader::find_button(chat)).tool(copy), body).foot(Some(super::foot(view, bar, cx)))
 }
 
 /// Keep the interruption log outside the virtualized speech rows. Its button

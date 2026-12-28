@@ -220,7 +220,7 @@ pub struct Store {
     /// A pause that came while something else was running (`pendingQuietTurn`).
     pending_quiet: Option<u64>,
     /// How much of the transcript has been answered (`answeredThrough`).
-    answered_through: usize,
+    pub(crate) answered_through: usize,
     pub outstanding: std::collections::HashMap<String, Vec<String>>,
     pub(crate) meeting_projects: project_links::ProjectLinks,
     /// How many files were added so far: the last id of `context_reading`.
@@ -839,6 +839,9 @@ impl Store {
     // ---------- session ----------
 
     fn update_transcript(&mut self, segment: &str) {
+        if let Some(live)=self.services.as_ref().and_then(|s|s.live.clone()) && live.has_passages(){
+            return self.receive_passages(&live)
+        }
         let paused = self.services.as_ref().map(|s| s.paused_transcript.as_str()).unwrap_or_default();
         let segment = segment.trim();
         let sep = if paused.is_empty() || segment.is_empty() { "" } else { "\n\n" };
@@ -848,6 +851,13 @@ impl Store {
         let before = std::mem::replace(&mut self.state.transcript, format!("{paused}{sep}{segment}").into());
         let marks = Arc::unwrap_or_clone(std::mem::take(&mut self.state.heard_at));
         self.state.heard_at = crate::model::heard_marks(marks, &before, &self.state.transcript, commit_bird_core::history::now_ms()).into();
+        if let Some(c)=self.checkpoint.as_mut(){
+            if let Some(rest)=self.state.transcript.strip_prefix(before.as_ref()){
+                c.review.append_plain(rest);
+            } else if c.review.generation==0{
+                c.review=commit_bird_core::review::Review::legacy(&c.id,&self.state.transcript);
+            }
+        }
         self.checkpoint_transcript();
         self.sync_account();
     }
@@ -1089,7 +1099,12 @@ impl Store {
         s.live = Some(session);
         self.begin_session();
         let elapsed = self.state.meeting_seconds();
+        if let Some(c)=&mut self.checkpoint{
+            c.seen=0;
+            c.offset=self.state.session_started_at.map_or(0,|at|at.elapsed().as_millis() as u64);
+        }
         self.state.listening_status.resume(elapsed);
+        self.checkpoint_transcript();
         self.state.listening = true;
         self.state.calls.consumed();
         self.watch_listening(current.clone(), cx);
@@ -1122,6 +1137,7 @@ impl Store {
                             store.quiet.cancel();
                             let at = store.state.meeting_seconds();
                             store.state.listening_status.failed(at, false);
+                            store.checkpoint_transcript();
                             let transcript = store.state.transcript.to_string();
                             store.svc().paused_transcript = transcript;
                             store.teardown_capture();
@@ -1154,7 +1170,11 @@ impl Store {
                     let source = store.state.audio_source();
                     let inputs = [Microphone, System].map(|kind| capture.input(kind).map(|meter| meter.read()));
                     let request = if store.state.live { live.request_age() } else { None };
+                    let events=store.state.listening_status.event_version();
                     let changed = store.state.listening_status.observe(at, source, inputs, request);
+                    if changed && events!=store.state.listening_status.event_version(){
+                        store.checkpoint_transcript();
+                    }
                     if changed || second != Some(at) {
                         second = Some(at);
                         cx.notify();
@@ -1186,11 +1206,11 @@ impl Store {
         #[cfg(target_os = "macos")]
         self.cancel_capture_start(cx);
         if let Some(live) = self.svc().live.clone() {
-            let confirmed = live.transcript();
+            self.receive_passages(&live);
             let at = self.state.meeting_seconds();
             self.state.listening_status.failed(at, true);
             self.teardown_capture();
-            if !confirmed.trim().is_empty() { self.update_transcript(&confirmed); }
+            self.checkpoint_transcript();
             self.svc().paused_transcript = self.state.transcript.to_string();
             self.show_stopped_recording(cx);
         }
@@ -1247,6 +1267,7 @@ impl Store {
         self.state.listening = false;
         let at = self.state.meeting_seconds();
         self.state.listening_status.stop(at, pause);
+        self.checkpoint_transcript();
         cx.notify();
         let access = self.capture_access.clone();
         let current = Arc::downgrade(&live);
@@ -1267,8 +1288,8 @@ impl Store {
                 store.svc().capture = None;
                 store.svc().live = None;
                 store.state.listening_status.save = crate::listening::Save::None;
-                let confirmed = live.transcript();
-                if !confirmed.is_empty() { store.update_transcript(&confirmed); }
+                store.receive_passages(&live);
+                store.checkpoint_transcript();
                 let transcript = store.state.transcript.to_string();
                 store.svc().paused_transcript = transcript;
                 store.state.busy = false;
@@ -1318,7 +1339,9 @@ impl Store {
         }
         let transcript = self.state.transcript.trim().to_string();
         let started = self.svc().session_started_ms.unwrap_or_else(commit_bird_core::history::now_ms);
-        if !transcript.is_empty() {
+        if !transcript.is_empty() || self.checkpoint.as_ref().is_some_and(|c|c.review.generation>0) {
+            let elapsed=self.state.meeting_seconds();
+            self.state.listening_status.close(elapsed);
             let workspace = self.state.workbench.listening_workspace.clone();
             if let Err(e) = self.link_capture_owner() {
                 self.state.listening_status.save = crate::listening::Save::Failed;
@@ -1395,13 +1418,14 @@ impl Store {
     /// `before-quit`: keep a transcript that was never archived.
     pub fn save_on_quit(&mut self) {
         let transcript = self.state.transcript.trim().to_string();
-        if self.state.session_started_at.is_none() || transcript.is_empty() || self.link_capture_owner().is_err() {
+        if self.state.session_started_at.is_none() || (transcript.is_empty() && self.checkpoint.as_ref().is_none_or(|c|c.review.generation==0)) || self.link_capture_owner().is_err() {
             return;
         }
+        let review=self.capture_review();
         let Some(s) = self.services.as_mut() else { return };
         let started = s.session_started_ms.take().unwrap_or_else(commit_bird_core::history::now_ms);
         let saved = match &self.checkpoint {
-            Some(c) => s.history.finish_capture(&c.id, started, commit_bird_core::history::now_ms(), &transcript),
+            Some(c) => s.history.save_reviewed(&c.id,None, started, commit_bird_core::history::now_ms(), &transcript,review.as_ref(),|_|Ok(())),
             None => s.history.add(started, &transcript),
         };
         if let Ok(meeting) = saved {

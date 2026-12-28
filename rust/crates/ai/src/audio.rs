@@ -252,6 +252,8 @@ impl Mixer {
     }
 
     /// Mixed samples not yet taken.
+    pub(crate) fn drained_position(&self)->u64 {self.base+self.shift}
+
     pub fn pending(&self) -> usize {
         self.buffer.len()
     }

@@ -9,6 +9,25 @@ use chrono::{DateTime, Datelike, Local, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::paths::write_file_atomic;
+use crate::review::Review;
+
+/// Only local history serializes this envelope. API clients, exports, search
+/// and diagnostics continue to receive the original public Meeting projection.
+#[derive(Serialize,Deserialize)]
+struct Stored {
+    #[serde(flatten)]
+    meeting: Meeting,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    review: Option<serde_json::Value>,
+}
+impl Stored {
+    fn review(&self)->Result<Option<Review>,String>{
+        let Some(raw)=&self.review else{return Ok(None)};
+        serde_json::from_value::<Review>(raw.clone()).ok().filter(|r|r.valid(&self.meeting.id,&self.meeting.transcript)).map(Some)
+            .ok_or_else(||"Review data unavailable. The original transcript and local record are preserved.".into())
+    }
+}
+
 use crate::text::{bounded_text, js_split_whitespace, js_trim};
 
 /// `writePrivateJson`: compact JSON (`JSON.stringify`), written atomically.
@@ -236,6 +255,12 @@ impl MeetingHistory {
         transcript: &str,
         link: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<Meeting, String> {
+        self.save_reviewed(id,title,started_at,ended_at,transcript,None,link)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_reviewed(&self,id:&str,title:Option<&str>,started_at:i64,ended_at:i64,transcript:&str,
+        review:Option<&Review>,link:impl FnOnce(&str)->Result<(),String>)->Result<Meeting,String>{
         let file = self.file(id)?;
         if file.try_exists().map_err(|e| e.to_string())? {
             return Err("This meeting was already saved.".into());
@@ -252,7 +277,9 @@ impl MeetingHistory {
             transcript: js_trim(transcript).to_string(),
             notes: String::new(),
         };
-        let bytes = serde_json::to_vec(&meeting).map_err(|error| error.to_string())?;
+        if review.is_some_and(|r|!r.valid(id,&meeting.transcript)){return Err("The transcript changed. Retry the save.".into())}
+        let stored=Stored{meeting:meeting.clone(),review:review.map(serde_json::to_value).transpose().map_err(|e|e.to_string())?};
+        let bytes = serde_json::to_vec(&stored).map_err(|error| error.to_string())?;
         let pending = crate::paths::prepare_write(&file, &bytes)?;
         link(id)?;
         pending.commit()?;
@@ -264,6 +291,39 @@ impl MeetingHistory {
         self.file(id).is_ok_and(|file| file.symlink_metadata().is_ok_and(|meta| meta.is_file()))
     }
 
+    fn stored(&self,id:&str)->Result<Stored,String>{
+        let file=self.file(id)?;
+        if !self.contains_file(id){return Err("Meeting unavailable.".into())}
+        let record:Stored=serde_json::from_slice(&fs::read(file).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+        if record.meeting.id!=id{return Err("Meeting ID mismatch.".into())}
+        Ok(record)
+    }
+    pub fn recorded_marks(&self,id:&str)->Result<Option<(i64,Vec<(usize,i64)>)>,String>{
+        let record=self.stored(id)?;
+        Ok(record.review()?.map(|r|(record.meeting.started_at,r.marks(record.meeting.started_at))))
+    }
+    pub fn review(&self,id:&str)->Result<Review,String>{
+        let record=self.stored(id)?;
+        Ok(record.review()?.unwrap_or_else(||Review::legacy(id,&record.meeting.transcript)))
+    }
+    /// Compare before writing on the desktop store thread. Never recreate a deleted meeting.
+    pub fn commit_review(&self,previous:&Review,next:&Review)->Result<Meeting,String>{
+        let mut record=self.stored(&previous.meeting)?;
+        let text=next.plain();
+        if next.generation!=previous.generation+1 || !next.valid(&previous.meeting,&text) ||
+           record.meeting.transcript!=previous.plain() || record.review()?.as_ref().map_or(previous.generation!=0,|r|r!=previous) {
+            return Err("This meeting changed. Reopen to review the latest version.".into())
+        }
+        record.meeting.transcript=text;
+        record.review=Some(serde_json::to_value(next).map_err(|e|e.to_string())?);
+        write_private_json(&self.file(&previous.meeting)?,&record)?;
+        Ok(record.meeting)
+    }
+    fn write_public(&self,meeting:&Meeting)->Result<(),String>{
+        let mut record=self.stored(&meeting.id)?;
+        record.meeting=meeting.clone();
+        write_private_json(&self.file(&meeting.id)?,&record)
+    }
     fn read_record(&self, id: &str) -> Result<Meeting, String> {
         let file = self.file(id)?;
         if file.symlink_metadata().is_ok_and(|meta| meta.is_symlink()) {
@@ -291,7 +351,7 @@ impl MeetingHistory {
         let mut meeting = self.get(id)?;
         meeting.title = bounded_text(Some(title), 160, "Title", false)?;
         meeting.notes = bounded_text(Some(notes), 120_000, "Notes", true)?;
-        write_private_json(&self.file(id)?, &meeting)?;
+        self.write_public(&meeting)?;
         Ok(meeting)
     }
 
@@ -329,7 +389,7 @@ impl MeetingHistory {
         {
             current.title = title;
         }
-        write_private_json(&self.file(&requested.id)?, &current)?;
+        self.write_public(&current)?;
         Ok(Some(current))
     }
 

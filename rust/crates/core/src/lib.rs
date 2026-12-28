@@ -8,6 +8,7 @@ pub mod child_env;
 pub mod config;
 pub mod context;
 pub mod history;
+pub mod review;
 pub mod saved_answers;
 pub mod layout;
 pub mod modes;

@@ -29,6 +29,7 @@ pub(crate) fn outstanding(notes: &str) -> Vec<String> {
 }
 mod modes;
 mod recap;
+mod review;
 pub use recap::{recap_still, updated as notes_updated};
 pub mod room;
 mod said;

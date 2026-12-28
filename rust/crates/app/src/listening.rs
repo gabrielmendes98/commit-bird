@@ -75,6 +75,9 @@ fn clock(seconds: u64) -> String {
 }
 
 impl Marker {
+    pub fn record(&self)->commit_bird_core::review::Interruption {
+        commit_bird_core::review::Interruption{start:self.start,end:self.end.map(|e|e.0),label:self.label(),outcome:self.detail()}
+    }
     pub fn label(&self) -> String {
         let cause = match self.cause {
             Cause::Input(Microphone) => "Microphone interrupted",
@@ -205,6 +208,9 @@ impl Listening {
         }
     }
 
+    pub fn event_version(&self)->(usize,usize) {
+        (self.events.len(),self.events.iter().filter(|m|m.end.is_some()).count())
+    }
     pub fn warning(&self) -> bool {
         self.inputs.iter().any(|i| i.problem())
             || self.active(Cause::Delay)
