@@ -219,7 +219,9 @@ impl SettingsForm {
     fn workbench_input(&self, state: &AppState, cx: &App) -> WorkbenchSettings {
         let mut input = self.workbench.input();
         input.appearance = Some(self.appearance);
-        input.meeting_detection = Some(self.meeting_detection);
+        // Older profiles omit this setting. Editing another section should not add it.
+        input.meeting_detection = (self.meeting_detection != state.workbench.settings.meeting_detection.unwrap_or(true))
+            .then_some(self.meeting_detection);
         input.focus_hotkey = self.shortcuts.iter().find(|s| s.key == FOCUS_HOTKEY).map(Shortcut::stored).unwrap_or_default();
         self.code.fill(&mut input, &state.workbench.settings, cx);
         if crate::agents::CAN_SEND_AGENT {

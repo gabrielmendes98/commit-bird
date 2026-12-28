@@ -5,8 +5,12 @@
 #include <unistd.h>
 
 bool commit_bird_call_detection_available(void) {
-    if (@available(macOS 14.2, *)) return true;
-    return false;
+    // Keep the bridge independent of the compiler-rt availability helper,
+    // which is absent when rustc links this archive into the desktop app.
+    @autoreleasepool {
+        NSOperatingSystemVersion version = [[NSProcessInfo processInfo] operatingSystemVersion];
+        return version.majorVersion > 14 || (version.majorVersion == 14 && version.minorVersion >= 2);
+    }
 }
 
 static bool readProperty(AudioObjectID object, AudioObjectPropertySelector selector,
@@ -21,7 +25,7 @@ static bool readProperty(AudioObjectID object, AudioObjectPropertySelector selec
 typedef void (*ObserveClient)(void *, const char *, bool, bool);
 
 bool commit_bird_scan_calls(void *state, ObserveClient observe) {
-    if (@available(macOS 14.2, *)) {
+    if (commit_bird_call_detection_available()) {
         @autoreleasepool {
             AudioObjectPropertyAddress address = {
                 kAudioHardwarePropertyProcessObjectList,
