@@ -208,22 +208,26 @@ impl WorkspaceView {
                 _ => {}
             }),
         ];
-        // A background call or the first transcript row can arrive without any
-        // input. Wake a visible Mac view once on those layout transitions.
+        // Background call prompts and transcript changes can arrive without
+        // a native input event. Request a display pass only for a visible view.
         #[cfg(target_os = "macos")]
         {
             let mut prompt = state.call_prompt();
-            let mut empty = state.transcript.is_empty();
             subs.push(cx.observe_in(&store, window, move |this, _, window, cx| {
-                let s = &this.store.read(cx).state;
-                let next = s.call_prompt();
-                let now_empty = s.transcript.is_empty();
-                if prompt != next || (empty != now_empty && matches!(s.page, Page::Meeting | Page::Transcript)) {
+                let next = this.store.read(cx).state.call_prompt();
+                if prompt != next {
+                    window.refresh();
+                    crate::win::request_display(window);
+                    prompt = next;
+                }
+            }));
+            // Find changes the virtual list's target without changing the store.
+            // Observe the transcript itself so that the target rows get painted.
+            subs.push(cx.observe_in(&page_state.heard, window, |this, _, window, cx| {
+                if matches!(this.store.read(cx).state.page, Page::Meeting | Page::Transcript) {
                     window.refresh();
                     crate::win::request_display(window);
                 }
-                prompt = next;
-                empty = now_empty;
             }));
         }
         // An idle Metal display link can leave a dirty workspace waiting for
