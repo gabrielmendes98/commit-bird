@@ -20,7 +20,7 @@ GROUPS = (
     ("people", "github", "projects", "notes"),
     ("code", "main", "codex"),
     ("direct", "rooms", "agent", "audio", "onboarding", "listener", "recovery", "live", "listening"),
-    ("shared", "recap", "review", "terminal"),
+    ("shared", "recap", "review", "projection", "terminal"),
 )
 FIRST = ("stage",)
 TIMED = ("workbench", "home", "speed")

@@ -334,7 +334,6 @@ impl LiveSession {
     }
 
     /// The transcript so far, trimmed.
-    pub fn has_passages(&self)->bool{!self.shared.state().turns.is_empty()}
     pub fn passages(&self,from:usize)->Vec<Turn>{
         self.shared.state().turns.get(from..).unwrap_or_default().to_vec()
     }

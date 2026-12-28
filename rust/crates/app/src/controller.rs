@@ -851,10 +851,19 @@ impl Store {
 
     // ---------- session ----------
 
-    fn update_transcript(&mut self, segment: &str) {
-        if let Some(live)=self.services.as_ref().and_then(|s|s.live.clone()) && live.has_passages(){
-            return self.receive_passages(&live)
+    // A flush can complete after a pause or a new recording. Its aggregate
+    // text may be empty or contain the original wording of corrected turns.
+    // Only append newly confirmed IDs from the same, still active session.
+    fn receive_current(&mut self, recording: &std::sync::Weak<LiveSession>) {
+        if let Some(live) = self.services.as_ref().and_then(|s| s.live.clone())
+            && recording.ptr_eq(&Arc::downgrade(&live))
+        {
+            self.receive_passages(&live);
         }
+    }
+
+    /// Plain text supplied by the desktop rehearsal, without a device clock.
+    fn update_transcript(&mut self, segment: &str) {
         let paused = self.services.as_ref().map(|s| s.paused_transcript.as_str()).unwrap_or_default();
         let segment = segment.trim();
         let sep = if paused.is_empty() || segment.is_empty() { "" } else { "\n\n" };
@@ -1139,10 +1148,10 @@ impl Store {
                         return;
                     }
                     match event {
-                        LiveEvent::Transcript(text) => {
+                        LiveEvent::Transcript(_) => {
                             let at = store.state.meeting_seconds();
                             store.state.listening_status.confirmed(at);
-                            store.update_transcript(&text);
+                            store.receive_current(&current);
                         }
                         LiveEvent::Activity => return store.heard_activity(cx),
                         LiveEvent::Error(_) if !store.state.listening => return, // Final flush owns this result.
@@ -1521,12 +1530,13 @@ impl Store {
             return;
         }
         let Some(live) = self.svc().live.clone() else { return };
+        let recording = Arc::downgrade(&live);
         let flush = self.svc().runtime.spawn(async move { live.flush_and_transcript().await });
         cx.spawn(async move |this, cx| {
             let result = flush.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |s, cx| {
-                let segment = match result {
-                    Ok(segment) => segment,
+                match result {
+                    Ok(_) => (),
                     Err(e) if s.quiet.is_current(turn) => return s.send_state(Status::Error, e, None, cx),
                     Err(_) => return,
                 };
@@ -1537,7 +1547,7 @@ impl Store {
                     s.pending_quiet = Some(turn);
                     return;
                 }
-                s.update_transcript(&segment);
+                s.receive_current(&recording);
                 cx.notify();
                 let from = s.answered_through.max(s.svc().context_starts_at);
                 let prompt = slice_from(&s.state.transcript, from).trim().to_string();
@@ -1619,9 +1629,10 @@ impl Store {
             }
             // Flush the latest words before asking (`transcription.flushAndTranscript()`).
             if let Some(live) = live.filter(|l| l.active()) {
+                let recording = Arc::downgrade(&live);
                 match handle.spawn(async move { live.flush_and_transcript().await }).await.map_err(|e| e.to_string()).and_then(|r| r) {
-                    Ok(text) => {
-                        if !cancel.is_cancelled() { let _ = this.update(cx, |s, _| s.update_transcript(&text)); }
+                    Ok(_) => {
+                        if !cancel.is_cancelled() { let _ = this.update(cx, |s, _| s.receive_current(&recording)); }
                     }
                     Err(e) => {
                         let _ = this.update(cx, |s, cx| if cancel.is_cancelled() { s.finish_chat_cancelled(previous_reply, &question, cx) } else { s.finish_chat_error(e, &question, cx) });
