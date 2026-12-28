@@ -331,3 +331,30 @@ async fn pending_age_is_limited_to_voiced_provider_work() {
     assert_eq!(drain(&mut events), [LiveEvent::Transcript("final".into())]);
     session.stop().await;
 }
+
+#[tokio::test]
+async fn capture_offsets_do_not_include_response_delay_or_guess_at_speakers() {
+    use commit_bird_core::review::Source;
+    let stt = FakeStt::new(vec![Step::Text("echo", 90), Step::Text("echo", 1)]);
+    let (session, _events, frames) = start(&stt, options());
+    send(&frames, 0, 1000, 0.4);
+    assert_eq!(session.flush_and_transcript().await.unwrap(), "echo");
+    session.set_source(AudioSource::Both, false);
+    // Frames and commands travel on different channels. Wait for the FIFO
+    // command following Source before supplying frames for the new route.
+    assert_eq!(session.flush_and_transcript().await.unwrap(), "echo");
+    assert_eq!(stt.calls().len(), 1, "an empty cut must not transcribe anything");
+    send(&frames, 1000, 2000, 0.4);
+    assert_eq!(session.flush_and_transcript().await.unwrap(), "echo echo");
+    let turns = session.passages(0);
+    assert_eq!(turns.len(), 2);
+    assert_ne!(turns[0].id, turns[1].id);
+    assert_eq!(turns[0].source, Source::System);
+    assert_eq!(turns[1].source, Source::Mixed);
+    assert!(turns.iter().all(|t| t.voice.is_none() && t.person.is_none()));
+    for (i, turn) in turns.iter().enumerate() {
+        let (start, end) = turn.time.unwrap();
+        assert!(start.abs_diff(i as u64 * 1000) <= 1 && end.abs_diff(i as u64 * 1000 + 1000) <= 1);
+    }
+    session.stop().await;
+}

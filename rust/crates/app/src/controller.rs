@@ -206,6 +206,7 @@ pub struct Store {
     pub(crate) layout_save_blocked: bool,
     pub(crate) keep_terminals: bool,
     pub(crate) checkpoint: Option<crate::meetings::Checkpoint>,
+    pub(crate) private_drafts: std::collections::HashMap<(std::path::PathBuf,String),String>,
     pub(crate) recovery: std::collections::BTreeMap<String, crate::meetings::Work>,
     pub workbench: Option<WorkbenchServices>,
     /// The live terminals of the Code page. Not in the state, which is cloned.
@@ -220,7 +221,7 @@ pub struct Store {
     /// A pause that came while something else was running (`pendingQuietTurn`).
     pending_quiet: Option<u64>,
     /// How much of the transcript has been answered (`answeredThrough`).
-    answered_through: usize,
+    pub(crate) answered_through: usize,
     pub outstanding: std::collections::HashMap<String, Vec<String>>,
     pub(crate) meeting_projects: project_links::ProjectLinks,
     /// How many files were added so far: the last id of `context_reading`.
@@ -251,7 +252,7 @@ impl Store {
             failed_notes: Default::default(),
             layout_save_blocked: false,
             keep_terminals: false,
-            checkpoint: None,
+            checkpoint: None,private_drafts:Default::default(),
             recovery: Default::default(),
             workbench: None,
             terminals: Default::default(),
@@ -681,8 +682,20 @@ impl Store {
                 if self.state.busy {
                     return self.notify_user("Wait for the current action to finish.", true, cx);
                 }
+                let root=self.svc().data_dir.clone();
+                // A leftover interrupted capture must never resurrect a deleted meeting.
+                if self.svc().history.contains_file(&id) {
+                    let checkpoint=root.join("interrupted-captures").join(format!("{id}.json"));
+                    if let Err(e)=std::fs::remove_file(checkpoint) && e.kind()!=std::io::ErrorKind::NotFound{
+                        return self.notify_user("Could not remove the recovery copy. Retry deletion.",true,cx)
+                    }
+                }
                 match self.svc().history.delete(&id) {
                     Ok(()) => {
+                        self.private_drafts.remove(&(root,id.clone()));
+                        if matches!(&self.state.listening_status.save,crate::listening::Save::Saved(last) if last==&id){
+                            self.state.transcript=String::new().into();self.state.heard_at=Default::default();self.state.listening_status=Default::default();
+                        }
                         self.pending_auto_notes.remove(&id);
                         self.failed_notes.remove(&id);
                         let link_failed = self.meeting_projects.get(&id).is_some() && self.meeting_projects.set(id.clone(), None).is_err();
@@ -838,6 +851,18 @@ impl Store {
 
     // ---------- session ----------
 
+    // A flush can complete after a pause or a new recording. Its aggregate
+    // text may be empty or contain the original wording of corrected turns.
+    // Only append newly confirmed IDs from the same, still active session.
+    fn receive_current(&mut self, recording: &std::sync::Weak<LiveSession>) {
+        if let Some(live) = self.services.as_ref().and_then(|s| s.live.clone())
+            && recording.ptr_eq(&Arc::downgrade(&live))
+        {
+            self.receive_passages(&live);
+        }
+    }
+
+    /// Plain text supplied by the desktop rehearsal, without a device clock.
     fn update_transcript(&mut self, segment: &str) {
         let paused = self.services.as_ref().map(|s| s.paused_transcript.as_str()).unwrap_or_default();
         let segment = segment.trim();
@@ -848,6 +873,13 @@ impl Store {
         let before = std::mem::replace(&mut self.state.transcript, format!("{paused}{sep}{segment}").into());
         let marks = Arc::unwrap_or_clone(std::mem::take(&mut self.state.heard_at));
         self.state.heard_at = crate::model::heard_marks(marks, &before, &self.state.transcript, commit_bird_core::history::now_ms()).into();
+        if let Some(c)=self.checkpoint.as_mut(){
+            if let Some(rest)=self.state.transcript.strip_prefix(before.as_ref()){
+                c.review.append_plain(rest);
+            } else if c.review.generation==0{
+                c.review=commit_bird_core::review::Review::legacy(&c.id,&self.state.transcript);
+            }
+        }
         self.checkpoint_transcript();
         self.sync_account();
     }
@@ -1089,7 +1121,12 @@ impl Store {
         s.live = Some(session);
         self.begin_session();
         let elapsed = self.state.meeting_seconds();
+        if let Some(c)=&mut self.checkpoint{
+            c.seen=0;
+            c.offset=self.state.session_started_at.map_or(0,|at|at.elapsed().as_millis() as u64);
+        }
         self.state.listening_status.resume(elapsed);
+        self.checkpoint_transcript();
         self.state.listening = true;
         self.state.calls.consumed();
         self.watch_listening(current.clone(), cx);
@@ -1111,10 +1148,10 @@ impl Store {
                         return;
                     }
                     match event {
-                        LiveEvent::Transcript(text) => {
+                        LiveEvent::Transcript(_) => {
                             let at = store.state.meeting_seconds();
                             store.state.listening_status.confirmed(at);
-                            store.update_transcript(&text);
+                            store.receive_current(&current);
                         }
                         LiveEvent::Activity => return store.heard_activity(cx),
                         LiveEvent::Error(_) if !store.state.listening => return, // Final flush owns this result.
@@ -1122,6 +1159,7 @@ impl Store {
                             store.quiet.cancel();
                             let at = store.state.meeting_seconds();
                             store.state.listening_status.failed(at, false);
+                            store.checkpoint_transcript();
                             let transcript = store.state.transcript.to_string();
                             store.svc().paused_transcript = transcript;
                             store.teardown_capture();
@@ -1154,7 +1192,11 @@ impl Store {
                     let source = store.state.audio_source();
                     let inputs = [Microphone, System].map(|kind| capture.input(kind).map(|meter| meter.read()));
                     let request = if store.state.live { live.request_age() } else { None };
+                    let events=store.state.listening_status.event_version();
                     let changed = store.state.listening_status.observe(at, source, inputs, request);
+                    if changed && events!=store.state.listening_status.event_version(){
+                        store.checkpoint_transcript();
+                    }
                     if changed || second != Some(at) {
                         second = Some(at);
                         cx.notify();
@@ -1186,11 +1228,11 @@ impl Store {
         #[cfg(target_os = "macos")]
         self.cancel_capture_start(cx);
         if let Some(live) = self.svc().live.clone() {
-            let confirmed = live.transcript();
+            self.receive_passages(&live);
             let at = self.state.meeting_seconds();
             self.state.listening_status.failed(at, true);
             self.teardown_capture();
-            if !confirmed.trim().is_empty() { self.update_transcript(&confirmed); }
+            self.checkpoint_transcript();
             self.svc().paused_transcript = self.state.transcript.to_string();
             self.show_stopped_recording(cx);
         }
@@ -1247,6 +1289,7 @@ impl Store {
         self.state.listening = false;
         let at = self.state.meeting_seconds();
         self.state.listening_status.stop(at, pause);
+        self.checkpoint_transcript();
         cx.notify();
         let access = self.capture_access.clone();
         let current = Arc::downgrade(&live);
@@ -1267,8 +1310,8 @@ impl Store {
                 store.svc().capture = None;
                 store.svc().live = None;
                 store.state.listening_status.save = crate::listening::Save::None;
-                let confirmed = live.transcript();
-                if !confirmed.is_empty() { store.update_transcript(&confirmed); }
+                store.receive_passages(&live);
+                store.checkpoint_transcript();
                 let transcript = store.state.transcript.to_string();
                 store.svc().paused_transcript = transcript;
                 store.state.busy = false;
@@ -1318,7 +1361,9 @@ impl Store {
         }
         let transcript = self.state.transcript.trim().to_string();
         let started = self.svc().session_started_ms.unwrap_or_else(commit_bird_core::history::now_ms);
-        if !transcript.is_empty() {
+        if !transcript.is_empty() || self.checkpoint.as_ref().is_some_and(|c|c.review.generation>0) {
+            let elapsed=self.state.meeting_seconds();
+            self.state.listening_status.close(elapsed);
             let workspace = self.state.workbench.listening_workspace.clone();
             if let Err(e) = self.link_capture_owner() {
                 self.state.listening_status.save = crate::listening::Save::Failed;
@@ -1395,13 +1440,14 @@ impl Store {
     /// `before-quit`: keep a transcript that was never archived.
     pub fn save_on_quit(&mut self) {
         let transcript = self.state.transcript.trim().to_string();
-        if self.state.session_started_at.is_none() || transcript.is_empty() || self.link_capture_owner().is_err() {
+        if self.state.session_started_at.is_none() || (transcript.is_empty() && self.checkpoint.as_ref().is_none_or(|c|c.review.generation==0)) || self.link_capture_owner().is_err() {
             return;
         }
+        let review=self.capture_review();
         let Some(s) = self.services.as_mut() else { return };
         let started = s.session_started_ms.take().unwrap_or_else(commit_bird_core::history::now_ms);
         let saved = match &self.checkpoint {
-            Some(c) => s.history.finish_capture(&c.id, started, commit_bird_core::history::now_ms(), &transcript),
+            Some(c) => s.history.save_reviewed(&c.id,None, started, commit_bird_core::history::now_ms(), &transcript,review.as_ref(),|_|Ok(())),
             None => s.history.add(started, &transcript),
         };
         if let Ok(meeting) = saved {
@@ -1484,12 +1530,13 @@ impl Store {
             return;
         }
         let Some(live) = self.svc().live.clone() else { return };
+        let recording = Arc::downgrade(&live);
         let flush = self.svc().runtime.spawn(async move { live.flush_and_transcript().await });
         cx.spawn(async move |this, cx| {
             let result = flush.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |s, cx| {
-                let segment = match result {
-                    Ok(segment) => segment,
+                match result {
+                    Ok(_) => (),
                     Err(e) if s.quiet.is_current(turn) => return s.send_state(Status::Error, e, None, cx),
                     Err(_) => return,
                 };
@@ -1500,7 +1547,7 @@ impl Store {
                     s.pending_quiet = Some(turn);
                     return;
                 }
-                s.update_transcript(&segment);
+                s.receive_current(&recording);
                 cx.notify();
                 let from = s.answered_through.max(s.svc().context_starts_at);
                 let prompt = slice_from(&s.state.transcript, from).trim().to_string();
@@ -1582,9 +1629,10 @@ impl Store {
             }
             // Flush the latest words before asking (`transcription.flushAndTranscript()`).
             if let Some(live) = live.filter(|l| l.active()) {
+                let recording = Arc::downgrade(&live);
                 match handle.spawn(async move { live.flush_and_transcript().await }).await.map_err(|e| e.to_string()).and_then(|r| r) {
-                    Ok(text) => {
-                        if !cancel.is_cancelled() { let _ = this.update(cx, |s, _| s.update_transcript(&text)); }
+                    Ok(_) => {
+                        if !cancel.is_cancelled() { let _ = this.update(cx, |s, _| s.receive_current(&recording)); }
                     }
                     Err(e) => {
                         let _ = this.update(cx, |s, cx| if cancel.is_cancelled() { s.finish_chat_cancelled(previous_reply, &question, cx) } else { s.finish_chat_error(e, &question, cx) });

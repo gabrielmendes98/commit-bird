@@ -469,6 +469,7 @@ fn post(ticket: &Ticket, entity: &Entity<WorkspaceView>) -> Div {
                             .child(kit::small(from).cut()),
                     )
                     .child(editable("ticket-description", Part::Description, entity, text))
+                    .when(ticket.meeting_id.is_some(),|d|d.child(crate::ui::home::review::evidence::button(entity.clone(),commit_bird_core::review::evidence::Kind::Draft,ticket.title.clone(),0,Some(ticket.clone()))))
                     .when(!ticket.acceptance.is_empty(), |d| {
                         d.child(editable("ticket-acceptance", Part::Acceptance, entity, section("Done when", list(kit::bullet, &ticket.acceptance).into_any_element())).mt(px(12.)))
                     })

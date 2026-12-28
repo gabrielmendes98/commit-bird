@@ -332,6 +332,9 @@ def main():
                                        (7, "Timeout case", "todo", True), (8, "Race case", "todo", True), (9, "Taken case", "todo", True)], *ids)
                 json.dump({"id": MEETING, "title": MEETING_TITLE, "startedAt": 1764234000000, "endedAt": 1764235000000, "transcript": TRANSCRIPT, "notes": NOTES},
                           open(os.path.join(folders("alice")[1], "meetings", MEETING + ".json"), "w"))
+                # The legacy meeting belongs to the same organization as its drafts.
+                with open(os.path.join(folders("alice")[1], "meeting-workspaces.json"), "w") as stream:
+                    json.dump({"meetings": {MEETING: workspace}}, stream)
         secrets_all = (TRANSCRIPT, NOTES, MEETING_TITLE, PATHWORD)
         marks = secrets_all + tuple(EXCERPT[n] for n in range(1, 12))
 

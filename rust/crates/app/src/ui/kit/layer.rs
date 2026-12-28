@@ -787,8 +787,17 @@ fn add_dialog(key: SharedString, build: BuildDialog, by_state: bool, window: &mu
         if !cx.default_global::<Layers>().dialogs.iter().any(|d| d.key == key) { return; }
         let first = build(window, cx).first.unwrap_or(focus);
         window.focus(&first, cx);
-        window.refresh();
+        refresh_dialog(window);
     });
+}
+
+// A modal can open or close without a native input event. An idle Metal
+// display link can leave both the modal and the restored view unpainted.
+// Schedule a single display pass for this transition, never a polling loop.
+fn refresh_dialog(window: &mut Window) {
+    window.refresh();
+    #[cfg(target_os = "macos")]
+    crate::win::request_display(window);
 }
 
 /// Closes a dialog of [`open_dialog`] without running its `on_close`.
@@ -799,7 +808,7 @@ pub fn close_dialog(key: &str, window: &mut Window, cx: &mut App) {
         if let Some(back) = gone.back {
             window.focus(&back, cx);
         }
-        window.refresh();
+        refresh_dialog(window);
     }
 }
 

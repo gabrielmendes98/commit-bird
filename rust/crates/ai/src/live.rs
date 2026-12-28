@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use commit_bird_core::review::Turn;
 use commit_bird_core::types::{AudioFrame, AudioSource};
 use futures_util::future::BoxFuture;
 use tokio::sync::{mpsc, oneshot};
@@ -123,6 +124,7 @@ enum Command {
 }
 
 struct Job {
+    passage: Turn,
     index: usize,
     samples: Vec<i16>,
     done: Option<oneshot::Sender<Result<(), String>>>,
@@ -130,6 +132,7 @@ struct Job {
 
 #[derive(Default)]
 struct State {
+    turns:Vec<Turn>,
     request: Option<Instant>,
     transcript: String,
     stopping: bool,
@@ -232,6 +235,9 @@ impl Shared {
                     if !state.transcript.is_empty() {
                         state.transcript.push(' ');
                     }
+                    let mut turn=job.passage.clone();
+                    turn.text=text.to_string();
+                    state.turns.push(turn);
                     state.transcript.push_str(text);
                     let _ = self.events.send(LiveEvent::Transcript(state.transcript.clone()));
                 }
@@ -293,6 +299,7 @@ impl LiveSession {
             mixer: Mixer::new(source),
             chunker: Chunker::new(),
             index: 0,
+            cursor: 0,
             source,
             last_activity: None,
             options: options.clone(),
@@ -327,6 +334,10 @@ impl LiveSession {
     }
 
     /// The transcript so far, trimmed.
+    pub fn passages(&self,from:usize)->Vec<Turn>{
+        self.shared.state().turns.get(from..).unwrap_or_default().to_vec()
+    }
+
     pub fn transcript(&self) -> String {
         js::trim(&self.shared.state().transcript).to_string()
     }
@@ -408,6 +419,7 @@ struct AudioPump {
     mixer: Mixer,
     chunker: Chunker,
     index: usize,
+    cursor: u64,
     source: AudioSource,
     last_activity: Option<Instant>,
     options: LiveOptions,
@@ -422,6 +434,8 @@ impl AudioPump {
             }
             match self.commands.try_recv() {
                 Ok(Command::Source(source, monitor_activity)) => {
+                    // Finish the old route before labeling any new samples.
+                    if source != self.source { self.cut(None); }
                     self.source = source;
                     self.mixer.set_source(source);
                     self.options.monitor_activity = monitor_activity;
@@ -464,6 +478,7 @@ impl AudioPump {
         self.mixer.push(frame);
         let ready = self.mixer.take_ready();
         self.shared.meter.feed(&ready);
+        self.align(ready.len());
         for chunk in self.chunker.push(&ready) {
             self.enqueue(chunk, None);
         }
@@ -490,6 +505,7 @@ impl AudioPump {
             self.mixer.push(&frame);
         }
         let rest = self.mixer.take_all();
+        self.align(rest.len());
         for chunk in self.chunker.push(&rest) {
             self.enqueue(chunk, None);
         }
@@ -499,9 +515,20 @@ impl AudioPump {
         }
     }
 
+    // Never date a passage by provider response time. The mixer shortens
+    // long silent gaps, so realign to the device timeline after every drain.
+    fn align(&mut self,drained:usize) {
+        if self.chunker.pending()==0 && drained!=0 {
+            self.cursor=self.mixer.drained_position().saturating_sub(drained as u64);
+        }
+    }
     fn enqueue(&mut self, samples: Vec<i16>, done: Option<oneshot::Sender<Result<(), String>>>) {
         self.index += 1;
-        let job = Job { index: self.index, samples, done };
+        let start=self.cursor;
+        self.cursor+=samples.len() as u64;
+        let millis=|n:u64| n.saturating_mul(1000)/u64::from(TARGET_RATE);
+        let passage=Turn::new(commit_bird_core::workbench::new_id(),String::new(),Some((millis(start),millis(self.cursor))),self.source.into());
+        let job = Job { index: self.index, samples, done,passage };
         if let Err(mpsc::error::SendError(job)) = self.jobs.send(job)
             && let Some(done) = job.done
         {

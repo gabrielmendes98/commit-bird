@@ -879,9 +879,13 @@ impl Store {
         if tickets.len() != ids.len() {
             return self.workbench_message(Message::error("The selected drafts changed. Review the tickets again."), cx);
         }
-        let dialog = match PublishDialog::new(workspace, &project, &tickets) {
+        let mut dialog = match PublishDialog::new(workspace, &project, &tickets) {
             Ok(d) => d,
             Err(error) => return self.workbench_message(Message::error(error), cx),
+        };
+        dialog.unavailable=match self.publication_sources(&tickets){
+            Ok(ids)=>ids,
+            Err(e)=>return self.workbench_message(Message::error(e),cx),
         };
         let asked = repo;
         let opened = dialog.drafts.clone();
@@ -926,6 +930,12 @@ impl Store {
                 return self.workbench_message(Message::error(error), cx);
             }
         };
+        let tickets=dialog.drafts.iter().filter_map(|d|state.tickets.iter().find(|t|t.id==d.id).cloned()).collect::<Vec<_>>();
+        let sources=self.publication_sources(&tickets);
+        if sources.as_ref()!=Ok(&dialog.unavailable) || dialog.unavailable.iter().any(|id|dialog.excerpt.contains(id)){
+            self.state.workbench.shared.publish=None;
+            return self.workbench_message(Message::error(sources.err().unwrap_or_else(||"Sources changed. Review this publication again without unavailable excerpts.".into())),cx)
+        }
         let owners = w.workspaces.clone();
         let done_repo = dialog.repo.clone();
         let started = self.gh_start_with(

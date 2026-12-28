@@ -35,13 +35,23 @@ impl Store {
     }
 
     pub(crate) fn archive_meeting(&mut self, ended: Ended, defer: bool, capture_id: Option<String>, cx: &mut Context<Self>) -> Result<Meeting, String> {
+        let review=if capture_id.is_some(){self.capture_review()}else{None};
         let Some(s) = self.services.as_ref() else { return Err("Meetings cannot be saved in preview mode.".into()) };
         let id = capture_id.unwrap_or_else(commit_bird_core::workbench::new_id);
         let (title, end) = ended.past.as_ref().map_or_else(
             || (None, now_ms()), |(title, end)| (Some(title.as_str()), *end),
         );
         let owner = ended.workspace.unwrap_or_else(|| self.state.workbench.active().id);
-        let meeting = s.history.save_linked(&id, title, ended.started, end, &ended.transcript, |id| {
+        let mut review=review.unwrap_or_else(||commit_bird_core::review::Review::legacy(&id,ended.transcript.trim()));
+        // Only an explicit speaker supplied by the source qualifies as a voice group.
+        if !ended.extras.speakers.is_empty(){
+            for t in &mut review.turns {
+                if let Some((name,_))=commit_bird_core::workbench::meetings::speaker_of(&t.text,&ended.extras.speakers){
+                    t.voice=ended.extras.speakers.iter().position(|p|p.name==name).map(|i|i as u32+1);
+                }
+            }
+        }
+        let meeting = s.history.save_reviewed(&id, title, ended.started, end, &ended.transcript,Some(&review), |id| {
             if owner != commit_bird_core::workbench::PERSONAL_WORKSPACE {
                 self.workbench.as_mut().ok_or("The original meeting account is unavailable.")?
                     .belongs_to(&mut self.state.workbench, id, Some(&owner))?;
@@ -59,7 +69,7 @@ impl Store {
         if let Err(e) = &saved {
             self.workbench_message(Message::error(format!("Transcript saved. Keep the app open until processing finishes. {e}")), cx);
         }
-        if !defer || saved.is_err() {
+        if !meeting.transcript.is_empty() && (!defer || saved.is_err()) {
             self.write_recap(meeting.clone(), cx);
         }
         Ok(meeting)

@@ -54,6 +54,15 @@ def exercise(a):
     a.wait(lambda s: "saveMeeting" not in s["probes"])
     edited = read()
     check("the owner and edited date stay in the saved notes", "**Sofia**" in edited["notes"] and "Due: Tuesday" in edited["notes"], edited["notes"])
+    a.reveal("linkAction1")
+    click("linkAction1")
+    check("the supporting passage opens in context", showing("sourceSelect"))
+    click("sourceSelect")
+    click("sourceSave")
+    linked = read()["review"]
+    source = linked["proposals"][0]["references"][0]
+    check("explicit review links the original passage revision",
+          source == {"turn": linked["turns"][0]["id"], "revision": linked["turns"][0]["revision"]})
     click("recapTask2")
     click("recapTask3")
     a.reveal("draftActions")
@@ -66,6 +75,11 @@ def exercise(a):
     check("only the selected task reaches the local Board",
           len(tickets) == 1 and tickets[0].get("meetingId") == edited["id"] and tickets[0].get("suggestedOwner") == "Sofia"
           and "Tuesday" in tickets[0]["description"], tickets)
+    accepted = read()
+    check("the reviewed proposal and saved ticket share one identity",
+          accepted["review"]["proposals"][0]["ticket"] == tickets[0]["id"] and
+          accepted == dict(edited, review=accepted["review"]))
+    edited = accepted
     a.reveal("recapFollowUp")
     click("recapFollowUp")
     check("Follow-up has an editable subject and message", {"recapSubject", "recapEmail", "shortenEmail", "copyEmail"} <= set(a.probes()))
@@ -86,6 +100,14 @@ def exercise(a):
     a.page("meeting")
     a.page("history")
     click("meeting1")
+    click("linkDecision0")
+    check("a suggested time does not link an imported decision", showing("sourceSelect") and
+          "review" not in json.loads(path.with_name(old_id + ".json").read_text(encoding="utf8")))
+    click("sourceSelect")
+    click("sourceSave")
+    decision = json.loads(path.with_name(old_id + ".json").read_text(encoding="utf8"))["review"]
+    check("untimed decision keeps its explicit link without a fabricated offset",
+          decision["turns"][0]["time"] is None and decision["proposals"][0]["references"][0]["turn"] == decision["turns"][0]["id"])
     click("source0")
     check("a real timecode reveals the corresponding source", showing("recapExcerpt"))
     click("recapFollowUp")
@@ -104,6 +126,23 @@ def exercise(a):
     a.page("history")
     click("meeting0")
     check("reopening starts in Briefing with saved tasks", showing("draftEmail") and a.state()["recap"]["selected"] == 3 and read() == edited)
+
+    click("reviewMeeting")
+    click("reviewEdit0")
+    click("reviewText")
+    a.type(" change")
+    click("reviewSaveText")
+    click("dialogCancel")
+    a.reveal("linkAction1")
+    click("linkAction1")
+    check("editing a linked turn leaves the ticket and old reference intact",
+          showing("sourceSelect") and read()["review"]["proposals"][0]["references"] == [source] and
+          len([f for f in Path(a.path("tickets")).glob("*.json") if "id" in json.loads(f.read_text(encoding="utf8"))]) == 1)
+    click("sourceSelect")
+    click("sourceSave")
+    reviewed = read()["review"]["proposals"][0]
+    check("reviewing the changed passage keeps the accepted ticket",
+          reviewed["ticket"] == tickets[0]["id"] and reviewed["references"][0]["revision"] == source["revision"] + 1)
 
 
 def main():

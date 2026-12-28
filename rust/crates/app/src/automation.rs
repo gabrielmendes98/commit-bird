@@ -250,6 +250,23 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             let (title, instructions) = arg.split_once('|').unwrap_or((&arg, ""));
             Action::SaveMode { id: None, title: title.into(), instructions: instructions.into(), references: None }
         }
+        // Packaged desktop rehearsal on a disposable profile only. Keep clicks
+        // confined to local review controls, never publication or code actions.
+        "review-click" => {
+            if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() || store.read(cx).state.page != Page::History
+                || !matches!(arg.as_str(),"reviewMeeting"|"reviewAdd"|"reviewSpeaker0"|"reviewVoice"|"selectOption1"|"confirmSpeaker"|"reviewUndo"|"dialogCancel"|"reviewEdit0"|"reviewPrivate"|"reviewSaveText") {return}
+            let Some((handle,_,_))=cx.global::<AppWindows>().workspace.clone() else{return};
+            let Some([x,y,width,height])=crate::ui::probe::get(&arg) else{return};
+            let _=handle.update(cx,|_,window,cx|{
+                use gpui_kit::{MouseButton,MouseDownEvent,MouseMoveEvent,MouseUpEvent,PlatformInput,point,px};
+                let button=MouseButton::Left;
+                let position=point(px(x+width/2.),px(y+height/2.));
+                window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent{position,..Default::default()}),cx);
+                window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent{button,position,click_count:1,..Default::default()}),cx);
+                window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent{button,position,click_count:1,..Default::default()}),cx);
+            });
+            return
+        }
         "transcript-key" | "transcript-query" | "transcript-drag" => {
             if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() || store.read(cx).state.page != Page::Transcript { return }
             let Some((handle, view, _)) = cx.global::<AppWindows>().workspace.clone() else { return };

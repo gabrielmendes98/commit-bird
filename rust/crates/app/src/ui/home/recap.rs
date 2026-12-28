@@ -324,11 +324,12 @@ fn decisions(content: &Content, ps: &PageState, cx: &Context<WorkspaceView>) -> 
             .text_color(t::text())
             .child(kit::icon(icons::CHECK, 16.).text_color(t::muted()))
             .child(div().flex_1().min_w_0().child(source.map_or(decision.as_str(), |(text, _, _)| text).to_owned()));
+        line=line.child(super::review::evidence::button(cx.entity(),commit_bird_core::review::evidence::Kind::Decision,decision.clone(),index,None));
         if let Some((_, time, excerpt)) = source {
             let entity = cx.entity();
             let shown = ps.recap.source == Some(index);
             line = line.child(
-                kit::button(("timecode", index), time.to_owned()).icon(icons::TRANSCRIPT).quiet().on(shown).probe(format!("source{index}")).on_click(
+                kit::button(("timecode", index), time.to_owned()).tip(kit::Tip::new("Suggested time only · verify in Sources")).icon(icons::TRANSCRIPT).quiet().on(shown).probe(format!("source{index}")).on_click(
                     move |_, _, cx| {
                         entity.update(cx, |v, cx| {
                             v.page_state.recap.source = (!shown).then_some(index);
@@ -441,6 +442,7 @@ fn task_row(task: &Task, n: usize, layout: Layout, selected: bool, locked: bool,
         .when(!task.owner.is_empty(), |d| d.child(kit::avatar(task.owner.clone(), 22.)))
         .child(kit::small(name.to_string()).flex_1().min_w_0())
         .child(kit::small(due.to_string()).min_w_0().max_w(px(105.)).when(editing&&!compact,|d|d.w(px(72.))))
+        .when(!mail, |d|d.child(super::review::evidence::button(cx.entity(),commit_bird_core::review::evidence::Kind::Action,task.detail(),n,None)))
         .when(!mail && task.done, |d| d.child(div().w(px(32.))))
         .when(!mail && !task.done, |d| d.child(implement::button(task, n, cx)))
         .when(editing, |d| {
@@ -606,6 +608,9 @@ pub(super) fn body(view: &WorkspaceView, state: &AppState, id: &str, notes: &str
     let brief = layout == Layout::Briefing;
     let compact = body_width(window) < px(548.);
     let mut body = div().mt(px(14.)).flex().flex_col().gap(px(18.)).child(tabs(layout, cx));
+    if let Some(hint)=ps.source_state.notice(){
+        body=body.child(kit::help(hint));
+    }
     if pending || failed {
         let label = if pending { "Writing your recap…" } else { "Couldn’t generate notes. Your transcript is saved." };
         body = body.child(row().flex_wrap().when(pending, |d| d.child(kit::spinner(16.)).child(probe("recapWriting"))).child(kit::help(label)).when(

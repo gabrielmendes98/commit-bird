@@ -29,6 +29,7 @@ pub(crate) fn outstanding(notes: &str) -> Vec<String> {
 }
 mod modes;
 mod recap;
+pub(crate) mod review;
 pub use recap::{recap_still, updated as notes_updated};
 pub mod room;
 mod said;
@@ -61,6 +62,7 @@ pub struct PageState {
     pub meeting_notes: Entity<TextareaState>,
     pub selected_meeting: Option<String>,
     pub meeting_times: Option<(i64, i64)>,
+    source_state: review::evidence::Summary,
     pub meeting_transcript: String,
     /// The same in paragraphs.
     pub said: Said,
@@ -121,6 +123,7 @@ impl PageState {
             meeting_notes: growing("", "", 8, window, cx),
             selected_meeting: None,
             meeting_times: None,
+            source_state: Default::default(),
             meeting_transcript: String::new(),
             said: Said::default(),
             tickets_project: fields::new_select(vec![], "", window, cx),

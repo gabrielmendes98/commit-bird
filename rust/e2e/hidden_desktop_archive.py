@@ -25,6 +25,7 @@ def main():
         desktop.kill()
         desktop.start()
         meeting_archive.after_restart(desktop.cmd, wait, desktop.data, records)
+        meeting_archive.review(desktop.cmd, wait, desktop.data, records)
         pages = ("History", "Context", "Modes", "Board", "Pulls", "Projects", "Code", "Transcript", "Meeting")
         rows = {"nav-" + name.lower() for name in pages}
         for page in pages:

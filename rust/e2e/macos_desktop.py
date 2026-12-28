@@ -236,6 +236,7 @@ class Desktop:
         self.quit()
         self.start()
         meeting_archive.after_restart(self.command, self.wait, self.data, records)
+        meeting_archive.review(self.command, self.wait, self.data, records)
         self.command("page settings")
         self.wait("Settings page opens", lambda s: s.get("page") == "Settings" and s.get("workspaceShown") is True)
 

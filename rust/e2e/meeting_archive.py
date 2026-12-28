@@ -152,3 +152,27 @@ def after_restart(command, wait, data, records):
     wait("a new route discards Forward without starting a meeting", lambda s:
          s["page"] == "Transcript" and "transcript" in s["probes"] and arrows(s, True, False)
          and not s["session"] and not s["listening"] and preserved(data, records))
+
+
+def review(command, wait, data, records):
+    command("find-meeting")
+    wait("archive returns for local review", lambda s: "meeting0" in s["probes"])
+    command("open-first-meeting")
+    wait("local review opens from legacy history", lambda s: "reviewMeeting" in s["probes"])
+    for control, target in [("reviewMeeting", "reviewAdd"), ("reviewAdd", "reviewName")]:
+        command("review-click " + control)
+        wait(target + " in meeting review", lambda s: target in s["probes"])
+    command("review-click dialogCancel")
+    wait("cancel keeps the original roster", lambda s: "reviewName" not in s["probes"] and "reviewSpeaker0" in s["probes"])
+    command("review-click reviewSpeaker0")
+    wait("unknown speaker is editable", lambda s: "reviewVoice" in s["probes"])
+    command("review-click dialogCancel")
+    wait("cancel preserves the source", lambda s: "reviewVoice" not in s["probes"])
+    for control, target in [("reviewEdit0", "reviewText"), ("reviewPrivate", "privateText")]:
+        command("review-click " + control)
+        wait(target + " opens in the packaged app", lambda s: target in s["probes"])
+        command("review-click dialogCancel")
+        wait(target + " closes without writing", lambda s: target not in s["probes"] and "reviewAdd" in s["probes"])
+    command("review-click dialogCancel")
+    wait("close returns without changing the meeting", lambda s: "reviewAdd" not in s["probes"]
+              and "reviewMeeting" in s["probes"] and preserved(data, records))
