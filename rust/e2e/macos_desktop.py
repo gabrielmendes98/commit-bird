@@ -55,6 +55,7 @@ def child_environment(auto, data):
         PATH="/usr/bin:/bin:/usr/sbin:/sbin",
         COMMIT_BIRD_AUTOMATION=str(auto),
         COMMIT_BIRD_DATA_DIR=str(data),
+        COMMIT_BIRD_TEST_CALLS="1",
         AGENT_API_KEY="",
         STT_PROVIDER_API_KEY="",
         OPENAI_API_KEY="",
@@ -208,6 +209,8 @@ class Desktop:
 
     def exercise(self):
         records = meeting_archive.seed(self.data)
+        activity = self.auto / "call.txt"
+        activity.write_text("teams", encoding="ascii")
         state = self.start()
         check("isolated profile has no provider credentials", state.get("hasAgentKey") is False
               and state.get("hasSttKey") is False, self.diagnostic())
@@ -219,6 +222,11 @@ class Desktop:
               f"{self.settings['STEALTH_HOTKEY']} may be unavailable; {self.diagnostic()}")
         check("overlay begins hidden", state.get("overlayShown") is False and state.get("overlayVisible") is False,
               self.diagnostic())
+        self.wait("a call at launch prompts without recording or user input", lambda s:
+                  "callSetup" in s["probes"] and not s["session"] and not s["listening"] and not s["overlayShown"])
+        activity.write_text("", encoding="ascii")
+        self.wait("idle call prompt clears when the call ends", lambda s:
+                  "callPrompt" not in s["probes"] and not s["session"])
         self.command("toggle-overlay")
         self.wait("overlay appears", lambda s: s.get("overlayShown") is True and s.get("overlayVisible") is True)
         self.command("toggle-overlay")

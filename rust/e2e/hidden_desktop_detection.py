@@ -37,6 +37,9 @@ def exercise(a):
     check("the prompt leaves capture and the overlay off", not s["listening"] and not s["session"]
           and not s["overlayShown"] and not s["transcript"] and not os.listdir(a.path("meetings")))
     source = s["settings"]["AUDIO_SOURCE"]
+    _, banner_top, _, banner_height = s["probes"]["callPrompt"]
+    _, page_top, _, page_height = s["probes"]["page"]
+    check("the prompt sits above the meeting", banner_height > 0 and banner_top + banner_height <= page_top)
     a.cmd("companion")
     panel = a.wait(lambda s: "dismissCall" in (s.get("companion") or {}).get("controls", {})).get("companion") or {}
     check("the tray offers a start and dismissal without recording",
@@ -46,6 +49,9 @@ def exercise(a):
     click("callDismiss")
     time.sleep(4.6)
     check("a dismissal survives another scan", "callPrompt" not in a.probes() and not a.state()["session"])
+    _, top, _, height = a.probes()["page"]
+    check("dismissing restores the page height without moving the bottom controls",
+          abs(height - page_height - banner_height) <= 2 and abs(top + height - page_top - page_height) <= 2)
     activity("browser")
     check("a different call gets its own prompt", visible("callStart"))
     activity("error")

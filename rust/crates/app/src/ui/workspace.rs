@@ -208,6 +208,24 @@ impl WorkspaceView {
                 _ => {}
             }),
         ];
+        // A background call or the first transcript row can arrive without any
+        // input. Wake a visible Mac view once on those layout transitions.
+        #[cfg(target_os = "macos")]
+        {
+            let mut prompt = state.call_prompt();
+            let mut empty = state.transcript.is_empty();
+            subs.push(cx.observe_in(&store, window, move |this, _, window, cx| {
+                let s = &this.store.read(cx).state;
+                let next = s.call_prompt();
+                let now_empty = s.transcript.is_empty();
+                if prompt != next || (empty != now_empty && matches!(s.page, Page::Meeting | Page::Transcript)) {
+                    window.refresh();
+                    crate::win::request_display(window);
+                }
+                prompt = next;
+                empty = now_empty;
+            }));
+        }
         // An idle Metal display link can leave a dirty workspace waiting for
         // an input event. Ask AppKit for one display pass on page transitions
         // and changes within the archive, including a return via Find a meeting.

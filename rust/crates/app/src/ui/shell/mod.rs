@@ -95,9 +95,16 @@ impl Header {
     }
 }
 
-/// When navigation is hidden the call controls move above the page instead.
+const CALL_HEIGHT: Pixels = px(52.);
+
+pub(super) fn prompt_height(state: &AppState) -> Pixels {
+    if state.page != Page::Settings && state.call_prompt().is_some() { CALL_HEIGHT } else { px(0.) }
+}
+
+/// Shared by full-height Meeting and Code content as well as standard pages.
+/// When navigation is hidden the session controls also move above the page.
 pub(crate) fn session_height(state: &AppState) -> Pixels {
-    if crate::ui::desktop::side() > px(0.) {
+    prompt_height(state) + if crate::ui::desktop::side() > px(0.) {
         px(0.)
     } else {
         foot::height(state) - t::USER_PANEL
@@ -109,8 +116,6 @@ pub(crate) fn session_height(state: &AppState) -> Pixels {
 pub fn body_width(window: &Window) -> Pixels {
     (window.viewport_size().width - crate::ui::desktop::nav() - px(1.)).min(BODY_MAX) - t::PAGE_PAD * 2.
 }
-
-const CALL_HEIGHT: Pixels = px(52.);
 
 /// A stable, non-modal prompt inside the workspace. Never open or focus a
 /// window on detection, and keep the controls out of the shared overlay.
@@ -153,8 +158,7 @@ fn call_prompt(view: &WorkspaceView, state: &AppState) -> Option<Div> {
 /// the title bar divider, and the optional focus banner.
 pub fn body_height(window: &Window, state: &AppState) -> Pixels {
     let banner = if state.focus_active() && !state.session_open() { px(48.) } else { px(0.) };
-    let call = if state.call_prompt().is_some() { CALL_HEIGHT } else { px(0.) };
-    (window.viewport_size().height - crate::ui::desktop::title() - t::HEADER - px(41.) - banner - call - session_height(state))
+    (window.viewport_size().height - crate::ui::desktop::title() - t::HEADER - px(41.) - banner - session_height(state))
         .max(px(0.))
         .floor()
 }

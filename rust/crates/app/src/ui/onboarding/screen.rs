@@ -265,12 +265,12 @@ pub(in crate::ui) fn render(v: &WorkspaceView, s: &AppState, window: &Window, cx
             let mut header = shell::page_header(Page::Meeting);
             header.line = "Setup".into();
             let body = match o.view { Edit(step) => form(v, step, s, cx), _ => checklist(o, s, cx) };
-            let body = col().min_h((window.viewport_size().height - px(134.)).max(px(0.))).justify_center()
+            let body = col().min_h((window.viewport_size().height - px(134.) - shell::prompt_height(s)).max(px(0.))).justify_center()
                 .items_center().child(body.w_full().max_w(px(550.)).flex_none());
             shell::window(v, s, shell::Frame::new(header, body), window, cx)
         }
         _ => {
-            let h = (window.viewport_size().height - px(34.)).max(px(0.));
+            let h = (window.viewport_size().height - px(34.) - shell::prompt_height(s)).max(px(0.));
             let body = if let Guided(step) = o.view {
                 div().flex().min_h(h).child(side(step, cx))
                     .child(col().flex_1().min_w_0().p(px(26.)).items_center().justify_center().child(form(v, step, s, cx)))
