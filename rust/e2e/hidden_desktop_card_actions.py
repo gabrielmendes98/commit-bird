@@ -41,6 +41,7 @@ def exercise(app):
     seed(app)
     app.start()
     app.page("history")
+    app.wait(lambda s: "archiveGroup3" in s["probes"])
     check("direct, via ticket, multiple, unassigned and unavailable meetings appear in four groups",
           has("archiveGroup0", "archiveGroup1", "archiveGroup2", "archiveGroup3") and not has("archiveGroup4"),
           sorted(app.probes()))
@@ -74,11 +75,12 @@ def exercise(app):
     app.kill()
     app.start()
     app.page("history")
+    app.wait(lambda s: "archiveGroup4" in s["probes"])
     check("edited title, notes and groups survive restart",
           "Changed" in record(1)["title"] and "Memo" in record(1)["notes"] and has("archiveGroup4"))
     click("historyProject")
     click("historyProject1")
-    s = app.wait(lambda s: len(s["meetings"]) == 5 and "meeting0" in s["probes"])
+    app.wait(lambda s: "clearFilters" in s["probes"] and "meeting1" in s["probes"] and "meeting2" not in s["probes"])
     check("project filtering preserves ticket matches", has("meeting0", "meeting1") and not has("meeting2"))
     click("clearFilters")
     app.right_click("meeting0")

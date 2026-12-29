@@ -231,7 +231,8 @@ class HiddenApp:
         self.post(0x020C, which << 16, point, 0.3)
 
     def right_click(self, name):
-        x, y, w, h = self.probes()[name]
+        state = self.wait(lambda s: name in s["probes"])
+        x, y, w, h = state["probes"][name]
         pt = (int(y + h / 2) << 16) | int(x + w / 2)
         self.post(0x0200, 0, pt, 0.15)
         self.post(0x0204, 2, pt, 0.1)
