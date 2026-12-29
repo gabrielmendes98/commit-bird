@@ -37,10 +37,23 @@ def exercise(a):
         return panel(s, part)
 
     def press(name, part="desk"):
-        p = control(name, part)
-        x, y, width, height = p["controls"][name]
-        point = int(x + width / 2) | int(y + height / 2) << 16
-        for message, button in [(0x200, 0), (0x201, 1), (0x202, 0)]:
+        # A newly shown recorder can still be laying out its first frame.
+        # Recheck the hover target before sending a single down/up pair.
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            p = control(name, part)
+            bounds = p["controls"][name]
+            x, y, width, height = bounds
+            point = int(x + width / 2) | int(y + height / 2) << 16
+            user32.PostMessageW(p["hwnd"], 0x200, 0, point)
+            time.sleep(.13)
+            now = panel(a.state(), part)
+            if (now.get("shown") and now.get("hwnd") == p["hwnd"]
+                    and now.get("controls", {}).get(name) == bounds):
+                break
+        else:
+            raise AssertionError(f"{name} did not settle in the recorder")
+        for message, button in [(0x201, 1), (0x202, 0)]:
             user32.PostMessageW(p["hwnd"], message, button, point)
             time.sleep(.13)
         time.sleep(.13)
