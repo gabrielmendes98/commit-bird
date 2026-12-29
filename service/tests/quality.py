@@ -43,6 +43,7 @@ PRICE_IN, PRICE_OUT = 0.125 / 1e6, 0.50 / 1e6
 PICTURE = 6000
 # The service waits 45 seconds.
 PATIENCE = 43
+# The longest answers to compare, in tokens. The last one is the service's default.
 CAPS = (1500, 4000)
 WEEKLY, PLANNING, ENTREGA = ((HERE / name).read_text(encoding="utf8") for name in ("weekly.txt", "planning.txt", "entrega.txt"))
 
@@ -425,7 +426,7 @@ def service(binary, cap):
                        BIRD_DATABASE_URL=url + name, BIRD_SUPABASE_URL=f"http://127.0.0.1:{server.server_port}",
                        BIRD_SUPABASE_PUBLISHABLE_KEY="public-marker", BIRD_SUPABASE_SECRET_KEY="admin-marker",
                        BIRD_INCLUDED_SECONDS="60", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE="600",
-                       BIRD_ANSWER_PROVIDER="fixture", BIRD_ANSWER_KEY="relay", BIRD_ANSWER_TOKENS=str(cap), BIRD_PLAN_ANSWERS="plus=500")
+                       BIRD_ANSWER_PROVIDER="fixture", BIRD_ANSWER_KEY="relay", BIRD_ANSWER_TOKENS="" if cap == CAPS[-1] else str(cap), BIRD_PLAN_ANSWERS="plus=500")
             process = subprocess.Popen([binary], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 for _ in range(150):
@@ -458,7 +459,7 @@ def surprise(text, stop=False):
         relay.stopped = relay.stopped or "the desktop's code failed"
 
 
-def run_case(desktop, env, db, case, runs, work):
+def run_case(desktop, env, db, case, runs, work, cap):
     """The answers of all runs, and what the service has recorded for them."""
     relay.case, before = case, len(relay.calls)
     plain = {k: v for k, v in case.items() if k not in ("work", "facts", "never", "caps", "requests")}
@@ -475,6 +476,8 @@ def run_case(desktop, env, db, case, runs, work):
     done = subprocess.run([desktop, "account::client::tests::quality_session", "--ignored", "--exact"], capture_output=True,
                           env=dict(env, COMMIT_BIRD_TEST_API=contract.origin, COMMIT_BIRD_DATA_DIR=str(work), CB_QUALITY_CASE=str(given), CB_QUALITY_RESULT=str(result)))
     calls = relay.calls[before:]
+    if any(c["cap"] != cap for c in calls):
+        surprise(f"the service asked for {calls[0]['cap']} tokens instead of {cap}")
     if done.returncode:
         surprise("the desktop's code failed: " + done.stdout.decode(errors="replace")[-1500:], stop=True)
         return [], calls
@@ -533,7 +536,7 @@ def rounds(args, everything, desktop, work, note):
             for case in everything:
                 if cap not in case["caps"] or relay.stopped:
                     continue
-                answers, calls = run_case(desktop, env, db, case, args.runs, work)
+                answers, calls = run_case(desktop, env, db, case, args.runs, work, cap)
                 judged = [judge(case, a) for a in answers]
                 results.append({"case": case["name"], "cap": cap, "total": total(case), "planned": len(case.get("work", [])), "answers": answers, "calls": calls,
                                 "judged": [{"missing": m, "wrong": w, "other": o} for m, w, o in judged]})
@@ -591,7 +594,7 @@ def rehearse(args, everything, work, note):
             relay = Relay()
             relay.how = how
             for case in (everything[2], everything[0]):
-                answers, _ = run_case(args.desktop, env, db, case, 1, work)
+                answers, _ = run_case(args.desktop, env, db, case, 1, work, CAPS[0])
                 missing, wrong, other = judge(case, answers[0])
                 assert missing if how == "dropped" else wrong and (other or how != "invented"), (how, case["name"], answers)
                 print(f"PASS {how}: noticed in {case['name']}: {', '.join(missing + wrong + other)[:90]}", flush=True)

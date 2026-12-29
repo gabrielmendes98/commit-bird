@@ -111,7 +111,8 @@ fn answers<'a>(
         }
         _ => return Err(BAD),
     };
-    let tokens = tokens.map_or(Ok(1500), |raw| raw.trim().parse());
+    // Ticket drafts for a meeting with 20 tasks need about 2,000.
+    let tokens = tokens.map_or(Ok(4000), |raw| raw.trim().parse());
     Ok(Some(Answers {
         provider,
         key,
