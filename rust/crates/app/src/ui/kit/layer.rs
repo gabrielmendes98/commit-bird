@@ -499,7 +499,7 @@ pub fn open_menu(owner: ElementId, width: Option<f32>, entries: Vec<MenuEntry>, 
     let layers = cx.default_global::<Layers>();
     layers.tip = None;
     layers.menu = Some(OpenMenu { owner, entries, width, at, typed: String::new(), typed_at: Instant::now(), focus, back, scroll, held: false });
-    window.refresh();
+    refresh_layer(window);
 }
 
 /// Notes where an element is, so that a menu can open under it.
@@ -522,7 +522,7 @@ pub fn close_menu(window: &mut Window, cx: &mut App) {
         if let Some(back) = menu.back {
             window.focus(&back, cx);
         }
-        window.refresh();
+        refresh_layer(window);
     }
 }
 
@@ -584,7 +584,7 @@ fn menu_key(event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
         menu.scroll.scroll_to_item(at);
     }
     cx.stop_propagation();
-    window.refresh();
+    refresh_layer(window);
 }
 
 fn pick(at: usize, window: &mut Window, cx: &mut App) {
@@ -806,14 +806,13 @@ fn add_dialog(key: SharedString, build: BuildDialog, by_state: bool, window: &mu
         if !cx.default_global::<Layers>().dialogs.iter().any(|d| d.key == key) { return; }
         let first = build(window, cx).first.unwrap_or(focus);
         window.focus(&first, cx);
-        refresh_dialog(window);
+        refresh_layer(window);
     });
 }
 
-// A modal can open or close without a native input event. An idle Metal
-// display link can leave both the modal and the restored view unpainted.
-// Schedule a single display pass for this transition, never a polling loop.
-fn refresh_dialog(window: &mut Window) {
+// Opening or dismissing a menu or dialog can leave the restored view
+// dirty on an idle Metal display link. Request a single AppKit pass.
+fn refresh_layer(window: &mut Window) {
     window.refresh();
     #[cfg(target_os = "macos")]
     crate::win::request_display(window);
@@ -827,7 +826,7 @@ pub fn close_dialog(key: &str, window: &mut Window, cx: &mut App) {
         if let Some(back) = gone.back {
             window.focus(&back, cx);
         }
-        refresh_dialog(window);
+        refresh_layer(window);
     }
 }
 

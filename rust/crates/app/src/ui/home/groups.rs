@@ -150,14 +150,18 @@ pub(super) fn render(
                 .icon(if collapsed { icons::FORWARD } else { icons::DOWN })
                 .quiet()
                 .probe(format!("archiveGroup{i}"))
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
                     entity.update(cx, |v, cx| {
                         let closed = &mut v.page_state.filters.collapsed;
                         if !closed.remove(&section) {
                             closed.insert(section.clone());
                         }
                         cx.notify();
-                    })
+                    });
+                    // Collapsing a group changes only view state and emits no archive event.
+                    window.refresh();
+                    #[cfg(target_os = "macos")]
+                    crate::win::request_display(window);
                 });
             block = block.child(
                 div()
