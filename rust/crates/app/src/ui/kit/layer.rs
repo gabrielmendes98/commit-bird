@@ -356,6 +356,21 @@ pub enum MenuEntry {
     Heading(SharedString),
 }
 
+/// A menu can outlive the data it was built from. Check the original target
+/// again after the menu closes, before dispatching any of its commands.
+pub fn guarded_menu(mut entries: Vec<MenuEntry>, valid: impl Fn(&mut App) -> bool + 'static) -> Vec<MenuEntry> {
+    let valid = Rc::new(valid);
+    for entry in &mut entries {
+        if let MenuEntry::Row(row) = entry && let Some(run) = row.pick.take() {
+            let valid = valid.clone();
+            row.pick = Some(Rc::new(move |window, cx| {
+                if valid(cx) { run(window, cx); }
+            }));
+        }
+    }
+    entries
+}
+
 impl From<MenuRow> for MenuEntry {
     fn from(row: MenuRow) -> Self {
         Self::Row(row)
@@ -491,6 +506,10 @@ pub fn open_menu(owner: ElementId, width: Option<f32>, entries: Vec<MenuEntry>, 
 pub fn anchor(id: impl Into<ElementId>) -> impl IntoElement {
     let id = id.into();
     canvas(move |bounds, _, cx| note_owner(id, bounds, cx), |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+}
+
+pub fn has_menu(cx: &App) -> bool {
+    cx.try_global::<Layers>().is_some_and(|layers| layers.menu.is_some())
 }
 
 pub fn menu_is_open(owner: &ElementId, cx: &App) -> bool {

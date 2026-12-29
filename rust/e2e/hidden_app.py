@@ -223,6 +223,20 @@ class HiddenApp:
         user32.PostMessageW(self.workspace(), msg, wparam, lparam)
         time.sleep(pause)
 
+    def side_button(self, forward=False):
+        # WM_XBUTTONDOWN/UP go to the isolated app only.
+        which = 2 if forward else 1
+        point = (180 << 16) | 320
+        self.post(0x020B, (which << 16) | (16 << which), point, 0.12)
+        self.post(0x020C, which << 16, point, 0.3)
+
+    def right_click(self, name):
+        x, y, w, h = self.probes()[name]
+        pt = (int(y + h / 2) << 16) | int(x + w / 2)
+        self.post(0x0200, 0, pt, 0.15)
+        self.post(0x0204, 2, pt, 0.1)
+        self.post(0x0205, 0, pt, 0.3)
+
     def click_at(self, x, y):
         at = (int(y) & 0xFFFF) << 16 | (int(x) & 0xFFFF)
         self.post(0x0200, 0, at, 0.15)

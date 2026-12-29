@@ -11,7 +11,7 @@ const LINES: usize = 3;
 
 /// `width` is the whole card, from edge to edge.
 pub fn card(id: impl Into<ElementId>, width: Pixels, title: impl Into<SharedString>) -> Card {
-    Card { id: id.into(), width, title: title.into(), about: SharedString::default(), date: SharedString::default(), beside: false, chips: vec![], probe: None, click: None }
+    Card { id: id.into(), width, title: title.into(), about: SharedString::default(), date: SharedString::default(), beside: false, chips: vec![], probe: None, click: None, actions: None, project: None }
 }
 
 #[derive(IntoElement)]
@@ -23,8 +23,10 @@ pub struct Card {
     date: SharedString,
     beside: bool,
     chips: Vec<Div>,
+    project: Option<String>,
     probe: Option<String>,
     click: Option<Click>,
+    actions: Option<(super::meeting_menu::Target, usize)>,
 }
 
 impl Card {
@@ -42,12 +44,20 @@ impl Card {
         self.beside = beside;
         self
     }
+    pub fn project(mut self, project: Option<String>) -> Self {
+        self.project = project;
+        self
+    }
     pub fn chips(mut self, chips: Vec<Div>) -> Self {
         self.chips = chips;
         self
     }
     pub fn probe(mut self, name: String) -> Self {
         self.probe = Some(name);
+        self
+    }
+    pub(super) fn actions(mut self, target: super::meeting_menu::Target, index: usize) -> Self {
+        self.actions = Some((target, index));
         self
     }
     pub fn on_click(mut self, click: Click) -> Self {
@@ -64,13 +74,14 @@ impl RenderOnce for Card {
         let width = self.width - px(35.);
         let (title, lines) = fitted(&self.title, (px(16.), t::WEIGHT_NAME), width, 2, window);
         let (about, _) = fitted(&self.about, (px(14.), t::WEIGHT_TEXT), width, LINES - lines, window);
+        let project_id = ("archive-project", self.actions.as_ref().map_or(0, |(_, i)| *i));
         let el = kit::card().id(self.id).min_w_0().rounded(t::RADIUS_12).bg(t::panel()).flex().flex_col().gap(px(12.));
         let el = kit::states(el, self.click.is_some(), Look::Rest, |s| s.border_color(t::wash_border(t::brand())).bg(t::toast()), |s| s.border_color(t::border()).bg(t::panel()))
             .track_focus(&focus)
             .child(div().flex().items_center().gap(px(8.))
                 .child(kit::icon(icons::SAVED, 16.).flex_none().text_color(t::brand()))
                 .child(div().flex_1().min_w_0().cut().type_small().text_color(t::help()).child(self.date))
-                .child(kit::icon(icons::FORWARD, 16.).flex_none().text_color(t::muted())))
+                .children(self.actions.as_ref().map(|(target, index)| target.more(*index))))
             .child(
                 div()
                     .when(self.beside, |d| d.h(px(62.)))
@@ -81,9 +92,11 @@ impl RenderOnce for Card {
                     .child(div().flex_none().pb(px(2.)).mb(px(-2.)).line_clamp(2).text_ellipsis().type_heading().text_color(t::strong()).child(title))
                     .when(!about.is_empty(), |d| d.child(div().flex_none().pb(px(2.)).mb(px(-2.)).line_clamp(LINES - lines).text_ellipsis().type_label().text_color(t::help()).child(about))),
             )
+            .when_some(self.project, |d, text| d.child(div().flex().min_w_0().child(kit::name_tag(project_id, text).max_w_full())))
             .child(div().pt(px(12.)).border_t_1().border_color(t::divider()).flex().flex_wrap().gap(px(8.)).children(self.chips))
             .when(ringed, |d| d.child(kit::ring(t::RADIUS_8, true)))
             .when_some(self.click, |d, click| d.on_click(click));
+        let el = el.when_some(self.actions, |d, (target, _)| target.context(d));
         kit::probed(el, self.probe)
     }
 }

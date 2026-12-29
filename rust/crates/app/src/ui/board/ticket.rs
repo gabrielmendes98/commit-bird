@@ -72,6 +72,13 @@ pub fn open_ticket(v: &mut WorkspaceView, id: &str, window: &mut Window, cx: &mu
     fill(v, ticket, &w, window, cx);
 }
 
+pub(super) fn open_for_edit(v: &mut WorkspaceView, id: &str, window: &mut Window, cx: &mut Context<WorkspaceView>) {
+    open_ticket(v, id, window, cx);
+    if v.board.form.as_ref().is_some_and(|form| form.id == id) {
+        edit(v, Part::Title, window, cx);
+    }
+}
+
 /// Puts what is stored into the fields and shows it as text again.
 fn fill(v: &mut WorkspaceView, ticket: &Ticket, w: &WorkbenchState, window: &mut Window, cx: &mut Context<WorkspaceView>) {
     let b = &mut v.board;
@@ -735,6 +742,35 @@ fn main_button(step: &Step, ticket: &Ticket, w: &WorkbenchState, store: &Entity<
     })
 }
 
+pub(super) fn current_ticket(store: &Entity<Store>, ticket: &Ticket, cx: &mut App) -> bool {
+    let state = &store.read(cx).state;
+    let w = &state.workbench;
+    let current = state.page == crate::model::Page::Board && !state.work_locked() && !held(state)
+        && !state.busy && w.working.is_none() && w.visible_ticket(&ticket.workspace, &ticket.id)
+        && w.tickets.iter().any(|t| t.id == ticket.id && t.workspace == ticket.workspace
+            && t.revision == ticket.revision && t.is_shared() == ticket.is_shared());
+    if !current {
+        store.update(cx, |s, cx| s.notify_user("Ticket changed or unavailable. Check the board and try again.", true, cx));
+    }
+    current
+}
+
+pub(super) fn delete_ticket(ticket: &Ticket, store: &Entity<Store>) -> kit::Click {
+    let effect = if ticket.is_shared() {
+        "The issue stays on GitHub. Commit Bird will stop importing it."
+    } else {
+        "This cannot be undone."
+    };
+    let title: String = one_line(&ticket.title).chars().take(90).collect();
+    let message = format!("Delete ticket #{}? “{title}”\n{effect}", ticket.number);
+    let (store, ticket) = (store.clone(), ticket.clone());
+    kit::confirm(message, move |cx| {
+        if current_ticket(&store, &ticket, cx) {
+            send(&store, WorkbenchAction::DeleteTicket(ticket.id.clone()), cx);
+        }
+    })
+}
+
 /// Everything else that can be done with the ticket.
 fn more(ticket: &Ticket, step: &Step, w: &WorkbenchState, held: bool, store: &Entity<Store>) -> Vec<MenuEntry> {
     let send_on = |action: WorkbenchAction| {
@@ -774,9 +810,7 @@ fn more(ticket: &Ticket, step: &Step, w: &WorkbenchState, held: bool, store: &En
         entries.push(kit::menu_row("Copy the link").icon(icons::COPY).on_pick(send_on(WorkbenchAction::CopyIssueLink(id()))).into());
         entries.push(kit::menu_row("Stop sharing").icon(icons::CLOSE).danger().probe("sharedStop").on_pick(move |window, cx| stop(&ClickEvent::default(), window, cx)).into());
     }
-    let message = if ticket.is_shared() { format!("Delete ticket #{} here? The issue stays on GitHub and is not read in again.", ticket.number) } else { format!("Delete ticket #{}? This cannot be undone.", ticket.number) };
-    let (store, deleted) = (store.clone(), id());
-    let delete = Rc::new(kit::confirm(message, move |cx| send(&store, WorkbenchAction::DeleteTicket(deleted.clone()), cx)));
+    let delete = delete_ticket(ticket, store);
     if !ticket.is_shared() {
         entries.push(kit::menu_separator());
     }

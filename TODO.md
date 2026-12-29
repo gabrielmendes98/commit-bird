@@ -36,6 +36,12 @@ For implementation and verification, use the [technical launch plan](docs/specs/
   - [ ] Track visits across all screens, including details and Settings. Restore the previous view and clear the forward path when a user takes a new route.
   - [ ] Preserve drafts and active meetings when navigating. Test keyboard access, unavailable destinations and the start and end of history.
 
+- [ ] **Navigate with the mouse and manage tickets and saved meetings directly from their cards.** [Desktop interaction plan](docs/specs/28-desktop-navigation-and-actions.md)
+  - [ ] Connect mouse Back and Forward to the existing page history.
+  - [ ] Add right-click editing and confirmed deletion to Board tickets.
+  - [ ] Add right-click renaming, note editing, project changes and confirmed deletion to saved meetings.
+  - [ ] Group Saved meetings by project and retain the chronological view, filters and Ask AI selection.
+
 - [ ] **Remove workspaces from the app.** [Workspace removal spec](docs/specs/13-workspace-removal.md)
   - [ ] Let users work directly with meetings, projects and repositories. Remove workspace creation, selection and switching from every entry point.
   - [ ] Migrate existing data without losing links, mixing accounts or changing GitHub permissions. Test upgrades, interrupted migration and recovery.

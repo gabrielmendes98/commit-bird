@@ -2,7 +2,7 @@
 
 **Draft for review on `main`.** Start with the [support matrix](01-desktop.md), then prove one complete meeting on Windows and macOS. In parallel, agree on the [account and access contract](02-backend.md) so the desktop, payment service and site can use the same examples.
 
-Use the [launch checklist](../../TODO.md) for product decisions and launch sign-off. These specs cover 166 technical acceptance checks across 24 areas. The [Commit Bird identity](18-brand.md#identity) applies to the desktop app, company website and releases.
+Use the [launch checklist](../../TODO.md) for product decisions and launch sign-off. These specs cover 174 technical acceptance checks across 25 areas. The [Commit Bird identity](18-brand.md#identity) applies to the desktop app, company website and releases.
 
 ## Current verification
 
@@ -52,6 +52,7 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | [PEOPLE · Meeting participants](22-meeting-participants.md) | 5 | PEOPLE-01. Add a listener who never speaks. |
 | [EDIT · Transcript editing and private notes](23-transcript-editing.md) | 7 | EDIT-01. Correct a line while the next one arrives. |
 | [TRACE · Traceable meeting actions](24-traceable-actions.md) | 6 | TRACE-01. Connect one proposed action to two supporting turns. |
+| [DESK · Mouse navigation, card actions and saved meetings by project](28-desktop-navigation-and-actions.md) | 8 | DESK-01. Connect mouse side buttons to page history. |
 
 ## Meeting experience
 

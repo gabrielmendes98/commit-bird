@@ -222,7 +222,7 @@ enum Command {
     Reset,
     Palette,
 }
-fn current(cx: &App) -> Option<Entity<WorkspaceView>> {
+pub(super) fn current(cx: &App) -> Option<Entity<WorkspaceView>> {
     Some(cx.try_global::<AppWindows>()?.workspace.as_ref()?.1.clone())
 }
 pub(super) fn select_owner(store: &Entity<Store>, owner: &str, cx: &mut App) -> bool {
@@ -364,6 +364,23 @@ pub fn key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     execute(cmd, window, cx);
     true
 }
+// Handle only the press, once, at the workspace root. Use the same guarded
+// history as the header, including when Settings replaces the normal shell.
+pub(super) fn mouse_history(event: &MouseDownEvent, window: &mut Window, cx: &mut App) {
+    let Some(forward) = mouse_direction(event.button) else { return };
+    cx.stop_propagation();
+    if !super::code::TerminalView::has_keyboard(window) && !kit::has_menu(cx) {
+        navigate(forward, window, cx);
+    }
+}
+
+fn mouse_direction(button: MouseButton) -> Option<bool> {
+    match button {
+        MouseButton::Navigate(direction) => Some(direction == NavigationDirection::Forward),
+        _ => None,
+    }
+}
+
 fn history_shortcut(k: &Keystroke, mac: bool) -> Option<bool> {
     let m = k.modifiers;
     if m.shift || m.control || m.function { return None; }
@@ -800,6 +817,15 @@ pub fn resize_listeners(view: Entity<WorkspaceView>) -> impl IntoElement {
 mod tests {
     use super::*;
     use core::prelude::v1::test;
+    #[test]
+    fn only_side_buttons_follow_history() {
+        assert_eq!(mouse_direction(MouseButton::Navigate(NavigationDirection::Back)), Some(false));
+        assert_eq!(mouse_direction(MouseButton::Navigate(NavigationDirection::Forward)), Some(true));
+        for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+            assert_eq!(mouse_direction(button), None);
+        }
+    }
+
     #[test]
     fn history_shortcuts_respect_platform_and_editing_keys() {
         for (keys, mac, direction) in [

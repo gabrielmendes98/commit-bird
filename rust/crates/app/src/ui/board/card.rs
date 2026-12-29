@@ -143,6 +143,7 @@ pub(super) fn room(ticket: &Ticket, height: Pixels) -> Div {
 }
 
 pub(super) fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, entity: &Entity<WorkspaceView>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let (context_id, context_store) = (ticket.id.clone(), store.clone());
     let id = card_id(ticket);
     let group = SharedString::from(format!("card-{}", ticket.id));
     let focus = kit::focus_of(&id, window, cx);
@@ -199,6 +200,14 @@ pub(super) fn card(ticket: &Ticket, w: &WorkbenchState, store: &Entity<Store>, e
         .cursor_pointer()
         .track_focus(&focus)
         .hover(|s| s.bg(t::toast()))
+        .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+            cx.stop_propagation();
+            let w = &context_store.read(cx).state.workbench;
+            if let Some(t) = w.tickets.iter().find(|t| t.id == context_id) {
+                let entries = menu(t, &context_store, is_draft(t, w));
+                kit::open_menu(menu_id(t), Some(230.), entries, window, cx);
+            }
+        })
         .on_click(move |_, window, cx| open(window, cx))
         .child(probe(format!("card{}", ticket.number)))
         .child(
@@ -290,7 +299,22 @@ fn menu(ticket: &Ticket, store: &Entity<Store>, draft: bool) -> Vec<MenuEntry> {
         let store = store.clone();
         move |_: &mut Window, cx: &mut App| super::send(&store, action.clone(), cx)
     };
-    let mut entries = Vec::new();
+    let open = |editing: bool| {
+        let id = ticket.id.clone();
+        move |window: &mut Window, cx: &mut App| {
+            if let Some(view) = crate::ui::desktop::current(cx) {
+                view.update(cx, |v, cx| {
+                    if editing { super::ticket::open_for_edit(v, &id, window, cx); }
+                    else { open_ticket(v, &id, window, cx); }
+                });
+            }
+        }
+    };
+    let mut entries = vec![
+        kit::menu_row("Open").icon(icons::FORWARD).probe("cardOpen").on_pick(open(false)).into(),
+        kit::menu_row("Edit ticket").icon(icons::EDIT).probe("cardEdit").on_pick(open(true)).into(),
+        kit::menu_separator(),
+    ];
     if !ticket.approved() {
         let reason = (!ticket.can_approve()).then_some("It needs a title and a repository to change.");
         entries.push(kit::menu_row("Approve").icon(icons::CHECK).blocked(reason).on_pick(send(WorkbenchAction::ApproveTicket(ticket.id.clone()))).into());
@@ -306,7 +330,12 @@ fn menu(ticket: &Ticket, store: &Entity<Store>, draft: bool) -> Vec<MenuEntry> {
         entries.push(kit::menu_separator());
         entries.push(kit::menu_row("Copy the link").icon(icons::COPY).on_pick(send(WorkbenchAction::CopyIssueLink(ticket.id.clone()))).into());
     }
-    entries
+    let delete = super::ticket::delete_ticket(ticket, store);
+    entries.push(kit::menu_separator());
+    entries.push(kit::menu_row("Delete ticket").icon(icons::DELETE).danger().probe("cardDelete")
+        .on_pick(move |window, cx| delete(&ClickEvent::default(), window, cx)).into());
+    let (store, ticket) = (store.clone(), ticket.clone());
+    kit::guarded_menu(entries, move |cx| super::ticket::current_ticket(&store, &ticket, cx))
 }
 
 /// The four columns, with the one the ticket is in.

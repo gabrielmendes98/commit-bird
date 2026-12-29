@@ -497,6 +497,17 @@ def main():
         # This time by mouse, in the ticket.
         wait(lambda s: "card2" in s["probes"], 4)
         check("the wheel brings the card into view", reveal_card("card2"), state()["probes"].get("card2"))
+        x, y = middle("card2")
+        for msg, held in [(0x200, 0), (0x204, 2), (0x205, 0)]:
+            user32.PostMessageW(main_window(), msg, held, (int(y) << 16) | int(x))
+            time.sleep(0.15)
+        s = wait(lambda s: "cardDelete" in s["probes"], 4)
+        ok_if("shared card offers local deletion", lambda s: "cardDelete" in s["probes"] and not s["boardLayout"]["openTicket"], s)
+        click(*middle("cardDelete"))
+        wait(lambda s: "dialogCancel" in s["probes"], 4)
+        click(*middle("dialogCancel"))
+        s = wait(lambda s: "dialogCancel" not in s["probes"], 4)
+        ok_if("cancel leaves the shared ticket and conflict intact", lambda s: tickets(s)[2]["conflict"], s)
         click(*middle("card2"))
         s = wait(lambda s: "conflictTheirs" in s["probes"], 4)
         ok_if("the ticket shows both versions with a button for each", lambda s: {"conflictKeep", "conflictTheirs"} <= set(s["probes"]) and "ticketNext" not in s["probes"], s, sorted(s["probes"]))

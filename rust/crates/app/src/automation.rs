@@ -252,14 +252,20 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
         }
         // Packaged desktop rehearsal on a disposable profile only. Keep clicks
         // confined to local review controls, never publication or code actions.
-        "review-click" => {
-            if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() || store.read(cx).state.page != Page::History
-                || !matches!(arg.as_str(),"reviewMeeting"|"reviewAdd"|"reviewSpeaker0"|"reviewVoice"|"selectOption1"|"confirmSpeaker"|"reviewUndo"|"dialogCancel"|"reviewEdit0"|"reviewPrivate"|"reviewSaveText") {return}
+        "review-click" | "archive-input" => {
+            use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, PlatformInput, point, px};
+            if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() || store.read(cx).state.page != Page::History { return; }
+            let (button, target) = match (cmd, arg.as_str()) {
+                ("review-click", key @ ("reviewMeeting"|"reviewAdd"|"reviewSpeaker0"|"reviewVoice"|"selectOption1"|"confirmSpeaker"|"reviewUndo"|"dialogCancel"|"reviewEdit0"|"reviewPrivate"|"reviewSaveText")) => (MouseButton::Left, key),
+                ("archive-input", "back") => (MouseButton::Navigate(NavigationDirection::Back), "nav-history"),
+                ("archive-input", "forward") => (MouseButton::Navigate(NavigationDirection::Forward), "nav-history"),
+                ("archive-input", "context") => (MouseButton::Right, "meeting0"),
+                ("archive-input", key @ ("archiveGroup0"|"archiveOrder"|"archiveByDate"|"archiveByProject"|"archiveMore0"|"archiveRename"|"archiveNotes"|"archiveDelete"|"dialogCancel")) => (MouseButton::Left, key),
+                _ => return,
+            };
             let Some((handle,_,_))=cx.global::<AppWindows>().workspace.clone() else{return};
-            let Some([x,y,width,height])=crate::ui::probe::get(&arg) else{return};
+            let Some([x,y,width,height])=crate::ui::probe::get(target) else{return};
             let _=handle.update(cx,|_,window,cx|{
-                use gpui_kit::{MouseButton,MouseDownEvent,MouseMoveEvent,MouseUpEvent,PlatformInput,point,px};
-                let button=MouseButton::Left;
                 let position=point(px(x+width/2.),px(y+height/2.));
                 window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent{position,..Default::default()}),cx);
                 window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent{button,position,click_count:1,..Default::default()}),cx);

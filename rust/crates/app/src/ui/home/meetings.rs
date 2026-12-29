@@ -3,7 +3,7 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{PageState, act, card, format_date, recap, filters};
+use super::{PageState, act, format_date, recap, filters};
 use crate::controller::{Action, Store};
 use crate::model::{AppState, MeetingItem, Page};
 use crate::theme::{self as t, TypeStyles as _};
@@ -121,7 +121,7 @@ fn minutes(start: i64, end: i64) -> i64 {
 }
 
 /// What a meeting has, in chips: its words, how long it was, its tickets.
-fn chips(store: &Store, meeting: &MeetingItem) -> Vec<Div> {
+pub(super) fn chips(store: &Store, meeting: &MeetingItem) -> Vec<Div> {
     use crate::meetings::Phase::{Failed, Pending};
     let state = &store.state;
     let tickets = state.workbench.meeting_count(&meeting.id);
@@ -255,19 +255,6 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
         ArchiveSource::Group { ids, .. } if state.workbench.needs_archive_choice() || ids.len() < visible.len() => ids,
         _ => &[],
     };
-    let posts = visible.iter().copied().enumerate().map(|(n, meeting)| {
-        let mut tags = chips(store.read(cx), meeting);
-        if marked.contains(&meeting.id) {
-            tags.push(kit::chip("Included in Ask AI"));
-        }
-        card::card(SharedString::from(format!("meeting-{}", meeting.id)), width, meeting.name())
-            .about(meeting.line.clone())
-            .date(format_date(meeting.started_at))
-            .beside(columns > 1.)
-            .chips(tags)
-            .probe(format!("meeting{n}"))
-            .on_click(act(store, Action::OpenMeeting(meeting.id.clone())))
-    });
     let posts = if visible.is_empty() {
         if ps.filters.active() {
             kit::empty_state(icons::FILTER, "No matches", "Change your filters or clear them to see all meetings.")
@@ -278,10 +265,8 @@ fn list(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut Contex
                 .probe("historyOpenMeeting").on_click(view.act(Action::OpenPage(Page::Meeting)));
             kit::empty_page(icons::SAVED, "Your meeting history", "Meetings with recorded speech appear here when they end.", vec![open])
         }
-    } else if ps.filters.open {
-        filters::actions(&visible, marked, store, cx)
     } else {
-        div().grid().grid_cols(columns as u16).gap(GAP).children(posts)
+        super::groups::render(view, &visible, marked, width, columns as u16, cx)
     };
     let body = div()
         .when(!searching && state.meetings.is_empty(), |d| d.flex().flex_col().min_h(crate::ui::shell::body_height(window, state)))
@@ -391,10 +376,7 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
         })
     };
     let back: kit::Click = if meeting_edited(ps, cx) { kit::confirm("Leave this meeting without saving your changes?", leave) } else { Box::new(move |_, _, cx| leave(cx)) };
-    let delete = {
-        let (s, id) = (store.clone(), id.to_string());
-        kit::confirm("Delete this transcript and its notes from Commit Bird?", move |cx| Store::dispatch(&s, Action::DeleteMeeting(id.clone()), cx))
-    };
+    let delete = super::meeting_menu::Target::new(store, id, &ps.meeting_saved.0, times.map(|t| t.0), cx).delete();
     let transcript = ps.meeting_transcript.clone();
     let (for_copy, for_chat) = (store.clone(), cx.entity());
     let delete = std::rc::Rc::new(delete);
@@ -439,6 +421,7 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
             .child(kit::icon(icons::DONE, 15.)).child("Saved on this device")
     };
     let mut body = div().relative().child(probe("meetingDetail"))
+        .when(ps.meeting_title.read(cx).focus_handle(cx).is_focused(window), |d| d.child(probe("archiveTitleFocused")))
             .when(times.is_some(), |d| d.child(probe("meetingTime")))
         .child(div().flex().items_center().gap(px(10.))
             .child(div().flex_1().min_w_0().child(kit::bare_title(&ps.meeting_title))).child(saved))

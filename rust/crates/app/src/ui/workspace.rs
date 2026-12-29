@@ -509,6 +509,8 @@ impl Render for WorkspaceView {
         shown
             .opacity(opacity)
             .track_focus(&self.focus)
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), super::desktop::mouse_history)
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), super::desktop::mouse_history)
             .capture_key_down(cx.listener(pages::transcript_shortcut))
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() && super::audio::escape(view, cx) {

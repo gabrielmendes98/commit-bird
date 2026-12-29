@@ -65,10 +65,28 @@ def exercise(command, wait, data, records):
     wait("Find a meeting focuses search with all twelve records and archive tools", lambda s:
          s["page"] == "History" and len(titles(s)) == 12 and titles(s)[0] == "Planning session 12"
          and no_recent(s) and {"historySearchFocused", "openSavedAnswers", "importTranscript", "meeting0"} <= s["probes"].keys())
+    def archive(target, name, predicate):
+        command("archive-input " + target)
+        wait(name, lambda s: predicate(s["probes"]))
+
+    archive("archiveGroup0", "collapse hides the cards", lambda p: "archiveGroup0" in p and "meeting0" not in p)
+    archive("archiveOrder", "order menu offers both views", lambda p: {"archiveByDate", "archiveByProject"} <= p.keys())
+    archive("archiveByDate", "date view returns the whole list", lambda p: "meeting0" in p and "archiveGroup0" not in p)
+    archive("archiveMore0", "the keyboard-accessible menu offers all actions",
+            lambda p: {"archiveRename", "archiveProject", "archiveNotes", "archiveOpen", "archiveDelete"} <= p.keys())
+    archive("archiveDelete", "delete asks first", lambda p: "confirmAction" in p)
+    archive("dialogCancel", "cancel keeps the list", lambda p: "dialogCancel" not in p and "meeting0" in p)
+    archive("context", "right click keeps the list open", lambda p: "archiveNotes" in p and "meetingDetail" not in p)
+    archive("archiveNotes", "edit opens the notes field", lambda p: "meetingNotes" in p)
+    archive("back", "mouse back restores the date view", lambda p: "meeting0" in p and "archiveGroup0" not in p)
+    archive("archiveOrder", "order menu reopens", lambda p: "archiveByProject" in p)
+    archive("archiveByProject", "project view remembers the collapsed group", lambda p: "archiveGroup0" in p and "meeting0" not in p)
+    archive("archiveGroup0", "expand restores cards", lambda p: "meeting0" in p)
     command("history-filter oldest")
     wait("the oldest meeting is searchable outside the former eight-item list",
          lambda s: titles(s) == [FIRST] and "meeting0" in s["probes"])
-    command("open-first-meeting")
+    archive("context", "a search result has the same actions", lambda p: "archiveRename" in p)
+    archive("archiveRename", "rename focuses the existing title", lambda p: "archiveTitleFocused" in p)
     wait("opening the old meeting shows its date and duration",
          lambda s: {"meetingDetail", "meetingTime"} <= s["probes"].keys())
     command("history-back")
@@ -76,7 +94,7 @@ def exercise(command, wait, data, records):
          lambda s: "historySearch" in s["probes"] and "meetingDetail" not in s["probes"]
          and s.get("archiveView") == {"detail": False, "answers": False, "edited": False}
          and titles(s) == [FIRST] and no_recent(s) and arrows(s, True, True))
-    command("history-forward")
+    command("archive-input forward")
     wait("Forward restores the meeting detail", lambda s: "meetingDetail" in s["probes"]
          and s.get("archiveView", {}).get("detail") and arrows(s, True, False))
     command("rename-open-meeting " + RENAMED)
