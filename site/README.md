@@ -1,8 +1,6 @@
 # Commit Bird · [commitbird.com](https://commitbird.com)
 
-The public page that says what Commit Bird does and sends a visitor to get it. It presents the Rust desktop app in [`../rust`](../rust/README.md) for Windows and macOS. The product tour uses Windows screenshots. Refresh the captures with the [new brand](../docs/specs/18-brand.md#tracker) before publishing.
-
-The page itself is specified in [docs/landing.md](docs/landing.md). This file holds the rules every page of the site follows.
+The [landing page](docs/landing.md) presents the [desktop app](../rust/README.md) and links to downloads and optional account services. Run commands in `site/` unless a different directory is specified.
 
 ## Run and build
 
@@ -25,7 +23,7 @@ The build needs no env file. `.env.example` lists the optional release and accou
 ## How it is built
 
 - Pages are written as React components and **rendered to HTML at build time**. The built page is complete with JavaScript switched off.
-- **No React runtime ships.** `scripts/prerender.mjs` fails the build if the JavaScript in `dist/` (files and inline scripts together) exceeds **15 kB gzipped**.
+- **No React runtime ships.** `scripts/prerender.mjs` fails the build if the JavaScript in `dist/` (files and inline scripts together) exceeds **15 KiB gzipped**.
 - The final HTML check verifies local images, the social preview, the favicon, scripts and stylesheets in the output. File names must match case even on Windows.
 - The build runs in this order: `overlay-css` → `check-facts` → `vite build` → `vite build --ssr` → `prerender` → `tsc --noEmit`.
 - In dev, a plugin in `vite.config.ts` fills the same two markers of `index.html` that `prerender.mjs` fills after a build.
@@ -35,15 +33,11 @@ The build needs no env file. `.env.example` lists the optional release and accou
 
 ### No outside requests
 
-The site makes no API calls and no request to any other host: no analytics, no cookies, no `localStorage`, no third-party scripts. Fonts come from npm packages and are served by the site itself. A change to this needs this section updated first.
+Page rendering uses local assets. Keep analytics, cookies, browser storage and third-party scripts out of the demos. Fonts ship with the site. Account and download actions use [explicit links](#links).
 
 ### Strings
 
 Every user-facing string, the page title and description included, goes through `t('site.…')` from `src/lib/i18n.ts`. A key the catalog does not have fails the build (`scripts/prerender.mjs`), because it would show as itself.
-
-### Cinematic examples
-
-[Spotlight, Gold Thread and Briefing](src/components/Cinema.tsx) illustrate one fictional meeting. The page renders their final frames at build time. [Playback](src/cinema.ts) runs locally and uses no microphone, screen capture or external service. See [the timing and visual checks](docs/commit-bird-flight.md).
 
 ### The interactive product tour and meeting timeline
 
@@ -56,17 +50,7 @@ The overlay shown on the page is drawn with the vendored overlay stylesheet in `
 - It leaves out the Stealth key and the Protect button (see Copy).
 - On narrow screens it keeps its status, answer and composer and drops the key row and toolbar. The real overlay is 840 px wide and would be unreadable scaled down.
 
-### GitHub workspace example
-
-The [project demo](docs/github-workspaces.md) at `#workspaces` uses fictional GitHub accounts. Select a project to view its board and repository. Following the checkout decision selects its ticket, and Open in Code continues the example. No GitHub request is made.
-
-### From conversation to code
-
-**Follow a decision** opens the Alerts transcript and its matching recap. The ticket link opens the fictional Amber board. **Open in Code** on #24 selects the ticket path. Ordinary visits to the [Windows Code example](src/components/CodeDemo.tsx) start with a local project and no ticket.
-
-Both paths let visitors select Claude Code or Codex. Pair review follows committed changes in the checkout ticket’s separate worktree. Swap roles, send the finding back, review the fix, and inspect the final diff and checks. **Create demo draft** shows a fictional GitHub draft linked to #24. The local branch and the GitHub repository are never touched.
-
-The [controller](src/code-demo.ts) changes the displayed example in memory. It never connects to a CLI, an account, a repository or a backend. With JavaScript disabled, the initial diff and both starting points remain visible. With reduced motion, all actions are immediate.
+Use the [landing page checks](docs/landing.md) for the flight, workspace switcher and coding demo. Keep accounts and meeting content fictional.
 
 ### Downloads
 
@@ -91,11 +75,7 @@ For a preview, set `VITE_DOWNLOAD_URL` before building to an HTTPS URL or a root
 
 #### Windows installer
 
-Run `node scripts/package-windows.cjs` at the root of the **main** checkout with its root npm dependencies installed. From the landing page checkout, pass the Rust checkout as the first argument. The script builds the locked Rust release and uses the NSIS toolset from electron-builder. The first run may download the compiler.
-
-The unsigned output in `rust/target/release/` is for local evaluation. It installs the desktop app and a Commit Bird shortcut for the current Windows account. Removing it leaves meeting history and settings intact. The separate voice room helper is outside this package. Sign and verify the release before publishing. Keep binaries and signing material out of Git.
-
-For a local build, run these commands from `site/` on the merged branch. Replace the filename when the version changes. The local preview label and file size come from the build settings.
+Use the [Windows release guide](../docs/windows-release.md) for packaging, clean-machine verification and publishing. For a local preview, run the following from `site/` after building an unsigned installer. Substitute the actual version.
 
 ```powershell
 $installer = Get-Item '../rust/target/release/CommitBird-0.1.0-Setup.exe'
@@ -110,7 +90,7 @@ if ($LASTEXITCODE -eq 0) {
 }
 ```
 
-Use a fresh shell for a normal build. Follow the [Windows release guide](../docs/windows-release.md) to sign, test and pin a public release. The site derives all three download URLs and release notes from [the verified version](src/content/windows-release.json). A normal build and a visit to the page require no GitHub API calls.
+Use a fresh shell for a normal build. Follow the [Windows release guide](../docs/windows-release.md) to sign, test and pin a public release. The site derives the Windows download URL and release notes from [the verified version](src/content/windows-release.json). A normal build and a visit to the page require no GitHub API calls.
 
 ### Facts come from the Rust source
 
@@ -134,29 +114,14 @@ The header, footer, overlay demo and favicon use the [Commit Bird exports](publi
 
 ### Copy
 
-A claim on the site must be true of the app as it is today.
-
-- **May claim:**
-    - It runs on Windows 10 and 11 and on macOS 13 or later, and nowhere else. There is no Linux app and no iOS app in this repository.
-    - It listens to what the computer plays, the microphone, or both, and shows a live transcript.
-    - Questions about the conversation or the screen (a region or the whole screen), answered in an overlay that stays on top.
-    - The built-in modes plus your own, with your documents (PDF, Word, PowerPoint, text).
-    - Meetings saved to History on the computer with AI notes, search, and Markdown export.
-    - No account required. Your own API key, kept in Windows Credential Manager, or encrypted on a Mac. An account is only needed for included transcription and paid plans.
-    - The Windows app can start Claude Code or OpenAI Codex using the installed tool’s own sign-in. Tickets are optional for direct edits. Pair programming reviews committed changes in a ticket session. The tool names describe the coding workflow and are separate from meeting transcription.
-- **May not claim:**
-    - That it is undetectable or invisible on a shared screen. The app's own text says that protection is best effort.
-    - "Nothing leaves your PC." Audio, questions and screenshots go to the AI provider the user chooses, and the page says so. With an included option they go through Commit Bird first, and the page says that too.
-    - Zoom, Meet or Teams by name. The app has not been run on a real call. The page says "any call app".
-    - On-device transcription. The Cursor provider is named once, in What goes where, because on a Mac it can be sent things.
-    - Linux, iOS or any system without an app in this repository.
-    - "Free" or "open source" (the repository has no license), prices, speed or accuracy figures, model names, customer names or testimonials.
-- **Not shown:** stealth mode, screen-share protection and auto-answer. They exist in the app, but they don't fit a page about meetings, and the first two can't be promised. Interview modes appear by name in the list of modes.
-- **Examples are fictional.** The example meeting is the product sync the mock server uses (`../rust/crates/mock/src/script.rs`). Every example is labelled as one.
+- Match [desktop capabilities](../rust/README.md) and name the relevant platform and prerequisites. Separate local listening, supported Mac on-device speech, personal cloud keys and signed-in included services.
+- Distinguish assistant access from transcription access. Tickets are optional for project coding. Pair review uses committed work in a ticket session.
+- Explain what leaves the device. Avoid guarantees of invisible screen sharing or unverified call compatibility, performance, prices or licensing. Keep stealth and auto-answer out of the meeting demo.
+- Use [the release matrix](../docs/specs/desktop-evidence.md#platform-matrix) to qualify claims about tested builds.
 
 ### Links
 
-`src/lib/links.ts` holds every destination. A link without a destination is not rendered, so the page has no dead links.
+[Link definitions](src/lib/links.ts) omit unset destinations. The permissions link scrolls to the page’s data-flow explanation.
 
 | Link                                   | Destination                                                                                                                                                |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -164,7 +129,7 @@ A claim on the site must be true of the app as it is today.
 | GitHub                                 | The repository.                                                                                                                                            |
 | Sign in, Choose a plan, Manage billing | The [account page](../service/README.md#account-page) at `VITE_ACCOUNT_URL`. Not rendered without that setting.                                            |
 | Support                                | Not rendered until a support channel is agreed (BRAND-06).                                                                                                 |
-| Privacy, Terms                         | Not rendered until the pages exist.                                                                                                                        |
+| Policy pages                           | Not rendered until the pages exist.                                                                                                                        |
 
 #### Account links
 
@@ -211,11 +176,4 @@ Check that no hover tooltip obscures the content. The desktop tour shows the top
 
 ## Before launch
 
-- [ ] A signed release on a public host, with the matching URL and metadata in the site build.
-- [ ] A license for the repository.
-- [ ] The repository owner's agreement to publish the page.
-- [ ] Hosting and a domain. `dist/` works on any static host.
-- [ ] One run of the app against a real AI provider.
-- [ ] One real call, so the page can say which call apps it was tried with.
-- [ ] A privacy text, and its link in the footer.
-- [x] A [social preview image](public/commit-bird.png).
+Use [website acceptance checks](../docs/specs/09-website.md) and [the launch checklist](../TODO.md#finish-the-site-policies-and-documentation). Confirm publication approval, licensing, privacy and support destinations, verified packages, [provider marks](../brand/providers/README.md) and real-device results before advertising them.

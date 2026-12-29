@@ -9,6 +9,10 @@ The [Rust workspace](../Cargo.toml) builds the native Windows and macOS app. See
 - [The AI crate](../crates/ai/src) processes audio, transcribes speech and builds provider requests for answers, notes and tickets. [Meetings](MEETINGS.md) describes local listening, imports and voice rooms. The `meeting-agent` feature is off by default.
 - [Core](../crates/core/src) owns settings, modes, meeting history, context documents and workbench data. Some comments cite historical TypeScript sources. The [recorded fixtures](../parity/README.md) retain those behaviours as offline regression cases.
 
+[Live transcription](../crates/ai/src/live.rs) serializes recognition of non-overlapping audio clips. Each request omits previous transcript text so a quiet clip cannot echo that text as a prompt. The [speaker worker](../crates/ai/src/speakers.rs) uses the same rule. Preserve repeated words that were actually spoken. [Checkpoints](../crates/app/src/meetings/checkpoint.rs) use passage identity to recover confirmed turns.
+
+For a signed-in profile the [account client](../crates/app/src/account/) can route included speech and answers through the [service](../../service/README.md). Direct providers and local speech have separate configuration.
+
 ## Projects, terminals and rooms
 
 The [workbench](WORKBENCH.md) connects workspaces, repositories and boards. The [Code panel](CODE_PANEL.md) can open sessions directly from a project or from a ticket. [The terminal crate](../crates/term/src) handles the pseudo-terminal, key input and CLI review runs. See [pull requests](PULL_REQUESTS.md) for the GitHub workflow.

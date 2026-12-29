@@ -205,6 +205,7 @@ fn run_app(instance: Option<commit_bird_platform::single_instance::Instance>, cx
         win::hide(*hwnd);
     }
     cx.set_global(AppWindows { store: store.clone(), workspace: None, overlay });
+    ui::recorder::install(store.clone(), cx);
     // Place the overlay on the preferred display (`selectedDisplay()`).
     windows::on_store_event(&StoreEvent::ResetOverlay, cx);
     windows::open_workspace(cx);

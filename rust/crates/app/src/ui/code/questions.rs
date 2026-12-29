@@ -48,8 +48,9 @@ pub fn questions(view: &mut WorkspaceView, state: &AppState, window: &mut Window
     }
     if let Some(question) = c.close.clone().filter(|_| !state.focus_active()) {
         let store = view.store.clone();
-        let number = c.session(&question.session).map(|s| s.ticket_number).unwrap_or_default();
-        kit::dialog_when(true, "code-close-session", window, cx, move |_, _| close_session(&store, number, &question));
+        let label = c.session(&question.session)
+            .and_then(|s| state.workbench.session_ticket(s).map(|ticket| s.label(ticket)));
+        kit::dialog_when(true, "code-close-session", window, cx, move |_, _| close_session(&store, label.as_deref(), &question));
     }
     quit_question(view, state, window, cx);
 }
@@ -76,22 +77,22 @@ pub(crate) fn quit_question(view: &WorkspaceView, state: &AppState, window: &mut
     }
 }
 
-fn close_session(store: &Entity<Store>, number: u64, question: &CloseQuestion) -> kit::Dialog {
+fn close_session(store: &Entity<Store>, label: Option<&str>, question: &CloseQuestion) -> kit::Dialog {
     let (keep, agree, id) = (store.clone(), store.clone(), question.session.clone());
     let sentence = if question.checking {
         "Looking at the folders…"
     } else if question.closing {
         "The folders are being removed…"
     } else if question.can_close() {
-        "This is what happens with the folders. The branches stay."
+        "The board ticket and Git branches stay. Review the session folders below."
     } else {
         "No folder can be removed yet."
     };
     let why = (!question.can_close()).then_some(sentence);
-    let close = kit::button("code-close-session", "Close session").danger().blocked(why).probe("codeCloseSessionNow");
+    let close = kit::button("code-close-session", "Delete session").danger().blocked(why).probe("codeCloseSessionNow");
     let running = close_running_text(question).map(|text| kit::banner(Tone::Warn, text));
     let trees = div().flex().flex_col().gap(px(16.)).children(running).children(question.trees.iter().map(folder));
-    kit::dialog(format!("Close the session of ticket {number}?"))
+    kit::dialog(label.map_or_else(|| "Delete this session?".into(), |name| format!("Delete session “{name}”?")))
         .sentence(sentence)
         .body(trees)
         .width(600.)

@@ -15,30 +15,14 @@ Use the buttons at the left of the title bar to collapse the navigation, find a 
 
 Drag the border beside navigation, the details panel, the live transcript or a terminal pane to resize it. **Reset panel layout** in Commands returns to the default widths. The app remembers window bounds and maximization. If the monitor is gone, it brings the window back inside the nearest available work area.
 
+
 ## Meeting setup
 
-In **Assistant**, choose **Claude Code** to use your own Claude sign-in. If Commit Bird cannot find it, install Claude Code, sign in and choose **Check again**. You can also continue with transcription only and set up the assistant later.
-
-To capture both sides of a call, choose **System audio + mic**. It's the first option under **Check your audio** and is marked **Recommended**. Choose **System audio** to capture only what plays on your computer or **Microphone** for an in-person conversation. Reviewing the options keeps your saved choice and leaves capture off until you [test audio or start listening](commit-bird-audio.md).
+See [first launch](commit-bird-onboarding.md) to choose an assistant and [audio checks](commit-bird-audio.md) to test the system output and microphone separately.
 
 ## Coding without tickets
 
-Every workspace has a **Code** entry. Open a folder through **Projects → Open in Code**. Start a tool, then use **+** to add another terminal, Codex or Claude Code. Select **Side by side** or **Stack terminals**. With one tab, splitting adds a shell. With multiple tabs, it pairs the active tab with another one. Click a pane to move the keyboard to it. Select the active split button again to return to one pane.
-
-### Multiple sessions under a project
-
-A local project opens in **New session**. Choose **New session** in Code or **+** beside the project in the sidebar. Type a name or leave it blank to name the session after your first coding request. You can open Codex, Claude Code or a shell without creating a ticket.
-
-Each session remembers its tabs, selected terminal and split layout. Switching sessions keeps the other terminals running. Choose how you want to work when creating a session.
-
-- **Isolated workspace** is the default for a Git project on a branch with at least one commit. It creates a separate local branch and worktree from the original checkout’s current commit. Uncommitted edits stay in the original folder. Creating another session from here starts from the original checkout too.
-- **Shared** opens separate terminals in the project’s original folder. All shared sessions see the same edits and branch switches. The first session, previously saved sessions and ordinary folders use this mode.
-
-The session bar shows the mode and process status. Hover over a sidebar entry to check its folder and status. The app alerts you when a background terminal asks for attention or a CLI exits. An open CLI may still be waiting for input.
-
-Select a session in the sidebar, use **Ctrl+K** to search by name, or open the session menu above the terminals in Focus view. The same menu lets you rename a session or close it. Closing asks for confirmation and affects only that session. Closing individual tabs leaves the session available for later.
-
-**Changes** shows staged and unstaged Git edits. Untracked paths are listed until staged. An isolated session also shows committed changes since its common ancestor with the parent branch.
+Choose **Projects → Open in Code**. See [direct terminals](../rust/docs/CODE_PANEL.md#direct-project-terminals) for session names, splitting tabs, Shared and Isolated workspaces and deleting a session.
 
 ### Bringing isolated changes back
 
@@ -46,7 +30,7 @@ Select a session in the sidebar, use **Ctrl+K** to search by name, or open the s
 2. Choose **Merge into parent branch**. Check the files, destination branch and commit IDs. If conflicts appear, merge the parent into the isolated session, resolve the listed conflicts there and commit. Reopen the preview.
 3. Confirm the local merge. The app stops only that session’s terminals and removes its clean worktree and merged session branch. No changes are pushed.
 
-Closing an unused isolated session also cleans it up. Unmerged commits, changed files, untracked files and ignored files prevent cleanup. If a merge succeeded but the workspace was kept, move the local files you want to keep and use **Close session** again.
+Closing an unused isolated session also cleans it up. Unmerged commits, changed files, untracked files and ignored files prevent cleanup. If a merge succeeded but the workspace was kept, move the local files you want to keep and use the session removal action again.
 
 ### Picking up where you left off
 
@@ -54,11 +38,6 @@ Leave the tabs you want open. If Commit Bird asks when you quit, choose **Keep t
 
 Choose **Stop and quit** to end all terminal processes. Turning off the computer also ends the processes and clears the in-memory scrollback. For a stopped tab, choose **Reopen** for a fresh start or **Resume chat** to pick an existing Codex or Claude Code conversation. Commit Bird never repeats your commands. If you moved a project folder, select its new location first.
 
-## Windows verification · 26 December 2026
-
-The desktop checks ran on isolated Windows desktops with temporary profiles and synthetic data. All 240 checks passed across [onboarding](../rust/e2e/hidden_desktop_onboarding.py), [appearance](../rust/e2e/hidden_desktop_appearance.py), [audio navigation](../rust/e2e/hidden_desktop_audio.py), [meeting agent visibility](../rust/e2e/hidden_desktop_agent.py), [project sessions](../rust/e2e/hidden_desktop_subsessions.py), [layout](../rust/e2e/hidden_desktop_layout.py) and [Codex](../rust/e2e/hidden_desktop_codex.py).
-
-The native app checks used stand-in CLIs. A separate check sent a synthetic prompt through the installed Claude Code executable to a local test server. The request contained zero tools and the CLI returned the expected answer. This pass did not exercise a paid account, live audio capture or macOS.
 
 ## Native views
 

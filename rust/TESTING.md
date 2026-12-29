@@ -30,20 +30,23 @@ The answers and the transcript come from a mock server. They are scripted, so th
 
 ## Start
 
-**Window 1, the mock server.** Leave it open.
+**Window 1, the mock server.** From the repository root, leave this running.
 
 ```powershell
-cd D:\commit-bird\rust; $env:HOST="127.0.0.1"; cargo run --locked -p commit-bird-mock
+Set-Location rust
+$env:HOST="127.0.0.1"; cargo run --locked -p commit-bird-mock
 ```
 
-**Window 2, the app.** Run both lines in the same window.
+**Window 2, the app.** Start both windows in the repository root. Run both blocks below in window 2.
 
 ```powershell
+$env:AGENT_PROVIDER="openai"
 $env:COMMIT_BIRD_OPENAI_BASE_URL="http://127.0.0.1:8787/v1"; $env:COMMIT_BIRD_GROQ_BASE_URL="http://127.0.0.1:8787/openai/v1"; $env:AGENT_API_KEY="mock"; $env:STT_PROVIDER="openai"; $env:STT_PROVIDER_API_KEY="mock"; $env:COMMIT_BIRD_DATA_DIR="$env:TEMP\commit-bird-test"
 ```
 
 ```powershell
-cd D:\commit-bird\rust; cargo run --locked -p commit-bird
+Set-Location rust
+cargo run --locked -p commit-bird
 ```
 
 `COMMIT_BIRD_DATA_DIR` keeps test data in a temporary folder and API keys in memory, so your real settings are not touched.
@@ -134,7 +137,7 @@ Safe with the mock, without an account:
 - [ ] On **Meeting**, choose a project for the tickets, listen for a minute and end the session. Draft tickets appear on the **Board**, all in To do.
 - [ ] In **Saved meetings**, import a `.vtt` file. The meeting shows who spoke.
 
-These need an account, a second person or a real device. No automatic check did them:
+For the following lab checks, build the matching [voice room](docs/ROOMS.md#building-the-helper) or [meeting agent](docs/MEETINGS.md#unattended-meetings-paused) feature first. Obtain consent and check provider charges before testing.
 
 - [ ] **A room on two PCs.** Build `commit-bird-room.exe` (see the README), enter the address and the key of a LiveKit project of your team in **Settings → Rooms** on both, and join the same project. Talk, once with headphones and once with speakers. Listen for an echo, and for the first word of somebody who just came.
 - [ ] Start the notes on one PC. The other one shows by whom. End them: only the first PC saves the meeting, with both names.
@@ -169,21 +172,13 @@ Stage then measures a full ten seconds of drawing from the app's monotonic rende
 
 For a clean checkout rehearsal, run [Rust desktop validation](../.github/workflows/rust-validation.yml) with `windows_desktop` enabled. It also runs the [locked site build](../site/README.md#run-and-build) on both operating systems. Run the [Windows installer check](../.github/workflows/windows-installer.yml) against the same revision. Compare the commit IDs and tracked file counts in the job reports. Keep preview results separate from production release evidence.
 
-## Not tested yet, please watch these
+## Manual checks
 
-My automated checks did not cover: tray menu clicks, scrolling a long answer, the microphone with real speech, more than one monitor or display scaling, a real Meet/Zoom/Teams call, and real OpenAI or Groq keys.
-
-Everything was tested with simulated messages sent to the app's windows, some of it on a hidden desktop ([e2e/hidden_desktop.py](e2e/hidden_desktop.py)), not with a real mouse and keyboard.
-
-Choose shortcuts with care: each one works in every app. With `Shift+Tab` as **Full screenshot**, pressing Shift+Tab anywhere takes a screenshot and asks about it.
+Use a real keyboard and mouse for tray actions, long scrolling answers, multiple monitors and display scaling. Verify both audio sources on an approved test call. Keep provider charges and meeting consent in mind. Use [the desktop evidence](../docs/specs/desktop-evidence.md) to distinguish historical runs from checks on this build.
 
 ## If something goes wrong
 
-App stuck or hidden:
-
-```powershell
-Stop-Process -Name commit-bird
-```
+Use the restore shortcut or tray to bring a hidden test app back. End any active meeting and exit only the test instance.
 
 Shortcut does nothing: another app may own it. Change it in Settings.
 
@@ -195,12 +190,8 @@ Invoke-RestMethod http://127.0.0.1:8787/health
 
 ## Finish
 
-Press Ctrl+C in window 1, then remove the test data:
-
-```powershell
-Remove-Item -Recurse "$env:TEMP\commit-bird-test"
-```
+Exit the test app, press Ctrl+C in window 1 and remove only the disposable profile created for this run.
 
 ## Report a problem
 
-Copy this for each one: step number, what you did, what you expected, what happened, and a screenshot.
+Copy this for each one: step number, what you did, what you expected, what happened, and a redacted screenshot. See [safe support reports](../docs/troubleshooting.md).

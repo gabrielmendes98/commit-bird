@@ -19,6 +19,14 @@ def exercise(a, folder, log):
     def shown(key, seconds=10):
         return key in a.wait(lambda s: key in s["probes"], seconds)["probes"]
 
+    def right_click(key):
+        assert shown(key), key
+        x, y, w, h = a.probes()[key]
+        at = position(x + w / 2, y + h / 2)
+        a.post(0x200, 0, at, 0.15)
+        a.post(0x204, 2, at, 0.1)
+        a.post(0x205, 0, at, 0.3)
+
     def rect():
         r = wt.RECT()
         assert user32.GetWindowRect(a.workspace(), ctypes.byref(r))
@@ -138,6 +146,7 @@ def exercise(a, folder, log):
     check("draft text does not name the session", sessions()[0]["name"] == "New session")
     a.key(13)
     check("Codex first request names the project session", sessions()[0]["name"] == "Fix checkout retries", sessions())
+    check("Codex tab uses the automatic name", a.state()["code"]["tabs"][0]["label"] == "Fix checkout retries")
     a.type("Now test the result")
     a.key(13)
     check("Later messages preserve the title", sessions()[0]["name"] == "Fix checkout retries")
@@ -187,16 +196,36 @@ def exercise(a, folder, log):
         and "codeTab2" not in a.probes()
         and code["tabs"][-1]["session"] == review,
     )
-    click("sessionSwitch")
+    right_click("codeTab1")
+    check("Tab menu distinguishes closing a terminal from deleting the session",
+          shown("menuCloseTab") and "closeSession" in a.probes())
     click("renameSession")
-    click("sessionName")
-    ctrl("A")
+    assert shown("sessionName")
     a.type("Refactor")
     click("saveSession")
     check(
         "Rename keeps the same session and process",
         sessions()[-1]["name"] == "Refactor" and current() == review and len(starts()) == 2,
     )
+    check("Claude tab follows the manual rename", a.state()["code"]["tabs"][-1]["label"] == "Refactor")
+    right_click("subSession-" + main)
+    click("renameSession")
+    assert shown("sessionName")
+    a.type("Refactor")
+    a.key(13)
+    check("The background session cannot take a duplicate name", shown("sessionName") and current() == review)
+    ctrl("A")
+    a.type("Checkout QA")
+    a.key(13)
+    check("Right-click targets the background session without switching away",
+          current() == review and sessions()[0]["name"] == "Checkout QA"
+          and a.state()["code"]["tabs"][0]["label"] == "Checkout QA"
+          and a.state()["code"]["tabs"][1]["label"] != "Checkout QA")
+    right_click("subSession-" + main)
+    click("renameSession")
+    assert shown("sessionName")
+    a.type("Fix checkout retries")
+    a.key(13)
     click("subSession-" + main)
     check(
         "Sidebar restores Main tabs and split",
@@ -293,6 +322,7 @@ def exercise(a, folder, log):
         and [f["name"] for f in sessions()] == ["Fix checkout retries", "Refactor", "Session 2"]
         and len(starts()) == 2
         and len(a.state()["code"]["tabs"]) == 3
+        and [a.state()["code"]["tabs"][i]["label"] for i in (0, 2)] == ["Fix checkout retries", "Refactor"]
         and not any(t["running"] for t in a.state()["code"]["tabs"]),
         sessions(),
     )
@@ -307,9 +337,9 @@ def exercise(a, folder, log):
         "Reopen starts only the chosen tools in their original groups",
         starts()[2]["cli"] == "claude" and starts()[3]["cli"] == "codex" and shown("divider2"),
     )
-    click("subSession-" + review)
-    click("sessionSwitch")
+    right_click("subSession-" + review)
     click("closeSession")
+    check("Right-click deletion asks about only the inactive session", shown("confirmCloseSession") and current() == main)
     click("confirmCloseSession")
     state = a.wait(lambda s: len(s["code"]["projectSessions"]) == 2)
     check(

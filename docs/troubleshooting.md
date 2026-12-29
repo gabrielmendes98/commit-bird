@@ -8,10 +8,12 @@ Select **Open privacy settings** on the launch screen. On Windows, check microph
 
 ## The transcript is empty
 
-1. Open **Settings → Meeting and overlay → Meeting setup**. Test the microphone and system sound separately with **Test audio**. Speak for the microphone test and play a short clip for system sound. Check the meter and the selected input and output devices.
-2. For a silent meter, check mute, device selection and **Settings → Transcription → Check**. Try the device again after reconnecting a headset. On Mac, microphone capture requires macOS 15 or later.
+1. Open **Settings → Meeting and overlay → Audio checks → Quick check**. Test the microphone and system sound separately with **Test audio**. Speak for the microphone test and play a short clip for system sound. Check the meter and the selected input and output devices.
+2. For a silent meter, check mute, permissions and device selection. Try the device again after reconnecting a headset. On Mac, microphone capture requires macOS 15 or later.
 3. If the meter moves, check **Meeting audio language** and **Speech provider**. A successful audio test only checks local capture. Start listening with consent to test transcription. On a supported Mac, on-device speech may need a language model download and **Speech access**.
 4. For OpenAI or Groq, verify the transcription key belongs to the selected service. An assistant key and a coding subscription do not supply this key. Commit Bird never automatically redirects failed included transcription to another provider.
+
+If capture stops, read the provider message before retrying. For an invalid key or denied access, check **Settings → Transcription → Transcription API key**. For **Too many requests**, wait before resuming. For **API quota exhausted**, check the API project’s credit balance and spending limit. Repeating a local device check cannot fix an account limit. For repeated phrases, see [audio troubleshooting](commit-bird-audio.md#repeated-or-missing-speech).
 
 ## I can't sign in or the code expired
 

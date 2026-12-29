@@ -1,0 +1,20 @@
+# 27 · Recorder tools
+
+The observed recorder offered transcript search, translation and copy, an assistant composer with slash shortcuts and What did I miss? Its toolbar offered sharing and a summary link. The overflow included Markdown, audio, window arrangement, problem reporting, deletion and AI setup.
+
+## Acceptance
+
+- [ ] **TOOLS-01** Search confirmed speech locally while new lines arrive. Clear the query to return to live. Copy the original transcript explicitly. Empty actions stay disabled.
+- [ ] **TOOLS-02** Offer opt-in live translation in a chosen language with a disclosure before sending speech to the configured assistant. Bound requests and ignore stale replies. Always preserve the source. Switching off or leaving the session stops further requests. Errors allow a retry.
+- [ ] **TOOLS-03** Answer typed meeting questions and a single-click catch-up using confirmed speech. Offer shortcuts through slash input. Keep answers separate from speech. Exclude screen content, private thoughts and other meetings.
+- [ ] **TOOLS-04** Share by copying a summary, clean Markdown or a local reference to a saved meeting. Explain where it works. No publication, public URLs or implicit uploads. Offer audio and assistant settings, compact controls, and local diagnostics. Hand off destructive actions to the existing saved meeting flow.
+
+## Verification
+
+Inspect synthetic requests, including language changes and late responses. Test empty, partial, paused, edited, saved and unavailable-provider states. Inspect copied content for private markers. Resolve references only in the current local history. Real-provider quality and native clipboard checks are separate from simulated tests.
+
+## Evidence
+
+| ID | Owner | State | Commit or build | Environment | Result or blocker | Report |
+| --- | --- | --- | --- | --- | --- | --- |
+| TOOLS-01–04 | Codex | In progress | Local build on b59ec43 | Windows desktop and simulated services | Implemented and exercised locally. Native Mac and real calls remain open. | [Recorder verification](recorder-evidence.md) |

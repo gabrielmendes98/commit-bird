@@ -384,6 +384,8 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
     let edit = cx.entity();
     let ai_tickets = std::rc::Rc::new(super::tickets::ask(view, &state.workbench, id, None, cx));
     let blocked = state.focus_active() || state.workbench.working.is_some();
+    let recorder_id = id.to_owned();
+    let recording = state.session_open();
     let header = Header::new(icons::SAVED, Page::History.title(), "Recap")
         .back(kit::icon_button("meeting-back", icons::BACK, "Back to Saved meetings").probe("meetingBack").on_click(back))
         .tool(recap::transcript_button(view, cx))
@@ -405,7 +407,10 @@ fn post(view: &WorkspaceView, state: &AppState, id: &str, window: &Window, cx: &
         .tool(kit::icon_button("meeting-more", icons::MORE, "More").probe("meetingMore").menu(move |_, _| {
             let (store, transcript, chat, delete) = (for_copy.clone(), transcript.clone(), for_chat.clone(), delete.clone());
             let create = ai_tickets.clone();
+            let saved = recorder_id.clone();
             vec![
+                kit::menu_row("Open in recorder").icon(icons::WINDOW_RESTORE).disabled(recording).probe("openSavedRecorder")
+                    .on_pick(move |_,cx| {let id=saved.clone(); cx.defer(move|cx|crate::ui::recorder::open_saved(id,cx));}).into(),
                 kit::menu_row("Create tickets with AI").icon(icons::BOARD).disabled(blocked).probe("aiMeetingTickets")
                     .on_pick(move |window, cx| create(&ClickEvent::default(), window, cx)).into(),
                 kit::menu_row("Copy transcript").icon(icons::TRANSCRIPT).probe("copyMeetingTranscript").on_pick(move |_, cx| Store::dispatch(&store, Action::CopyText(transcript.clone()), cx)).into(),

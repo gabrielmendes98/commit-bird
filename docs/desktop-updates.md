@@ -4,7 +4,7 @@
 
 ## What users can do
 
-Open **Settings → Updates**. The page identifies the installed version and platform. **Release notes** opens the project's public releases. **Check for updates** contacts GitHub when requested. The application never starts a downloaded program, replaces its running executable, or changes a meeting during an update check.
+Open **Settings → Updates**. The page identifies the installed version and platform. **Release notes** opens the project's public releases. **Check for updates** requires a build with a [pinned verification key](../rust/crates/app/src/updates.rs). A configured build contacts GitHub on request. The application never starts a downloaded program, replaces its running executable, or changes a meeting during an update check.
 
 1. Read the signed notes and check the platform on **Download**. A missing, expired or invalid catalog leaves the installed copy alone. A build without a trusted release key reports this explicitly.
 2. Download while continuing to work. The app checks the byte count and SHA-256, and checks the release again before handing off the file. If the connection fails, select **Check for updates** again, then **Download**. A retry starts from byte zero.
@@ -18,7 +18,7 @@ The release maintainer owns the feed and rollback drill. Use the approved signin
 1. Keep the Ed25519 private key in the release signing environment, outside the repository. Pin the corresponding 32-byte raw public key as 64 hex digits in `COMMIT_BIRD_UPDATE_PUBLIC_KEY` **when compiling the app that will check for updates**. For rotation, distribute a transition build verified with the old key before switching the feed. If the signing key is compromised, stop the channel and distribute a replacement through an independently verified platform release.
 2. Build stable `major.minor.patch` packages. Verify the actual installed architecture and publisher on the matching OS. Reconcile each digest with the installation report before signing the catalog. The Windows setup bootstrapper can differ from the installed executable in architecture. On Mac check the app, audio helper and speech helper with `lipo` and verify the stapled ticket. A signed target binds the exact tested bytes to the named platform.
 3. Put the exact tested files beside `release.json`. Windows x64 uses `CommitBird-VERSION-Setup.exe`. Mac uses `CommitBird-VERSION-macos-aarch64.zip` or `CommitBird-VERSION-macos-x86_64.zip`. Preserve the notarized app bundle in the archive. Include only targets that passed independent testing.
-4. Supply a strictly increasing positive sequence across all releases and corrections, an expiry in UTC Unix seconds within 31 days, the version, plain-text notes, a withdrawal flag and the list of tested targets. The following example uses an illustrative expiry. Set a fresh expiry for each publication.
+4. Supply a strictly increasing positive sequence across all releases and corrections, an expiry in UTC Unix seconds within 31 days, the version, nonempty notes up to 2,000 characters, a withdrawal flag and distinct tested targets. Each file must be nonempty and at most 1 GiB. Only a withdrawal has an empty target list. The following example uses an illustrative expiry. Set a fresh expiry for each publication.
 
 ```json
 {

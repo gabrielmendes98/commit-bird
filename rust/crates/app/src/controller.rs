@@ -568,6 +568,9 @@ impl Store {
                 if self.state.call_prompt() == Some(prompt) && self.state.transcription_ready()
                     && !self.stealth_transition && !self.listening() {
                     self.start_capture(false, cx);
+                    if self.state.busy || self.state.listening {
+                        crate::ui::recorder::after_start(cx);
+                    }
                 }
             }
             Action::DismissDetected(prompt) => {
@@ -1158,7 +1161,7 @@ impl Store {
                         LiveEvent::Error(message) => {
                             store.quiet.cancel();
                             let at = store.state.meeting_seconds();
-                            store.state.listening_status.failed(at, false);
+                            store.state.listening_status.transcription_failed(at, &message);
                             store.checkpoint_transcript();
                             let transcript = store.state.transcript.to_string();
                             store.svc().paused_transcript = transcript;
@@ -1316,10 +1319,11 @@ impl Store {
                 store.svc().paused_transcript = transcript;
                 store.state.busy = false;
                 let failed = matches!(&result, Err(e) if e != commit_bird_ai::live::NOT_LISTENING_MESSAGE && e != commit_bird_ai::live::STOPPED_MESSAGE);
-                if failed {
+                if failed && let Err(error) = &result {
                     let at = store.state.meeting_seconds();
-                    store.state.listening_status.failed(at, false);
-                    store.state.listen_problem = "Transcription stopped. Some speech may be missing.".into();
+                    store.state.listening_status.transcription_failed(at, error);
+                    store.state.listen_problem = store.state.listening_status.transcription_issue()
+                        .unwrap_or("Transcription stopped. Some speech may be missing.").to_owned();
                 }
                 let saved = !pause && !(failed && quitting) && store.archive_session(quitting, cx);
                 match result {
@@ -1468,7 +1472,7 @@ impl Store {
 
     // ---------- chat ----------
 
-    fn assert_agent_ready(&mut self) -> Result<(), String> {
+    pub(crate) fn assert_agent_ready(&mut self) -> Result<(), String> {
         if self.state.busy {
             return Err("Wait for the current action to finish.".into());
         }
@@ -2361,6 +2365,7 @@ pub struct HiddenWindows {
     overlay: Option<isize>,
     workspace: Option<isize>,
     workspace_focused: bool,
+    recorder: Vec<(isize, bool)>,
 }
 
 pub fn hide_windows_for_capture(cx: &mut App) -> HiddenWindows {
@@ -2368,10 +2373,12 @@ pub fn hide_windows_for_capture(cx: &mut App) -> HiddenWindows {
     let overlay = windows.overlay.as_ref().map(|o| o.2).filter(|h| win::visible(*h));
     let workspace = windows.workspace.as_ref().map(|w| w.2).filter(|h| win::visible(*h));
     let workspace_focused = workspace.is_some_and(|h| h == win::foreground());
-    for h in [overlay, workspace].into_iter().flatten() {
+    let recorder = crate::ui::recorder::handles(cx).filter(|h| win::visible(*h))
+        .map(|h| (h, h == win::foreground())).collect::<Vec<_>>();
+    for h in [overlay, workspace].into_iter().flatten().chain(recorder.iter().map(|x| x.0)) {
         win::hide_now(h);
     }
-    HiddenWindows { overlay, workspace, workspace_focused }
+    HiddenWindows { overlay, workspace, workspace_focused, recorder }
 }
 
 pub fn restore_windows_after_capture(hidden: HiddenWindows, cx: &mut App) {
@@ -2383,6 +2390,9 @@ pub fn restore_windows_after_capture(hidden: HiddenWindows, cx: &mut App) {
         if !stealth {
             win::show_again(h, hidden.workspace_focused);
         }
+    }
+    if !stealth {
+        crate::ui::recorder::restore(hidden.recorder, cx);
     }
     if let Some(h) = hidden.overlay.filter(|_| overlay_wanted) {
         win::show_no_activate(h, true);

@@ -6,9 +6,9 @@
 
 The current cloud path mixes input frames before recognition. Separate meters cannot tell us who spoke. A turn is a confirmed passage of speech. Preserve its position, evidence and identity so [search](19-live-transcript.md), [corrections](23-transcript-editing.md) and [action links](24-traceable-actions.md) can refer to the same words.
 
-## Proposed data contract
+## Data contract
 
-Keep the current plain transcript readable. Add an optional, versioned record scoped to the local profile and meeting. The field names below describe the contract. Choose the storage representation during implementation.
+The [review model](../../rust/crates/core/src/review.rs) stores optional, versioned data alongside the readable transcript. The fields below describe their meaning. Use the model for serialized names and compatibility checks.
 
 | Field | Meaning |
 | --- | --- |

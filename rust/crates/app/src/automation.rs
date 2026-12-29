@@ -256,7 +256,7 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, PlatformInput, point, px};
             if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() || store.read(cx).state.page != Page::History { return; }
             let (button, target) = match (cmd, arg.as_str()) {
-                ("review-click", key @ ("reviewMeeting"|"reviewAdd"|"reviewSpeaker0"|"reviewVoice"|"selectOption1"|"confirmSpeaker"|"reviewUndo"|"dialogCancel"|"reviewEdit0"|"reviewPrivate"|"reviewSaveText")) => (MouseButton::Left, key),
+                ("review-click", key @ ("reviewMeeting"|"reviewAdd"|"reviewSpeaker0"|"reviewVoice"|"selectOption1"|"confirmSpeaker"|"reviewUndo"|"dialogCancel"|"reviewEdit0"|"reviewPrivate"|"reviewSaveText"|"meetingMore"|"openSavedRecorder")) => (MouseButton::Left, key),
                 ("archive-input", "back") => (MouseButton::Navigate(NavigationDirection::Back), "nav-history"),
                 ("archive-input", "forward") => (MouseButton::Navigate(NavigationDirection::Forward), "nav-history"),
                 ("archive-input", "context") => (MouseButton::Right, "meeting0"),
@@ -647,6 +647,7 @@ fn code_json(store: &Store, notified: u64) -> serde_json::Value {
             "session": t.session,
             "name": t.name,
             "title": t.title,
+            "label": crate::ui::code::tab_label(&store.state, t),
             "kind": format!("{:?}", t.kind),
             "starting": t.starting,
             "running": t.running,
@@ -935,6 +936,7 @@ fn state_snapshot(store: &Entity<Store>, notified: u64, clock: Instant, cx: &App
         "workspaceShown": windows.workspace.as_ref().is_some_and(|w| crate::win::visible(w.2)),
         "trayAvailable": crate::tray::available(cx),
         "syntheticInputs": commit_bird_platform::audio::synthetic_inputs(),
+        "recorder": crate::ui::recorder::snapshot(cx),
         "companion": cx.try_global::<crate::tray::TrayState>().and_then(|s| s.panel).map(|(_,hwnd)| serde_json::json!({
             "hwnd": hwnd, "controls": crate::ui::probe::all_companion(), "rect": crate::win::client_rect(hwnd),
         })),

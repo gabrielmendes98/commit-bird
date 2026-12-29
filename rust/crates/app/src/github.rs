@@ -1,4 +1,4 @@
-//! The GitHub side of the workbench (`docs/WORKBENCH.md`, step 2 part B). This file only reads
+//! The GitHub side of the workbench (`docs/WORKBENCH.md`, "GitHub accounts"). This file only reads
 //! (the writes are in `workbench/shared.rs` and `people.rs`): it uses
 //! the `gh` login of the person and stores no token. Every call here runs on the
 //! workbench's own runtime, only after the person asked for it, and can be cancelled.

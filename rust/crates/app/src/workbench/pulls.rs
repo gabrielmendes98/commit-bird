@@ -1,4 +1,4 @@
-//! Pull requests and their reviews (`docs/PULL_REQUESTS.md`, "The app side").
+//! Pull requests and their reviews (`docs/PULL_REQUESTS.md`, "Rechecking a draft").
 //!
 //! Rules kept here:
 //! - A push, a draft and a review comment are sent only right after a press of the person
@@ -3340,7 +3340,7 @@ mod tests {
             }
             let session = CodeSession {
                 id: new_id(), ticket_id: world.ticket.id.clone(), ticket_number: 3, workspace: "personal".into(), folder: world.dir.join("session"), created_at: 1, updated_at: 1,
-                worktrees: trees, author_cli: Some("claude".into()), shell: None, closed: false, ticket_file_hash: None, pair_sent: Vec::new(), findings_hash: None,
+                worktrees: trees, display_name: None, author_cli: Some("claude".into()), shell: None, closed: false, ticket_file_hash: None, pair_sent: Vec::new(), findings_hash: None,
             };
             world.sessions.save(session).unwrap();
             std::fs::write(world.dir.join("state.json"), json!({"clock": 0, "faults": [], "hooks": [], "repos": repos}).to_string()).unwrap();

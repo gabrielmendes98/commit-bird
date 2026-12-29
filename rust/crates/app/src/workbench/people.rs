@@ -1,4 +1,4 @@
-//! The actions of the People section (`docs/WORKBENCH.md`, step 4).
+//! The actions of the People section (`docs/WORKBENCH.md`, "People and invitations").
 //!
 //! Rules kept here:
 //! - Nothing is read until the person presses "Load people", Refresh or Invite. A write happens

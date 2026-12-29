@@ -16,6 +16,7 @@ pub mod overlay_markdown;
 pub mod people;
 pub mod probe;
 pub mod projects;
+pub mod recorder;
 pub mod pulls;
 #[cfg(not(target_os = "macos"))]
 pub mod region;

@@ -2,8 +2,9 @@
 //!
 //! An audio thread receives [`AudioFrame`]s from the capture, mixes them
 //! ([`Mixer`]) and cuts chunks ([`Chunker`]); a worker task transcribes the chunks one
-//! at a time in recording order. Text accumulates joined with single spaces, and each
-//! request passes the end of the transcript so far as the `prompt`.
+//! at a time in recording order. Each request contains just the current audio.
+//! Keep earlier words local. Sending them as a prompt can make a recognizer
+//! repeat the previous passage during a pause or a quiet clip.
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -25,9 +26,6 @@ pub const FLUSH_TIMEOUT_MESSAGE: &str = "Timed out waiting for audio capture to 
 /// Reported when the frame sender goes away while the session is listening (the
 /// original's "audio-capture exited").
 pub const CAPTURE_ENDED_MESSAGE: &str = "Audio capture stopped unexpectedly.";
-
-/// Characters of transcript sent as the `prompt` of the next request.
-const PROMPT_CHARS: usize = 200;
 
 /// Transcribes one chunk. `cancel` is cancelled when the session stops.
 pub trait Transcribe: Send + Sync {
@@ -96,26 +94,6 @@ impl Default for LiveOptions {
             stall_flush: false,
         }
     }
-}
-
-/// The last ~200 characters of the transcript, starting at a word boundary (unless the
-/// tail has no whitespace at all, as in unspaced scripts); `None` when empty.
-pub fn prompt_tail(transcript: &str) -> Option<String> {
-    let text = js::trim(transcript);
-    if text.is_empty() {
-        return None;
-    }
-    let count = text.chars().count();
-    if count <= PROMPT_CHARS {
-        return Some(text.to_string());
-    }
-    let (start, _) = text.char_indices().nth(count - PROMPT_CHARS).unwrap_or((0, ' '));
-    let tail = &text[start..];
-    if text[..start].ends_with(char::is_whitespace) {
-        return Some(tail.trim_start().to_string());
-    }
-    let words = tail.find(char::is_whitespace).map(|at| tail[at..].trim_start()).unwrap_or("");
-    Some(if words.is_empty() { tail } else { words }.to_string())
 }
 
 enum Command {
@@ -215,13 +193,12 @@ impl Shared {
         if !wav_has_audio(&wav) {
             return Ok(());
         }
-        let prompt = prompt_tail(&self.state().transcript);
         let name = format!("{:04}.wav", job.index);
         self.state().request = Some(Instant::now());
         let result = tokio::select! {
             biased;
             _ = self.cancel.cancelled() => Err(self.halt_message()),
-            result = transcriber.transcribe(wav, &name, prompt.as_deref(), self.cancel.child_token()) => result,
+            result = transcriber.transcribe(wav, &name, None, self.cancel.child_token()) => result,
         };
         self.state().request = None;
         match result {

@@ -6,15 +6,26 @@
 
 Commit Bird checks for an ongoing call when you open it, after waking the computer and while it runs, including in the tray. On Windows and macOS 14.2 or later, **Settings → Meeting and overlay → Detect meetings** is on by default. Turn it off and save to stop checking.
 
-When Commit Bird sees sustained call activity, a **Possible call** banner appears in the workspace and the tray icon gets a blue dot. The app stays in the background if you are using another window. Check the audio source, let everyone know and choose **Start listening**. If you need a transcription service, **Set up transcription** opens its settings. **Not now** dismisses the suggestion for the current call. A different client or a break in activity can bring it back.
+When Commit Bird sees sustained call activity, a **Possible call** card appears at the edge of the display. The workspace shows the same offer and the tray icon gets a blue dot. The card leaves the foreground app focused. Check the audio source, let everyone know and choose **Start listening**. If you need a transcription service, **Set up transcription** opens its settings. **Not now** dismisses the suggestion for the current call. A different client or a break in activity can bring it back.
 
 Detection checks which supported apps have active audio streams. It does not request microphone samples, read window titles, join a meeting, contact a service or save a call history. It never starts, resumes or ends a recording. Your normal [audio checks](#quick-check) and manual controls still work.
+
+## Meeting recorder
+
+**Start listening** on a call suggestion opens the recorder beside your call once the input is ready. If you started from the regular Meeting screen, choose **Open meeting recorder** in the Meeting or Transcript toolbar. The small window button inside the recorder switches to compact controls. On a saved recap, use **More → Open in recorder** to return to your thoughts and folder. Expand to return. Closing the window keeps listening active. **Stop listening** ends capture and opens Summary when a note was saved. If an edit cannot be saved, audio pauses while you fix the edit or discard the draft.
+
+- Choose **Edit** to set a title or **Add to folder** to file the note locally. Leave the title empty for automatic naming. Search Saved meetings for `folder:Roadmap` to find a folder called Roadmap.
+- **My thoughts** saves to the local meeting record. Private text stays outside the summary, questions and standard copies. **Transcript** searches locally. **Translate** sends confirmed speech to your configured assistant only after you select a language. Turn translation off in the same menu.
+- Use **What did I miss?** for a catch-up, type a question or enter `/` for actions and decisions. The assistant sees up to the latest 16,000 characters of confirmed speech.
+- **Share** copies a summary or Markdown with the original transcript. A local link works by pasting it into Saved meetings in the same profile. Nothing is published. The **More** menu opens settings, copies content-free diagnostics or takes you to the full meeting for review.
+
+## Detection limits
 
 The detector looks for microphone activity from Zoom, Teams, Webex and FaceTime. Browsers and chat apps such as Slack and Discord also need active output. Browser calls such as Google Meet appear under the browser name. A microphone test or unrelated tabs can resemble a call. Muting, joining without a microphone or using an unrecognized client can prevent detection.
 
 ## Quick check
 
-In **Meeting**, select **Quick check**. Enable both inputs to check both sides of a call. Select the microphone you speak into and the output where the call plays. Choose **Test audio**, then speak and play a sound on that output.
+Open **Settings → Meeting and overlay → Audio checks → Quick check**. Enable both inputs to check both sides of a call. Select the microphone you speak into and the output where the call plays. Choose **Test audio**, then speak and play a sound on that output.
 
 ![Quick check shows a silent microphone and active system sound](commit-bird-audio/quick.png)
 
@@ -24,7 +35,7 @@ The local test runs for up to 12 seconds. It has no transcription connection and
 
 ## Device check
 
-Select **Device check** for a larger view of both level meters, source selection and the configured transcription and assistant providers. Use the device menus to refresh the list or select **Windows default**. The Windows default is resolved when the input opens.
+Under **Audio checks**, select **Device check** for a larger view of both level meters, source selection and the configured transcription and assistant providers. Use the device menus to refresh the list or select **Windows default**. The Windows default is resolved when the input opens.
 
 If Windows reports a thread mode conflict while opening a default input, Commit Bird retries once using that device directly. A recovered stream stays on that device until you reopen it or choose another one. Other inputs keep running. Choosing a device by name always uses that device.
 
@@ -56,6 +67,10 @@ A silent source gets a two-second grace period in a local test and twelve second
 ![Repair a disconnected mic or stay on system audio without ending the meeting](commit-bird-audio/repair.png)
 
 Choose **Check mic** or **Check output** to reconnect, change devices, or continue on the working input. Switching one device keeps the other stream and the meeting timeline open. If a replacement cannot open, the previous selection stays in place. Choose **Enable** to restore a disabled input.
+
+## Repeated or missing speech
+
+Check the input meters independently with headphones. If one voice reaches both inputs, test with a single source. [Live recognition](../rust/crates/ai/src/live.rs) submits each clip without the previous transcript as a prompt. It preserves genuine repetitions. For missing text or a provider warning see [troubleshooting](troubleshooting.md#the-transcript-is-empty).
 
 ## Verification
 

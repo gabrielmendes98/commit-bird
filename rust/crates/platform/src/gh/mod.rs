@@ -1,7 +1,7 @@
 //! Reading GitHub through the user's own GitHub CLI (`gh`), and the few writes a person asks
 //! for in the app.
 //!
-//! Rules (see `docs/WORKBENCH.md`, "Step 2, part A", "Step 3" and "Step 4", and
+//! Rules (see `docs/WORKBENCH.md`, "GitHub accounts", "Shared boards" and "People and invitations", and
 //! `docs/PULL_REQUESTS.md`):
 //! - `proc::run` is the only code that starts a process, and it takes a [`proc::Command`]:
 //!   `--version`, `auth status`, `auth token --user <login>`, `api --method GET` and nine

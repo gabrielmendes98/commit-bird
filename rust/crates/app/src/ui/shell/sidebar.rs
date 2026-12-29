@@ -147,9 +147,12 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
                     .icon(icons::CODE).selected(active).unread(tabs.iter().any(|t| t.bell))
                     .when(tabs.iter().any(|t| t.program || t.bell), |row| row.trailing(kit::status_dot(
                         if tabs.iter().any(|t| t.bell) { Status::Working } else { Status::Ready }, 10., t::chrome())))
-                    .tip(Tip::new(format!("{mode} · {status}")).line(format!("{} tabs · {}", tabs.len(), folder.path().display())).side(Side::Right))
+                    .tip(Tip::new(folder.name.clone()).line(format!("{mode} · {status} · {} tabs · {}", tabs.len(), folder.path().display())).side(Side::Right))
                     .probe(format!("subSession-{}", folder.id))
                     .on_press(move |_, cx| desktop::open_session(&store, &owner, &target, cx));
+                let row = crate::ui::code::sessions::context_menu(
+                    &view.store, &folder.workspace, CodeLocation::Folder(folder.id.clone()), None, row,
+                );
                 rows.push(div().flex_none().pl(px(18.)).child(row).into_any_element());
             }
         }
@@ -168,16 +171,19 @@ fn workspace(view: &WorkspaceView, state: &AppState) -> Vec<AnyElement> {
                 _ => "Nothing is running.",
             };
             // A ticket number stays unique even when two repositories use the same title.
-            kit::row(SharedString::from(format!("code-{}", s.id)), format!("#{} {}", s.number, s.title))
+            let row = kit::row(SharedString::from(format!("code-{}", s.id)), s.label.clone())
                 .icon(icons::CODE)
                 .selected(s.open)
                 .unread(s.bell)
                 .when_some(dot, |row, dot| row.trailing(kit::status_dot(dot, 10., t::chrome())))
-                .tip(Tip::new(format!("#{} {}", s.number, s.title)).line(says).side(Side::Right))
+                .tip(Tip::new(s.label).line(says).side(Side::Right))
                 .probe(format!("codeSession{}", s.number))
                 // The page of a plan is open already; choosing it again would check it again.
-                .when(!(s.planned && s.open), |row| row.on_press(move |_, cx| desktop::open_session(&store, &s.owner, &s.location, cx)))
-                .into_any_element()
+                .when(!(s.planned && s.open), |row| {
+                    let (owner, location) = (s.owner.clone(), s.location.clone());
+                    row.on_press(move |_, cx| desktop::open_session(&store, &owner, &location, cx))
+                });
+            crate::ui::code::sessions::context_menu(&view.store, &s.owner, s.location, None, row).into_any_element()
         }));
     }
     rows

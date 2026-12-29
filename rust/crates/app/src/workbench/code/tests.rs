@@ -206,6 +206,33 @@ impl Lab {
     }
 }
 
+#[test]
+fn ticket_session_rename_is_local_persistent_and_reversible() {
+    let (mut lab, session) = Lab::started(&["api"]);
+    let original = lab.w.tickets.get(&lab.ticket).unwrap();
+    let ticket_file = session.folder.join("TICKET.md");
+    let before = std::fs::read(&ticket_file).unwrap();
+    let id = &session.id;
+    assert_eq!(session.label(&original), format!("#{} {}", original.number, original.title));
+    lab.w.rename_ticket_session(&mut lab.s, id, "  Release QA  ").unwrap();
+    lab.w.sessions.load().unwrap();
+    let renamed = lab.w.sessions.get(id).unwrap();
+    assert_eq!(renamed.label(&original), format!("#{} Release QA", original.number));
+    assert_eq!(renamed.folder, session.folder);
+    assert_eq!(renamed.worktrees, session.worktrees);
+    assert_eq!(lab.w.tickets.get(&lab.ticket).unwrap(), original);
+    assert_eq!(std::fs::read(&ticket_file).unwrap(), before);
+    for invalid in ["two\nlines", &"a".repeat(61)] {
+        assert!(lab.w.rename_ticket_session(&mut lab.s, id, invalid).is_err());
+    }
+    let owner = std::mem::take(&mut lab.s.active_workspace);
+    assert!(lab.w.rename_ticket_session(&mut lab.s, id, "Wrong owner").is_err());
+    lab.s.active_workspace = owner;
+    assert_eq!(lab.w.sessions.get(id).unwrap().display_name.as_deref(), Some("Release QA"));
+    lab.w.rename_ticket_session(&mut lab.s, id, "").unwrap();
+    assert_eq!(lab.w.sessions.get(id).unwrap().display_name, None);
+}
+
 // ---------- the plan ----------
 
 #[test]
@@ -892,6 +919,7 @@ fn session(id: &str, ticket: &str, number: u64) -> CodeSession {
         created_at: 1,
         updated_at: 1,
         worktrees: Vec::new(),
+        display_name: None,
         author_cli: None,
         shell: None,
         closed: false,

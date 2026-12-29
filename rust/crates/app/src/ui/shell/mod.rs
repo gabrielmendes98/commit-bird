@@ -117,8 +117,7 @@ pub fn body_width(window: &Window) -> Pixels {
     (window.viewport_size().width - crate::ui::desktop::nav() - px(1.)).min(BODY_MAX) - t::PAGE_PAD * 2.
 }
 
-/// A stable, non-modal prompt inside the workspace. Never open or focus a
-/// window on detection, and keep the controls out of the shared overlay.
+/// In-workspace twin of the quiet invitation. Both use the same call identity.
 fn call_prompt(view: &WorkspaceView, state: &AppState) -> Option<Div> {
     if state.page == Page::Settings { return None; }
     let prompt = state.call_prompt()?;

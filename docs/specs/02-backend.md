@@ -4,7 +4,7 @@
 
 ## Starting point
 
-Profiles, meeting history and provider choices are local today. Account identity, billing and access checks need no meeting content. Follow the [billing spec](04-billing.md#plans) for transcription eligibility. Never use shared backend credentials for code changes.
+Profiles, meeting history and provider choices are local. Account identity, billing and access checks need no meeting content. Included speech and answers use separate [content routes](../../service/README.md#version-1-contract). Follow the [billing spec](04-billing.md#plans) for transcription eligibility. Never use shared backend credentials for code changes.
 
 The [service](../../service/README.md) implements the account and access contract with Axum, PostgreSQL and Supabase Auth. Railway deployment configuration is included. Environment owners and regions remain open in D2.
 
@@ -45,6 +45,4 @@ The [versioned contract](../../service/README.md) defines the free beta endpoint
 
 **API-06 and API-07 · Local v1 checks.** The [contract harness](../../service/tests/contract.py) exercised email, source IP and account limits, a second account, retry after expiry and oversized provider responses. Explicit and implicit v1 returned matching access. Unsupported versions, malformed requests and wrong methods returned the [documented error codes](../../service/README.md#errors-and-limits) without input details. Hosted client compatibility and repeated purchase checks remain open.
 
-[Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
-
-Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.
+See [account verification and hosted checks](account-evidence.md).

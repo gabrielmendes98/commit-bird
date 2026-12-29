@@ -241,7 +241,7 @@ pub fn set_protection(enabled: bool, cx: &App) -> Result<(), String> {
     let windows = cx.global::<AppWindows>();
     let panel = cx.try_global::<crate::tray::TrayState>().and_then(|s| s.panel).map(|p| p.1);
     let handles = [windows.overlay.as_ref().map(|o| o.2), windows.workspace.as_ref().map(|w| w.2), panel];
-    let handles: Vec<_> = handles.into_iter().flatten().collect();
+    let handles: Vec<_> = handles.into_iter().flatten().chain(crate::ui::recorder::handles(cx)).collect();
     apply_to_windows(&handles, enabled, commit_bird_platform::window::set_exclude_from_capture)
 }
 

@@ -4,11 +4,11 @@
 
 ## Starting point
 
-Today a new profile opens a sample meeting. **Set up later**, a finished checklist or an existing profile can take the user straight into the app. Settings can check permissions, and the Mac capture helper can request access during startup of a recording. Move the permission checks ahead of the sample, provider setup and all normal app actions. [Current onboarding](../commit-bird-onboarding.md) · [Permission checks](../../rust/crates/platform/src/permissions.rs)
+[Launch access checks](../../rust/crates/app/src/access.rs) run before meeting setup. Saved setup progress and permission grants are separate. A previously completed or skipped sample cannot grant device access.
 
 On every launch, verify all permissions required by the installed app on this device. If any are missing, guide the user through granting them before continuing. A device that already has every grant can proceed directly. Keep the existing meeting setup progress separate from OS authorization.
 
-Use Wispr Flow’s guided permission steps as a reference. Show the action the user can take on this platform and resume at the first missing grant after a restart. [Wispr Flow setup guide](https://docs.wisprflow.ai/articles/3152211871-setup-guide)
+Show the platform-specific recovery action and resume at the first missing grant after a restart.
 
 ## Required permissions
 
@@ -61,5 +61,3 @@ The [Windows denial scenario](../../rust/e2e/hidden_desktop_permissions.py) cove
 **PERM-05 and PERM-07 · 25 December 2026 · Work in flight.** Revocation cancels pending [recap requests](../../rust/crates/ai/src/notes.rs), stops new sections and follow-up ticket drafts, and invalidates earlier file pickers, document imports and repository searches. A late result cannot replace a manual retry. [Meeting progress](../../rust/crates/app/src/meetings/recovery.rs) preserves completed steps and the chosen project. Restoring access or restarting the app leaves interrupted steps waiting for user action. A request that already reached a provider cannot be recalled.
 
 On Windows, 120 AI library tests passed, including denial before the first call, during each transcript section and during combination. Four isolated access tests, a controller cancellation test with a minimal store and four recovery tests passed. Desktop test targets compiled. The [recovery scenario](../../rust/e2e/hidden_desktop_recovery.py) holds mock replies through revocation, restores access and relaunches before retrying notes and tickets separately. Native execution of this scenario, real permission prompts and file-picker checks remain open.
-
-Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

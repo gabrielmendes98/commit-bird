@@ -70,7 +70,7 @@ impl CodeState {
         self.show_session(id);
     }
 
-    pub fn session_name_error(&self, folder: &ProjectFolder, name: &str, rename: bool) -> Option<&'static str> {
+    pub fn name_error(name: &str) -> Option<&'static str> {
         let name = name.trim();
         if name.is_empty() {
             return Some("Enter a session name.");
@@ -78,7 +78,14 @@ impl CodeState {
         if name.chars().count() > 60 || name.chars().any(char::is_control) {
             return Some("Use up to 60 characters on one line.");
         }
-        let key = name.to_lowercase();
+        None
+    }
+
+    pub fn session_name_error(&self, folder: &ProjectFolder, name: &str, rename: bool) -> Option<&'static str> {
+        if let Some(error) = Self::name_error(name) {
+            return Some(error);
+        }
+        let key = name.trim().to_lowercase();
         self.folders
             .iter()
             .any(|f| f.same_checkout(folder) && (!rename || f.id != folder.id) && f.name.to_lowercase() == key)

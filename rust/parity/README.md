@@ -12,10 +12,10 @@ cargo test --locked -p commit-bird-ai --test parity_replay
 ## File format
 
 ```json
-{ "recordedOn": "win32", "node": "v24.11.1", "...extra stamp fields": "...", "cases": [ ... ] }
+{ "recordedOn": "win32", "node": "v24.11.1", "cases": [] }
 ```
 
-Each case is one of these:
+This minimal example shows the envelope. Actual fixtures include populated cases and can carry additional metadata.
 - `{ "name", "input", "output" }` for a value or a successful result. `null` stands for `undefined`/void.
 - `{ "name", "input", "error" }`, where `error` is the exact `error.message`. `errorName` is added when the error class is not plain `Error`, for example `TranscribeError`, `SyntaxError` or `APIConnectionError`.
 
@@ -56,12 +56,12 @@ The `openai_adapter.json` and `cloud_stt.json` fixtures preserve the original er
 
 ### `agent_requests.json` in detail
 
-Each case runs one public function from `src/agent.ts`:
+Each case records one function from the retired TypeScript agent module.
 - `askWithContext` (`input.args`),
 - `askFromScreenshot` or `askFromFullScreenshot` (`input.args.pngPath`, `referenceIds`, `modeInstructions`),
 - `generateMeetingNotes` (`input.args.transcript`, `input.scriptedAnswers`).
 
-The run uses the real `getAgentContext` against the context library named in `input.library`. Libraries are defined once in the stamp's `libraries`: `files` become `context-files.json`, `text` becomes `context-text.json`, and `legacyFiles` are written next to them and referenced by relative path.
+The original recording used `getAgentContext` against the context library named in `input.library`. Libraries are defined once in the stamp's `libraries`: `files` become `context-files.json`, `text` becomes `context-text.json`, and `legacyFiles` are written next to them and referenced by relative path.
 
 `output.requests` is the sequence of requests. Each has `keys` (own property order; `signal`, `images` and `text` can be present with value `undefined`), `instructions`, `text` (`null` for undefined), `imageCount` and `images` (`mimeType` plus base64). The fake service answers `answer-<n>`, or the `scriptedAnswers`, and `output.result` is what the function returned. Failing cases add `requestsBeforeError`.
 

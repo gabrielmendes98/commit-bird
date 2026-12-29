@@ -64,7 +64,7 @@ pub struct CodeSession {
     pub owner: String,
     pub location: CodeLocation,
     pub number: u64,
-    pub title: String,
+    pub label: String,
     /// A program is open in one of its terminals.
     pub running: bool,
     /// A terminal rang while another one was on the page.
@@ -88,7 +88,7 @@ pub(super) fn code_sessions(state: &AppState) -> Vec<CodeSession> {
             && !t.remote.as_ref().is_some_and(|r| r.hidden)).filter(|_| open || making)?;
         Some(CodeSession {
             id: "planned".into(), owner: t.workspace.clone(), location: CodeLocation::Plan(t.id.clone()),
-            number: t.number, title: t.title.clone(), running: false, bell: false, open, planned: true, making,
+            number: t.number, label: format!("#{} {}", t.number, t.title), running: false, bell: false, open, planned: true, making,
         })
     });
     code.sessions
@@ -102,7 +102,7 @@ pub(super) fn code_sessions(state: &AppState) -> Vec<CodeSession> {
                 owner: s.workspace.clone(),
                 location: CodeLocation::Session(s.id.clone()),
                 number: ticket.number,
-                title: ticket.title.clone(),
+                label: s.label(ticket),
                 running: tabs.iter().any(|t| t.program),
                 bell: tabs.iter().any(|t| t.bell),
                 open: s.workspace == w.active_workspace && on_page == Some(ticket.id.as_str()),
@@ -175,6 +175,7 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             worktrees: vec![],
+            display_name: None,
             author_cli: None,
             shell: None,
             closed,

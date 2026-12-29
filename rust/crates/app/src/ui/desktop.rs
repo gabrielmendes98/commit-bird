@@ -647,7 +647,7 @@ fn palette(window: &mut Window, cx: &mut App) {
                 }
                 for session in w.code.sessions.iter().filter(|s| !s.closed && w.known_owner(&s.workspace)) {
                     if let Some(ticket) = w.session_ticket(session) {
-                        commands.push((format!("Session · #{} {}", ticket.number, ticket.title),
+                        commands.push((format!("Session · {}", session.label(ticket)),
                             Command::Session(session.workspace.clone(), CodeLocation::Session(session.id.clone()))));
                     }
                 }

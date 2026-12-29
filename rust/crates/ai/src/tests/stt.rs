@@ -119,7 +119,7 @@ async fn maps_both_providers_to_multipart_english_requests() {
 }
 
 #[tokio::test]
-async fn sends_the_previous_transcript_as_prompt_and_the_audio_language() {
+async fn sends_an_explicit_prompt_and_the_audio_language() {
     let (url, upload) = endpoint(|| json("{\"text\":\"Olá\"}")).await;
     let transcriber = CloudTranscriber::new(at(&url, SttTarget::openai("key")), "pt-BR");
     assert_eq!(transcriber.language(), "pt");
@@ -337,4 +337,28 @@ fn local_speech_keeps_text_and_recognized_instructions_but_hides_diagnostic_deta
         local_reply(reply).unwrap_err(),
         "On-device transcription failed. Check Speech Recognition access and the selected language."
     );
+}
+
+#[tokio::test]
+async fn distinguish_exhausted_credit_from_throttling_without_echoing_provider_text() {
+    for (status, code, expected) in [
+        (429, "insufficient_quota", "quota exhausted"),
+        (429, "credit_balance_exhausted", "quota exhausted"),
+        (429, "rate_limit_exceeded", "Too many requests"),
+        (403, "insufficient_permissions", "create audio transcriptions"),
+        (404, "model_not_found", "cannot access"),
+        (429, "private-echo", "provider quota"),
+    ] {
+        let (url, _) = endpoint(move || {
+            let error = serde_json::json!({"error":{"code":code, "message":"private-echo"}});
+            (StatusCode::from_u16(status).unwrap(), error.to_string()).into_response()
+        }).await;
+        let cloud = CloudTranscriber::new(at(&url, SttTarget::openai("key")), "pt-BR");
+        let error = run(&cloud, vec![0; 128]).await.unwrap_err();
+        assert!(error.contains(expected));
+        assert!(!error.contains("private-echo"));
+        assert_eq!(cloud_diagnostic(&error).as_ref(), Some(&error));
+        assert_eq!(cloud_diagnostic(&format!("{error} private-echo")), None);
+    }
+    assert_eq!(cloud_diagnostic("private-echo"), None);
 }

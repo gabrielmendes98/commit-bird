@@ -6,7 +6,7 @@
 
 An earlier [cleanup](https://github.com/gabrielmendes98/commit-bird/commit/4fde18c129f386258cecd3f4d2e9b6c59e3c700e) removed old Electron tooling, design experiments and unused desktop state. Recheck remaining candidates against actual consumers and a clean build.
 
-Start the repository audit now. Update customer instructions as features ship. Keep earlier measurements dated and link new evidence from the corresponding spec.
+Keep measurements dated. Recheck each removal against packaging, the clean checkout and the [guide link tests](../../tests/guide-links.test.cjs).
 
 ## Acceptance criteria
 
@@ -71,5 +71,3 @@ On `cbc5b2e`, the [Intel Mac desktop](https://github.com/gabrielmendes98/commit-
 The [Intel Mac package on `cbc5b2e`](https://github.com/gabrielmendes98/commit-bird/actions/runs/51829691926/job/160235394720) passed all 15 launch checks with zero tracked changes. It ran macOS 26.7.3 x64, Git 2.55.0, Node 22.24.0, npm 10.9.9, Python 3.14.7, Rust and Cargo 1.101.0, Swift 6.3.3 and Xcode 26.6. The SDK inventory flagged one license entry among 133 packages. The machine reported local speech as unsupported. This job predates the Mac marker scan.
 
 The [guide index](../../README.md#find-a-guide) links installation, meetings, accounts, billing, support, contributor tests and release checks. The [guide link test](../../tests/guide-links.test.cjs) checks local paths against Git and looks up Markdown headings, including links in the desktop and website guides. The [troubleshooting guide](../troubleshooting.md) documents recovery and local report export. DOC-05 still needs an independent walkthrough of actual installations and live services.
-
-Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

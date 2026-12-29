@@ -89,6 +89,9 @@ pub struct CodeSession {
     pub updated_at: i64,
     #[serde(default)]
     pub worktrees: Vec<SessionTree>,
+    /// Optional local label. The board title, ticket file and Git paths never change on rename.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
     /// The coding CLI that did the work, by name.
     #[serde(default)]
     pub author_cli: Option<String>,
@@ -108,6 +111,12 @@ pub struct CodeSession {
     /// [`text_hash`] of `FINDINGS.md` as the app wrote it last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub findings_hash: Option<String>,
+}
+
+impl CodeSession {
+    pub fn label(&self, ticket: &Ticket) -> String {
+        format!("#{} {}", ticket.number, self.display_name.as_ref().unwrap_or(&ticket.title))
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -585,6 +594,7 @@ impl SessionPlan {
             created_at: now,
             updated_at: now,
             worktrees: self.trees.iter().filter_map(tree).collect(),
+            display_name: None,
             author_cli: None,
             shell: None,
             closed: false,
@@ -1007,6 +1017,7 @@ mod tests {
                     checked_at: 11,
                 }),
             }],
+            display_name: None,
             author_cli: Some("Claude Code".into()),
             shell: Some("powershell".into()),
             closed: false,

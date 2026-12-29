@@ -276,7 +276,7 @@ fn migration_detects_moved_repositories_and_reused_ticket_numbers_without_reassi
     let session = CodeSession {
         id: new_id(), ticket_id: ticket.id.clone(), ticket_number: ticket.number,
         workspace: ticket.workspace.clone(), folder: dir.path().join("session"),
-        created_at: 1, updated_at: 2, worktrees: vec![tree], author_cli: None, shell: None, closed: false,
+        created_at: 1, updated_at: 2, worktrees: vec![tree], display_name: None, author_cli: None, shell: None, closed: false,
         ticket_file_hash: None, pair_sent: vec![], findings_hash: None,
     };
     let mut w = WorkbenchState {

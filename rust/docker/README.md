@@ -4,7 +4,7 @@ A local stand-in for the OpenAI and Groq HTTP APIs, so Commit Bird can be run an
 
 ## Start and stop
 
-From the repository root:
+From the repository root, on a trusted development machine. Compose publishes port 8787 on all interfaces. To limit access to loopback, use the direct Cargo command below. Use only synthetic requests and mock keys.
 
 ```sh
 docker compose -f rust/docker/compose.yml up -d --build   # build and start on port 8787
@@ -18,8 +18,7 @@ To run it without Docker:
 
 ```sh
 cd rust
-cargo run -p commit-bird-mock                           # listens on 0.0.0.0:8787
-HOST=127.0.0.1 PORT=9000 cargo run -p commit-bird-mock  # loopback only, so Windows shows no firewall prompt
+HOST=127.0.0.1 cargo run --locked -p commit-bird-mock
 ```
 
 | Variable | Default | Meaning |
@@ -30,11 +29,12 @@ HOST=127.0.0.1 PORT=9000 cargo run -p commit-bird-mock  # loopback only, so Wind
 
 ## Point the app at it
 
-Set these in the app's environment or `.env`. Any non-empty key works, because the mock only checks that the key is sent as `Bearer`:
+Use these settings in a disposable profile. For a PowerShell session see [the Windows walkthrough](../TESTING.md#start). Any non-empty key works, because the mock only checks that the key is sent as `Bearer`:
 
 ```sh
 COMMIT_BIRD_OPENAI_BASE_URL=http://127.0.0.1:8787/v1
 COMMIT_BIRD_GROQ_BASE_URL=http://127.0.0.1:8787/openai/v1
+AGENT_PROVIDER=openai
 AGENT_API_KEY=mock-key
 STT_PROVIDER=groq            # or openai
 STT_PROVIDER_API_KEY=mock-key

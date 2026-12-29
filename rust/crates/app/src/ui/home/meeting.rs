@@ -151,7 +151,7 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
         header.line = audio_label(state.audio_source()).into();
     }
     if state.session_open() {
-        header=header.tool(super::review::button(cx.entity(),None));
+        header=header.tool(crate::ui::recorder::button()).tool(super::review::button(cx.entity(),None));
     }
     if messages && listen_in_header(state) {
         header = header.tool(kit::icon_button("capture", icons::LISTEN, "Listen").shortcut(state.setting("HOTKEY")).disabled(state.busy).probe("capture").on_click(view.act(Action::Capture)));
@@ -511,6 +511,8 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
     let ready = !open && state.listen_problem.is_empty() && state.transcription_ready();
     let (title, detail) = if open && matches!(state.listening_status.save, crate::listening::Save::Saving | crate::listening::Save::Pausing) {
         (state.capture_label(), "Capture stopped. Waiting for the last words.")
+    } else if !state.listening && let Some(reason) = state.listening_status.transcription_issue() {
+        ("Transcription stopped", reason)
     } else if open && state.listening_status.warning() {
         (state.capture_label(), "Check the meeting status above for details.")
     } else if state.listening && state.live {
@@ -533,7 +535,7 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
     div().w_full().min_h(px(298.)).flex().flex_col().items_center()
         .child(listening_art(view, state.listening))
         .child(div().mt(px(20.)).type_welcome().text_color(t::strong()).child(title))
-        .child(div().mt(px(10.)).max_w(px(410.)).text_center().type_body().text_color(t::help()).child(detail))
+        .child(div().mt(px(10.)).max_w(px(410.)).text_center().type_body().text_color(t::help()).child(detail.to_owned()))
         .when(!open, |d| {
             let actions = div().mt(px(22.)).w_full().flex().flex_wrap().justify_center().items_center().gap(px(8.)).when(ready, |d| {
                 let button = kit::button("capture", "Start listening").large().icon(icons::AUDIO)

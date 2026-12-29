@@ -16,14 +16,18 @@ class Speech(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if self.path.endswith("/audio/transcriptions"):
+            if b'name="prompt"' in body:
+                self.server.prompts += 1
             self.server.calls += 1
             n = self.server.calls
             if n == 2:
                 time.sleep(12)  # Longer than the status warning, shorter than provider timeout.
             status = 503 if n == 3 else 200
             result = {"text": {1: "First.", 2: "Second.", 4: "Recovered."}.get(n, "Unexpected.")}
+            if n == 5:
+                status, result = 429, {"error": {"code": "insufficient_quota", "message": "do-not-display"}}
         else:
             self.server.recaps += 1
             status, result = 500, {"error": {"message": "Simulated offline recap"}}
@@ -98,7 +102,14 @@ def exercise(a, server):
         a.cmd("time phrase")
         verify("503 stops capture with speech preserved", lambda s: not s["listening"] and s["session"]
                and s["transcript"] == "First. Second." and s["captureLabel"] == "Stopped", 15)
+        verify("cloud failure identifies the provider status and offers settings", lambda s:
+               "(503)" in s["captureDetail"] and "speechErrorSettings" in s["probes"])
+        check("live audio uploads never feed prior speech back as a prompt", server.prompts == 0)
         check("no automatic retry", server.calls == 3)
+        a.page("transcript")
+        click("speechErrorSettings")
+        verify("provider repair opens transcription settings", lambda s: s["page"] == "Settings"
+               and "speechProvider" in s["probes"] and not s["listening"])
         a.page("transcript")
         click("listeningAction")
         verify("explicit retry starts fresh capture", lambda s: s["listening"])
@@ -116,6 +127,16 @@ def exercise(a, server):
         before = server.recaps
         click("listeningAction")
         verify("retrying recap leaves capture stopped", lambda s: server.recaps > before and not s["session"] and not s["listening"])
+        verify("ready for another recording", lambda s: not s["busy"])
+        a.cmd("capture")
+        verify("next recording starts cleanly", lambda s: s["listening"] and not s["transcript"])
+        a.cmd("time phrase")
+        verify("an empty transcript identifies exhausted API quota", lambda s: not s["listening"]
+               and "quota exhausted" in s["captureDetail"] and "do-not-display" not in s["captureDetail"] and "speechBilling" in s["probes"]
+               and "speechErrorSettings" in s["probes"], 15)
+        a.cmd("end")
+        verify("closing the empty meeting retains recovery guidance", lambda s: not s["session"]
+               and "speechErrorSettings" in s["probes"] and server.calls == 5)
     finally:
         stop.set()
 
@@ -123,7 +144,7 @@ def exercise(a, server):
 def main():
     app, mock = map(os.path.abspath, sys.argv[1:3])
     with tempfile.TemporaryDirectory(prefix="commit-bird-fault-") as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Speech) as server:
-        server.calls = server.recaps = 0
+        server.calls = server.recaps = server.prompts = 0
         threading.Thread(target=server.serve_forever, daemon=True).start()
         a = HiddenApp("fault", app, mock, os.path.join(tmp, "desktop"), "Ctrl+Alt+Shift+F16")
         a.env.update(COMMIT_BIRD_TEST_AUDIO="synthetic", COMMIT_BIRD_OPENAI_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1",

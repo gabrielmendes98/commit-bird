@@ -12,7 +12,7 @@ Ask what the team decided or who owns the follow-up. **View recap** shows a draf
 
 Choose **Set up my first meeting** to continue.
 
-1. **Assistant** offers Codex CLI or OpenAI with an API key. Detection checks for the executable. Sign in to Codex before using it. Choose **Continue with transcription only** to skip the assistant. Questions and generated notes need an assistant.
+1. **Assistant** offers Codex CLI, Claude Code and the OpenAI API. A configured account can also offer included answers. For either CLI, check detection and sign in separately. **Continue with transcription only** skips the assistant. Questions and generated notes need one.
 2. **Transcription** offers your own OpenAI or Groq key, **On-device** on supported Macs, or **Commit Bird** on a configured beta service. For included transcription, select **Sign in or create account**, finish verification in the browser and choose your [local profile](specs/account-evidence.md). Save your work before restarting. The service has not yet been verified live. Personal keys use Windows Credential Manager or macOS Keychain.
 3. **Audio** lets you choose system sound, microphone or both. **Test audio** opens only the selected inputs for up to 12 seconds. Test audio stays in memory and is discarded. Changing sources, leaving the step or choosing **Stop test** ends the check. You can also save a source without testing.
 4. **Open Meeting** returns to the empty meeting. Choose **Start listening** to send meeting audio to the selected transcription service.

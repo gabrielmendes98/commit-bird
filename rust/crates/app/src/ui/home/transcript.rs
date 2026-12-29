@@ -30,11 +30,14 @@ fn elsewhere(state: &AppState) -> Option<Elsewhere> {
     if room { Some(Elsewhere::Room) } else { state.workbench.agent.active().map(|_| Elsewhere::Agent) }
 }
 
-fn empty_message(state: &AppState) -> (&'static str, &'static str) {
+fn empty_message(state: &AppState) -> (&'static str, &str) {
     match elsewhere(state) {
         Some(Elsewhere::Room) => return ("Notes of the room", "What the people in the room say appears here, with their names."),
         Some(Elsewhere::Agent) => return ("The agent is listening", "What it hears appears here. With most speech models that is when the meeting is over."),
         None => {}
+    }
+    if !state.listening && let Some(reason) = state.listening_status.transcription_issue() {
+        return ("Transcription stopped", reason);
     }
     match (state.listening, state.live) {
         (true, true) => ("Listening for speech", "Words will appear here as you speak."),
@@ -56,7 +59,7 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
             div().flex().flex_col().items_center().text_center().px(px(16.))
                 .child(super::meeting::listening_art(view, state.listening))
                 .child(div().mt(px(20.)).type_welcome().text_color(t::strong()).child(title))
-                .child(div().mt(px(10.)).max_w(px(400.)).type_body().text_color(t::help()).child(detail)),
+                .child(div().mt(px(10.)).max_w(px(400.)).type_body().text_color(t::help()).child(detail.to_owned())),
         ).into_any_element()
     } else {
         chat.clone().into_any_element()
@@ -93,7 +96,7 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
         });
     let body = super::fill(view, state, window).children(status(view, state, cx)).children(super::agent::line(view, state)).when(empty, |d| d.child(chat.clone())).child(div().flex_1().min_h_0().relative().child(words).child(probe("transcript")));
     let mut header=page_header(Page::Transcript);
-    if state.session_open(){header=header.tool(super::review::button(cx.entity(),None));}
+    if state.session_open(){header=header.tool(crate::ui::recorder::button()).tool(super::review::button(cx.entity(),None));}
     Frame::new(header.tool(super::chat::reader::find_button(chat)).tool(copy), body).foot(Some(super::foot(view, bar, cx)))
 }
 
@@ -107,6 +110,7 @@ pub(super) fn status(view: &WorkspaceView, state: &AppState, cx: &Context<Worksp
     // sidebar. Reserve the steady strip for reader panes and actionable events.
     if state.page == Page::Meeting && !super::layout::split(state) && health.events.is_empty()
         && matches!(health.save, Save::None) { return None }
+    let issue = health.transcription_issue();
     let mut action = None;
     let mut message = health.detail();
     let store = view.store.read(cx);
@@ -135,7 +139,7 @@ pub(super) fn status(view: &WorkspaceView, state: &AppState, cx: &Context<Worksp
         Save::Saving => message = "Capture stopped · Saving transcript…".into(),
         Save::Pausing => message = "Capture stopped · Finishing last words…".into(),
         Save::None if !state.session_open() && health.events.is_empty() => return None,
-        Save::None if !state.session_open() => message = "Meeting ended".into(),
+        Save::None if !state.session_open() => message = issue.unwrap_or("Meeting ended").into(),
         Save::None if !state.listening && health.warning() => action = state.session_started_at.map(|at| ("Retry", Action::RetryListening(at))),
         Save::None if !state.listening => message = "Listening paused".into(),
         Save::None if message.is_empty() => {
@@ -150,6 +154,16 @@ pub(super) fn status(view: &WorkspaceView, state: &AppState, cx: &Context<Worksp
         .child(kit::icon(if health.warning() { icons::WARNING } else { icons::AUDIO }, 15.)
             .text_color(if health.warning() { t::yellow_text() } else { t::muted() }))
         .child(kit::help(message).flex_1().min_w_0().cut());
+    if issue.is_some() && !state.listening {
+        if health.openai_quota(state) {
+            strip = strip.child(crate::listening::billing_button());
+        }
+        let weak = view.view.clone();
+        strip = strip.child(kit::button("speech-settings", "Transcription settings").quiet().probe("speechErrorSettings")
+            .on_click(move |_, _, cx| {
+                let _ = weak.update(cx, |v, cx| v.open_settings_at(crate::ui::settings::Section::Transcription, cx));
+            }));
+    }
     if let Some((label, what)) = action {
         strip = strip.child(kit::button("listening-action", label).quiet().disabled(state.busy)
             .probe("listeningAction").on_click(view.act(what)));
@@ -159,7 +173,11 @@ pub(super) fn status(view: &WorkspaceView, state: &AppState, cx: &Context<Worksp
         strip = strip.child(kit::button("interruptions", format!("Events · {}", health.events.len())).quiet()
             .icon(icons::DOWN).probe("listeningEvents").menu(move |_, cx| {
                 store.read(cx).state.listening_status.events.iter().rev().map(|event| {
-                    kit::menu_row(event.label()).hint(event.detail()).into()
+                    let row = kit::menu_row(event.label()).hint(event.detail());
+                    if let Some(text) = event.diagnostic.clone() {
+                        let store = store.clone();
+                        row.on_pick(move |_, cx| store.update(cx, |s, cx| s.notify_user(text.clone(), true, cx))).into()
+                    } else { row.into() }
                 }).collect()
             }));
     }
@@ -186,6 +204,24 @@ mod tests {
         let (mut state, _) = shot("ROOM-NOTES");
         state.listening = true;
         assert_eq!(elsewhere(&state), None);
+    }
+
+    #[test]
+    fn failed_transcription_keeps_the_reason_after_end_but_clears_on_resume() {
+        let (mut state, _) = shot("TRANSCRIPT-PAUSED");
+        let reason = "Transcription failed (401). Check your transcription key and provider access in Settings.";
+        state.listening_status.transcription_failed(11, reason);
+        assert_eq!(empty_message(&state), ("Transcription stopped", reason));
+        assert_eq!(state.listening_status.detail(), reason);
+        let mut ended = state.listening_status.clone();
+        ended.close(12);
+        assert_eq!(ended.transcription_issue(), Some(reason));
+        assert!(!ended.events[0].record().label.contains("401"));
+        state.listening_status.resume(14);
+        assert_eq!(state.listening_status.transcription_issue(), None);
+        state.listening_status.transcription_failed(15, "private-echo");
+        assert_eq!(state.listening_status.transcription_issue(), None);
+        assert!(!state.listening_status.detail().contains("private-echo"));
     }
 
     #[test]

@@ -23,6 +23,7 @@ struct Call {
 #[derive(Clone)]
 enum Step {
     Text(&'static str, u64),
+    EchoPrompt,
     Fail(&'static str),
     Hang,
 }
@@ -65,6 +66,7 @@ impl Transcribe for FakeStt {
                     tokio::time::sleep(Duration::from_millis(delay)).await;
                     Ok(text.to_string())
                 }
+                Step::EchoPrompt => Ok(prompt.unwrap_or_default().to_string()),
                 Step::Fail(error) => Err(error.to_string()),
                 Step::Hang => std::future::pending().await,
             };
@@ -148,9 +150,7 @@ async fn transcribes_chunks_one_at_a_time_in_recording_order() {
     let calls = stt.calls();
     assert_eq!(calls.iter().map(|c| c.file_name.as_str()).collect::<Vec<_>>(), ["0001.wav", "0002.wav", "0003.wav"]);
     assert_eq!(calls.iter().map(|c| c.samples).collect::<Vec<_>>(), [10 * RATE, 10 * RATE, 5 * RATE]);
-    assert_eq!(calls[0].prompt, None);
-    assert_eq!(calls[1].prompt.as_deref(), Some("chunk 1"));
-    assert_eq!(calls[2].prompt.as_deref(), Some("chunk 1 chunk 2"));
+    assert!(calls.iter().all(|call| call.prompt.is_none()));
     assert_eq!(stt.max_in_flight.load(Ordering::SeqCst), 1);
     assert_eq!(
         drain(&mut events),
@@ -175,7 +175,7 @@ async fn flush_cuts_now_and_waits_for_that_chunks_text() {
     send(&frames, 3_000, 4_000, 0.3);
     assert_eq!(session.flush_and_transcript().await.unwrap(), "Hello there again");
     assert_eq!(stt.calls()[1].samples, RATE);
-    assert_eq!(stt.calls()[1].prompt.as_deref(), Some("Hello there"));
+    assert_eq!(stt.calls()[1].prompt, None);
     session.stop().await;
 }
 
@@ -193,7 +193,7 @@ async fn a_pause_in_loopback_audio_cuts_without_a_flush() {
     send(&frames, 10_000, 11_000, 0.3);
     assert_eq!(session.flush_and_transcript().await.unwrap(), "before the pause after");
     assert_eq!(stt.calls()[1].samples, 8 * RATE);
-    assert_eq!(stt.calls()[1].prompt.as_deref(), Some("before the pause"));
+    assert_eq!(stt.calls()[1].prompt, None);
     session.stop().await;
 }
 
@@ -291,22 +291,34 @@ async fn a_new_session_starts_with_an_empty_transcript() {
     second.stop().await;
 }
 
-#[test]
-fn prompt_tail_keeps_about_200_characters_from_a_word_boundary() {
-    assert_eq!(prompt_tail(""), None);
-    assert_eq!(prompt_tail("  "), None);
-    assert_eq!(prompt_tail(" short text "), Some("short text".into()));
-    let words = "word ".repeat(60); // 300 characters
-    let tail = prompt_tail(&words).unwrap();
-    assert!(tail.chars().count() <= 200);
-    assert!(tail.starts_with("word"));
-    assert!(words.trim_end().ends_with(&tail));
-    let cut = format!("{} {}", "x".repeat(100), "abcdefghij ".repeat(20));
-    let tail = prompt_tail(&cut).unwrap();
-    assert!(tail.starts_with("abcdefghij"), "{tail}");
-    assert!(tail.chars().count() <= 200);
-    let unspaced = "会议".repeat(150);
-    assert_eq!(prompt_tail(&unspaced).unwrap().chars().count(), 200);
+#[tokio::test]
+async fn quiet_clips_cannot_echo_prior_speech_and_spoken_repetitions_survive() {
+    // Some providers return the prompt verbatim for background noise.
+    let stt = FakeStt::new(vec![
+        Step::Text("Tudo bem?", 0),
+        Step::Text("Está transcrevendo em tempo real?", 0),
+        Step::EchoPrompt,
+        Step::EchoPrompt,
+        Step::EchoPrompt,
+        Step::Text("Sim.", 0),
+        Step::Text("Sim.", 0),
+    ]);
+    let (session, mut events, frames) = start(&stt, options());
+    for i in 0..7 {
+        send(&frames, i * 1_000, (i + 1) * 1_000, 0.3);
+        session.flush_and_transcript().await.unwrap();
+    }
+    assert_eq!(stt.calls().len(), 7);
+    let turns = session.passages(0);
+    assert_eq!(
+        turns.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+        ["Tudo bem?", "Está transcrevendo em tempo real?", "Sim.", "Sim."],
+    );
+    assert_eq!(turns[2].time, Some((5_000, 6_000)));
+    assert_ne!(turns[2].id, turns[3].id);
+    assert_eq!(session.transcript(), "Tudo bem? Está transcrevendo em tempo real? Sim. Sim.");
+    assert_eq!(drain(&mut events).len(), turns.len());
+    session.stop().await;
 }
 
 #[tokio::test]

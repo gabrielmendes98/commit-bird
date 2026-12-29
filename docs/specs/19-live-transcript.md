@@ -4,7 +4,7 @@
 
 ## Starting point
 
-A reader should be able to find a decision, copy the exact words and catch up without pausing the call. Extend the existing transcript list and its follow control. Keep [archive search](15-recent-meetings.md) separate. This work needs no new speech provider or stored transcript format.
+Use the live reader to find and copy earlier words, then return to the current passage without pausing capture. [Archive search](15-recent-meetings.md) operates on saved meetings.
 
 ## Acceptance criteria
 

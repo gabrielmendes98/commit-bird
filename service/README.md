@@ -1,6 +1,8 @@
 # Commit Bird API
 
-Rust and Axum serve the browser sign-in page and desktop API. PostgreSQL stores account access and monthly usage. Supabase Auth manages email and password verification. Set one upstream speech provider per deployment, and optionally one provider for [AI answers](#ai-answers). The desktop's personal Codex and Claude Code checks remain independent. No code or coding prompts are routed through this service.
+[Axum](src/main.rs) serves browser authentication, the account page and the desktop API. PostgreSQL stores account access, billing state and usage. Supabase Auth handles identity. Each deployment selects one speech provider. [Included AI answers](#ai-answers) and [billing](#billing-events) are optional. Coding sessions run through the desktop’s own CLIs.
+
+For development, start with [local setup](#local-run) and [contract tests](#verification-and-recovery). Operators should follow [deployment order](#deployment-order), [read-only monitoring](#read-only-operations-check) and [access recovery](#paid-but-still-locked).
 
 ## Local run
 
@@ -74,7 +76,7 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 
 With [AI answers](#ai-answers) configured, `access` also has `includedAnswers`, `remainingAnswers` and `answerProvider`. The desktop offers the included assistant only when they are present.
 
-A client can request the same access object with the following headers. The server accepts an omitted version for existing v1 clients.
+A client can request the same access object with the following headers. See [the v1 contract](#version-1-contract) for version handling.
 
 ```http
 GET /v1/access HTTP/1.1
@@ -220,7 +222,7 @@ Each account can make 10 of these requests per minute. If Stripe is unavailable 
 - When exactly the subscription appears in the list after a page is paid. The guards against a second purchase and against deleting a paying account assume that it is there as soon as the page is complete.
 - The names of the restricted-key permissions. Customers, checkout sessions and portal sessions need write access, subscriptions need read access.
 
-Stripe [repeats a saved failure](https://docs.stripe.com/api/idempotent_requests) for the same idempotency key for at least a day. The key for creating a customer therefore changes every ten minutes, so an outage cannot block a new buyer for longer than that.
+The [customer creation key](src/billing.rs) uses ten-minute windows to permit recovery from a cached failure. An upstream outage can still block checkout.
 
 ## Billing events
 
@@ -294,6 +296,14 @@ python -B tests/contract.py target/debug/commit-bird-api
 python -B tests/restore.py
 ```
 
-Append `.exe` on Windows. Set `CB_DB_FAULTS=1` with psycopg 3 for the isolated migration, drift, environment mismatch and restart checks. These deliberately change the disposable database. Setting `CB_DESKTOP_CONTRACT=1` also exercises the Rust desktop client on Windows or macOS with a simulated vault. To run the browser scenarios, install Chrome and psycopg 3, run `npm ci --prefix tests --ignore-scripts` from `service/` and set `CB_BROWSER_CONTRACT=1` before running the contract test. The test advances the disposable database’s rate window before starting a fresh browser session. It checks registration, resend, reset, sign-in and the account page offline using a simulated email provider and a simulated Stripe. The restore test uses psycopg 3 and standard PGHOST, PGPORT, PGUSER and PGPASSWORD variables with database creation rights on loopback. It creates and drops its own disposable databases. It uses the debug API build by default or accepts a binary path. The drill migrates the target with that binary, restores synthetic data, then temporarily blocks new connections to the target and disconnects only the API sessions it labeled. It verifies redacted failures and reconnection without restarting the API, then checks billing reference and event uniqueness.
+Append `.exe` to the API path on Windows. Choose the relevant contract options before starting `contract.py`.
+
+| Environment | Additional coverage |
+| --- | --- |
+| `CB_DB_FAULTS=1` | With psycopg 3, modify the disposable database to check migrations, schema drift, mismatched environments and restart. |
+| `CB_DESKTOP_CONTRACT=1` | Exercise the Windows or macOS client with a simulated vault. |
+| `CB_BROWSER_CONTRACT=1` | Install Chrome and psycopg 3, then run `npm ci --prefix tests --ignore-scripts` from `service/`. The tests use simulated email and Stripe for registration, resend, reset, sign-in and account management. |
+
+[Restore tests](tests/restore.py) require psycopg 3 and a loopback database role with database creation rights. Configure `PGHOST`, `PGPORT`, `PGUSER` and `PGPASSWORD` in the test environment. The drill creates and drops disposable databases. It migrates the restore target, loads synthetic data and disconnects labeled API sessions to check recovery, error redaction and billing uniqueness. It uses the debug build by default or accepts a binary path.
 
 For a hosted recovery drill, take an encrypted backup, restore it into a separate isolated environment with outbound delivery disabled, compare owner links, account counts, access rows, usage and event counts and measure the recovery interval. Invalidate sessions and grants before permitting access to a restored system. Review the environment binding before a controlled cutover. Retention, backup expiry and a live restore require hosting-owner approval and evidence.

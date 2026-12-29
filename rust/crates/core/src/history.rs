@@ -265,6 +265,8 @@ impl MeetingHistory {
         if file.try_exists().map_err(|e| e.to_string())? {
             return Err("This meeting was already saved.".into());
         }
+        // End and crash recovery both promote the draft to the public title once.
+        let title = title.or_else(|| review.map(|r| r.draft_title.as_str()).filter(|v| !v.is_empty()));
         let title = match title {
             Some(title) => bounded_text(Some(title), 160, "Title", false)?,
             None => meeting_title(started_at),
@@ -278,7 +280,11 @@ impl MeetingHistory {
             notes: String::new(),
         };
         if review.is_some_and(|r|!r.valid(id,&meeting.transcript)){return Err("The transcript changed. Retry the save.".into())}
-        let stored=Stored{meeting:meeting.clone(),review:review.map(serde_json::to_value).transpose().map_err(|e|e.to_string())?};
+        let mut local = review.map(serde_json::to_value).transpose().map_err(|e| e.to_string())?;
+        if let Some(serde_json::Value::Object(fields)) = &mut local {
+            fields.remove("draft_title");
+        }
+        let stored = Stored { meeting: meeting.clone(), review: local };
         let bytes = serde_json::to_vec(&stored).map_err(|error| error.to_string())?;
         let pending = crate::paths::prepare_write(&file, &bytes)?;
         link(id)?;
@@ -440,7 +446,9 @@ impl MeetingHistory {
         if !self.dir.exists() {
             return Ok(Vec::new());
         }
-        let query = query.to_lowercase();
+        let query = query.trim().to_lowercase();
+        let reference = query.strip_prefix("commitbird:meeting/");
+        let folder = query.strip_prefix("folder:").map(str::trim);
         let terms: Vec<&str> = js_split_whitespace(&query).collect();
         let mut items = Vec::new();
         for entry in fs::read_dir(&self.dir).map_err(|error| error.to_string())? {
@@ -456,7 +464,14 @@ impl MeetingHistory {
             if visit.is_some() && meeting.id != id {
                 continue;
             }
-            if !terms.is_empty() {
+            if let Some(reference) = reference {
+                if reference != meeting.id.to_lowercase() { continue; }
+            } else if let Some(folder) = folder {
+                // Explicit folder lookups only. Never index the private envelope.
+                if folder.is_empty() || !self.stored(id).ok().and_then(|s| s.review)
+                    .and_then(|r| r.get("folder")?.as_str().map(str::to_lowercase))
+                    .is_some_and(|name| name == folder) { continue; }
+            } else if !terms.is_empty() {
                 let searchable = format!("{}\n{}\n{}", meeting.title, meeting.notes, meeting.transcript).to_lowercase();
                 if !terms.iter().all(|term| searchable.contains(term)) {
                     continue;
@@ -527,6 +542,33 @@ mod tests {
         assert_eq!(items[0].id, second.id);
         assert_eq!(history.get(&second.id).unwrap(), second);
         assert_eq!(fs::read(file).unwrap(), original);
+    }
+
+    #[test]
+    fn recorder_promotes_the_title_but_keeps_filing_and_thoughts_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = MeetingHistory::new(dir.path().to_owned());
+        let first = history.add(1000, "Earlier").unwrap();
+        let id = crate::workbench::new_id();
+        let mut review = Review::legacy(&id, "Shipping on Friday");
+        review.file_note("Launch review", "Sprint four").unwrap();
+        assert!(review.file_note("bad","one\ntwo").is_err());
+        assert!(review.file_note(&"😀".repeat(81), "x").is_err());
+        review.private("private-marker").unwrap();
+        let meeting = history.save_reviewed(&id, None, 2000, 2100, &review.plain(), Some(&review), |_| Ok(())).unwrap();
+        assert_eq!(meeting.title, "Launch review");
+        let local = history.review(&id).unwrap();
+        assert!(local.draft_title.is_empty());
+        assert_eq!(local.private_notes, "private-marker");
+        assert_eq!(history.list("folder:SPRINT four").unwrap()[0].id, id);
+        assert_eq!(history.list(&format!("commitbird:meeting/{}", first.id)).unwrap().len(), 1);
+        assert!(history.list("commitbird:meeting/../").unwrap().is_empty());
+        assert!(history.list("private-marker").unwrap().is_empty());
+        let md = history.markdown(&id).unwrap();
+        assert!(!md.contains("Sprint four") && !md.contains("private-marker"));
+        history.edit(&id, "Changed", "Done").unwrap();
+        assert_eq!(history.get(&id).unwrap().title, "Changed");
+        assert_eq!(history.review(&id).unwrap().folder, "Sprint four");
     }
 
     #[test]

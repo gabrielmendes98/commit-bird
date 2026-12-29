@@ -77,7 +77,7 @@ On Windows, all 249 core tests passed and the locked desktop targets compiled. A
 
 On Windows, 247 core tests passed and all desktop targets compiled. The [recovery scenario](../../rust/e2e/hidden_desktop_recovery.py) now starts on a different board from the selected project and simulates an unavailable ownership file during import. Keep the full desktop run, interrupted capture with board changes, repeated recovery and provider request inspection open.
 
-[Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
+See [desktop results and outstanding live checks](delivery-evidence.md).
 
 **FLAT-05 · 25 December 2026 · Windows development checks.** The [source picker](../../rust/crates/app/src/ui/home/scope.rs) requires an explicit selection for mixed profiles. The saved meetings list marks which matching records may be sent, up to eight. The [request builder](../../rust/crates/app/src/workbench/archive.rs) accepts those reviewed IDs or one directly opened meeting. A changed selection, account mismatch, missing record or unreadable [ownership file](../../rust/crates/core/src/workbench/workspaces.rs) stops the group request. A failed ownership file load also blocks replacement of that file.
 
@@ -88,5 +88,3 @@ All 245 core tests passed, including same-named owners with different accounts, 
 **FLAT-01 and FLAT-07 · 25 December 2026 · Code navigation.** The [session links](../../rust/crates/app/src/workbench/code/destinations.rs) resolve the original project, repository and folder or a visible ticket with the matching owner, ID and number. The sidebar, command search and visit history recheck the selected destination. A delayed tab selection cannot switch owners. Restarting a terminal also checks the stored destination. No profile files are converted.
 
 Two isolated Rust tests on Windows used real core records with a minimal desktop state. They passed for duplicate project names, moved folders, switching boards with an open session, a hidden issue and mismatched owners. The desktop all-targets check passed. The [direct session](../../rust/e2e/hidden_desktop_direct.py) and [ticket session](../../rust/e2e/hidden_desktop_code.py) scenarios now check the original tab or ticket after leaving its board, including the mock CLI start count. Native execution, replacement of a live worktree, cross-account PRs, product account isolation and signed upgrades still need evidence.
-
-Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

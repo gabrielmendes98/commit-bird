@@ -39,7 +39,7 @@ After launch, record the first separately authorized live purchase, activation a
 
 ## Implementation references
 
-[Rust validation](../../.github/workflows/rust-validation.yml) · [Installer workflow](../../.github/workflows/windows-installer.yml) · [Regression runner](../../rust/e2e/run_regression.py) · [Readiness baseline](../rust-app-readiness.md)
+[Rust validation](../../.github/workflows/rust-validation.yml) · [Installer workflow](../../.github/workflows/windows-installer.yml) · [Regression runner](../../rust/e2e/run_regression.py) · [Desktop baseline](desktop-evidence.md#platform-matrix)
 
 ## Pull request checks
 
@@ -60,6 +60,4 @@ The [workflow coverage test](../../tests/workflow-coverage.test.cjs) exercises e
 
 **OPS-08 · Partial.** The [aggregate monitor](../../service/README.md#read-only-operations-check) reports usage, in-flight reservations, stalled uploads, session counts and deletion backlog. The [PostgreSQL drill](../../service/tests/restore.py) verifies thresholds, UTC month boundaries, the output allowlist and unavailable state using restored synthetic data. Live routing, crash reports, downloads, provider costs and payment monitoring still require connected environments and agreed policies.
 
-[Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
-
-Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.
+See [account verification and hosted checks](account-evidence.md).

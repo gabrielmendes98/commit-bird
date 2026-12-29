@@ -34,9 +34,9 @@ The subject and message autosave on this PC, separately from the original notes.
 
 Use the code file icon on an unfinished item in **Briefing** or **Action board**. The preview includes the task, owner, due date and meeting decisions. You can edit the instructions and copy them, create a local ticket from the original task, or pick an available project folder and launch Codex or Claude Code. **Review and paste** shows the text again before it enters the terminal. Wait for the tool to be ready for a new task. It may act on the text immediately after you confirm. Closing the tab discards the prepared instructions.
 
-Under **Saved meetings**, **Open actions** groups unfinished tasks by meeting. Select a meeting to review its decisions or mark a task complete. Save changes to update the list. Combine the workspace, project and date filters with a text search. A matching passage appears on the card. Project matches include manually linked meetings and meetings with tickets for that project. **Link project** works without a ticket. Asking across the filtered list still uses at most eight matching meetings from the active workspace.
+Under **Saved meetings**, **Open actions** groups unfinished tasks by meeting. Select a meeting to review its decisions or mark a task complete. Save changes to update the list. Combine project and date filters with a text search. A matching passage appears on the card. Project matches include manually linked meetings and meetings with tickets for that project. **Link project** works without a ticket. When asking across the list, check the selected source. The app includes at most eight matching meetings from that source.
 
-New local transcripts show elapsed times based on when the transcription arrived. These approximate times are grouped to avoid breaking up a phrase on every update. The original transcript is preserved separately. Older meetings remain readable without timing information.
+[Timed passages](../rust/crates/ai/src/live.rs) use the captured audio timeline. Recognition delays can affect when text appears. Older meetings can have untimed passages. See [transcript editing](specs/23-transcript-editing.md) for corrections and original text.
 
 ## Reproduce the screens
 

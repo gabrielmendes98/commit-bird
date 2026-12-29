@@ -1,5 +1,5 @@
 //! Git for the code sessions: worktrees for the repositories a ticket changes, what was done in
-//! them, and the push of their branches. See `docs/CODE_PANEL.md`, "Sessions and git".
+//! them, and the push of their branches. See `docs/CODE_PANEL.md`, "Ticket sessions and Git".
 //!
 //! Rules:
 //! - `proc::run` is the only code here that starts a process, and it takes a [`proc::Command`]:

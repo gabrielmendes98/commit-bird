@@ -1,4 +1,4 @@
-//! Shared tickets: the board of a project as GitHub Issues (`docs/WORKBENCH.md`, step 3).
+//! Shared tickets: the board of a project as GitHub Issues (`docs/WORKBENCH.md`, "Shared boards").
 //!
 //! Rules kept here:
 //! - A write happens only right after an action of the person (Publish, Save, Move, Start,

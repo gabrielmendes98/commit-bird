@@ -4,7 +4,7 @@
 
 ## Starting point
 
-A reviewer should be able to open the exact words behind a proposed decision or task, verify the wording and choose what to do next. Extend existing meeting and excerpt links with [turn references](21-speech-and-speakers.md). Keep the [original project and account](07-workspaces.md) through retries. Tickets remain optional for coding.
+The review links decisions and tasks back to [confirmed passages](21-speech-and-speakers.md). Recheck the [original project and account](07-workspaces.md) on retry. A ticket remains optional for coding.
 
 ## Example review
 

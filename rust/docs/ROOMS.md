@@ -6,9 +6,7 @@ On Mac the packager sets the feature when called with `--with-rooms`. On Windows
 from `rust` with `cargo build --release -p commit-bird --features voice-rooms` for lab use.
 See [WORK-09 evidence](../../docs/specs/desktop-evidence.md) before enabling a distribution.
 
-A room is a call between the people of a team, with a transcript that knows who spoke. The calls run
-on [LiveKit](https://livekit.com) and on the team's own LiveKit project or server. The project of this
-app has no server of its own and nothing goes through one.
+Calls use the team’s [LiveKit](https://livekit.com) server. The desktop generates room tokens locally. If someone starts notes, that participant’s configured speech provider also receives the audio.
 
 ## How it is built
 
@@ -49,7 +47,7 @@ room, ten minutes to join, the microphone and data, and no right to manage anyth
 **The passphrase** is optional. With it the calls are encrypted between the PCs, and everybody needs the same
 one. Who has another one or none is not heard, and the sidebar says so.
 
-**Notes.** One person takes them for everybody, with their own transcription key. The others see "Notes are
+**Notes.** One person takes them for everybody, through their configured transcription provider. The others see "Notes are
 on · by …" the whole time, read the lines as they come, and cannot start a second set. Only the PC of the
 one who takes them saves the meeting, with the logins as speakers. They end when that person stops them or
 leaves.
@@ -80,11 +78,14 @@ While this PC is in a room it does not listen to its own sound, and while it lis
 ## Building the helper
 
 ```powershell
-Set-Location rust\room-helper
-cargo build --release
+Set-Location rust
+cargo build --locked --release -p commit-bird --features voice-rooms
+Set-Location room-helper
+cargo build --locked --release
+Copy-Item target\release\commit-bird-room.exe ..\target\release\
 ```
 
-Start it from inside `rust\room-helper`: Cargo reads `.cargo\config.toml` from the folder it runs in, and
+Cargo reads `.cargo\config.toml` from the folder it runs in, and
 this one links the C runtime in, as the library wants it.
 
 The headers of the library have long paths, and Windows takes 260 characters. The build folder can have

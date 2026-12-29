@@ -16,7 +16,7 @@ use crate::theme::{self as t, TypeStyles as _};
 use crate::ui::kit::{self, MenuEntry, Status, Tip, Tone, icons, menu_row, menu_separator};
 use crate::ui::probe::probe;
 use crate::ui::workspace::WorkspaceView;
-use crate::workbench::code::{CliKind, CodeAction, CodeState, Tab, TabKind, TicketMove};
+use crate::workbench::code::{CliKind, CodeAction, CodeLocation, CodeState, Tab, TabKind, TicketMove};
 
 /// The views of the live terminals, one for each tab that was open once.
 #[derive(Default)]
@@ -203,7 +203,7 @@ pub(super) fn session(view: &mut WorkspaceView, state: &AppState, id: &str, wind
         .children(session.and_then(|s| moved(view, c, &s.ticket_id)))
         .children(session.and_then(|s| super::pair::bar(view, state, s)))
         .children(instructions)
-        .when(!tabs.is_empty(), |d| d.child(strip(view, c, id, &tabs)))
+        .when(!tabs.is_empty(), |d| d.child(strip(view, state, id, &tabs)))
         .child(body)
         .children(active.filter(|t| !t.running && !t.starting).map(|t| ended(view, t)))
 }
@@ -318,7 +318,23 @@ fn moved(view: &WorkspaceView, c: &CodeState, ticket: &str) -> Option<kit::Banne
     })
 }
 
-fn strip(view: &WorkspaceView, c: &CodeState, session: &str, tabs: &[&Tab]) -> Div {
+/// A provider can change its own terminal title at any time. Session labels
+/// follow the current metadata, including after a restore or a manual rename.
+pub(crate) fn tab_label(state: &AppState, tab: &Tab) -> String {
+    if tab.kind == TabKind::Shell {
+        return short(&tab.title);
+    }
+    let w = &state.workbench;
+    if let Some(f) = w.code.folder(&tab.session) {
+        return f.name.clone();
+    }
+    w.code.session(&tab.session)
+        .and_then(|s| w.session_ticket(s).map(|ticket| s.label(ticket)))
+        .unwrap_or_else(|| tab.name.clone())
+}
+
+fn strip(view: &WorkspaceView, state: &AppState, session: &str, tabs: &[&Tab]) -> Div {
+    let c = &state.workbench.code;
     let store = &view.store;
     let tab = |(n, tab): (usize, &&Tab)| {
         let (status, says) = match tab {
@@ -330,15 +346,26 @@ fn strip(view: &WorkspaceView, c: &CodeState, session: &str, tabs: &[&Tab]) -> D
             _ => (None, "No program is running."),
         };
         let (open, close) = ((store.clone(), tab.id.clone()), (store.clone(), tab.id.clone()));
-        kit::tab(SharedString::from(format!("terminal-{}", tab.id)), short(&tab.title))
+        let label = tab_label(state, tab);
+        let tip = match tab.kind {
+            TabKind::Cli(kind) => Tip::new(label.clone()).line(format!("{} · {says}", kind.label())),
+            TabKind::Shell => Tip::new(tab.title.clone()).line(says),
+        };
+        let button = kit::tab(SharedString::from(format!("terminal-{}", tab.id)), label)
             .icon(match tab.kind { TabKind::Cli(kind) => icons::Mark::from(kind), TabKind::Shell => icons::CODE.into() })
             .status(status)
             .selected(c.active.as_ref() == Some(&tab.id))
             .unread(tab.bell)
-            .tip(Tip::new(tab.title.clone()).line(says))
+            .tip(tip)
             .probe(format!("codeTab{}", n + 1))
             .on_press(move |_, cx| send(&open.0, CodeAction::SelectTab(open.1.clone()), cx))
-            .on_close("Close terminal", move |_, cx| send(&close.0, CodeAction::CloseTab { id: close.1.clone(), confirmed: false }, cx))
+            .on_close("Close terminal", move |_, cx| send(&close.0, CodeAction::CloseTab { id: close.1.clone(), confirmed: false }, cx));
+        let target = if c.folder(session).is_some() {
+            CodeLocation::Folder(session.to_owned())
+        } else {
+            CodeLocation::Session(session.to_owned())
+        };
+        super::sessions::context_menu(store, &state.workbench.active_workspace, target, Some(&tab.id), button)
     };
     let split = |stack: bool| {
         let (v, session) = (view.view.clone(), session.to_string());
@@ -455,17 +482,14 @@ fn add_menu(view: &WorkspaceView, c: &CodeState, session: &str) -> impl Fn(&mut 
 
 /// The menu of the session, in the header.
 pub(super) fn session_menu(view: &WorkspaceView, session: &CodeSession) -> impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static + use<> {
-    let (store, id) = (view.store.clone(), session.id.clone());
+    let (store, id, owner) = (view.store.clone(), session.id.clone(), session.workspace.clone());
     move |_, _| {
-        let act = |action: CodeAction| {
-            let store = store.clone();
-            move |_: &mut Window, cx: &mut App| send(&store, action.clone(), cx)
-        };
-        vec![
-            menu_row("Copy folder").icon(icons::COPY).probe("menuCopyFolder").on_pick(act(CodeAction::CopySessionPath(id.clone()))).into(),
-            menu_separator(),
-            menu_row("Close session").icon(icons::DELETE).danger().probe("menuCloseSession").on_pick(act(CodeAction::AskClose(id.clone()))).into(),
-        ]
+        let (s, key) = (store.clone(), id.clone());
+        let copy = menu_row("Copy folder").icon(icons::COPY).probe("menuCopyFolder")
+            .on_pick(move |_, cx| send(&s, CodeAction::CopySessionPath(key.clone()), cx));
+        let mut items = vec![copy.into(), menu_separator()];
+        items.extend(super::sessions::actions(&store, &owner, &CodeLocation::Session(id.clone())));
+        items
     }
 }
 
@@ -545,6 +569,25 @@ fn ended(view: &WorkspaceView, tab: &Tab) -> kit::Banner {
 mod tests {
     use super::short;
     use core::prelude::v1::test;
+
+    #[test]
+    fn cli_labels_follow_the_ticket_or_local_rename_even_after_an_osc_title_change() {
+        use super::{CliKind, TabKind, tab_label};
+        let mut state = crate::shots::shot("S41").0;
+        let mut tab = state.workbench.code.tabs[0].clone();
+        let ticket = state.workbench.session_ticket(state.workbench.code.current().unwrap()).unwrap().clone();
+        let label = format!("#{} {}", ticket.number, ticket.title);
+        tab.title = "Read and follow TICKET.md".into();
+        for cli in [CliKind::Codex, CliKind::Claude] {
+            tab.kind = TabKind::Cli(cli);
+            assert_eq!(tab_label(&state, &tab), label);
+            std::sync::Arc::make_mut(&mut state.workbench.code.sessions)[0].display_name = Some("QA".into());
+            assert_eq!(tab_label(&state, &tab), format!("#{} QA", ticket.number));
+            std::sync::Arc::make_mut(&mut state.workbench.code.sessions)[0].display_name = None;
+        }
+        tab.kind = TabKind::Shell;
+        assert_eq!(tab_label(&state, &tab), tab.title);
+    }
 
     #[test]
     fn a_tab_shows_the_program_and_not_its_folder() {

@@ -1,5 +1,5 @@
 //! Code sessions: the worktrees of a ticket and the terminals in them (`docs/CODE_PANEL.md`,
-//! "The app side"). The state and the steps are here, the live terminals in [`terminals`].
+//! "Ticket sessions and Git"). The state and the steps are here, the live terminals in [`terminals`].
 //!
 //! Every step has three parts, so that all of it but the glue is tested without a window:
 //! `begin_*` looks at the state and gives a job or says why not, the job blocks on a worker of
@@ -48,6 +48,7 @@ pub enum CodeAction {
     OpenProject { project: String, repository: String },
     Implement { project:String, repository:String, folder:PathBuf, session:Option<String>, kind:CliKind },
     ProjectSession(ProjectSession),
+    RenameTicketSession { id: String, name: String },
     /// Approves the ticket and then does what `Choose` does.
     ApproveAndOpen(String),
     /// The shell for new terminals, by id. With a plan on the page it is the one of the new
@@ -919,6 +920,19 @@ impl WorkbenchServices {
         Ok(())
     }
 
+    fn rename_ticket_session(&mut self, state: &mut WorkbenchState, id: &str, name: &str) -> Result<(), String> {
+        let session = state.code.session(id).filter(|s| s.workspace == state.active_workspace).ok_or(SESSION_GONE)?;
+        let ticket = state.session_ticket(session).ok_or(SESSION_GONE)?;
+        let name = name.trim();
+        let alias = if name.is_empty() || name == ticket.title {
+            None
+        } else {
+            if let Some(error) = CodeState::name_error(name) { return Err(error.into()); }
+            Some(name.to_owned())
+        };
+        self.change_session(state, id, |s| s.display_name = alias)
+    }
+
     /// The ticket and its project as they are stored now.
     fn ticket_now(&self, id: &str) -> Option<(Ticket, Option<Project>)> {
         let ticket = self.tickets.get(id).ok()?;
@@ -1434,6 +1448,7 @@ impl Store {
             CodeAction::Choose(_)
                 | CodeAction::OpenProject { .. }
                 | CodeAction::ProjectSession(_)
+                | CodeAction::RenameTicketSession { .. }
                 | CodeAction::Implement { .. }
                 | CodeAction::ApproveAndOpen(_)
                 | CodeAction::Recheck
@@ -1464,6 +1479,11 @@ impl Store {
         let result = match action {
             CodeAction::Choose(ticket) => self.choose_ticket(&ticket, cx),
             CodeAction::ProjectSession(action) => self.project_session(action, cx),
+            CodeAction::RenameTicketSession { id, name } => {
+                if self.state.stealth { return; }
+                let Some(w) = self.workbench.as_mut() else { return };
+                w.rename_ticket_session(&mut self.state.workbench, &id, &name)
+            }
             CodeAction::Implement {
                 project,
                 repository,

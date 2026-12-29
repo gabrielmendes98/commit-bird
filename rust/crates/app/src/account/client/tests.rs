@@ -808,6 +808,7 @@ fn an_unversioned_profile_keeps_local_and_shared_work_across_account_switches() 
                 folder: folder.clone(),
                 created_at: 12,
                 updated_at: 14,
+                display_name: None,
                 author_cli: Some("codex".into()),
                 shell: None,
                 closed: false,

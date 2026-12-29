@@ -1,4 +1,4 @@
-//! The section "Members" of Settings (`docs/WORKBENCH.md`, step 4): who is in the workspace by
+//! The section "Members" of Settings (`docs/WORKBENCH.md`, "People and invitations"): who is in the workspace by
 //! role, the pending invitations, the invite form and its two dialogs. Everything GitHub says is
 //! shown as plain text, and the texts come from `crate::people`.
 use commit_bird_core::workbench::WorkspaceKind;

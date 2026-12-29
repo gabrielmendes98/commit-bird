@@ -1,6 +1,6 @@
 # Commit Bird floating overlay
 
-Use **Ctrl+\\** to show the floating window. Select **… → Overlay layout** or **Settings → Meeting and overlay → Floating overlay**. The choice saves immediately on this computer. Changing the floating window leaves the main [Meeting layout](active-meeting-layouts.md) alone.
+Use `Ctrl+\` on Windows or `Cmd+\` on macOS to show the floating window. Select **… → Overlay layout** or **Settings → Meeting and overlay → Floating overlay**. The choice saves immediately on this computer. Changing the floating window leaves the main [Meeting layout](active-meeting-layouts.md) alone.
 
 ## Glance
 
@@ -22,7 +22,7 @@ The narrow window opens with the transcript above the answer. A voice room can s
 
 ## Shared controls
 
-Drag the top handle to move the window. Use **−** to collapse it and keep audio controls nearby. Click **×** in the upper right to hide the entire overlay, even when collapsed. You can also press **Esc** while the overlay has focus. Listening continues, and the current answer and unsent draft are preserved. Reopen it with the floating widget button in the main window or **Ctrl+\\** by default.
+Drag the top handle to move the window. Use **−** to collapse it and keep audio controls nearby. Click **×** in the upper right to hide the entire overlay, even when collapsed. You can also press **Esc** while the overlay has focus. Listening continues, and the current answer and unsent draft are preserved. Reopen it with the floating widget button in the main window or the [overlay shortcut](../README.md#default-shortcuts).
 
 **Shorten** and **Restore** change the answer shown in both windows. **Copy** and **Save** use the displayed version. In Cue strip, open **…** for the additional answer controls.
 

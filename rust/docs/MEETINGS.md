@@ -1,12 +1,12 @@
 # Where meetings come from
 
-The desktop app supports three ways to get a transcript in **Saved meetings**, with notes and optional tickets.
+Standard builds offer local listening and transcript import. A saved meeting can include [timed turns, local corrections and participant labels](../../docs/specs/21-speech-and-speakers.md). Those labels are distinct from attribution supplied by an import or a room.
 
 | Way | Who hears it | Names in the transcript |
 | --- | --- | --- |
-| Start listening | This PC: its speakers, its microphone, or both | No |
-| A voice room (`ROOMS.md`) | The PC of the person who takes the notes | Yes |
-| Import a transcript file | Nobody; somebody else wrote it down | Yes, when the file has them |
+| Start listening | System audio, microphone or both | Local labels can be added during review |
+| Optional [voice room](ROOMS.md) | The PC of the person who takes the notes | Yes |
+| Import a transcript file | No audio capture | Yes, when the file has them |
 
 One recorder for each meeting. While this PC is in a room, it does not listen to its own speakers, or the other voices would be in the transcript twice.
 
@@ -14,7 +14,7 @@ One recorder for each meeting. While this PC is in a room, it does not listen to
 
 ## Files
 
-The meeting file keeps the format of the original app. What it has no place for is in `meeting-extras.json`, by meeting id: the source (`agent`, `import`, `room`) and who spoke, with the GitHub login when a room knows it. A meeting that is not in that file was heard by this PC.
+The meeting file stores the transcript and optional review data. Additional source metadata lives in `meeting-extras.json`, by meeting id: the source (`agent`, `import`, `room`) and who spoke, with the GitHub login when a room knows it. Without a matching source record the desktop treats the meeting as local.
 
 What somebody said is a paragraph `Name: what was said` in the transcript. Names and words come from outside, so:
 
@@ -64,7 +64,7 @@ The standard desktop build uses background listening and cannot send a bot. Prev
 
 The provider instructions below apply only to developer builds compiled with `--features meeting-agent`. In those builds, the sender must confirm consent. The agent joins under the supplied name and respects admission and sign-in requirements.
 
-You need an account at one of two services, with a key of your own. The app has no server in between and sends you no bill; the service charges your account there.
+You need an account at one of two services, with a key of your own. The selected agent service charges that account.
 
 | | Skribby | Vexa |
 | --- | --- | --- |
@@ -86,18 +86,5 @@ When the app was closed in between, the Meeting page offers the transcript. Noth
 ### TODO — Commit Bird’s own service for unattended meetings
 
 - [ ] Build a Commit Bird–hosted agent for meetings the user cannot attend. Keep background listening on this PC as the default for attended calls. Sending an agent must always be an explicit choice.
-- [ ] Reuse the provider interface in `ai/src/meeting_agent.rs` alongside Skribby and Vexa. Support a visible participant name, consent confirmation, lobby refusal, recall and clear failure states. Never send an agent automatically if local audio fails.
+- [ ] Reuse the provider interface in [the agent adapters](../crates/ai/src/meeting_agent.rs) alongside Skribby and Vexa. Support a visible participant name, consent confirmation, lobby refusal, recall and clear failure states. Never send an agent automatically if local audio fails.
 - [ ] Verify that a user can close the desktop app after dispatch, reopen it and recover one transcript and recap. Test remote deletion and retry after an interruption. Keep meeting links and passcodes out of logs and saved meeting records.
-
-## Where it is in the code
-
-| File | What |
-| --- | --- |
-| `core/src/workbench/meetings.rs` | Sources, speakers, the side file |
-| `core/src/workbench/transcript_file.rs` | Reading `.vtt`, `.srt`, `.docx` and text files |
-| `core/src/workbench/agent_runs.rs` | `agent-runs.json`: runs whose words are not saved yet, without links |
-| `ai/src/meeting_agent.rs` | The services behind one trait |
-| `ai/src/speakers.rs` | Transcription with one stream for each person |
-| `app/src/meetings.rs` | The end of every meeting: save, names, notes, tickets |
-| `app/src/agents.rs`, `app/src/rooms.rs` | Agents and rooms |
-| `app/src/workbench/auto.rs` | Automatic tickets |

@@ -1,177 +1,63 @@
-# The landing page
+# Landing page and demo checks
 
-[Commit Bird in flight](commit-bird-flight.md) documents the Bank animation, gold palette and responsive layout.
+[LandingPage.tsx](../src/LandingPage.tsx) defines the order of the sections at `/`. Use the [site guide](../README.md) for build commands, checked facts, release metadata and image updates. The page illustrates a fictional meeting and its follow-up work. It never needs a real meeting, GitHub account or CLI.
 
-**Route:** `/`. **Rules it follows:** [../README.md](../README.md).
+## Flight and playback
 
-## Purpose
+The [cinematic scenes](../src/components/Cinema.tsx) connect the Ask shortcut to the bird beside the answer, then to a saved briefing. The [playback controller](../src/cinema.ts) uses a seven-second clock. Check this sequence when changing the path, captions or playback controls. Use the [site tokens](../src/index.css) and the [brand masters](../../brand/commit-bird/README.md) for artwork.
 
-- **Who it is for:** someone who sits in calls on a Windows PC or a Mac and wants answers and notes from them.
-- **Its one job:** get that person to the app (the main button).
-- **What it leads with:** meetings. Interview modes appear by name in the list of modes and nowhere else.
+| Element                     | Role    | Starts  | Duration | Motion                           | Relationship                              |
+| --------------------------- | ------- | ------- | -------- | -------------------------------- | ----------------------------------------- |
+| Shortcut                    | Support | 1450 ms | 260 ms   | Both keys press                  | Starts the flight                         |
+| Spotlight slide and caption | Support | 1510 ms | 670 ms   | Slide dims as the question rises | Leaves space for the reply                |
+| Commit Bird                 | Lead    | 1530 ms | 720 ms   | Wings bank once, then settle     | Moves from the shortcut to the reply      |
+| Answer                      | Lead    | 2020 ms | 380 ms   | Card fades in as one unit        | Catches the bird on landing               |
+| Briefing                    | Lead    | 4670 ms | 600 ms   | A saved page covers the reply    | Turns the two commitments into follow-ups |
 
-## Layout
+The headline, links, call frame and playback controls stay still so the visitor can keep reading and use the page at any time. With reduced motion or scripting disabled the answer and saved recap appear immediately. The [gold waveform](../src/components/SoundWave.tsx) beside the headline and in Gold Thread uses a 7.2-second CSS cycle with 52 ms between adjacent strands. Both stop for reduced motion.
 
-One column of sections, each inside a 1200 px wide column. Gold accents on deep plum frame the Dark theme of the Windows app.
+For a visual check, pause at 1.9 seconds to see the bank and at 2.25 seconds to check the landing. At 4.95 seconds in Briefing the saved page should cover the answer without superimposing text. Check the caption at phone, tablet and short laptop sizes.
 
-```
-┌ ▣ Commit Bird    What you get · One meeting · Outcomes · …    GitHub ┐
-│ HERO                                                                     │
-│  Headline in two lines                                                   │
-│  Live answers and code                 [main button]  Follow a decision ↓│
-│                    Windows and macOS · your own key · no account required │
-│  Spotlight    Shared checkout slide and Marcus’s question                │
-│               Ctrl + Enter → Commit Bird → answer                              │
-│               Playback controls                                         │
-├ WHAT YOU GET                                                             │
-│  Gallery     Glance · Meeting · Briefing · Follow-up                     │
-│              Try moving, dimming or hiding the overlay                   │
-│  Close-up    Briefing · Action board · Follow-up                         │
-│              Explore saved meetings, transcripts and modes               │
-├ GOLD THREAD  Question, gold waveform and answer                         │
-├ ONE MEETING, START TO FINISH  (stays on screen while the page scrolls)   │
-│  ●────────●──────────────●──────────────────────────────●  the clock     │
-│  07:42, the keys, what happens       │  the call, and the overlay over it │
-│  (or, without motion, four columns under the ruler)                      │
-├ BRIEFING     The launch question and its two follow-ups                  │
-├ OUTCOMES     Follow one decision from transcript to draft email          │
-├ WORKSPACES   Switch between teams and add a GitHub organization          │
-├ CODE         Open a project or a board ticket and try a pair review      │
-├ DOWNLOAD     Windows · Other platforms · Guided setup                    │
-├ SET UP YOUR FIRST MEETING                                                │
-├ PRIVACY AND PERMISSIONS   Your computer ⇄ the provider you choose        │
-├ CLOSING BAND: headline + [main button]      │  still Commit Bird illustration   │
-└ FOOTER: the name · on this page · get it · what it needs · small print   ┘
-```
+## One meeting, start to finish
 
-## Sections
+[MeetingClock](../src/components/MeetingClock.tsx) generates its timing from [the meeting stops](../src/content/meeting.ts). This is a scroll-driven timeline, independent of the hero player. Check the transition between captions, the highlighted speaker and the screenshot selection. Where scroll animation is unavailable or motion is reduced, the steps must remain readable in order.
 
-### Header
+| Time  | Keys                 | What happens                                       | Overlay                    | Drawn small            |
+| ----- | -------------------- | -------------------------------------------------- | -------------------------- | ---------------------- |
+| 00:00 | Start or end session | You start a session and it listens                 | Recording                  | What Priya says        |
+| 07:42 | Ask                  | Someone asks, and you ask about the conversation   | Answer from the transcript | What Marcus said       |
+| 19:05 | Region screenshot    | You drag a box around part of the screen           | Answer from the screenshot | The chart in its box   |
+| 42:10 | Start or end session | You end the session and the app prepares the recap | Ready                      | The meeting in History |
 
-- The app icon and name, linking to the top of the page.
-- From 1024 px, the header links to seven sections and GitHub. On smaller screens it keeps the brand and GitHub link. With an [account service](../README.md#account-links) the header ends with **Sign in**, which takes the place of GitHub on smaller screens.
-- A "Skip to content" link is the first tab stop.
+The briefing and [decision trail](../src/components/DecisionTrail.tsx) connect the conversation to owners and follow-ups. For the underlying product views use the [native screenshot instructions](../README.md#screenshots-of-the-app).
 
-### Hero
+## GitHub workspaces
 
-- “From meetings to working code” introduces live answers, the recap and the Windows coding workflow. **Follow a decision** goes to the checkout alert. **Get the app** goes to the Windows panel with an option for other platforms. The two groups stack below 1024 px.
-- **Spotlight** shows a checkout slide shared during the weekly product sync. Marcus asks what remains before launch. The slide dims, the caption rises and the Commit Bird banks from the Ask shortcut to a compact answer. Elena will check the terms with Legal and Daniel will send help article drafts by Friday.
-- On a phone the speaker sits above the question, the answer takes the width of the slide and secondary call controls give way to the shortcut.
-- See [Commit Bird in flight](commit-bird-flight.md) for the timing, replay controls and static fallback.
+The [project demo](../src/components/WorkspaceSwitcher.tsx) keeps the existing `#workspaces` link. It uses the [fictional projects](../src/content/workspaces.ts) and never contacts GitHub.
 
-### What you get
+- Choose Checkout or Storefront. The account, role, and board change together.
+- Open Project details to see the repository and ticket count. Board restores the ticket.
+- Follow the checkout decision after selecting Storefront. The example returns to Checkout and shows ticket 24. Open in Code continues the story.
+- Without JavaScript, Checkout remains readable. The project selector is disabled. Reduced motion keeps the wings still.
 
-**Gallery** starts with the Glance overlay. Select Meeting, Briefing or Follow-up to see the corresponding window. Click the screenshot or press Space on its zoom control to focus on a detail. The zoom setting carries across the four views. Phones show the same excerpt as readable text when zoomed.
+The [browser script](../src/workspaces.ts) does not read profile files, browser storage or credentials.
 
-**Close-up** opens on a draft email. Briefing brings the decisions and next steps into focus. Action board shows tasks with their owners and due dates. On phones the three choices sit above the selected detail.
+## From conversation to code
 
-Both examples use [Windows captures](../README.md#screenshots-of-the-app) and native radio buttons. Expand the row below each example to try the overlay controls or explore the workspace.
+Use the [coding example](../src/components/CodeDemo.tsx) with and without a ticket. Follow the decision into the correct project, switch between Claude Code and Codex, then check that the pair review follows the committed ticket work. [Demo state](../src/code-demo.ts) stays in memory.
 
-| Item                                                                  | Shown by                                                                                                                                                                                                         |
-| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The overlay stays on top of any app; keys move it, dim it and hide it | One overlay over a drawn page of notes. Beside it, each of the three things has the keys that do it in the app and a choice the reader can make on the page: Left, Middle, Right; 100%, 60%, 30%; Shown, Hidden. |
-| Meetings saved locally, with notes, search and Markdown export        | The Saved meetings page of the app.                                                                                                                                                                              |
-| A live transcript of the call                                         | The Transcript page of the app.                                                                                                                                                                                  |
-| The built-in modes, your own modes, and your documents                | The Modes page of the app. The count comes from `modes.json`.                                                                                                                                                    |
+## Download
 
-- **The page of notes is words, not bars:** it and the overlay's answer are from the mock's meeting (launch on March 14, iOS blocked, look again on Monday), with a small chart. The overlay starts clear of every word at every width (the gate checks it). From 1280 px its last row ends beside the overlay, so Left and Middle move it over that row and dimming shows what it does.
-- **The overlay controls use radio buttons.** The stylesheet moves, dims or hides the overlay based on the checked option (`:has()`). Each group takes one tab stop. Reduced motion makes the change instant. Browsers without `:has()` show the initial overlay. Under 1024 px the overlay comes before the choices, so both are in view.
-- On screens at least 1280 px wide, three tabs share one frame. Each has a title and sentence. A gold line marks the active tab. The tour opens on Saved meetings. The tabs are native radio buttons with arrow-key navigation and work without JavaScript.
-- Below 1280 px, the three examples stack. Each shows a [pane from the same Windows capture](../README.md#screenshots-of-the-app) at its native scale. Pan horizontally to see the rest on a narrow screen.
+Check [platform selection and setup](../README.md#downloads) with and without release metadata. Fallback links must describe the source archive accurately.
 
-### Gold Thread
+## Set up your first meeting
 
-A full-width transition connects the product tour to the example meeting. Marcus asks who is checking guest addresses. The Ask shortcut sits in a gold waveform and the reply identifies Sofia and her two-day estimate.
+[SetupSteps](../src/components/SetupSteps.tsx) illustrates installation, an assistant configuration and the start shortcut. The example assistant key is separate from the transcription credential. Compare the illustrated labels with [desktop settings](../../rust/crates/app/src/ui/settings/).
 
-### One meeting, start to finish
+## Privacy and permissions
 
-The page's signature. The overlay shows a session clock; this section tells one example meeting along it.
-
-- **The clock line** is a ruler of 42 minutes. Its four marks sit where their times fall, so the gaps are true.
-- **Each stop** shows its time, the keys that cause it (from `shortcuts.json`), one or two sentences, and the overlay in that state. In the static layout it also shows, small, what the stop draws on or leaves behind (`MeetingStopArt`): a line of the call, the chart in its box, the saved meeting. In the scroll-driven layout the scene shows the same things large.
-- **Two layouts over the same markup.**
-    - **Static:** four columns under the ruler, with a line from each mark to its column. This is the whole section, complete, on phones and tablets, on short screens, with reduced motion, and in browsers without scroll-driven animation.
-    - **Scroll-driven** (at least 1024 px wide and 760 px tall, motion allowed, `animation-timeline` supported): the section is a little over three screens tall and its frame stays on screen while the page scrolls through it. One large clock runs on the left as the page scrolls and holds at each stop (during the first it runs on a little, while two people talk); a playhead runs along the ruler with it and the marks fill as it passes. The words of a stop leave before the clock runs on and the next arrive as it stops, so no time stands over another stop's words. One stop at a time is shown: its words under the clock, and on the right a drawn call with the overlay lying over its lower edge.
-- **The scene** behind the overlay is scenery, hidden from screen readers: the call's tiles, its captions (two lines during the first stop, the second of which is the one the 07:42 answer quotes, then the question), the tile of whoever speaks lit, a shared slide with the chart the answer reads, the box dragged around everything that answer reads, and at the end the Saved meetings pane with the Weekly product sync card marked. Between two answers the overlay is there, listening, as it is in the app, someone speaks while the clock runs, and a line under the clock says that the session goes on. On a short screen the slide drops its weeks and then its title, so that it fits its window (the gate checks 1440 by 900, 1280 by 800 and 1024 by 768). Everything the section says is in the stops.
-- **Order within a stop:** the stop arrives, the keys go down, and then the overlay answers, word by word as the page scrolls. At 19:05 the box is drawn before the answer appears. At 42:10 the keys go down, the overlay says that the recording stopped, the call steps back, Saved meetings opens over it and the first card is marked.
-- **No JavaScript.** The timing is CSS written by `MeetingClock.tsx` from `src/content/meeting.ts`, so the page and the data cannot drift.
-
-| Time  | Keys                 | What happens                                                       | Overlay                    | Drawn small            |
-| ----- | -------------------- | ------------------------------------------------------------------ | -------------------------- | ---------------------- |
-| 00:00 | Start or end session | You start a session and it listens                                 | Recording                  | What Priya says        |
-| 07:42 | Ask                  | Someone asks, and you ask about the conversation                   | Answer from the transcript | What Marcus said       |
-| 19:05 | Region screenshot    | You drag a box around part of the screen                           | Answer from the screenshot | The chart in its box   |
-| 42:10 | Start or end session | You end the session; the transcript is saved and notes are written | Ready                      | The meeting in History |
-
-### Briefing
-
-After the timeline reaches 42:10, the closing illustration revisits the launch question. A saved briefing takes the place of the answer and identifies Elena and Daniel’s follow-ups. The sheet stacks below the speaker on narrow displays.
-
-### Outcomes
-
-The **Decision trail** follows a separate checkout review. Choose Rollout, Rollback or Alerts to see the corresponding words in the transcript, the saved decision or task, and the matching sentence in the follow-up email. The gold highlight moves to the selected sentence. On smaller screens the excerpts reflow as text.
-
-### GitHub workspaces
-
-The [Switcher example](github-workspaces.md) follows checkout alert #24 into Amber’s board. **Open in Code** selects that ticket. Choose Tide to see another team’s work, or try **Add workspace**. All accounts, organizations and boards are fictional. With scripts disabled, the example shows the Amber board and its caption.
-
-### From conversation to code
-
-**Flight path** opens on a local folder with no ticket. The other path follows Amber’s checkout alert ticket from the meeting recap. **Studio** shows the change in the current folder or a separate Git worktree. Selecting Claude Code or Codex changes the author.
-
-**Pair review** opens the ticket example, even from the local folder. The other tool catches repeated alerts. Swap roles, send the finding back and review the fix. The draft preview compares `checkout-alerts` with `main` and shows both commits as a single file change. Creating a demo draft links fictional PR #58 to #24. No sign-in, push or external request occurs.
-
-### Download
-
-**Get the app** opens the dark panel with the gold Commit Bird tile. The primary action downloads the [Windows file](../README.md#downloads). **Other platforms** switches to the champagne panel with Windows and macOS side by side, stacked on a phone. **View build steps** shows the Mac instructions and links to the main branch.
-
-The [setup guide](../src/components/Download.tsx) opens when a visitor requests the Windows file. Its middle step matches the file type. The first launch step links to Spotlight and the meeting setup section. Visitors can open the guide directly or retry the download.
-
-### Set up your first meeting
-
-A real sequence, so it is numbered: get the app, paste your API key, start a session. Each step shows the thing itself in a frame of one height, with the number of the step before its title, one or two sentences, and one last line under a rule (where the steps are, where the key is kept, the keys that ask) that is level with its neighbours:
-
-1. a terminal window with the build commands from `build.json` or, when a release is configured, its package type. Both versions link to Windows and macOS instructions.
-2. the AI agent section of Settings, drawn with the app's own heading, labels, choice and placeholder (`key-field.json`, checked against the [Windows settings](../../rust/crates/app/src/ui/settings/)).
-3. the keys that start a session, as key caps, and the overlay as it looks from then on.
-
-Three columns from 1024 px; on a tablet one step to a row, the thing beside its words; on a phone one under the other.
-
-### Privacy and permissions
-
-The diagram distinguishes what is saved on the computer from the audio, screenshots and context sent to the selected AI provider. It includes OpenAI and Groq, Codex CLI on Windows and Cursor on macOS. On narrow screens the response sits under each request.
-
-Three native disclosures at `#permissions` explain recording controls, transcription keys versus coding sign-ins, and access to GitHub and project files. They work with JavaScript disabled.
-
-### Closing band
-
-The closing band pairs a still Commit Bird and a gold waveform on plum with the main button. The wave rises slightly as it scrolls into view in browsers that support scroll-driven animation. The session shortcut appears as text below the button, with the Mac modifier on a separate line.
-
-### Footer
-
-- The name and one line on what it is.
-- **On this page** links to the seven sections. **Get it** includes the build links and GitHub. **Account**, with an account service, links to **Choose a plan** and **Manage billing**. **For meetings** lists Windows or macOS, an OpenAI or Groq transcription key and a call.
-- The small print covers consent and identifies the meetings, workspaces and code changes as fictional examples.
-
-## Two systems
-
-The page offers the Windows app and the macOS app. They share their default shortcuts, modes and History buttons (`check-facts` holds both to it). Where they differ the page says both: the build steps, where the key is kept, and Cursor, which only the Mac app can use. The key caps are the Windows ones; beside the hero's keys, the overlay's keys, the meeting and the closing band a line gives the Mac keys (Cmd for Ctrl, Option for Alt). The pictures are of the Windows app, and the small print says so.
+[What goes where](../src/components/WhatGoesWhere.tsx) distinguishes saved local work from requests to personal and included providers. Check its claims against [desktop data flows](../../rust/README.md#what-leaves-this-pc). The footer omits unset destinations. [Entry metadata](../src/entry-server.tsx) sets the canonical company URL.
 
 ## Behaviour
 
-- **Widths:** checked at 375, 768, 1280 and 1440 px. No horizontal scroll at any of them.
-- **Phone:** one column. The overlay drops its key row and toolbar. The clock line is hidden and the four stops stack, each with its time. Stills keep their shape and scale down.
-- Each scene plays once on entry. The 720 ms Commit Bird flight works at all widths. Gold strands ripple continuously beside the headline and in the transition. Reduced motion keeps the page still.
-- **Keyboard:** every link shows a visible focus ring. Nothing inside an overlay example is a tab stop.
-- **Head:** `width=device-width`, the title and description from the catalog, the app icon as favicon. No canonical address until a domain exists.
-
-## API calls
-
-None.
-
-## Out of scope
-
-- Pricing, a privacy page and a terms page (no content exists).
-- Linux and iOS: there is no app for them in this repository.
-- Stealth mode, screen-share protection and auto-answer (see Copy in the README).
-- Video, photographs and 3D. Generated imagery is to come later, as a step of its own.
+Check phone, tablet and laptop widths, short viewports, keyboard navigation, reduced motion and JavaScript disabled. Ensure controls have visible focus, decorative overlay examples stay out of tab order and captions do not overlap. Verify the [built page](../README.md#run-and-build) before publishing.

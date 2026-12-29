@@ -4,7 +4,7 @@
 
 ## Starting point
 
-The main window opens ten pages. Saved meetings, Board and Pull requests already have detail views with arrows that return to a specific list. Settings uses a separate full-window layout. A visit to a saved meeting currently opens the History page and then the meeting, so recording each action would add an extra stop.
+[Visit history](../../rust/crates/app/src/ui/shell/history.rs) tracks the main window. A link into a detail view should add one visit even when the app loads the parent list first. Check [mouse navigation and card actions](28-desktop-navigation-and-actions.md) separately.
 
 Use one history for the main window after [permission onboarding](17-permission-onboarding.md). Apply the same rules to the [unified sidebar](14-sidebar.md), commands, shortcuts and links between pages.
 
@@ -37,5 +37,3 @@ Run these journeys in the packaged Windows and macOS apps with disposable meetin
 **NAV-01 through NAV-06 · 25 December 2026.** [Navigation](../../rust/crates/app/src/ui/desktop.rs) checks for missing destinations before committing a move and keeps both directions intact when an edit blocks it. The [history](../../rust/crates/app/src/ui/shell/history.rs) stores the scroll position, archive query and filters, Board columns, pull request filter and selected Code tab with each visit. [Session selection](../../rust/crates/app/src/workbench/code.rs) restores an existing session even when it has no terminal. Changing product profiles [restarts the app](../../rust/crates/app/src/account.rs), clearing the in-memory history.
 
 On Windows the locked desktop test targets compiled. Four isolated history tests passed with stand-ins for UI values. They covered the 128-visit bound, independent searches, skipping in both directions and branching after Back. The [shared archive test](../../rust/e2e/meeting_archive.py) now temporarily hides a synthetic record. A local interruption check verified that its cleanup restores that record. The [Windows layout](../../rust/e2e/hidden_desktop_layout.py) and [Code session](../../rust/e2e/hidden_desktop_subsessions.py) scenarios cover shortcuts, Settings, collapsed navigation, session identity and unchanged launch counts. The [Windows run on c28cdcf](https://github.com/gabrielmendes98/commit-bird/actions/runs/51839798475/job/160267693694) passed all 56 layout, 35 session and 38 archive checks, with 1,951 desktop checks and 1,055 Rust tests passing overall. Two opt-in tests were skipped. This build predates the later cross-board session and access recovery changes. Packaged keyboard accessibility, changes to permissions during a meeting and cross-account journeys remain open.
-
-Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

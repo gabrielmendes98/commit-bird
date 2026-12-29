@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::audio::{Chunker, TARGET_RATE, wav_bytes, wav_has_audio};
 use crate::js;
-use crate::live::{Transcribe, prompt_tail};
+use crate::live::Transcribe;
 
 /// A person who is quiet for this long has finished what they said.
 const PAUSE: Duration = Duration::from_secs(1);
@@ -194,8 +194,6 @@ async fn transcribe(mut work: mpsc::UnboundedReceiver<Work>, transcriber: Arc<dy
         let _ = events.send(SpeakerEvent::Error(error));
         return;
     }
-    // The end of what was said, by whomever: it helps the next chunk with names and words.
-    let mut before = String::new();
     let mut index = 0;
     while let Some(work) = work.recv().await {
         let chunk = match work {
@@ -210,13 +208,13 @@ async fn transcribe(mut work: mpsc::UnboundedReceiver<Work>, transcriber: Arc<dy
             continue;
         }
         index += 1;
-        let (name, prompt) = (format!("{index:04}.wav"), prompt_tail(&before));
+        let name = format!("{index:04}.wav");
         let mut waits = AGAIN.into_iter();
         let text = loop {
             let answer = tokio::select! {
                 biased;
                 () = cancel.cancelled() => return,
-                answer = transcriber.transcribe(wav.clone(), &name, prompt.as_deref(), cancel.child_token()) => answer,
+                answer = transcriber.transcribe(wav.clone(), &name, None, cancel.child_token()) => answer,
             };
             match (answer, waits.next()) {
                 (Ok(text), _) => break text,
@@ -232,7 +230,6 @@ async fn transcribe(mut work: mpsc::UnboundedReceiver<Work>, transcriber: Arc<dy
         };
         let text = js::trim(&text);
         if !text.is_empty() {
-            before = prompt_tail(&format!("{before} {text}")).unwrap_or_default();
             let _ = events.send(SpeakerEvent::Line { who: chunk.who, at_ms: chunk.at_ms, text: text.into() });
         }
     }
@@ -306,7 +303,7 @@ mod tests {
         assert_eq!(news.recv().await, Some(line("ana", 0, "said 1000")));
         assert_eq!(news.recv().await, Some(line("ben", 1_000, "said 2000")));
         assert_eq!(news.recv().await, None);
-        assert_eq!(*service.asked.lock().unwrap(), [(2_000, None), (1_000, Some("said 1000".into()))]);
+        assert_eq!(*service.asked.lock().unwrap(), [(2_000, None), (1_000, None)]);
     }
 
     #[tokio::test(start_paused = true)]

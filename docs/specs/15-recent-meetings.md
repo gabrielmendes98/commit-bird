@@ -4,7 +4,7 @@
 
 ## Starting point
 
-The original Home page showed Recent meetings with dated rows or an empty message. Saved meetings already hid the section. The recent list also helped identify existing profiles during setup and supplied meeting details when a search excludes the open record.
+The [sidebar](../../rust/crates/app/src/ui/shell/sidebar.rs) sends readers to Saved meetings. Archive search, profile detection and meeting selection must remain independent of sidebar rows.
 
 Remove the sidebar section as part of the [unified sidebar](14-sidebar.md). Preserve access to the full archive through Saved meetings and Find a meeting.
 
@@ -35,5 +35,3 @@ The [navigation handler](../../rust/crates/app/src/ui/desktop.rs) now clears an 
 On Windows, 240 core tests passed, including preserving twelve records across a rename and reopen. The locked desktop test targets compiled. The [shared fixture](../../rust/e2e/meeting_archive.py) rejected overwrites, missing records and changes to each stored field. The [Apple Silicon preview on `e255a25`](https://github.com/gabrielmendes98/commit-bird/actions/runs/51836746440/job/160257946637) passed all 32 launch checks on macOS 26.7.3. The [Mac launch test](../../rust/e2e/macos_desktop.py) verified search focus, Back and Forward, the rename, a second launch and preservation of all twelve records. The separate Mac Rust job failed a [temporary file check](08-privacy.md#evidence). The [Windows scenario](../../rust/e2e/hidden_desktop_archive.py) passed 19 checks on both [e255a25](https://github.com/gabrielmendes98/commit-bird/actions/runs/51836746440/job/160257946239) and [81c4e0b](https://github.com/gabrielmendes98/commit-bird/actions/runs/51837415992/job/160260068151). The newer missing-record journey passed as part of the [38 Windows archive checks on c28cdcf](https://github.com/gabrielmendes98/commit-bird/actions/runs/51839798475/job/160267693694). Keep the cross-page keyboard, screenshot, upgrade with project links and live permission checks open.
 
 **REC-03 · 25 December 2026 · Regression follow-up.** The [Apple Silicon preview on c28cdcf](https://github.com/gabrielmendes98/commit-bird/actions/runs/51839798475/job/160267693354) opened the oldest record but timed out waiting for Back to restore its search. The [visit history](../../rust/crates/app/src/ui/shell/history.rs) now remembers the committed query even when the next result opens before a repaint. Five isolated history tests passed on Windows, including that sequence. The native cause and fix still need confirmation. The Mac check now reports the result count, available arrows and archive controls on failure without recording search terms or meeting titles.
-
-Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.

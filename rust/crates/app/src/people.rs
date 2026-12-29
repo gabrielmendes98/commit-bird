@@ -1,5 +1,5 @@
 //! People of a GitHub workspace and the invitations a person sends from the app
-//! (`docs/WORKBENCH.md`, step 4): what is read, who may invite, the check before the confirm
+//! (`docs/WORKBENCH.md`, "People and invitations"): what is read, who may invite, the check before the confirm
 //! panel, the texts, and the calls. This is the only file that builds a people write.
 //!
 //! Rules kept here:

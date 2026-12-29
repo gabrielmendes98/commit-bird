@@ -242,3 +242,27 @@ python e2e/run_regression.py target/debug target/desktop-check
 ```
 
 For native Mac builds run **Rust desktop validation** twice. Select the Intel input for one run. Use `mac_package_only` to retry bundle checks without rerunning the test matrix. For the macOS 15 package check also select `macos_15_package` and leave the Intel input off. The launch check opens only on the hosted Mac desktop. Use a real Mac for permission and microphone tests.
+
+## Earlier Windows baseline
+
+For historical comparison, these development results predate the release checks above. The [desktop suite](../../rust/TESTING.md) uses disposable profiles and local doubles. The [room gate](../../rust/docs/ROOMS.md#the-gate) uses synthetic audio.
+
+### Windows results on 2026-12-21
+
+| Scope | Result |
+| --- | --- |
+| Rust workspace | 965 passed, 0 failed. The separately enabled public GitHub user and organization avatar check also passed. |
+| Desktop regression | 1,783 checks passed across 23 scripts, including 212 Workbench, 48 Stage, 71 Home and 32 Speed checks. |
+| Context imports | Two isolated Home runs passed all 71 checks each. The longest observed pauses during import were 18 and 22 ms against the unchanged 50 ms limit. The desktop total counts Home once. |
+| Terminal load | With two terminals printing during a meeting, the synthetic transcript segment measured 8.0 ms with and without load. The local mock measures app responsiveness, not cloud response times. |
+| Room helper | 30 of 30 checks passed on each of three runs against a local LiveKit server using generated audio. |
+
+### Focused results
+
+- Two complete Code runs passed 189 checks each. The title test changes the second terminal from a one-character title to an overflowing one and compares both tabs, their close buttons and Add.
+- The direct project tests passed 30 checks. Pull requests passed 196, including both reviewer directions, cancellation, malformed output, missing authors, stale findings, the three-round pause and local commits newer than the open pull request.
+- All 80 starts with a fresh process and repeated hard stops of the same disposable profile succeeded. The slowest took 1.98 seconds. No cause was established for the earlier isolated startup failure. Repeat with `python e2e/hidden_desktop_restart.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe target/new-restart 80`.
+- Each of three local room runs passed all 30 checks. The third speaker scored 0.999, 0.983 and 0.992. The test now collects enough reference audio for the original five-second comparison. This change concerns the test's recording window.
+
+
+For current release gates see [desktop compatibility](01-desktop.md), [meeting qualification](06-meetings.md) and [external integrations](07-workspaces.md).

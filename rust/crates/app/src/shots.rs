@@ -227,7 +227,7 @@ fn heard(text: &str) -> Vec<(usize, i64)> {
     starts.enumerate().map(|(n, from)| (from, at("2026-11-27T10:02") + n as i64 * 120_000)).collect()
 }
 
-/// State and window for each shot in `cook/SHOTS.md`.
+/// State and window for each shot in `docs/commit-bird-workspace.md`.
 pub fn shot(id: &str) -> (AppState, ShotWindow) {
     let mut s = base_state();
     let window = match id {
@@ -1029,6 +1029,7 @@ fn pulls(id: &str) -> crate::workbench::WorkbenchState {
             no_change: false,
             pull,
         }],
+        display_name: None,
         author_cli: Some("claude".into()),
         shell: None,
         closed: false,
@@ -1267,6 +1268,7 @@ fn code_session() -> crate::workbench::WorkbenchState {
                 pull: None,
             })
             .collect(),
+        display_name: None,
         author_cli: Some("Claude Code".into()),
         shell: Some("powershell".into()),
         closed: false,

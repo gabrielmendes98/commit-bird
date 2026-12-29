@@ -68,6 +68,8 @@ pub struct Marker {
     cause: Cause,
     start: u64,
     end: Option<(u64, End)>,
+    // Local, sanitized guidance for this attempt. Keep it outside the archive.
+    pub(crate) diagnostic: Option<String>,
 }
 
 fn clock(seconds: u64) -> String {
@@ -135,7 +137,7 @@ impl Listening {
                 m.end = Some((at, outcome));
             }
         } else if open {
-            self.events.push(Marker { cause, start: at, end: None });
+            self.events.push(Marker { cause, start: at, end: None, diagnostic: None });
         }
     }
 
@@ -199,6 +201,26 @@ impl Listening {
         self.mark(if permission { Cause::Permission } else { Cause::Failure }, at, true, End::Stopped);
     }
 
+    pub fn transcription_failed(&mut self, at: u64, message: &str) {
+        self.failed(at, false);
+        if let Some(event) = self.events.last_mut() {
+            event.diagnostic = commit_bird_ai::stt::cloud_diagnostic(message);
+        }
+    }
+
+    /// Retain the last reason through End, but never attribute a past failure
+    /// to a resumed listener or to another meeting.
+    pub fn transcription_issue(&self) -> Option<&str> {
+        let event = self.events.last()?;
+        if matches!(event.end, Some((_, End::Recovered))) { return None; }
+        event.diagnostic.as_deref()
+    }
+
+    pub fn openai_quota(&self, state: &AppState) -> bool {
+        self.transcription_issue() == Some(commit_bird_ai::stt::QUOTA)
+            && matches!(state.setting("STT_PROVIDER").as_str(), "openai" | "auto")
+    }
+
     pub fn close(&mut self, at: u64) {
         self.inputs = Default::default();
         for event in &mut self.events {
@@ -221,6 +243,7 @@ impl Listening {
 
     pub fn detail(&self) -> String {
         if self.active(Cause::Failure) {
+            if let Some(reason) = self.transcription_issue() { return reason.into(); }
             return "Capture stopped. Some speech may be missing. Resume to retry.".into();
         }
         if self.active(Cause::Permission) {
@@ -260,6 +283,11 @@ impl AppState {
         }
         if self.live { "Listening" } else { "Recording" }
     }
+}
+
+pub(crate) fn billing_button() -> crate::ui::kit::Button {
+    crate::ui::kit::button("speech-billing", "OpenAI billing").quiet().probe("speechBilling")
+        .on_click(|_, _, cx| cx.open_url("https://platform.openai.com/settings/organization/billing/overview"))
 }
 
 #[cfg(test)]

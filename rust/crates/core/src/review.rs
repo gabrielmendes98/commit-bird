@@ -103,6 +103,11 @@ pub struct Review {
     pub people: Vec<Person>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub private_notes: String,
+    /// Local filing metadata. Only a live checkpoint needs a title override.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub draft_title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
     #[serde(default)]
     pub recap_needs_review: bool,
     #[serde(default)]
@@ -119,6 +124,8 @@ impl Review {
             turns: vec![],
             people: vec![],
             private_notes: String::new(),
+            draft_title: String::new(),
+            folder: String::new(),
             recap_needs_review: false,
             proposals: vec![],
             events: vec![],
@@ -395,6 +402,18 @@ impl Review {
         })?;
         Ok(())
     }
+    pub fn file_note(&mut self, title: &str, folder: &str) -> Result<(), String> {
+        use crate::text::bounded_text;
+        let title = bounded_text(Some(title), 160, "Title", true)?;
+        let folder = bounded_text(Some(folder), 60, "Folder", true)?;
+        if title.contains(char::is_control) || folder.contains(char::is_control) {
+            return Err("Use a single line for the title and folder.".into());
+        }
+        self.draft_title = title;
+        self.folder = folder;
+        Ok(())
+    }
+
     pub fn private(&mut self, text: &str) -> Result<(), String> {
         if text.chars().count() > 120_000 {
             return Err("Keep private notes under 120,000 characters.".into());

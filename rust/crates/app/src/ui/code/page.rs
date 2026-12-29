@@ -66,7 +66,7 @@ pub fn page(view: &mut WorkspaceView, state: &AppState, window: &mut Window, cx:
         let menu = kit::icon_button("code-session", icons::MORE, "Session").probe("codeSessionMenu").menu(tabs::session_menu(view, session));
         // In a narrow window the title takes the room. The repositories are in the column.
         let line = session.worktrees.iter().filter(|_| wide).map(|tree| tree.name.as_str()).collect::<Vec<_>>().join(", ");
-        let mut header = Header::new(icons::CODE, format!("#{} {}", ticket.number, ticket.title), line);
+        let mut header = Header::new(icons::CODE, session.label(ticket), line);
         if !wide {
             // There is no room for the column, so it takes turns with the terminal.
             let entity = cx.entity();

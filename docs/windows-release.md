@@ -13,11 +13,11 @@ npm ci
 node scripts/package-windows.cjs --sign
 ```
 
-The packager signs a copy of the desktop executable, the NSIS uninstaller before embedding it, and the final setup. It uses SHA-256 and RFC 3161 timestamps. Each [SignTool](https://learn.microsoft.com/windows/win32/seccrypto/using-signtool-to-sign-a-file) check must succeed. The installer also includes the optional Cursor SDK runtime from the locked npm dependencies and the Node binary used for packaging. Use an official Node distribution that includes its license. The output goes to `rust/target/release/signed/CommitBird-<version>-Setup.exe`. Stop on any build error, even if an older file exists there.
+The packager signs a copy of the desktop executable, the NSIS uninstaller before embedding it, and the final setup. It uses SHA-256 and RFC 3161 timestamps. Each [SignTool](https://learn.microsoft.com/windows/win32/seccrypto/using-signtool-to-sign-a-file) check must succeed. The installer bundles the locked Cursor SDK with the Node runtime. The output goes to `rust/target/release/signed/CommitBird-<version>-Setup.exe`. Stop on any build error, even if an older file exists there.
 
 ## Check the exact file on a fresh Windows desktop
 
-Copy the signed setup and [the test script](../scripts/test-windows-installer.ps1) to a clean, disposable Windows machine. Use the public thumbprint of the signing certificate. The test computer needs no private key. Substitute the current version.
+Copy the signed setup, [test script](../scripts/test-windows-installer.ps1) and [runtime inventory checker](../scripts/helper-inventory.cjs) to the same directory on a clean, disposable Windows machine. The test runs the checker with the installed Node runtime. For the optional unsigned reinstall test also copy [the profile fixture](../scripts/windows-profile-fixture.ps1) beside the script. Use the public thumbprint of the signing certificate. The test computer needs no private key. Substitute the current version.
 
 ```powershell
 ./test-windows-installer.ps1 -Installer ./CommitBird-0.1.0-Setup.exe -Thumbprint $env:COMMIT_BIRD_CERT_SHA1
@@ -29,7 +29,7 @@ For a **local unsigned preview** omit `--sign` when packaging, use the setup dir
 
 ### Hosted test option
 
-The [Windows installer workflow](../.github/workflows/windows-installer.yml) runs on a push to `codex/verify-windows`. A push shares that commit and its history with the repository. It also supports manual dispatch when available on the default branch.
+Dispatch the [Windows installer workflow](../.github/workflows/windows-installer.yml) on the reviewed revision. Matching pull requests also run the preview path. An ordinary push to `main` does not run the installer check.
 
 - With the repository variable `COMMIT_BIRD_CERT_SHA1`, it downloads the matching signed candidate from the project's GitHub release for the Rust version. The runner must be able to read that asset. It uploads the test report on success. Use a release candidate accessible to the runner or test locally on a clean VM before making the stable release public.
 - Without the variable, it builds an unsigned preview on one runner and tests on a second, fresh runner. The unsigned artifact is retained for one day. This checks packaging and leaves the official download unchanged.

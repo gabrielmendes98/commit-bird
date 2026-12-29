@@ -1,7 +1,7 @@
 //! Sharing tickets as GitHub issues: what leaves the PC, what is read back, and how the two
 //! sides are merged. Pure functions; nothing here starts a process or touches the network.
 //!
-//! What an issue holds (see `docs/WORKBENCH.md`, step 3):
+//! What an issue holds (see `docs/WORKBENCH.md`, "Shared boards"):
 //! - title, a readable body and a hidden marker `<!-- commit-bird:v1 {json} -->` with the
 //!   fields of the ticket (title, description, acceptance, questions, the `owner/name` of its
 //!   repositories, the project name, the id of the ticket it was made from);

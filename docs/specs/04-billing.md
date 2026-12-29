@@ -16,7 +16,7 @@ If access is missing, expired or cannot be verified, stop before execution and o
 
 ### Earlier paid plan proposal
 
-The three paid tiers from [the original proposal](https://github.com/gabrielmendes98/meeting-copilot/blob/0fad757/docs/specs/04-billing.md#plans) remain options for future pricing. Any included AI allowance excludes code changes.
+The three paid tiers from [the original proposal](https://github.com/gabrielmendes98/commit-bird/blob/0fad757/docs/specs/04-billing.md#plans) remain options for future pricing. Any included AI allowance excludes code changes.
 
 ## Pricing and usage limits for future paid plans
 
@@ -24,7 +24,7 @@ The three paid tiers from [the original proposal](https://github.com/gabrielmend
 - For Plus and Pro, model a full billing period at the maximum allowed usage. Include OpenAI and Anthropic input and output tokens, transcription, tool calls, retries, infrastructure and payment fees. Set limits that leave a positive margin even at full usage. Recheck the calculation when provider rates or models change. [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) · [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing)
 - Publish the allowance, what counts against it, when it resets and what happens at the limit. Use the same plan definitions in the site, Stripe Checkout, backend and desktop. D4 still needs final prices, billing intervals, usage units, limits, billing ownership, trial rules, offline access and end-of-plan behavior.
 
-Mock the state transitions first. Integrate through API-05 and AUTH-02. Use Stripe test mode for all development scenarios.
+Verify the [subscription routes and event handling](../../service/README.md#checkout-and-manage-billing) against API-05 and AUTH-02. Use Stripe test mode for development.
 
 ## Acceptance criteria
 
@@ -71,8 +71,6 @@ Record the expected transition, test event ID, observed access and time to conve
 
 **PAY-08 · Desktop billing state, partial and local checks only.** **Settings → Transcription** shows the account, plan, renewal or end date, payer, remaining transcription and reset date. With AI answers configured it also shows how many are left and who answers, as does **Settings → AI agent**. It offers the plans on sale with what they include per month, Manage billing and the next step after a failed or unfinished payment. A used-up allowance, a failed payment and a problem with the user's own provider each have their own message. The [hidden desktop check](../../rust/e2e/hidden_desktop_plan.py) opened a purchase against a fake account service without starting a browser, came back before the payment was reported and saw the paid plan appear without another click. It also covered a refused purchase, an unreachable service and a session that stayed signed in. A failed check after returning never withdraws included transcription. After a cancellation in the portal the last day replaced the renewal date without another click. The [contract test](../../service/tests/contract.py) moved the date with a renewal, turned it into an end date for both ways Stripe schedules a cancellation, kept it through a failed check and hid it once it had passed and from anyone but the billing owner. The [account page](../../service/README.md#account-page) shows the same dates. The [client tests](../../rust/crates/app/src/account/client/tests.rs) reject every link that is not plain HTTPS, and the opt-in session test bought through the real service and a simulated Stripe API. Still open: purchases, renewals and cancellations in a Stripe sandbox, including the date fields its real replies use, scheduled plan changes, final plans (D4) and macOS.
 
-[Free beta accounts and transcription](account-evidence.md) records local verification, data handling and remaining hosted checks.
+See [account verification and hosted checks](account-evidence.md).
 
-[Desktop implementation and verification](delivery-evidence.md) separates automated results from outstanding device and service checks.
-
-Record the item ID, build or commit, environment, observed result and a link to the test or redacted report.
+See [desktop results and outstanding live checks](delivery-evidence.md).

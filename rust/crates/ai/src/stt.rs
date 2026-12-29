@@ -106,11 +106,51 @@ fn rejected(status: u16) -> String {
     format!("Transcription failed ({status}). {advice}")
 }
 
-async fn reply(mut response: reqwest::Response) -> Result<Value, String> {
+pub const QUOTA: &str = "Transcription failed (429). API quota exhausted. Check your API credits and spending limit.";
+const RATE: &str = "Transcription failed (429). Too many requests. Wait a moment before resuming.";
+const MODEL: &str = "Transcription failed (404). This project cannot access the transcription model.";
+const SCOPE: &str = "Transcription failed (403). Check that this key can create audio transcriptions.";
+
+/// Only copy generated here may be retained after a request. Neither a provider
+/// message nor an arbitrary transport error is safe to keep in the event list.
+pub fn cloud_diagnostic(message: &str) -> Option<String> {
+    if let Some(known) = [QUOTA, RATE, MODEL, SCOPE, UNREACHABLE, INVALID_REPLY, TOO_LARGE, ABORTED_MESSAGE]
+        .into_iter().find(|known| *known == message) {
+        return Some(known.to_owned());
+    }
+    let code = message.strip_prefix("Transcription failed (")?.split_once(')')?.0.parse::<u16>().ok()?;
+    let local = rejected(code);
+    ((300..=599).contains(&code) && local == message).then_some(local)
+}
+
+// Read only a bounded error envelope and compare exact machine codes. Never
+// display provider-supplied text, including when the envelope is malformed.
+fn rejection_detail(status: u16, body: &Value) -> String {
+    let code = |name: &str| ["code", "type"].iter().any(|field| body["error"][*field].as_str() == Some(name));
+    match status {
+        429 if code("insufficient_quota") || code("billing_hard_limit_reached") || code("credit_balance_exhausted") => QUOTA.into(),
+        429 if code("rate_limit_exceeded") => RATE.into(),
+        404 if code("model_not_found") => MODEL.into(),
+        403 if code("insufficient_permissions") => SCOPE.into(),
+        _ => rejected(status),
+    }
+}
+
+async fn reply(response: reqwest::Response) -> Result<Value, String> {
     let status = response.status();
     if !status.is_success() {
-        return Err(rejected(status.as_u16()));
+        let code = status.as_u16();
+        if matches!(code, 403 | 404 | 429)
+            && let Ok(Ok(body)) = tokio::time::timeout(Duration::from_secs(2), read_json(response)).await
+        {
+            return Err(rejection_detail(code, &body));
+        }
+        return Err(rejected(code));
     }
+    read_json(response).await
+}
+
+async fn read_json(mut response: reqwest::Response) -> Result<Value, String> {
     if response.content_length().is_some_and(|size| size > REPLY_LIMIT as u64) {
         return Err(TOO_LARGE.into());
     }
@@ -172,9 +212,9 @@ impl CloudTranscriber {
         &self.target
     }
 
-    /// Uploads one WAV file and returns the trimmed text. `prompt` (the end of the
-    /// previous transcript) is sent as the `prompt` field when non-empty. Without
-    /// `allow_empty`, empty text is an error.
+    /// Uploads one WAV file and returns the trimmed text. Only an explicit,
+    /// non-empty prompt is sent. Live sessions leave it unset to avoid echoes.
+    /// Without `allow_empty`, empty text is an error.
     pub async fn transcribe(
         &self,
         wav: Vec<u8>,
