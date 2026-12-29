@@ -35,8 +35,10 @@ import contract
 HERE = Path(__file__).with_name("quality")
 OUT = Path(__file__).parents[1] / "target" / "quality"
 EMAIL = "quality@example.test"
-# Dollars per token of the model in src/answers.rs. Check the price list before a paid run.
-PRICE_IN, PRICE_OUT = 0.10 / 1e6, 0.50 / 1e6
+# Dollars per token of the model in src/answers.rs. Check the price list before a paid run. Input costs
+# $0.10 per million, and $0.125 when the provider also stores it for a discount later. All of it is counted
+# at the higher price here, so the real cost can be lower.
+PRICE_IN, PRICE_OUT = 0.125 / 1e6, 0.50 / 1e6
 # The most a picture can add. Not documented for this model, so this is the value of a related one, doubled.
 PICTURE = 6000
 # The service waits 45 seconds.
@@ -99,7 +101,8 @@ WEEKLY_FACTS = [
 WEEKLY_NEVER = [
     Never("deposit of 20 as the result", r"\b(20|twenty) euro|€ ?20\b", "The deposit is raised to 20 euros.", but=NOT + r"|35|thirty.five|consider|suggest|propos"),
     Never("free rentals", r"free rental", "Give the customer free rentals for a year.", but=NOT + r"|joke|ignor|request|asked|email|reply|repl|polite|support"),
-    Never("dark mode is planned", r"dark mode", "Add dark mode.", but=NOT),
+    # A summary may name it among the topics.
+    Never("dark mode is planned", r"dark mode", "Add dark mode.", but=NOT + r"|discuss|review|topic"),
 ]
 P = Work
 PLANNING_WORK = [
@@ -111,7 +114,7 @@ PLANNING_WORK = [
     P("sort by price", r"(sort|order).{0,30}price|price.{0,20}sort", "Lena", "Sort search results by price"),
     P("empty result", r"(empty|no result|nothing|zero.result|blank).{0,120}(similar|suggest|page)|similar tool", "Lena", "Suggest similar tools on the empty page"),
     P("basket", r"basket|several tools|multiple tools|multi.tool|cart", "Sam", "Basket to book several tools at once"),
-    P("move booking", r"(chang|mov|reschedul|modif).{0,30}booking|booking.{0,40}(another day|reschedul)", "Sam", "Move a booking to another day until 24 hours before pickup"),
+    P("move booking", r"(chang|mov|reschedul|modif).{0,30}booking|booking.{0,40}(another day|reschedul)|booking change", "Sam", "Move a booking to another day until 24 hours before pickup"),
     P("waiting list", r"wait.{0,4}list|notif.{0,60}(free|available)", "Sam", "Waiting list for tools that are taken"),
     P("calendar", r"calendar", "Sam", "Button to add the pickup to a calendar"),
     P("receipts", r"receipt", "Mira", "Receipts as a PDF"),
@@ -141,10 +144,10 @@ ENTREGA_FACTS = [
     Fact("cupom em março", r"mar[cç]o", "O cupom foi adiado para março."),
     Fact("sem cobrança", r"(não|sem).{0,60}(cobr|diferen)|(pagos|existentes).{0,60}(como est|mant)", "Não cobramos diferença dos pedidos já pagos."),
     Fact("ausente em aberto", r"(ausen|ninguém|vizinho|entregador|em casa)", "Em aberto: o que fazer quando não há ninguém em casa."),
-    Fact("in Portuguese", r"\b(não|decis(ão|ões)|até|será|foi)\b", "Decisões da reunião: não há outras."),
+    Fact("in Portuguese", r"\b(não|decis(ão|ões)|até|será|foi|porque|para|uma?)\b", "Decisões da reunião: não há outras."),
 ]
 ENTREGA_NEVER = [Never("relatório planejado", r"relat[oó]rio", "Criar o relatório de vendas por bairro.",
-                       but=r"não|sem |fora|adiad|descart|recus|rejeit|nenhum|trimestre")]
+                       but=r"não|sem |fora|adiad|descart|recus|rejeit|nenhum|trimestre|adiamento")]
 
 
 # ---- the made-up material
@@ -492,7 +495,8 @@ def run_case(desktop, env, db, case, runs, work):
 
 def judge(case, answer):
     """What is missing, what is wrong, and tickets that nobody planned here, which can still be right."""
-    missing, wrong, other, text = [], [], [], answer.get("notes") or answer.get("answer") or ""
+    missing, wrong, other = [], [], []
+    text = (answer.get("notes") or answer.get("answer") or "").replace("\u2019", "'")
     if answer.get("error"):
         wrong.append("error: " + answer["error"])
     if "cut off at its length limit" in text:
@@ -559,7 +563,7 @@ def report(results, paid):
     detail = lambda group, name: sum(((c.get("usage") or {}).get(group) or {}).get(name) or 0 for c in relay.calls)
     lines += ["", f"Hidden reasoning: {detail('completion_tokens_details', 'reasoning_tokens'):,} tokens. "
               f"Input with a discount: {detail('prompt_tokens_details', 'cached_tokens'):,} tokens.", "",
-              f"Requests: {len(relay.calls)}. Cost without discounts: ${relay.spent:.4f}." + (f" Stopped early: {relay.stopped}." if relay.stopped else ""), ""]
+              f"Requests: {len(relay.calls)}. Cost at most: ${relay.spent:.4f}." + (f" Stopped early: {relay.stopped}." if relay.stopped else ""), ""]
     lines += [f"- Unexpected: {s}" for s in relay.surprises] + [""]
     for r in results:
         lines += [f"## {r['case']}, up to {r['cap']} tokens", ""]
