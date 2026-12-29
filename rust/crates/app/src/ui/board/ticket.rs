@@ -745,10 +745,11 @@ fn main_button(step: &Step, ticket: &Ticket, w: &WorkbenchState, store: &Entity<
 pub(super) fn current_ticket(store: &Entity<Store>, ticket: &Ticket, cx: &mut App) -> bool {
     let state = &store.read(cx).state;
     let w = &state.workbench;
+    // The board can still be used during an unrelated meeting request.
+    // A synchronization can change status or ownership without a text revision.
     let current = state.page == crate::model::Page::Board && !state.work_locked() && !held(state)
-        && !state.busy && w.working.is_none() && w.visible_ticket(&ticket.workspace, &ticket.id)
-        && w.tickets.iter().any(|t| t.id == ticket.id && t.workspace == ticket.workspace
-            && t.revision == ticket.revision && t.is_shared() == ticket.is_shared());
+        && w.working.is_none() && w.active_workspace == ticket.workspace
+        && w.visible_ticket(&ticket.workspace, &ticket.id) && w.tickets.contains(ticket);
     if !current {
         store.update(cx, |s, cx| s.notify_user("Ticket changed or unavailable. Check the board and try again.", true, cx));
     }
