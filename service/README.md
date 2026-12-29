@@ -144,7 +144,7 @@ The service sets the model and these limits. A client cannot change them.
 | Model | Set in [the source](src/answers.rs), with hidden reasoning turned off |
 | Instructions and text | 240,000 bytes together, about 60,000 tokens of ordinary text |
 | Picture | One PNG or JPEG up to 3 MB, read by the provider at a bounded size |
-| Answer | `BIRD_ANSWER_TOKENS`, 1,500 by default and between 500 and 8,000 |
+| Answer | `BIRD_ANSWER_TOKENS`, 4,000 by default and between 500 and 8,000 |
 | At the same time | Three per account |
 
 The text limit counts bytes. Digits, code, Chinese or text made to be expensive can have several times more tokens than ordinary text of the same size, and a picture adds its own. So this limits the cost of an answer, but not to exactly 60,000 tokens. Compare `answer_tokens_in` in the [operational summary](#read-only-operations-check) with what the plans assume.
@@ -155,7 +155,15 @@ A request reserves one answer before the provider is asked. If the provider fail
 
 The provider receives the instructions, text and picture, with a request not to store them. It gets no account ID, email or file name. Check its [data retention](https://developers.openai.com/api/docs/guides/your-data) before enabling this for customers, and state it in the privacy text. Set a spending limit at the provider.
 
-Tests use a simulated provider. Before the first customer, test real answers for quality and length, and compare the token counts with what the plans assume. The code reads the reason why an answer ended and its token counts from the provider's reply. Neither was checked against the real provider yet.
+The contract test uses a simulated provider. On 2026-12-29 [quality.py](tests/quality.py) sent 107 requests with made-up meetings to OpenAI. The code read the end reason and the token counts correctly, no hidden reasoning was billed, and the slowest answer took 13 seconds. With 1,500 tokens per answer, meetings with 20 or more tasks got no ticket drafts, because the list was cut off in each of six runs. With 4,000 tokens, now the default, the same meetings got 17 to 23 drafts. The longest list used 2,721 tokens. A list near the desktop's limit of 30 was not tested and might still be cut off. In one of the 24 runs that were not cut off, the ticket list came back empty although the meeting had clear tasks. The largest text the service accepts used 82,193 input tokens. The provider also bills input that it stores for a later discount, at a higher price than plain input. These are a few invented meetings, not a benchmark.
+
+The script sends [made-up meetings](tests/quality) through this service with the desktop's own code, counts what the notes, tickets and answers miss or invent, and measures tokens, waiting time and cost with answers of up to 1,500 and 4,000 tokens. Without `--paid` it costs nothing: the answers are pretended, and the script has to notice the bad ones. It needs PostgreSQL through the usual `PG` variables, psycopg 3, Pillow and the desktop's unit tests, built with `cargo test -p commit-bird --no-run` in `rust/`.
+
+```text
+python -B tests/quality.py target/debug/commit-bird-api ../rust/target/debug/deps/commit_bird-<hash>
+```
+
+With `--paid` it asks for an OpenAI key in the terminal and keeps it in memory. Use a project with its own spending limit. The script sends each planned request once and stops at the first refusal, or before the next request could pass `--ceiling` dollars. The report goes to `target/quality/`, which Git ignores. Read the answers there too, since the counts only compare patterns.
 
 ## Interrupted transcription and retries
 

@@ -271,8 +271,8 @@ mod tests {
 
     #[test]
     fn the_provider_request_has_fixed_costs() {
-        let body = ask("question", Some(("image/jpeg", b"\xff\xd8\xff"))).body(1500);
-        assert_eq!(body["max_completion_tokens"], 1500);
+        let body = ask("question", Some(("image/jpeg", b"\xff\xd8\xff"))).body(4000);
+        assert_eq!(body["max_completion_tokens"], 4000);
         assert_eq!(body["reasoning_effort"], "none");
         assert_eq!(body["store"], false);
         let content = &body["messages"][1]["content"];
@@ -281,7 +281,7 @@ mod tests {
             body["messages"][0]["content"]
                 .as_str()
                 .unwrap()
-                .contains("under 750 words")
+                .contains("under 2000 words")
         );
     }
 
