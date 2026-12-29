@@ -5,12 +5,40 @@ use commit_bird_core::history::Meeting;
 use tokio_util::sync::CancellationToken;
 
 use crate::js;
-use crate::prompts::{COMBINE_NOTES_PROMPT, NOTES_PROMPT, response_language};
+use crate::prompts::{COMBINE_NOTES_PROMPT, NOTES_PROMPT, OVERLAP_PROMPT, SECTION_PROMPT, response_language};
 use crate::request::AgentRequest;
 use crate::service::{AgentProvider, CUT_NOTE};
 
-/// Section size in UTF-16 code units (`/[\s\S]{1,60000}/g`).
+/// Section size in UTF-16 code units, without what a section repeats of the one before.
 pub const NOTES_SECTION_UNITS: usize = 60_000;
+
+/// How much a section repeats at most, about four minutes of talk. It is at least half of this.
+pub(crate) const OVERLAP_UNITS: usize = 4_000;
+
+/// The sections of a transcript. A cut can go through the middle of a discussion, so each section
+/// after the first one starts a few minutes early, at a line, a sentence or a word.
+pub(crate) fn sections(units: &[u16]) -> Vec<&[u16]> {
+    let start = |cut: usize| {
+        let early = &units[cut - OVERLAP_UNITS..cut - OVERLAP_UNITS / 2];
+        let is = |unit: u16, any: &str| char::from_u32(unit.into()).is_some_and(|c| any.contains(c));
+        let line = early.iter().position(|&unit| is(unit, "\n"));
+        let sentence = || early.windows(2).position(|pair| is(pair[0], "。！？") || is(pair[0], ".!?…") && is(pair[1], " \t"));
+        let word = || early.iter().position(|&unit| is(unit, " \t"));
+        let found = line.or_else(sentence).or_else(word).map_or(0, |at| at + 1);
+        let mut at = cut - OVERLAP_UNITS + found;
+        // Neither the rest of a gap nor the second half of a character.
+        while at < cut && (is(units[at], " \t\r\n") || (0xDC00..0xE000).contains(&units[at])) {
+            at += 1;
+        }
+        at
+    };
+    (0..units.len().div_ceil(NOTES_SECTION_UNITS))
+        .map(|index| {
+            let cut = index * NOTES_SECTION_UNITS;
+            &units[if index == 0 { 0 } else { start(cut) }..units.len().min(cut + NOTES_SECTION_UNITS)]
+        })
+        .collect()
+}
 
 const TITLE_PREFIX: &str = "MEETING_TITLE:";
 
@@ -108,28 +136,26 @@ where
     P: AgentProvider + ?Sized,
 {
     let units: Vec<u16> = transcript.encode_utf16().collect();
-    let sections = units.len().div_ceil(NOTES_SECTION_UNITS);
-    if sections > 1 && !cancel.is_cancelled() {
-        provider.enough_for(sections + 1, cancel.clone()).await?;
+    let sections = sections(&units);
+    let long = sections.len() > 1;
+    if long && !cancel.is_cancelled() {
+        provider.enough_for(sections.len() + 1, cancel.clone()).await?;
     }
+    let prompt = if long { format!("{NOTES_PROMPT}{SECTION_PROMPT}") } else { NOTES_PROMPT.into() };
     let mut notes = Vec::new();
     let mut cut = false;
-    for section in units.chunks(NOTES_SECTION_UNITS) {
+    for section in sections {
         let mut text = String::from("{\"transcript\":");
         js::write_json_units(section, &mut text);
         text.push('}');
         let request = AgentRequest {
-            instructions: instructions(
-                NOTES_PROMPT,
-                language,
-                name_meeting && units.len() <= NOTES_SECTION_UNITS,
-            ),
+            instructions: instructions(&prompt, language, name_meeting && !long),
             text: Some(text),
             images: Vec::new(),
         };
         let note = ask(provider, &request, &cancel).await?;
         // The final notes would leave the remark out or place it anywhere.
-        if sections > 1 && let Some(rest) = note.strip_suffix(CUT_NOTE) {
+        if long && let Some(rest) = note.strip_suffix(CUT_NOTE) {
             cut = true;
             notes.push(rest.to_owned());
         } else {
@@ -148,7 +174,7 @@ where
     }
     text.push_str("]}");
     let request = AgentRequest {
-        instructions: instructions(COMBINE_NOTES_PROMPT, language, name_meeting),
+        instructions: instructions(&format!("{COMBINE_NOTES_PROMPT}{OVERLAP_PROMPT}"), language, name_meeting),
         text: Some(text),
         images: Vec::new(),
     };

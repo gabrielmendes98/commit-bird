@@ -6,8 +6,8 @@ use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 use commit_bird_core::history::{Meeting, meeting_title};
-use crate::notes::{meeting_notes, meeting_recap, NOTES_SECTION_UNITS};
-use crate::prompts::{COMBINE_NOTES_PROMPT, NOTES_PROMPT, response_language};
+use crate::notes::{meeting_notes, meeting_recap, sections, NOTES_SECTION_UNITS, OVERLAP_UNITS};
+use crate::prompts::{COMBINE_NOTES_PROMPT, NOTES_PROMPT, OVERLAP_PROMPT, SECTION_PROMPT, response_language};
 use crate::request::AgentRequest;
 use crate::service::{AgentProvider, CUT_NOTE};
 
@@ -89,21 +89,58 @@ async fn empty_transcripts_make_no_request() {
 #[tokio::test]
 async fn long_meetings_are_summarized_in_60000_unit_sections_then_combined() {
     let provider = Recorder::default();
-    // Node: 'c'.repeat(59999) + '😀' + 'd' splits into sections of 60,000 and 2 code
-    // units, cutting the emoji in half.
+    // The cut goes through the emoji, and the second section has it whole.
     let transcript = format!("{}\u{1f600}d", "c".repeat(59_999));
     let notes = meeting_notes(&provider, &transcript, "German").await.unwrap();
     assert_eq!(notes, "## Notes 3\n- \"A\"");
     let requests = provider.requests.lock().unwrap();
     assert_eq!(requests.len(), 3);
     assert_eq!(requests[0].text.as_deref().unwrap(), format!("{{\"transcript\":\"{}\\ud83d\"}}", "c".repeat(59_999)));
-    assert_eq!(requests[1].text.as_deref().unwrap(), "{\"transcript\":\"\\ude00d\"}");
-    assert_eq!(requests[2].instructions, format!("{COMBINE_NOTES_PROMPT}{}", response_language("German")));
+    assert_eq!(requests[1].text.as_deref().unwrap(), format!("{{\"transcript\":\"{}\u{1f600}d\"}}", "c".repeat(OVERLAP_UNITS - 1)));
+    for request in &requests[..2] {
+        assert_eq!(request.instructions, format!("{NOTES_PROMPT}{SECTION_PROMPT}{}", response_language("German")));
+    }
+    assert_eq!(requests[2].instructions, format!("{COMBINE_NOTES_PROMPT}{OVERLAP_PROMPT}{}", response_language("German")));
     // Node: JSON.stringify({ notes }) for the two section answers.
     assert_eq!(
         requests[2].text.as_deref().unwrap(),
         "{\"notes\":[\"## Notes 1\\n- \\\"A\\\"\",\"## Notes 2\\n- \\\"A\\\"\"]}"
     );
+}
+
+#[test]
+fn sections_share_a_few_minutes_and_start_at_a_line_a_sentence_or_a_word() {
+    let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+    // What was said, and how a section after the first one has to start.
+    for (said, start) in [
+        ("Ana: We ship on Friday. Bo owns it.\n\n", "Ana: "),
+        ("We ship on Friday. Bo owns it. ", ""),
+        ("no full stop here and it goes on ", ""),
+        ("金曜日に出荷します。担当はボーです。", ""),
+        ("\u{1f600}", "\u{1f600}"),
+        // Here the earliest start is the second half of an emoji.
+        ("a\u{1f600}", "a"),
+        ("a", "a"),
+    ] {
+        let all = units(&said.repeat(150_000 / units(said).len()));
+        let parts = sections(&all);
+        assert_eq!(parts.len(), all.len().div_ceil(NOTES_SECTION_UNITS));
+        assert_eq!(parts[0].len(), NOTES_SECTION_UNITS);
+        for (index, part) in parts.iter().enumerate().skip(1) {
+            let cut = index * NOTES_SECTION_UNITS;
+            let end = all.len().min(cut + NOTES_SECTION_UNITS);
+            let shared = part.len() - (end - cut);
+            assert!((OVERLAP_UNITS / 2 - 50..=OVERLAP_UNITS).contains(&shared), "{said:?} shares {shared}");
+            assert_eq!(*part, &all[cut - shared..end]);
+            let text = String::from_utf16(&part[..100]).unwrap();
+            assert!(text.starts_with(start) && !text.starts_with(char::is_whitespace), "{text:?}");
+            let before = String::from_utf16_lossy(&all[cut - shared - 1..cut - shared]);
+            assert!(said.chars().count() < 5 || before.ends_with([' ', '\n', '。']), "{said:?} starts after {before:?}");
+        }
+    }
+    for short in ["", "a"] {
+        assert_eq!(sections(&units(short)).concat(), units(short));
+    }
 }
 
 #[tokio::test]

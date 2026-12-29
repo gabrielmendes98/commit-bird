@@ -225,11 +225,67 @@ async fn unknown_repository_ids_are_dropped() {
 }
 
 #[tokio::test]
-async fn an_empty_list_is_a_valid_answer() {
+async fn an_empty_list_is_a_valid_answer_after_one_more_question() {
     let provider = Scripted::says(&answer(json!([])));
     let drafts = meeting_tickets(&provider, &input("Small talk only."), CancellationToken::new()).await.unwrap();
     assert!(drafts.is_empty());
-    assert_eq!(provider.requests().len(), 1);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].text, requests[1].text);
+    assert!(requests[1].instructions.starts_with(TICKETS_PROMPT) && !requests[0].instructions.contains("had no tickets"));
+    assert!(requests[1].instructions.contains("had no tickets"));
+}
+
+#[tokio::test]
+async fn work_found_by_the_second_question_is_kept() {
+    let provider = Scripted::new(vec![Ok(answer(json!([]))), Ok(answer(json!([ticket("Add retry")])))]);
+    let drafts = meeting_tickets(&provider, &input("We agreed on retries."), CancellationToken::new()).await.unwrap();
+    assert_eq!(drafts[0].title, "Add retry");
+    // The first answer stays valid when the second question fails.
+    for failure in [Err("no answers left".into()), Ok("nope".into())] {
+        let provider = Scripted::new(vec![Ok(answer(json!([]))), failure]);
+        assert!(meeting_tickets(&provider, &input("text"), CancellationToken::new()).await.unwrap().is_empty());
+        assert_eq!(provider.requests().len(), 2);
+    }
+    // Half a list shows that there is work.
+    let provider = Scripted::new(vec![Ok(answer(json!([]))), Ok(format!("half{CUT_NOTE}"))]);
+    let error = meeting_tickets(&provider, &input("text"), CancellationToken::new()).await.unwrap_err();
+    assert!(error.contains("too long for one AI answer"), "{error}");
+}
+
+/// Has a ticket only for a discussion that it can read from start to end.
+struct Reader(&'static str);
+
+impl AgentProvider for Reader {
+    fn answer<'a>(
+        &'a self,
+        request: &'a AgentRequest,
+        _on_text: &'a mut (dyn FnMut(&str) + Send),
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            let payload: Value = serde_json::from_str(request.text.as_deref().unwrap()).unwrap();
+            if let Some(found) = payload.get("tickets") {
+                return Ok(answer(found.clone()));
+            }
+            let whole = payload["transcript"].as_str().unwrap().contains(self.0);
+            Ok(answer(if whole { json!([ticket("Add retry")]) } else { json!([]) }))
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_discussion_at_the_cut_is_whole_in_one_section() {
+    const TALK: &str = "Sam: The basket. You pick a drill and a sander.\n\nMira: That is big.\n\nSam: I want to do it first.\n\n";
+    for filler in ["Ida: Closed, next one.\n\n", "Closed, next one. ", "closed "] {
+        for before in (59_700..60_100).step_by(23) {
+            let mut said = filler.repeat(before / filler.len());
+            said.push_str(TALK);
+            said.push_str(&filler.repeat(400));
+            let drafts = meeting_tickets(&Reader(TALK), &input(&said), CancellationToken::new()).await.unwrap();
+            assert_eq!(drafts.len(), 1, "{before} {filler:?}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -307,11 +363,13 @@ async fn long_meetings_use_sections_then_a_combining_request() {
     assert!(requests[0].instructions.starts_with(TICKETS_PROMPT));
     assert!(requests[1].instructions.starts_with(TICKETS_PROMPT));
     assert!(requests[2].instructions.starts_with(COMBINE_TICKETS_PROMPT));
+    assert!(requests[..2].iter().all(|r| r.instructions.contains("one part of a longer meeting")));
+    assert!(requests[2].instructions.contains("can appear twice"));
     assert_eq!(provider.payload(0)["section"], 1);
     assert_eq!(provider.payload(0)["sections"], 2);
     assert_eq!(provider.payload(1)["section"], 2);
     assert_eq!(provider.payload(0)["transcript"].as_str().unwrap().len(), 60_000);
-    assert_eq!(provider.payload(1)["transcript"], "c");
+    assert_eq!(provider.payload(1)["transcript"].as_str().unwrap().len(), 4_001);
     // The combining request carries the de-duplicated tickets and the repositories only.
     let combine = provider.payload(2);
     assert_eq!(combine.as_object().unwrap().len(), 2);
@@ -332,7 +390,7 @@ async fn a_section_cut_inside_an_emoji_is_sent_like_the_notes_are() {
     let first = provider.requests()[0].text.clone().unwrap();
     let second = provider.requests()[1].text.clone().unwrap();
     assert!(first.contains("\\ud83d\",") || first.contains("\\ud83d\"}"), "high half of the pair");
-    assert!(second.ends_with("\\ude00d\"}"), "{second}");
+    assert!(second.ends_with("c\u{1f600}d\"}"), "the next section has the whole character");
 }
 
 #[tokio::test]
@@ -416,12 +474,15 @@ async fn cancellation_reaches_every_provider_call() {
     let result = tokio::time::timeout(std::time::Duration::from_secs(5), meeting_tickets(&Waits, &input("text"), token)).await;
     assert_eq!(result.expect("the call must end when cancelled").unwrap_err(), ABORTED_MESSAGE);
 
-    // Between sections: cancelled after the first answer, the second request is not made.
-    let token = CancellationToken::new();
-    let provider = CancelsAfterFirst(token.clone(), Mutex::new(0));
-    let transcript = "c".repeat(60_001);
-    assert_eq!(meeting_tickets(&provider, &input(&transcript), token).await.unwrap_err(), ABORTED_MESSAGE);
-    assert_eq!(*provider.1.lock().unwrap(), 1);
+    // Between sections, or before asking again: cancelled after the first answer, the second
+    // request is not made.
+    for units in [60_001, 40] {
+        let token = CancellationToken::new();
+        let provider = CancelsAfterFirst(token.clone(), Mutex::new(0));
+        let transcript = "c".repeat(units);
+        assert_eq!(meeting_tickets(&provider, &input(&transcript), token).await.unwrap_err(), ABORTED_MESSAGE);
+        assert_eq!(*provider.1.lock().unwrap(), 1);
+    }
 }
 
 #[tokio::test]

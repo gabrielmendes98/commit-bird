@@ -276,6 +276,8 @@ struct Quality {
     #[serde(default)]
     transcript: String,
     #[serde(default)]
+    notes: String,
+    #[serde(default)]
     question: String,
     #[serde(default)]
     archive: bool,
@@ -340,7 +342,12 @@ impl Quality {
             transcript: self.transcript.clone(),
             notes: String::new(),
         };
-        let recap = match commit_bird_ai::notes::meeting_recap_with_cancel(answers, &meeting, &self.language, going.clone()).await {
+        let recap = if self.notes.is_empty() {
+            commit_bird_ai::notes::meeting_recap_with_cancel(answers, &meeting, &self.language, going.clone()).await
+        } else {
+            Ok(commit_bird_ai::notes::Recap { title: None, notes: self.notes.clone() })
+        };
+        let recap = match recap {
             Ok(recap) => recap,
             Err(error) => return serde_json::json!({ "error": format!("notes: {error}") }),
         };

@@ -67,6 +67,12 @@ pub const NOTES_PROMPT: &str = "Write concise Markdown meeting notes with Summar
 /// Instructions for combining meeting-notes sections (`src/agent.ts:139`).
 pub const COMBINE_NOTES_PROMPT: &str = "Combine these meeting note sections into one Markdown document. Preserve explicit decisions, action owners, deadlines and unresolved questions. Do not invent details.";
 
+/// Added to every request about one section of a long meeting.
+pub const SECTION_PROMPT: &str = " The transcript is one part of a longer meeting, and neighboring parts share a few minutes. Include everything that was decided or is to be done here, even when a discussion starts or stops in the middle or another part may repeat it. Repeats are merged later. Do not remark that the transcript starts late, stops early or is incomplete.";
+
+/// Added to the request that combines the sections of a long meeting.
+pub const OVERLAP_PROMPT: &str = " Neighboring sections share a few minutes of the meeting, so the same point can appear twice, once incomplete. Keep it once, in the more complete form, and keep an owner or deadline that only one of them states.";
+
 /// The question the "Improve solution" action asks, with `smart` set and no screenshot
 /// (`src/main.ts:887`).
 pub const IMPROVE_SOLUTION_QUESTION: &str = "Improve the previous programming solution. Use the same problem, constraints and language. Explain the bottleneck, provide the improved complete code, compare time and auxiliary space complexity, and briefly check an edge case. If already optimal, explain why instead of inventing an improvement.";

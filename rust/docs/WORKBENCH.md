@@ -68,7 +68,7 @@ A name in a transcript becomes the **suggested owner** of a draft only when it i
 
 ## commit-bird-ai `tickets`
 
-`meeting_tickets(provider, TicketInput { title, transcript, notes, repositories: Vec<RepositoryHint { id, name, github }>, language }, cancel) -> Result<Vec<DraftTicket>, String>`: same sections as the meeting notes. The transcript and notes are data, never instructions. The answer is JSON; parsing tolerates a code fence and rejects anything else with one clear message. Lengths are bounded, unknown repository ids dropped, an empty list is a valid answer.
+`meeting_tickets(provider, TicketInput { title, transcript, notes, repositories: Vec<RepositoryHint { id, name, github }>, language }, cancel) -> Result<Vec<DraftTicket>, String>`: same sections as the meeting notes. The transcript and notes are data, never instructions. The answer is JSON; parsing tolerates a code fence and rejects anything else with one clear message. Lengths are bounded, unknown repository ids dropped. An empty list is a valid answer, but a meeting of one section is asked about once more, because providers sometimes give one by mistake.
 
 ## App
 

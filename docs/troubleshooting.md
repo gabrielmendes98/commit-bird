@@ -40,7 +40,7 @@ The same place shows your plan, when it renews or ends and who pays for it. The 
 | Included transcription is used up | Wait for the reset date or choose another speech provider. This is not a payment problem. |
 | Included AI answers are used up | Wait for the reset date, look at the other plan or choose another provider in **Settings → AI agent**. Nothing is charged on top. |
 | Your plan has no AI answers | The Free plan has none. Choose a paid plan, or your own provider in **Settings → AI agent**. |
-| A meeting this long needs more AI answers than you have left | A long transcript is read in parts, and each part is one answer. Nothing was used. Wait for the reset date or choose another provider. |
+| A meeting this long needs more AI answers than you have left | A long transcript is read in parts, and each part is one answer. Combining them is one more. Nothing was used. Wait for the reset date or choose another provider. |
 | This answer was cut off at its length limit | Ask a narrower question or for a shorter answer. For notes or a long list of tickets, choose another provider. |
 | A message about your assistant key or provider quota | Check your own provider account. It is separate from your Commit Bird plan. |
 

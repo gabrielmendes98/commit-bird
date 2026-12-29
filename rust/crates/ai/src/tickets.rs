@@ -13,9 +13,9 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::js;
-use crate::notes::NOTES_SECTION_UNITS;
+use crate::notes::sections;
 use crate::openai::ABORTED_MESSAGE;
-use crate::prompts::response_language;
+use crate::prompts::{OVERLAP_PROMPT, SECTION_PROMPT, response_language};
 use crate::request::AgentRequest;
 use crate::service::{AgentProvider, CUT_NOTE};
 
@@ -29,6 +29,9 @@ pub const COMBINE_TICKETS_PROMPT: &str = "Combine these lists of draft tickets f
 /// The one message for an answer that is not the expected JSON.
 pub const UNREADABLE_ANSWER: &str =
     "The assistant did not return tickets in the expected format. Try again.";
+
+/// Added when a meeting is asked about again.
+const AGAIN_PROMPT: &str = " An earlier answer to this request had no tickets. Go through every decision and action item in the notes and the transcript again. If none of them is work to do, return no ticket.";
 
 /// Notes longer than this (UTF-16 units) are cut for each request.
 pub const NOTES_UNITS: usize = 40_000;
@@ -150,8 +153,9 @@ where
 /// empty transcript and empty notes) gives an empty list without a request. A transcript
 /// over 60,000 units is sent in sections like the meeting notes, and the section results
 /// are combined by a second request; duplicates are dropped either way. The tickets come
-/// back cut to the ticket limits, naming only the given repositories; an empty list is a
-/// valid answer. `cancel` is passed to every provider call.
+/// back cut to the ticket limits, naming only the given repositories. An empty list is a
+/// valid answer, but providers sometimes give one by mistake: a meeting of one section is
+/// asked about once more. `cancel` is passed to every provider call.
 pub async fn meeting_tickets<P>(
     provider: &P,
     input: &TicketInput,
@@ -171,21 +175,32 @@ where
         .filter(|id| !id.is_empty())
         .collect();
     let units: Vec<u16> = input.transcript.encode_utf16().collect();
-    let sections: Vec<&[u16]> = if units.is_empty() {
-        vec![&units[..]]
-    } else {
-        units.chunks(NOTES_SECTION_UNITS).collect()
-    };
+    let sections: Vec<&[u16]> = if units.is_empty() { vec![&units[..]] } else { sections(&units) };
     if sections.len() > 1 && !cancel.is_cancelled() {
         provider.enough_for(sections.len() + 1, cancel.clone()).await?;
     }
+    let prompt = if sections.len() > 1 { format!("{TICKETS_PROMPT}{SECTION_PROMPT}") } else { TICKETS_PROMPT.into() };
     let mut tickets = Vec::new();
     for (index, section) in sections.iter().enumerate() {
         let text = section_payload(input, section, index, sections.len());
-        let answer = ask(provider, TICKETS_PROMPT, &input.language, text, &cancel).await?;
+        let answer = ask(provider, &prompt, &input.language, text, &cancel).await?;
         tickets.extend(parse_tickets(&answer, &known, &input.speakers)?);
     }
-    if sections.len() == 1 {
+    if let [section] = sections[..] {
+        if tickets.is_empty() {
+            let text = section_payload(input, section, 0, 1);
+            let answer = ask(provider, &format!("{TICKETS_PROMPT}{AGAIN_PROMPT}"), &input.language, text, &cancel).await;
+            if cancel.is_cancelled() {
+                return Err(aborted());
+            }
+            tickets = match answer.and_then(|answer| parse_tickets(&answer, &known, &input.speakers)) {
+                Ok(tickets) => tickets,
+                // There is work, only the list was too long.
+                Err(error) if error == CUT_LIST => return Err(error),
+                // The first answer was valid, so another failure leaves it as it is.
+                Err(_) => tickets,
+            };
+        }
         return Ok(drop_duplicates(tickets));
     }
     let tickets = drop_duplicates(tickets);
@@ -198,7 +213,7 @@ where
     text.push_str(",\"tickets\":");
     text.push_str(&serde_json::to_string(&tickets).map_err(|error| error.to_string())?);
     text.push('}');
-    let answer = ask(provider, COMBINE_TICKETS_PROMPT, &input.language, text, &cancel).await?;
+    let answer = ask(provider, &format!("{COMBINE_TICKETS_PROMPT}{OVERLAP_PROMPT}"), &input.language, text, &cancel).await?;
     Ok(drop_duplicates(parse_tickets(&answer, &known, &input.speakers)?))
 }
 

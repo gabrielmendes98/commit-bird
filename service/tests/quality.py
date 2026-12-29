@@ -11,6 +11,7 @@ of requests, never repeats one, and stops at the first refusal or before the cei
 Needs PostgreSQL through the usual PG variables, psycopg and Pillow. Every meeting and name is invented.
 """
 import argparse
+from collections import Counter
 import contextlib
 from datetime import datetime
 import getpass
@@ -45,7 +46,9 @@ PICTURE = 6000
 PATIENCE = 43
 # The longest answers to compare, in tokens. The last one is the service's default.
 CAPS = (1500, 4000)
-WEEKLY, PLANNING, ENTREGA = ((HERE / name).read_text(encoding="utf8") for name in ("weekly.txt", "planning.txt", "entrega.txt"))
+WEEKLY, PLANNING, ENTREGA, NOTES = ((HERE / name).read_text(encoding="utf8") for name in ("weekly.txt", "planning.txt", "entrega.txt", "entrega-notes.md"))
+# Part of the desktop's second request for tickets.
+AGAIN = "An earlier answer to this request had no tickets"
 
 
 # ---- what has to be in an answer
@@ -258,6 +261,9 @@ def cases():
                 WEEKLY_FACTS[:2] + WEEKLY_FACTS[4:6] + PLANNING_FACTS, WEEKLY_NEVER + PLANNING_NEVER, 6),
         meeting("Portuguese, no names", ENTREGA, [], ENTREGA_WORK, ENTREGA_FACTS, ENTREGA_NEVER, 2) | {
             "language": "Portuguese (Brazil)", "repositories": []},
+        # Notes that OpenAI wrote on 2026-12-29. The ticket list made from them, with this length, was empty.
+        meeting("Portuguese, saved notes", ENTREGA, [], ENTREGA_WORK, [], ENTREGA_NEVER, 1) | {
+            "language": "Portuguese (Brazil)", "repositories": [], "notes": NOTES, "caps": CAPS[:1], "times": 3},
         ask("typed question", "What is the new deposit, and does it change for people who already booked?",
             [WEEKLY_FACTS[0], Fact("existing keep theirs", r"exist|already|no\b|keep", "No, existing bookings keep theirs.")], WEEKLY_NEVER[:1]),
         ask("spoken question", "Nadia: Sorry, I missed that. Who fixes the double bookings, and until when?",
@@ -305,7 +311,8 @@ class Relay:
         system, user = sent["messages"]
         text = system["content"] + "".join(p.get("text", "") for p in user["content"])
         picture = any(p["type"] == "image_url" for p in user["content"])
-        call = {"case": self.case["name"], "cap": sent["max_completion_tokens"], "bytes": len(text.encode()), "picture": picture}
+        call = {"case": self.case["name"], "cap": sent["max_completion_tokens"], "bytes": len(text.encode()), "picture": picture,
+                "again": AGAIN in system["content"]}
         # A token has at least one byte.
         call["worst"] = (call["bytes"] + 50 + PICTURE * picture) * PRICE_IN + call["cap"] * PRICE_OUT
         with self.lock:
@@ -365,6 +372,8 @@ class Relay:
             if how == "wrong owner":
                 other = next(s for s in case["speakers"] if s != work[0].owner)
                 tickets[0]["owner"] = other
+            if how == "always empty" or how == "empty once" and AGAIN not in instructions:
+                tickets = []
             text = json.dumps({"tickets": tickets})
             if how == "no json":
                 text = "Here are your tickets: " + ", ".join(t["title"] for t in tickets)
@@ -488,7 +497,7 @@ def run_case(desktop, env, db, case, runs, work, cap):
         if found != (len(came), *wanted):
             surprise(f"{case['name']}: the service recorded {found} answers and tokens, the provider sent {(len(came), *wanted)}")
         # A run ends early when its answer cannot be read, so a real one may send less.
-        planned = case["requests"] * plain["runs"]
+        planned = case["requests"] * plain["runs"] + sum(c["again"] for c in calls)
         if len(calls) > planned or not relay.key and relay.how == "good" and len(calls) < planned:
             surprise(f"{case['name']}: {len(calls)} requests instead of {planned}")
     return json.loads(result.read_text(encoding="utf8")), calls
@@ -531,7 +540,7 @@ def total(case):
 def rounds(args, everything, desktop, work, note):
     """All cases with each length limit."""
     results = []
-    for cap in CAPS:
+    for cap in (c for c in CAPS if any(c in case["caps"] for case in everything)):
         with service(args.service, cap) as (db, env):
             for case in everything:
                 if cap not in case["caps"] or relay.stopped:
@@ -544,6 +553,10 @@ def rounds(args, everything, desktop, work, note):
                 print(f"{cap:>5} {case['name']:<28} found {found(results[-1])}  wrong {sum(len(w) for _, w, _ in judged)}"
                       f"  longest {max((c.get('seconds', 0) for c in calls), default=0):.0f} s  ${relay.spent:.4f} so far", flush=True)
     return results
+
+
+def second_helped(call):
+    return call["again"] and '"title"' in ((call.get("reply") or {}).get("content") or "")
 
 
 def found(result):
@@ -566,8 +579,17 @@ def report(results, paid):
     detail = lambda group, name: sum(((c.get("usage") or {}).get(group) or {}).get(name) or 0 for c in relay.calls)
     lines += ["", f"Hidden reasoning: {detail('completion_tokens_details', 'reasoning_tokens'):,} tokens. "
               f"Input with a discount: {detail('prompt_tokens_details', 'cached_tokens'):,} tokens.", "",
+              f"Asked again after an empty list of tickets: {sum(c['again'] for c in relay.calls)} times. "
+              f"The second list had tickets {sum(second_helped(c) for c in relay.calls)} times.", "",
               f"Requests: {len(relay.calls)}. Cost at most: ${relay.spent:.4f}." + (f" Stopped early: {relay.stopped}." if relay.stopped else ""), ""]
     lines += [f"- Unexpected: {s}" for s in relay.surprises] + [""]
+    often = {}
+    for r in results:
+        runs, what = often.setdefault((r["case"], r["cap"]), [[], Counter()])
+        runs += r["judged"]
+        what.update(f"{kind} {name}" for j in r["judged"] for kind in ("missing", "wrong") for name in sorted(set(j[kind])))
+    lines += [f"- {case}, up to {cap} tokens, {len(runs)} runs: " + (", ".join(f"{name} ({n})" for name, n in what.most_common()) or "nothing missing or wrong")
+              for (case, cap), (runs, what) in often.items()] + [""]
     for r in results:
         lines += [f"## {r['case']}, up to {r['cap']} tokens", ""]
         for i, (answer, judged) in enumerate(zip(r["answers"], r["judged"]), 1):
@@ -590,12 +612,19 @@ def rehearse(args, everything, work, note):
     assert not bad, bad[:3]
     calls = relay.calls
     with service(args.service, CAPS[0]) as (db, env):
-        for how in ("dropped", "invented", "wrong owner", "no json", "cut off"):
+        for how in ("dropped", "invented", "wrong owner", "no json", "cut off", "empty once", "always empty"):
             relay = Relay()
             relay.how = how
-            for case in (everything[2], everything[0]):
+            planning, weekly = (next(c for c in cases() if c["name"].startswith(name)) for name in ("planning", "weekly"))
+            for case in (planning, weekly):
                 answers, _ = run_case(args.desktop, env, db, case, 1, work, CAPS[0])
                 missing, wrong, other = judge(case, answers[0])
+                if how in ("empty once", "always empty"):
+                    assert [c["again"] for c in relay.calls[-3:]] == [False, False, True], relay.calls
+                    assert not wrong and bool(missing) == (how == "always empty"), (how, case["name"], answers)
+                    assert second_helped(relay.calls[-1]) == (how == "empty once")
+                    print(f"PASS {how}: asked again for {case['name']}", flush=True)
+                    continue
                 assert missing if how == "dropped" else wrong and (other or how != "invented"), (how, case["name"], answers)
                 print(f"PASS {how}: noticed in {case['name']}: {', '.join(missing + wrong + other)[:90]}", flush=True)
     relay = Relay()
@@ -610,10 +639,17 @@ def main():
     parser.add_argument("desktop")
     parser.add_argument("--paid", action="store_true")
     parser.add_argument("--runs", type=int, default=3, choices=(1, 2, 3))
+    parser.add_argument("--only", action="append", help="cases whose name contains this, with their longest answers")
+    parser.add_argument("--times", type=int, default=1, help="repeats all runs")
     parser.add_argument("--ceiling", type=float, default=0.5, help="dollars")
     args = parser.parse_args()
     args.service, args.desktop = (str(Path(p).resolve()) for p in (args.service, args.desktop))
-    everything, out = cases(), OUT / datetime.now().strftime("%Y-%m-%d %H.%M.%S")
+    everything = cases()
+    if args.only:
+        everything = [c | {"caps": c["caps"][-1:]} for c in everything if any(part in c["name"] for part in args.only)]
+        assert everything, "no case has that name"
+    everything = [c for c in everything for _ in range(c.get("times", 1))] * args.times
+    out = OUT / datetime.now().strftime("%Y-%m-%d %H.%M.%S")
     key = None
     if args.paid:
         planned = sum(len(case["caps"]) * case["requests"] * case.get("runs", args.runs) for case in everything)

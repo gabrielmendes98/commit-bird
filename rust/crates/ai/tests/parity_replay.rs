@@ -88,6 +88,24 @@ const ALLOWED: &[Allowed] = &[
     },
     Allowed {
         fixture: "agent_requests",
+        case: "130000 units: three sections plus a combining request (astral char split at 60000)",
+        port: Port::OutputContains("Neighboring sections share a few minutes"),
+        reason: "sections share a few minutes, because a task discussed at a hard cut was lost with a real provider",
+    },
+    Allowed {
+        fixture: "agent_requests",
+        case: "60001 units: two sections, empty section answers are kept",
+        port: Port::OutputContains("Neighboring sections share a few minutes"),
+        reason: "sections share a few minutes, because a task discussed at a hard cut was lost with a real provider",
+    },
+    Allowed {
+        fixture: "agent_requests",
+        case: "OUTPUT_LANGUAGE=ko-KR with two sections",
+        port: Port::OutputContains("Neighboring sections share a few minutes"),
+        reason: "sections share a few minutes, because a task discussed at a hard cut was lost with a real provider",
+    },
+    Allowed {
+        fixture: "agent_requests",
         case: "askFromScreenshot: missing file",
         port: Port::ErrorContains("os error"),
         reason: "engine-dependent: the caller reads the PNG, so the OS error replaces Node's ENOENT text",

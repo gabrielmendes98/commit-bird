@@ -139,8 +139,10 @@ def exercise(a, service):
     s = a.wait(lambda s: s["meetings"][0]["hasNotes"], 15)
     check("with enough left the notes are written", s["meetings"][0]["hasNotes"] and len(service.asked) == before + 3,
           (len(service.asked) - before, a.notice(s)))
-    check("... in parts that together have the whole meeting",
-          sum(len(json.loads(q["text"])["transcript"]) for q in service.asked[before:before + 2]) == len(TALK))
+    first, second = (json.loads(q["text"])["transcript"] for q in service.asked[before:before + 2])
+    shared = len(first) + len(second) - len(TALK)
+    check("... in two parts with the whole meeting and a few minutes in both", first == TALK[:60_000] and TALK.endswith(second) and
+          2_000 <= shared <= 4_000 and second.startswith("A long talk."), (len(first), shared))
     service.left, service.cut = 9, True
     a.cmd("create-tickets")
     s = a.wait(lambda s: "too long for one AI answer" in a.notice(s), 15)
