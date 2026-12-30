@@ -36,7 +36,7 @@ Follow the [meeting verification sequence](docs/specs/README.md#meeting-experien
 - [ ] **P1 · Take private thoughts alongside a live transcript.** [Meeting recorder](docs/specs/26-meeting-recorder.md)
 - [ ] **P1 · Search, translate, ask and share locally.** [Recorder tools](docs/specs/27-recorder-tools.md)
 
-[Recorder verification](docs/specs/recorder-evidence.md) covers the Windows implementation. Keep the release checks open for real calls and Mac verification.
+[Recorder verification](docs/specs/recorder-evidence.md) covers Windows and the packaged Mac app. Keep real calls and physical device checks open.
 
 ## Build accounts and billing
 

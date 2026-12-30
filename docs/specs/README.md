@@ -67,7 +67,7 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 
 Use the same disposable meeting on Windows and macOS across phases. Include two overlapping voices, a silent listener, a headset disconnect, a private note and the [conditional release example](24-traceable-actions.md#example-review). Record simulated and physical-device results separately. General dictation, cross-app voice commands, calendar integration, automatic voice identification and cloud sharing are outside this sequence.
 
-[Recorder test results](recorder-evidence.md) separate the Windows replay from outstanding real-device checks.
+[Recorder test results](recorder-evidence.md) separate the Windows and Mac replays from outstanding real-device checks.
 
 ## Delivery order
 

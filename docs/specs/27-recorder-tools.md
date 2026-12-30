@@ -17,4 +17,4 @@ Inspect synthetic requests, including language changes and late responses. Test 
 
 | ID | Owner | State | Commit or build | Environment | Result or blocker | Report |
 | --- | --- | --- | --- | --- | --- | --- |
-| TOOLS-01–04 | Codex | In progress | Local build on b59ec43 | Windows desktop and simulated services | Implemented and exercised locally. Native Mac and real calls remain open. | [Recorder verification](recorder-evidence.md) |
+| TOOLS-01–04 | Codex | In progress | f2e5e28 (Windows), 22be8c9 (Mac) | Simulated activity | Windows covered search, translation and private notes. Exercise these tools on a Mac. Real calls remain open. | [Recorder verification](recorder-evidence.md) |

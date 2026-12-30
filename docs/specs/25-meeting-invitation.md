@@ -21,4 +21,4 @@ Replay simulated client activity, gaps, dismissal, failed setup, double start an
 
 | ID | Owner | State | Commit or build | Environment | Result or blocker | Report |
 | --- | --- | --- | --- | --- | --- | --- |
-| INVITE-01–04 | Codex | In progress | Local build on b59ec43 | Windows desktop and simulated services | Implemented and exercised locally. Native Mac and real calls remain open. | [Recorder verification](recorder-evidence.md) |
+| INVITE-01–04 | Codex | In progress | f2e5e28 (Windows), 22be8c9 (Mac) | Simulated activity | The invitation appeared and cleared without starting a recording. Real calls remain open. | [Recorder verification](recorder-evidence.md) |

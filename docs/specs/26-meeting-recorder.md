@@ -17,4 +17,4 @@ Use disposable speech and a unique private marker. Switch tabs, rename, file, ty
 
 | ID | Owner | State | Commit or build | Environment | Result or blocker | Report |
 | --- | --- | --- | --- | --- | --- | --- |
-| NOTE-01–04 | Codex | In progress | Local build on b59ec43 | Windows desktop and simulated services | Implemented and exercised locally. Native Mac and real calls remain open. | [Recorder verification](recorder-evidence.md) |
+| NOTE-01–04 | Codex | In progress | f2e5e28 (Windows), 22be8c9 (Mac) | Simulated activity | The packaged app opened a saved summary and hid the recorder on both Mac architectures. Real calls remain open. | [Recorder verification](recorder-evidence.md) |
