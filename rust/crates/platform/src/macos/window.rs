@@ -4,6 +4,7 @@ use commit_bird_core::Rect;
 use std::ffi::c_void;
 
 unsafe extern "C" {
+    fn mc_register_app_icon();
     fn mc_window_number(view: *mut c_void) -> isize;
     fn mc_request_display(view: *mut c_void) -> bool;
     fn mc_foreground() -> isize;
@@ -38,6 +39,12 @@ fn require(ok: bool, action: &str) -> Result<(), String> {
 pub unsafe fn number_for_view(view: *mut c_void) -> Option<isize> {
     let number = unsafe { mc_window_number(view) };
     (number > 0).then_some(number)
+}
+
+/// Make the bundled icon available before AppKit constructs window tabs.
+pub fn register_app_icon() {
+    // SAFETY: The bridge checks the main thread and owns the image.
+    unsafe { mc_register_app_icon() }
 }
 
 pub fn foreground() -> Option<isize> {

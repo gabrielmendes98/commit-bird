@@ -127,6 +127,8 @@ fn main() {
         None
     };
     gpui_kit::application().with_assets(ui::kit::icons::AppAssets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+        #[cfg(target_os = "macos")]
+        commit_bird_platform::window::register_app_icon();
         gpui_kit::init(cx);
         match shot {
             Some(args) => run_shot(args, cx),

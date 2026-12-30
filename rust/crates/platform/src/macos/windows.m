@@ -19,6 +19,18 @@ static NSWindow *lookup(NSInteger number) {
     return [NSApp windowWithWindowNumber:number];
 }
 
+// AppKit asks for the application icon when GPUI queries a new window's tab
+// group. Avoid a synchronous IconServices lookup on the main thread. Named
+// images can be evicted unless the application also holds a strong reference.
+void mc_register_app_icon(void) {
+    static NSImage *icon;
+    if (!NSThread.isMainThread || icon) return;
+    NSURL *url = [NSBundle.mainBundle URLForResource:@"AppIcon" withExtension:@"icns"];
+    if (!url) return; // An unpackaged development build has no bundle resources.
+    NSImage *image = [[NSImage alloc] initWithContentsOfURL:url];
+    if (image.isValid && [image setName:NSImageNameApplicationIcon]) icon = image;
+}
+
 NSInteger mc_window_number(void *view) {
     if (!NSThread.isMainThread || !view) return 0;
     return ((__bridge NSView *)view).window.windowNumber;
