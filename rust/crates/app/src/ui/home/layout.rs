@@ -45,10 +45,10 @@ fn transcript(view: &WorkspaceView, state: &AppState, cx: &App) -> AnyElement {
     let heard = &view.page_state.heard;
     let text = if !state.session_open() {
         "Start listening to see the transcript."
+    } else if let Some(notice) = state.capture_health().notice() {
+        notice
     } else if !state.live && state.listening {
         "Pause or end recording to transcribe this clip."
-    } else if !state.listening {
-        "Listening paused"
     } else {
         "Waiting for speech…"
     };

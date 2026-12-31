@@ -31,6 +31,18 @@ On macOS, confirming a browser call needs existing Accessibility access for Comm
 
 Zoom, Teams, Webex and FaceTime need microphone activity. Chat apps such as Slack and Discord also need active output. Browser calls such as Google Meet appear under the browser name. Muting, joining without a microphone or using an unrecognized client can prevent detection.
 
+In **Settings → Meeting and overlay**, look under **Suggestions** for the latest local observation. A browser with active audio still needs a recognized in-call control. A preview stays quiet. On Mac, check Accessibility access for Commit Bird if browser controls are unavailable.
+
+**Snooze 1 hour** withdraws suggestions immediately for up to an hour in this app run. **Resume now** waits for fresh confirmation. Neither action changes an active recording. For a persistent exception, open **Excluded apps → Choose apps**, check the ones to ignore and save settings. A browser exception applies to all its sites and windows. Uncheck it and save to include it again.
+
+## Device diagnostics
+
+In **Settings → Diagnostics**, choose **Run local check**. Availability means the selected endpoint is listed. A configured assistant or transcription provider can still need network access or account credit. This check never opens a recording or contacts a provider.
+
+- **Test mouse** captures Back, Forward and a secondary click inside Settings. Press Escape to finish. Stop early to leave the result incomplete.
+- **Test headset** uses microphone and output levels locally for up to three minutes. First select a removable mic and a separate playback device under **Meeting and overlay → Audio checks → Device check**. Play a clip continuously and speak until prompted. Disconnect the mic, wait for the 12-second countdown, then reconnect the same device and speak again. Leaving Diagnostics cancels the test. No audio or meeting is saved.
+- **Preview report** shows the fields that **Save report** writes locally. You control whether to share the file. See [troubleshooting](troubleshooting.md).
+
 ## Quick check
 
 Open **Settings → Meeting and overlay → Audio checks → Quick check**. Enable both inputs to check both sides of a call. Select the microphone you speak into and the output where the call plays. Choose **Test audio**, then speak and play a sound on that output.
@@ -79,6 +91,10 @@ Choose **Check mic** or **Check output** to reconnect, change devices, or contin
 ## Repeated or missing speech
 
 Check the input meters independently with headphones. If one voice reaches both inputs, test with a single source. [Live recognition](../rust/crates/ai/src/live.rs) submits each clip without the previous transcript as a prompt. It preserves genuine repetitions. For missing text or a provider warning see [troubleshooting](troubleshooting.md#the-transcript-is-empty).
+
+When a disconnected device returns, **Reconnect** targets its original endpoint ID. A different headset with the same name requires a manual selection. Check the interruption list for the duration after recovery. A newly connected device alone never starts a session.
+
+The live status uses green for capture, yellow for **Transcript delayed**, orange for **Check audio**, red for **Stopped** or **Save failed**, and a muted label for **Paused**. The compact microphone shows the status color on its grip and border. Open it for the full label. If a device and transcription both need attention, restore the device first.
 
 ## Verification
 

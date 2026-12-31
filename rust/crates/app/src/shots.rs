@@ -234,6 +234,13 @@ pub fn shot(id: &str) -> (AppState, ShotWindow) {
     let window = match id {
         "AUDIO-QUICK" | "AUDIO-PREP" | "AUDIO-MONITOR" | "AUDIO-REPAIR" => {
             if matches!(id, "AUDIO-MONITOR" | "AUDIO-REPAIR") { s = shot("CONVERSATION").0; }
+            if id == "AUDIO-REPAIR" {
+                use commit_bird_platform::audio::Reading;
+                s.listening_status.observe(12, commit_bird_core::AudioSource::Both, [
+                    Some(Reading { disconnected: true, ..Default::default() }),
+                    Some(Reading { receiving: true, ..Default::default() }),
+                ], None);
+            }
             s.meeting_audio = Some(commit_bird_core::AudioSource::Both);
             ShotWindow::Workspace
         }

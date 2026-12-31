@@ -56,6 +56,12 @@ pub(super) fn answer(state: &AppState, layout: OverlayLayout, text: &str, opacit
     let cue = layout == OverlayLayout::CueStrip;
     let mut body = div().flex().flex_col().gap(px(7.)).px(px(if side { 18. } else { 22. })).py(px(14.));
     if state.overlay.status != Status::Answer {
+        let health = state.capture_health();
+        let capture_error = state.overlay.status == Status::Error
+            && matches!(health, crate::listening::Health::Stopped | crate::listening::Health::SaveFailed);
+        let text = if state.session_open() && (state.overlay.status == Status::Recording || capture_error) {
+            health.notice().unwrap_or(text)
+        } else { text };
         return body.text_size(px(15.)).line_height(relative(1.45))
             .when(state.overlay.status == Status::Error, |d| d.text_color(t::yellow_text()))
             .child(text.to_owned());
@@ -109,9 +115,10 @@ pub(super) fn transcript(state: &AppState, text: &str, height: f32, scroll: &Scr
         let line = match (state.listening, state.live) {
             (true, true) => "Listening for speech…",
             (true, false) => "Pause or stop to transcribe this clip.",
-            _ if state.session_open() => "Listening paused.",
+            _ if state.session_open() => state.capture_label(),
             _ => "Start listening to follow the conversation.",
         };
+        let line = if state.session_open() { state.capture_health().notice().unwrap_or(line) } else { line };
         words = words.child(kit::help(line));
     } else {
         let mut from = recent_start(text);

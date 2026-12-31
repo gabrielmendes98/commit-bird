@@ -333,9 +333,9 @@ impl Desk {
                 row()
                     .child(
                         kit::help(if !s.state.listening && !self.error.is_empty() {
-                            "Capture paused. Resolve the unsaved edit to finish."
+                            "Resolve the unsaved edit to finish."
                         } else {
-                            "Let everyone know you’re listening."
+                            s.state.capture_health().notice().unwrap_or("Let everyone know you’re listening.")
                         })
                         .flex_1(),
                     )

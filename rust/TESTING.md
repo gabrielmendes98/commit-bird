@@ -35,6 +35,21 @@ Append `--real-codex` on Windows only when authorized to use the signed-in Codex
 
 The Windows detection script and Mac package test hold `browser-preview` for eight seconds, then switch to `browser` in the isolated test profile. Only the latter may show an invitation. This exercises the app after classification. Test native browser controls separately using the [private call procedure](../docs/specs/25-meeting-invitation.md#verification). On a Mac with no Accessibility grant, confirm browser audio alone never requests access or starts listening.
 
+### Before the hardware round
+
+On Windows, run `python e2e/run_regression.py target/debug checks-results diagnostics detection listening` from `rust/` with a new output directory. This uses the debug build, an isolated desktop, local HTTP fixtures and synthetic audio. The packaged Mac rehearsal exercises navigation, local inventory, mouse input and snooze through GPUI. Run the recorder rehearsal above separately.
+
+| Check on the installed build | Expected result |
+| --- | --- |
+| Save transcription settings and use **Test connection** | Model access or a specific local explanation appears. This makes no audio upload. Only send an optional cloud sample with approval for any charges. |
+| Run **Settings → Diagnostics → Test mouse** | Back, Forward, right-click and Escape advance in order without leaving Settings. Repeat normal navigation after the check. |
+| Use **Test headset** with continuous sound from another output | The mic and playback respond independently. Disconnect, wait for the full countdown, reconnect and speak. Stop early on another run and check the incomplete result. |
+| Repeat the unplug during an authorized meeting | The other stream continues. Change the OS default and return the same headset. Reconnect explicitly. Check one recovered interruption with the right duration and no repeated speech. |
+| Visit a private browser lobby, join, snooze and resume | No prompt in the lobby. After joining, confirm the prompt withdraws on snooze and returns after fresh confirmation. Save a browser exception and repeat after relaunch. |
+| Compare recording, pause, loss, recovery and stop in both appearances | The main window, tray, microphone, recorder and overlay agree. Check that clocks and independent waveforms still work. |
+
+Record OS, build, pass or failure and a redacted observation. Keep simulated results separate from physical-device evidence. Do not include device identifiers, account data, raw errors, audio or meeting text.
+
 ### Switch two real Windows outputs
 
 Run `cargo run --locked -p commit-bird-platform --example probe_audio_routes` to list the current output indices. With permission to capture local system output, choose two different devices and append `-- --switch FIRST SECOND`, replacing both names with the indices. Keep both connected for this test. It takes about 16 seconds, checks fresh loopback packets, attempts a missing route and checks retry and stop. It opens no microphone, saves no samples and leaves the Windows defaults alone.

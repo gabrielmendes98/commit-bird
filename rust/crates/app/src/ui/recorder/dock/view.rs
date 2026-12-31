@@ -268,7 +268,7 @@ impl Dock {
                             )
                         })
                         .when(!s.listening, |d| {
-                            d.child(kit::small("Audio capture paused").text_color(t::help()))
+                            d.child(kit::small(s.capture_health().notice().unwrap_or(s.capture_label())).text_color(s.capture_health().color()).cut())
                         }),
                 )
                 .child(

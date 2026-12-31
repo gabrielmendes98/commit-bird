@@ -39,6 +39,10 @@ fn empty_message(state: &AppState) -> (&'static str, &str) {
     if !state.listening && let Some(reason) = state.listening_status.transcription_issue() {
         return ("Transcription stopped", reason);
     }
+    if state.session_open() && state.capture_health() != crate::listening::Health::Paused
+        && let Some(notice) = state.capture_health().notice() {
+        return (state.capture_label(), notice);
+    }
     match (state.listening, state.live) {
         (true, true) => ("Listening for speech", "Words will appear here as you speak."),
         (true, false) => ("Recording audio", "Pause or end the meeting to transcribe this clip."),
@@ -142,7 +146,7 @@ pub(super) fn status(view: &WorkspaceView, state: &AppState, cx: &Context<Worksp
         Save::None if !state.session_open() && health.events.is_empty() => return None,
         Save::None if !state.session_open() => message = issue.unwrap_or("Meeting ended").into(),
         Save::None if !state.listening && health.warning() => action = state.session_started_at.map(|at| ("Retry", Action::RetryListening(at))),
-        Save::None if !state.listening => message = "Listening paused".into(),
+        Save::None if !state.listening => message = state.capture_health().notice().unwrap_or(state.capture_label()).into(),
         Save::None if message.is_empty() => {
             message = if !state.live { "Recording a clip" } else if state.transcript.is_empty() { "Listening for speech" } else { "Listening" }.into();
             message.push_str(" · ");
@@ -153,7 +157,7 @@ pub(super) fn status(view: &WorkspaceView, state: &AppState, cx: &Context<Worksp
     let mut strip = div().flex_none().flex().items_center().gap(px(8.)).px(px(16.)).h(px(40.))
         .border_b_1().border_color(t::divider()).child(probe("listeningStatus"))
         .child(kit::icon(if health.warning() { icons::WARNING } else { icons::AUDIO }, 15.)
-            .text_color(if health.warning() { t::yellow_text() } else { t::muted() }))
+            .text_color(state.capture_health().color()))
         .child(kit::help(message).flex_1().min_w_0().cut());
     if issue.is_some() && !state.listening {
         if health.openai_quota(state) {
@@ -243,5 +247,10 @@ mod tests {
         assert!(empty_message(&state).1.contains("pause or stop"));
         state.listen_problem = "Device disconnected".into();
         assert_eq!(empty_message(&state).0, "Check your audio");
+        state.session_started_at = Some(std::time::Instant::now());
+        assert_eq!(empty_message(&state).0, "Stopped");
+        assert!(!empty_message(&state).1.contains("paused"));
+        let (lost, _) = shot("AUDIO-REPAIR");
+        assert_eq!(lost.capture_label(), "Check audio");
     }
 }

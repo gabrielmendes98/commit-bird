@@ -513,7 +513,7 @@ fn start(view: &WorkspaceView, state: &AppState, primary: bool, cx: &Context<Wor
         (state.capture_label(), "Capture stopped. Waiting for the last words.")
     } else if !state.listening && let Some(reason) = state.listening_status.transcription_issue() {
         ("Transcription stopped", reason)
-    } else if open && state.listening_status.warning() {
+    } else if open && (state.listening_status.warning() || state.capture_health() == crate::listening::Health::Stopped) {
         (state.capture_label(), "Check the meeting status above for details.")
     } else if state.listening && state.live {
         ("Listening", if state.audio_source() == AudioSource::Both { "Microphone on the left · System audio on the right" }

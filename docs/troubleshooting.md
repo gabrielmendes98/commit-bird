@@ -11,7 +11,9 @@ Select **Open privacy settings** on the launch screen. On Windows, check microph
 1. Open **Settings → Meeting and overlay → Audio checks → Quick check**. Test the microphone and system sound separately with **Test audio**. Speak for the microphone test and play a short clip for system sound. Check the meter and the selected input and output devices.
 2. For a silent meter, check mute, permissions and device selection. Try the device again after reconnecting a headset. On Mac, microphone capture requires macOS 15 or later.
 3. If the meter moves, check **Meeting audio language** and **Speech provider**. A successful audio test only checks local capture. Start listening with consent to test transcription. On a supported Mac, on-device speech may need a language model download and **Speech access**.
-4. For OpenAI or Groq, verify the transcription key belongs to the selected service. An assistant key and a coding subscription do not supply this key. Commit Bird never automatically redirects failed included transcription to another provider.
+4. Save changes and select **Test connection** under **Settings → Transcription**. OpenAI and Groq check whether the saved key can access the selected model. Restricted keys can allow transcription while denying model lookup. A successful lookup leaves remaining quota unknown. On-device and included providers check local readiness or signed-in access.
+5. For an optional end-to-end cloud check, choose **Test audio…** and review the prompt. **Send silence** sends one second of generated silence to the configured provider. Charges may apply. Choose **Cancel** before sending to avoid the request. Cancelling after sending cannot undo usage.
+6. For OpenAI or Groq, verify the transcription key belongs to the selected service. An assistant key and a coding subscription do not supply this key. Commit Bird never automatically redirects failed included transcription to another provider.
 
 If capture stops, read the provider message before retrying. For an invalid key or denied access, check **Settings → Transcription → Transcription API key**. For **Too many requests**, wait before resuming. For **API quota exhausted**, check the API project’s credit balance and spending limit. Repeating a local device check cannot fix an account limit. For repeated phrases, see [audio troubleshooting](commit-bird-audio.md#repeated-or-missing-speech).
 
@@ -60,5 +62,7 @@ Stop if the package is unsigned, withdrawn, incompatible, or fails verification.
 2. Choose **Preview report**. The snapshot contains the build, platform, operation, error category and a random reference ID. The ID identifies this snapshot only. It is independent of your account and meeting IDs.
 3. Choose **Cancel** to discard the preview or **Save report** to write the reviewed fields to a JSON file in the current profile’s `support` folder. Select **Show in folder** to find it.
 4. Open the file locally before sharing it. The app does not upload it. Delete the file when no longer needed. If you close a saved preview with **Done**, the local copy stays in place.
+
+For a report with device checks, start a new preview in **Settings → Diagnostics**. It includes fixed result categories for microphone, output, transcription, assistant, mouse and headset. Device names and IDs stay out of the report. Finish or cancel any existing preview first.
 
 A report describes the current state. It contains no logs, meeting text, audio, screenshots, paths, credentials or raw error messages. If an issue has cleared, the report may no longer show it.

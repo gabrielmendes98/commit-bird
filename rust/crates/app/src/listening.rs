@@ -307,6 +307,21 @@ impl Health {
         }
     }
 
+    /// Short enough for the expanded microphone. Keep provider output and
+    /// meeting content out of status messages on secondary windows.
+    pub fn notice(self) -> Option<&'static str> {
+        match self {
+            Self::Interrupted => Some("Check the affected audio input."),
+            Self::Delayed => Some("Waiting for transcription."),
+            Self::Stopped => Some("Capture stopped. Open the meeting."),
+            Self::Pausing => Some("Finishing the last words…"),
+            Self::Saving => Some("Saving the transcript…"),
+            Self::SaveFailed => Some("Keep the meeting open and retry saving."),
+            Self::Paused => Some("Audio capture paused."),
+            _ => None,
+        }
+    }
+
     pub fn color(self) -> gpui_kit::Rgba {
         use crate::theme as t;
         match self {
@@ -345,6 +360,8 @@ mod tests {
         s.listening_status.failed(15,false);
         s.listening = false;
         assert_eq!(s.capture_label(), "Stopped");
+        assert_eq!(s.capture_health().notice(), Some("Capture stopped. Open the meeting."));
+        assert_ne!(s.capture_health().notice(), Health::Paused.notice());
         s.listening_status.resume(20);
         assert_eq!(s.capture_label(), "Paused");
         s.listening_status.save = Save::Saving;
