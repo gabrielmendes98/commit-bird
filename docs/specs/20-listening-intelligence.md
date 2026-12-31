@@ -45,6 +45,8 @@ Run the [four input cases](06-meetings.md#how-to-verify) on installed Windows an
 
 ## Evidence
 
+The [current hardware results](recorder-evidence.md#current-validation) include real Windows loopback switching, failure of a replacement route, retry and a late retry after stop. Use the [route probe](../../rust/TESTING.md#switch-two-real-windows-outputs) to repeat this safely with different devices. LISTEN-02 and LISTEN-07 still need physical disconnect and visible-clock observations.
+
 | ID | Owner | State | Commit | Environment | Result | Report |
 | --- | --- | --- | --- | --- | --- | --- |
 | LISTEN-01, 03–06 | Codex | Verified | [b0cdc54](https://github.com/gabrielmendes98/commit-bird/commit/b0cdc54a0a10627b11653a7cbf54f68139f30297) | Windows synthetic capture, local HTTP provider, native Rust tests | Stop, retry, save and event checks | [Windows and Intel Mac](https://github.com/gabrielmendes98/commit-bird/actions/runs/52168629835) · [Apple Silicon](https://github.com/gabrielmendes98/commit-bird/actions/runs/52168626957) |

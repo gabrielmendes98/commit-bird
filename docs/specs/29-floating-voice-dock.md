@@ -24,6 +24,8 @@ Use synthetic input in a disposable profile. Exercise the idle control, setup, s
 
 ## Evidence
 
+The [current validation](recorder-evidence.md#current-validation) adds checks on the second Windows display and native screen-capture protection. The [device checklist](recorder-evidence.md#device-checks) covers remaining physical display and screen-sharing observations.
+
 | ID | Owner | State | Build | Environment | Result |
 | --- | --- | --- | --- | --- | --- |
 | DOCK-01–03 | Codex | Verified | Local changes on `0c594cd` | Windows, synthetic capture | [Recorder replay](../../rust/e2e/hidden_desktop_meeting_recorder.py) passed 68/68, including setup, all three audio routes, menu bounds, pause and resume, a failed draft save, reopening and a single saved meeting. [Tray and quit](../../rust/e2e/hidden_desktop_listener.py) passed 26/26. |

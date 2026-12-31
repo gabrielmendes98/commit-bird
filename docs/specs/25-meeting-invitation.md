@@ -19,6 +19,8 @@ Replay simulated client activity, gaps, dismissal, failed setup, double start an
 
 ## Evidence
 
+The [latest detection run](recorder-evidence.md#current-validation) passed all 22 Windows checks with simulated activity. Keep the [live call checks](recorder-evidence.md#device-checks) open until verified with Google Meet.
+
 | ID | Owner | State | Commit or build | Environment | Result or blocker | Report |
 | --- | --- | --- | --- | --- | --- | --- |
 | INVITE-01–04 | Codex | In progress | f2e5e28 (Windows), 22be8c9 (Mac) | Simulated activity | The invitation appeared and cleared without starting a recording. Real calls remain open. | [Recorder verification](recorder-evidence.md) |

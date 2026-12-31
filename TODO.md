@@ -37,7 +37,7 @@ Follow the [meeting verification sequence](docs/specs/README.md#meeting-experien
 - [ ] **P1 · Search, translate, ask and share locally.** [Recorder tools](docs/specs/27-recorder-tools.md)
 - [ ] **P1 · Start and control a transcript from the edge of the display.** [Floating voice dock](docs/specs/29-floating-voice-dock.md)
 
-[Recorder verification](docs/specs/recorder-evidence.md) covers Windows and the packaged Mac app. Keep real calls and physical device checks open.
+[Recorder verification](docs/specs/recorder-evidence.md#current-validation) tracks real output switching, Codex and desktop runs. Use the [device checklist](docs/specs/recorder-evidence.md#device-checks) for physical unplug, Meet, sharing, mouse and display checks.
 
 ## Build accounts and billing
 

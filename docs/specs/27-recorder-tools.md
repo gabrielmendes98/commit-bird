@@ -15,6 +15,8 @@ Inspect synthetic requests, including language changes and late responses. Test 
 
 ## Evidence
 
+The [provider and privacy checks](recorder-evidence.md#current-validation) used signed-in Codex for translation, questions and catch-up. The [Windows regression](../../rust/e2e/hidden_desktop_recorder_tools.py) exercises delayed replies, retry, pause, private text, all three copy actions and reference lookup across restart. The clipboard in these checks is private to the fixture.
+
 | ID | Owner | State | Commit or build | Environment | Result or blocker | Report |
 | --- | --- | --- | --- | --- | --- | --- |
 | TOOLS-01–04 | Codex | In progress | f2e5e28 (Windows), 22be8c9 (Mac) | Simulated activity | Windows covered search, translation and private notes. Exercise these tools on a Mac. Real calls remain open. | [Recorder verification](recorder-evidence.md) |

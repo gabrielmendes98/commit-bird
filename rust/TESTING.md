@@ -18,6 +18,25 @@ The last step opens visible windows and temporarily registers Command+Control+Op
 
 For hardware checks use the signed [macOS bundle](README.md) and a disposable `COMMIT_BIRD_DATA_DIR`. With consent, check microphone and system audio separately and together, then unplug and switch an input. Exercise denied access and recovery in System Settings, stop during startup and try local transcription on macOS 26+. Test the interactive screenshot cancel path and restoration on two displays with different scaling. Confirm sharing behavior from a second computer using [the compatibility matrix](../docs/stealth-compatibility.md). Use a disposable OS account for Keychain and login-item checks. A data-directory override deliberately bypasses both services.
 
+## Recorder and audio verification
+
+Start in `rust/`. Use a debug app and mock built from the same checkout. The Windows runs use a temporary profile, a hidden desktop, a private clipboard and synthetic audio. The Mac replay opens windows on the current desktop and requires a graphical login.
+
+```powershell
+cargo build --locked -p commit-bird --bin commit-bird
+cargo build --locked -p commit-bird-mock --bin commit-bird-mock
+python e2e/hidden_desktop_recorder_tools.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe
+python e2e/recorder_live.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe
+```
+
+The first test holds a translation until after opt-out, rejects the next request and checks explicit retry, paused catch-up, privacy and saved links across restarts. The second replays fictional speech. Append `--real-codex` on Windows only when authorized to use the signed-in Codex CLI. It sends fictional text and questions and may use account allowance. No device audio is needed. On Mac use `python3 e2e/recorder_live.py target/debug/commit-bird target/debug/commit-bird-mock` with the local mock. Run the separate packaged test above for actual release-window behavior.
+
+### Switch two real Windows outputs
+
+Run `cargo run --locked -p commit-bird-platform --example probe_audio_routes` to list the current output indices. With permission to capture local system output, choose two different devices and append `-- --switch FIRST SECOND`, replacing both names with the indices. Keep both connected for this test. It takes about 16 seconds, checks fresh loopback packets, attempts a missing route and checks retry and stop. It opens no microphone, saves no samples and leaves the Windows defaults alone.
+
+Physical unplug, voice, real calls, screen sharing and mouse tests have [separate steps and results](../docs/specs/recorder-evidence.md#device-checks).
+
 ## Windows permission regression
 
 From `rust/` after `cargo build --locked --workspace`, run `python e2e/run_regression.py target/debug permission-results permissions --jobs 1` with a new output folder. The [permission scenario](e2e/hidden_desktop_permissions.py) also runs in the full Windows suite. It uses a hidden desktop, an isolated profile, mock services and synthetic audio. Start on a machine where the Windows microphone privacy check passes. The debug-only denial marker can withdraw access. Removing it restores the normal OS check. The test never changes system settings. Verify real prompts and hardware separately using the [permission checklist](../docs/specs/17-permission-onboarding.md).

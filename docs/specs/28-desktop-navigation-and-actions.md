@@ -57,6 +57,8 @@ The automated checks include unit tests for event routing and group membership, 
 
 ## Evidence for DESK-01 through DESK-08
 
+The [latest Windows run](recorder-evidence.md#current-validation) exercised back and forward messages, secondary clicks, cancellation and saved meeting navigation. Record [physical input observations](recorder-evidence.md#device-checks) separately.
+
 The checkboxes track implementation. We tested the final desktop sources at [36b0a45](https://github.com/gabrielmendes98/commit-bird/commit/36b0a4573286389fb51787d1f767fff54789a858) on 29 December 2026.
 
 | Environment | What was verified |
