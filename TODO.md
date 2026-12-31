@@ -24,6 +24,16 @@ Use this checklist for launch decisions and sign-off. Track implementation, test
 
 ## Improve the meeting experience
 
+### Before the next hardware round
+
+- [ ] [Transcription provider validation](docs/specs/30-transcription-validation.md)
+- [ ] [Device changes and microphone recovery](docs/specs/31-audio-recovery.md)
+- [ ] [Guided diagnostics](docs/specs/32-device-diagnostics.md)
+- [ ] [Meeting detection controls](docs/specs/33-meeting-detection-controls.md)
+- [ ] [Recording health across windows](docs/specs/34-recording-health.md)
+
+### Meeting workflows
+
 Follow the [meeting verification sequence](docs/specs/README.md#meeting-experience) and record real-device results separately from replays.
 
 - [x] **P0 · Search a live transcript.** Find, select and copy earlier speech, see new lines and return to live. [Windows and Mac verification](docs/specs/19-live-transcript.md#evidence)

@@ -261,10 +261,23 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
         }
         // Packaged desktop rehearsal on a disposable profile only. Keep clicks
         // confined to local review controls, never publication or code actions.
-        "review-click" | "archive-input" => {
+        "review-click" | "archive-input" | "check-input" => {
             use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, PlatformInput, point, px};
-            if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() || store.read(cx).state.page != Page::History { return; }
+            let page = if cmd == "check-input" { Page::Settings } else { Page::History };
+            if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() || store.read(cx).state.page != page { return; }
             let (button, target) = match (cmd, arg.as_str()) {
+                ("check-input", key @ ("settings:diagnostics" | "runLocalCheck" | "mouseCheck" | "settings:meeting" | "detectionSnooze")) => (MouseButton::Left,key),
+                ("check-input", "back") => (MouseButton::Navigate(NavigationDirection::Back), "mouseCheck"),
+                ("check-input", "forward") => (MouseButton::Navigate(NavigationDirection::Forward), "mouseCheck"),
+                ("check-input", "context") => (MouseButton::Right, "mouseCheck"),
+                ("check-input", "escape") => {
+                    if let Some((handle,_,_))=cx.global::<AppWindows>().workspace.clone() {
+                        let _=handle.update(cx,|_,window,cx| {
+                            if let Ok(key) = gpui_kit::Keystroke::parse("escape") { window.dispatch_keystroke(key,cx); }
+                        });
+                    }
+                    return;
+                }
                 ("review-click", key @ ("reviewMeeting"|"reviewAdd"|"reviewSpeaker0"|"reviewVoice"|"selectOption1"|"confirmSpeaker"|"reviewUndo"|"dialogCancel"|"reviewEdit0"|"reviewPrivate"|"reviewSaveText"|"meetingMore"|"openSavedRecorder")) => (MouseButton::Left, key),
                 ("archive-input", "back") => (MouseButton::Navigate(NavigationDirection::Back), "nav-history"),
                 ("archive-input", "forward") => (MouseButton::Navigate(NavigationDirection::Forward), "nav-history"),
@@ -1000,6 +1013,11 @@ fn state_snapshot(store: &Entity<Store>, notified: u64, clock: Instant, cx: &App
                 "forward": v.can_navigate(true, s),
             }));
             all.insert("boardLayout".into(), v.board.layout(cx, &s.workbench));
+            if s.page == Page::Settings {
+                all.insert("deviceChecks".into(), view.read(cx).checks.summary());
+                all.insert("detectionSnoozed".into(), s.snoozed().into());
+                all.insert("detectionStatus".into(), s.detection_status().into());
+            }
             all.insert("shortcutForm".into(), crate::ui::settings::shortcuts_on_the_form(&view.read(cx).settings));
             // Render counters are sampled on the UI thread. File polling can lag either endpoint.
             all.insert("renderTime".into(), clock.elapsed().as_secs_f64().into());

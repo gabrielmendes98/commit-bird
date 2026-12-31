@@ -100,6 +100,7 @@ pub fn save_hover() -> Rgba { rgb(0x006c37) }
 pub fn save_pressed() -> Rgba { rgb(0x00592d) }
 pub fn yellow() -> Rgba { tone(0x945700, 0xffbb39) }
 pub fn yellow_text() -> Rgba { tone(0x794500, 0xffbf60) }
+pub fn orange_text() -> Rgba { tone(0x923500, 0xff994d) }
 pub fn red() -> Rgba { rgb(0xc92a38) }
 pub fn red_hover() -> Rgba { rgb(0xb3262f) }
 pub fn red_pressed() -> Rgba { rgb(0x971f28) }

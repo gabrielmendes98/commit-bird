@@ -111,7 +111,7 @@ impl Dock {
         }
     }
 
-    fn grip(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn grip(&self, s: &AppState, cx: &Context<Self>) -> impl IntoElement {
         div()
             .id("voice-drag")
             .relative()
@@ -126,7 +126,7 @@ impl Dock {
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, _, _| this.drag = Some(event.position)),
             )
-            .child(div().rounded_full().h(px(3.)).w(px(22.)).bg(t::border()))
+            .child(div().rounded_full().h(px(3.)).w(px(22.)).bg(if s.session_open() { s.capture_health().color() } else { t::border() }))
             .child(probe::probe("dock:grip"))
     }
 
@@ -146,9 +146,9 @@ impl Dock {
             .size_full()
             .items_center()
             .gap(px(3.))
-            .child(self.grip(cx))
+            .child(self.grip(s, cx))
             .child(
-                kit::icon_button("voice-menu", icons::MIC, "Transcription controls")
+                kit::icon_button("voice-menu", icons::MIC, if active { s.capture_label() } else { "Transcription controls" })
                     .size(36., 20.)
                     .on(true)
                     .probe("dock:mic")
@@ -171,7 +171,7 @@ impl Dock {
                 })
                 .when(!s.listening, |d| {
                     d.child(
-                        kit::small(if s.busy { "Saving" } else { "Paused" }).text_color(t::brand()),
+                        kit::small(s.capture_label()).text_color(s.capture_health().color()).cut(),
                     )
                 }),
         );
@@ -202,7 +202,7 @@ impl Dock {
                 div()
                     .flex_1()
                     .type_label()
-                    .text_color(t::strong())
+                    .text_color(if active { s.capture_health().color() } else { t::strong() })
                     .cut()
                     .child(if active {
                         s.capture_label()
@@ -230,7 +230,7 @@ impl Dock {
             .px(px(14.))
             .pb(px(12.))
             .gap(px(8.))
-            .child(self.grip(cx))
+            .child(self.grip(s, cx))
             .child(header)
             .child(
                 kit::small(format!(
@@ -402,7 +402,7 @@ impl Render for Dock {
                     .rounded(px(if self.expanded { 16. } else { 22. }))
                     .bg(t::card())
                     .border_1()
-                    .border_color(if s.listening { t::brand() } else { t::border() })
+                    .border_color(if s.session_open() { s.capture_health().color() } else { t::border() })
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|this, _, w, cx| this.set_expanded(true, w, cx)),

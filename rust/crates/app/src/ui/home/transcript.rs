@@ -81,6 +81,7 @@ pub fn transcript(view: &WorkspaceView, state: &AppState, window: &Window, cx: &
         _ if empty => (icons::LISTEN, t::muted(), "Ready to listen"),
         _ => (icons::TRANSCRIPT, t::muted(), "Meeting ended"),
     };
+    let ink = if state.session_open() { state.capture_health().color() } else { ink };
     let line = if state.session_open() { state.capture_label() } else { line };
     let bar = kit::composer()
         .child(kit::icon(sign, 16.).flex_none().text_color(ink))

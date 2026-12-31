@@ -362,3 +362,59 @@ async fn distinguish_exhausted_credit_from_throttling_without_echoing_provider_t
     }
     assert_eq!(cloud_diagnostic("private-echo"), None);
 }
+
+const KEY: &str = "synthetic-connection-check";
+
+#[tokio::test]
+async fn connection_is_a_bodyless_metadata_get_and_sample_is_only_generated_silence() {
+    for target in [SttTarget::openai(KEY), SttTarget::groq(KEY)] {
+        let model = target.model.clone();
+        let router = Router::new().route(&format!("/v1/models/{model}"),
+            axum::routing::get(move |headers: HeaderMap, body: String| async move {
+                assert!(body.is_empty());
+                assert_eq!(headers[header::AUTHORIZATION], format!("Bearer {KEY}"));
+                axum::Json(serde_json::json!({"id": model}))
+            }));
+        let url = format!("{}/v1/audio/transcriptions",serve(router).await);
+        let t = CloudTranscriber::new(at(&url,target.clone()),"en");
+        t.check(false,CancellationToken::new()).await.unwrap();
+
+        let (url, upload) = endpoint(|| json(r#"{"text":"ignored"}"#)).await;
+        let t = CloudTranscriber::new(at(&url,target),"en");
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert!(t.check(true,cancelled).await.is_err());
+        assert_eq!(upload.hits(),0);
+        t.check(true,CancellationToken::new()).await.unwrap();
+        assert_eq!(upload.hits(),1);
+        assert_eq!(upload.field(0,"file").unwrap().bytes,crate::audio::wav_bytes(&[0;16_000],16_000,1));
+        assert_eq!(upload.field(0,"prompt"),None);
+    }
+}
+
+#[tokio::test]
+async fn check_returns_only_known_categories_and_rejects_bad_envelopes() {
+    for (status, code, hint) in [
+        (401,"invalid_api_key","Key rejected"), (403,"insufficient_permissions","lookup denied"),
+        (404,"model_not_found","unavailable"), (429,"rate_limit_exceeded","Rate limit"),
+        (429,"insufficient_quota","quota exhausted"), (503,"","temporarily"), (302,"","Redirect"),
+        (200,"","Unexpected"),
+    ] {
+        let target = SttTarget::groq(KEY);
+        let router = Router::new().route(&format!("/v1/models/{}",target.model),
+            axum::routing::get(move || async move {
+                (StatusCode::from_u16(status).unwrap(),
+                    axum::Json(serde_json::json!({"error":{"code":code,"message":KEY}})))
+            }));
+        let url = format!("{}/v1/audio/transcriptions",serve(router).await);
+        let error = CloudTranscriber::new(at(&url,target),"en").check(false,CancellationToken::new()).await.unwrap_err();
+        assert!(error.contains(hint) && !error.contains(KEY),"{error}");
+    }
+    let (url,_) = endpoint(|| json("{}")).await;
+    assert!(CloudTranscriber::new(at(&url,SttTarget::openai(KEY)),"en")
+        .check(true,CancellationToken::new()).await.is_err());
+    let router = Router::new().fallback(|| async { std::future::pending::<String>().await });
+    let url = format!("{}/v1/audio/transcriptions",serve(router).await);
+    let t = CloudTranscriber::new(at(&url,SttTarget::openai(KEY)),"en").with_timeout(Duration::from_millis(50));
+    assert!(t.check(false,CancellationToken::new()).await.unwrap_err().contains("timed out"));
+}

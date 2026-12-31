@@ -210,8 +210,8 @@ impl Render for Companion {
                         div()
                             .type_heading()
                             .flex_1()
-                            .text_color(if s.listening {
-                                t::green_text()
+                            .text_color(if active {
+                                s.capture_health().color()
                             } else {
                                 t::strong()
                             })

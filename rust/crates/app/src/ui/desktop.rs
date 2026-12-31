@@ -340,6 +340,11 @@ pub fn key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
         navigate(forward, window, cx);
         return true;
     }
+    if k.key == "escape" && !m.modified() && !kit::dialog_is_open(cx) && !kit::has_menu(cx)
+        && let Some(view) = current(cx)
+        && view.update(cx,super::settings::checks::escape) {
+        return true;
+    }
     let cmd = match k.key.as_str() {
         "f11" if !m.modified() => Command::Full,
         "escape"

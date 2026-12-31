@@ -235,6 +235,13 @@ pub(super) fn start_cancellable(
         return Err("The selected system audio source is unavailable. Choose System audio (all applications).".into());
     }
     let helper = native_helper("audio-capture")?;
+    // Resolve the default once at open time and pass the same identity to the
+    // helper. If enumeration fails the helper can still open the default.
+    let choice = choice.or_else(|| match kind {
+        CaptureDevice::Microphone => inventory().ok()?.defaults.microphone,
+        CaptureDevice::System => Some(system_endpoint()),
+    });
+    if cancelled() { return Err("Audio capture was cancelled.".into()); }
     let name = choice
         .as_ref()
         .map(|e| e.name.clone())
@@ -243,6 +250,7 @@ pub(super) fn start_cancellable(
             CaptureDevice::Microphone => "Default microphone".into(),
         });
     let info = DeviceInfo {
+        endpoint_id: choice.as_ref().map(|d| d.id.clone()),
         device: kind,
         name,
         sample_rate: RATE,

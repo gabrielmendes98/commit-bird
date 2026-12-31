@@ -263,6 +263,20 @@ class Desktop:
         self.command("page settings")
         self.wait("Settings page opens", lambda s: s.get("page") == "Settings" and s.get("workspaceShown") is True)
 
+        def check_input(key, condition):
+            self.command("check-input " + key)
+            self.wait("local settings rehearsal · " + key, condition)
+
+        self.wait("diagnostics navigation available", lambda s: "settings:diagnostics" in s["probes"])
+        check_input("settings:diagnostics", lambda s: "runLocalCheck" in s["probes"])
+        check_input("runLocalCheck", lambda s: s["deviceChecks"]["localComplete"] and not s["session"])
+        for key, stage in [("mouseCheck", "Back"), ("back", "Forward"), ("forward", "Right"),
+                           ("context", "Dismiss"), ("escape", "Done")]:
+            check_input(key, lambda s: s.get("deviceChecks", {}).get("mouse") == stage)
+        check_input("settings:meeting", lambda s: "detectionSnooze" in s["probes"])
+        check_input("detectionSnooze", lambda s: s["detectionSnoozed"])
+        check_input("detectionSnooze", lambda s: not s["detectionSnoozed"])
+
         changed = dict(self.settings, STT_PROVIDER="macos", MEETING_AUDIO_LANGUAGE="pt-BR", OVERLAY_OPACITY="73")
         self.command("save-settings " + ";".join(f"{key}={value}" for key, value in changed.items()))
         self.wait("controller saves local speech selection and overlay opacity", lambda s:

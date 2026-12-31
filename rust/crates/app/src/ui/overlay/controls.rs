@@ -126,10 +126,10 @@ impl OverlayView {
         };
         div().flex().items_center().gap(px(7.)).min_w_0()
             .when(state.listening, |d| d.child(div().w(px(48.)).h(px(22.)).flex_none().child(self.waveform.clone())))
-            .when(!compact || !state.session_open() || state.listening_status.warning(), |d| d.child(div().cut().text_size(px(13.)).font_weight(t::WEIGHT_NAME)
-                .text_color(if state.overlay.status == Status::Error { t::yellow_text() } else { t::strong() })
+            .when(!compact || !state.listening || state.listening_status.warning(), |d| d.child(div().cut().text_size(px(13.)).font_weight(t::WEIGHT_NAME)
+                .text_color(if state.session_open() { state.capture_health().color() } else if state.overlay.status == Status::Error { t::red_text() } else { t::strong() })
                 .child(status.to_owned())))
-            .children(state.clock().map(|clock| kit::small(clock).flex_none()))
+            .children(state.clock().map(|clock| kit::small(clock).text_color(state.capture_health().color()).flex_none()))
             .when(!state.stealth, |d| d.child(icon("overlayAudio", action, hint)
                 .when(!state.session_open(), |b| b.bg(t::mention()).text_color(t::brand()))
                 .on_click(self.send(Action::OverlayAudio))))

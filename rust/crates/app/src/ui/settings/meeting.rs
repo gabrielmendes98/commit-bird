@@ -65,6 +65,8 @@ pub(super) fn section(view: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div 
             kit::settings_row("Detect meetings", "Available on Windows and macOS 14.2 or later. You can still start listening manually.")
                 .width(super::CONTROL)
         })
+        .children((commit_bird_platform::meeting::supported() && f.meeting_detection)
+            .then(|| detection_controls(view, cx)))
         .child(kit::settings_row("Audio checks", "Test levels or choose input and output devices before listening.")
             .control(crate::ui::audio::launchers(view, cx)).width(super::CONTROL))
         .child(kit::settings_row("Floating overlay", "Choose a layout for the floating window. Changes apply immediately.")
@@ -106,4 +108,38 @@ fn choose_folders(entity: &Entity<WorkspaceView>, cx: &mut App) {
         }
     })
     .detach();
+}
+
+fn detection_controls(view: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div {
+    use commit_bird_platform::meeting::Client;
+    let state = &view.store.read(cx).state;
+    let snoozed = state.snoozed();
+    let store = view.store.clone();
+    let entity = cx.entity();
+    let mask = view.settings.meeting_exclusions;
+    let excluded = Client::ALL.into_iter().filter(|c| mask & c.bit() != 0)
+        .map(Client::label).collect::<Vec<_>>();
+    let summary = if excluded.is_empty() {
+        "Choose apps to ignore. A browser selection covers every site in that browser.".to_owned()
+    } else {
+        format!("Ignoring {}. Browser exclusions cover every site.", excluded.join(", "))
+    };
+    let picker = kit::button("detection-exclude", "Choose apps").probe("detectionExclude")
+        .menu(move |_, _| Client::ALL.into_iter().map(|client| {
+            let view = entity.clone();
+            kit::menu_row(client.label()).checked(mask & client.bit() != 0)
+                .probe(format!("exclude{client:?}")).on_pick(move |_, cx| {
+                    view.update(cx, |v,cx| {
+                        v.settings.meeting_exclusions ^= client.bit();
+                        cx.notify();
+                    })
+                }).into()
+        }).collect());
+    div().child(kit::settings_row("Suggestions",state.detection_status())
+        .control(kit::button("detection-snooze", if snoozed {"Resume now"} else {"Snooze 1 hour"})
+            .disabled(!state.workbench.settings.meeting_detection.unwrap_or(true))
+            .probe("detectionSnooze").on_click(move |_,_,cx| {
+                store.update(cx, |s,cx| s.snooze_detection(!snoozed,cx))
+            })).width(super::CONTROL))
+        .child(kit::settings_row("Excluded apps",summary).control(picker).width(super::CONTROL))
 }

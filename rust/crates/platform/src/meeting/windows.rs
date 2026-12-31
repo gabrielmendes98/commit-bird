@@ -28,7 +28,7 @@ impl Drop for Apartment {
     }
 }
 
-pub(super) fn scan() -> Scan {
+pub(super) fn scan(excluded: u32) -> Scan {
     // SAFETY: the COM interfaces stay on this thread and drop before the apartment.
     unsafe {
         if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
@@ -42,6 +42,7 @@ pub(super) fn scan() -> Scan {
         if endpoints(&devices, eCapture, &mut active).is_err() {
             return Scan::Unavailable;
         }
+        active.exclude(excluded);
         // No reason to inspect playback when no call-capable app has a live input.
         if active.input != 0 && active.result(|_| false) == Scan::Quiet && endpoints(&devices, eRender, &mut active).is_err() {
             return Scan::Unavailable;

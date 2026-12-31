@@ -70,7 +70,7 @@ def exercise(command, state, data, codex):
         command("meter system active")
         command("meter mic lost")
         command("meter mic lost")
-        wait("microphone loss reported", lambda s: "Mic lost" in s["captureDetail"])
+        wait("microphone loss reported", lambda s: "Mic lost" in s["captureDetail"] and s["captureLabel"] == "Check audio")
         started = time.monotonic()
         command("hear " + SPEECH)
         while time.monotonic() - started < 12:
@@ -84,7 +84,7 @@ def exercise(command, state, data, codex):
         command("meter mic retry")
         s = wait("one interruption recovers without duplicating speech", lambda s:
                  s["listening"] and len(s["interruptions"]) == 1
-                 and "Recovered" in s["interruptions"][0][1] and s["transcript"] == SPEECH)
+                 and s["captureLabel"] == "Listening" and "Recovered" in s["interruptions"][0][1] and s["transcript"] == SPEECH)
         if not 11 <= int(s["interruptions"][0][1].split()[-1][:-1]) <= 16:
             raise AssertionError("incorrect microphone interruption duration")
     else:

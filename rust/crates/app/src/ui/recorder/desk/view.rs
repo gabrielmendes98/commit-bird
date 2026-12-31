@@ -421,15 +421,8 @@ impl Render for Desk {
             return surface();
         }
         let live = self.saved.is_none();
-        let status = if !live {
-            "Saved"
-        } else if s.state.listening {
-            "Listening"
-        } else if s.state.busy {
-            "Finishing…"
-        } else {
-            "Paused"
-        };
+        let health = if live { s.state.capture_health() } else { crate::listening::Health::Saved };
+        let status = health.label();
         let clock = s.state.clock().filter(|_| live).unwrap_or_default();
         let heading = self.heading();
         let folder = if self.prior.folder.is_empty() {
@@ -461,6 +454,9 @@ impl Render for Desk {
             .child(
                 row()
                     .child(kit::small(date).text_color(t::help()).flex_1().cut())
+                    .when(live && self.tab != Tab::Transcript, |r| {
+                        r.child(kit::small(format!("{status}  {clock}")).text_color(health.color()))
+                    })
                     .child(action(
                         cx,
                         "recFile",
@@ -478,7 +474,7 @@ impl Render for Desk {
                     .px(px(8.))
                     .child(
                         kit::small(format!("{status}  {clock}"))
-                            .text_color(t::brand())
+                            .text_color(health.color())
                             .flex_1(),
                     )
                     .child(

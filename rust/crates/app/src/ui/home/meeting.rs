@@ -141,7 +141,7 @@ pub fn meeting(view: &WorkspaceView, state: &AppState, window: &Window, cx: &mut
     }
     if !messages {
         header.line = if !state.session_open() { "New session" }
-            else if state.listening && state.live && state.transcript.is_empty() { "Listening for speech" }
+            else if state.capture_health() == crate::listening::Health::Listening && state.transcript.is_empty() { "Listening for speech" }
             else { state.capture_label() }.into();
         if view.onboarding.paused() && !state.session_open() {
             header = header.tool(crate::ui::onboarding::resume(cx));

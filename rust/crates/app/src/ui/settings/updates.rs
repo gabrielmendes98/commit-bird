@@ -88,10 +88,10 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState) -> Div {
                     .on_click(|_, _, cx| cx.open_url(updates::RELEASES)),
             ),
         )
-        .child(diagnostics(view, state))
+        .child(diagnostics(view, state, None))
 }
 
-fn diagnostics(view: &WorkspaceView, state: &AppState) -> Div {
+pub(super) fn diagnostics(view: &WorkspaceView, state: &AppState, checks: Option<crate::diagnostics::Snapshot>) -> Div {
     use crate::diagnostics::{Command, Stage};
     let button = |id: &'static str, label: &'static str, command| {
         kit::button(id, label)
@@ -108,7 +108,7 @@ fn diagnostics(view: &WorkspaceView, state: &AppState) -> Div {
             .control(button(
                 "diagnosticPreview",
                 "Preview report",
-                Command::Preview,
+                checks.map_or(Command::Preview, Command::PreviewChecks),
             ))
             .last(),
         );
@@ -138,7 +138,8 @@ fn diagnostics(view: &WorkspaceView, state: &AppState) -> Div {
         .gap(px(8.))
         .child(div().text_color(t::strong()).child("Support report"))
         .child(kit::help(
-            "These five fields make up the entire file. Only share it if you choose.",
+            if report.checks.is_some() { "This snapshot includes only the fields shown. Share it only if you choose." }
+            else { "These five fields make up the entire file. Only share it if you choose." },
         ))
         .child(format!("Build {} · {}", report.build, report.platform))
         .child(format!("{} · {}", report.operation, report.error_category))
@@ -146,5 +147,9 @@ fn diagnostics(view: &WorkspaceView, state: &AppState) -> Div {
             "Reference ID · {}",
             report.correlation_id
         )))
+        .children(report.checks.map(|c| div().flex().flex_col()
+            .child(format!("Microphone {:?} · Output {:?}", c.microphone, c.output))
+            .child(format!("Transcription {:?} · Assistant {:?}", c.transcription, c.assistant))
+            .child(format!("Mouse {:?} · Headset {:?}", c.mouse, c.headset))))
         .child(controls)
 }

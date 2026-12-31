@@ -212,6 +212,53 @@ impl CloudTranscriber {
         &self.target
     }
 
+    /// A metadata request and an explicitly requested synthetic upload have
+    /// independent permissions. Return only locally written, bounded feedback.
+    pub async fn check(&self, sample: bool, cancel: CancellationToken) -> Result<(), &'static str> {
+        if self.target.api_key.is_empty() { return Err("Save a transcription key first."); }
+        let result = if sample {
+            let wav = crate::audio::wav_bytes(&[0; 16_000], 16_000, 1);
+            self.upload(wav, "check.wav", None, cancel).await.and_then(|json| {
+                json["text"].is_string().then_some(()).ok_or_else(|| INVALID_REPLY.to_owned())
+            })
+        } else {
+            let base = self.target.url.strip_suffix("/audio/transcriptions")
+                .ok_or("Check the provider address.")?;
+            let request = async {
+                let response = self.client.as_ref().ok_or(UNREACHABLE)?
+                    .get(format!("{base}/models/{}", self.target.model))
+                    .bearer_auth(&self.target.api_key)
+                    .send().await.map_err(|_| UNREACHABLE)?;
+                let json = reply(response).await?;
+                (json["id"].as_str() == Some(&self.target.model)).then_some(())
+                    .ok_or_else(|| INVALID_REPLY.to_owned())
+            };
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => Err(CANCELLED_MESSAGE.into()),
+                _ = self.disposed.cancelled() => Err(CANCELLED_MESSAGE.into()),
+                result = tokio::time::timeout(self.timeout, request) =>
+                    result.unwrap_or_else(|_| Err(ABORTED_MESSAGE.into())),
+            }
+        };
+        result.map_err(|e| match e.as_str() {
+            QUOTA => "API quota exhausted. Check your provider credits and spending limit.",
+            RATE => "Rate limit reached. Try again later.",
+            CANCELLED_MESSAGE | ABORTED_MESSAGE => "Check cancelled or timed out.",
+            UNREACHABLE => "Connection failed. Check the network and provider address.",
+            INVALID_REPLY | TOO_LARGE => "Unexpected response from the provider.",
+            _ if e.starts_with("Transcription failed (401)") => "Key rejected. Check your saved transcription key.",
+            _ if e.starts_with("Transcription failed (403)") && !sample =>
+                "Model lookup denied. This key may still allow transcription.",
+            _ if e.starts_with("Transcription failed (403)") => "This key cannot create transcriptions.",
+            _ if e.starts_with("Transcription failed (404)") => "Transcription model unavailable for this project.",
+            _ if e.starts_with("Transcription failed (429)") => "Request limited. Check the provider’s rate and quota limits.",
+            _ if e.starts_with("Transcription failed (3") => "Redirect refused. Check the provider address.",
+            _ if e.starts_with("Transcription failed (5") => "Provider temporarily unavailable. Try again later.",
+            _ => "Check failed. Review the provider and model settings.",
+        })
+    }
+
     /// Uploads one WAV file and returns the trimmed text. Only an explicit,
     /// non-empty prompt is sent. Live sessions leave it unset to avoid echoes.
     /// Without `allow_empty`, empty text is an error.
@@ -223,6 +270,21 @@ impl CloudTranscriber {
         allow_empty: bool,
         cancel: CancellationToken,
     ) -> Result<String, String> {
+        let json = self.upload(wav, file_name, prompt, cancel).await?;
+        let text = json.get("text").and_then(Value::as_str).map(js::trim).unwrap_or_default();
+        if text.is_empty() && !allow_empty {
+            return Err(EMPTY_TEXT_MESSAGE.into());
+        }
+        Ok(text.to_string())
+    }
+
+    async fn upload(
+        &self,
+        wav: Vec<u8>,
+        file_name: &str,
+        prompt: Option<&str>,
+        cancel: CancellationToken,
+    ) -> Result<Value, String> {
         if self.disposed.is_cancelled() || cancel.is_cancelled() {
             return Err(CANCELLED_MESSAGE.into());
         }
@@ -252,12 +314,7 @@ impl CloudTranscriber {
                 .send()
                 .await
                 .map_err(|_| UNREACHABLE)?;
-            let json = reply(response).await?;
-            let text = json.get("text").and_then(Value::as_str).map(js::trim).unwrap_or_default();
-            if text.is_empty() && !allow_empty {
-                return Err(EMPTY_TEXT_MESSAGE.into());
-            }
-            Ok(text.to_string())
+            reply(response).await
         };
         tokio::select! {
             biased;

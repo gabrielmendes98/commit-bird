@@ -168,7 +168,13 @@ fn message(a: &Readiness) -> String {
         return a.scan_error.clone();
     }
     if let Some((k, status)) = a.issue() {
+        if a.returned(k).is_some() {
+            return format!("{} is back. Reconnect to continue on the same device.", label(k));
+        }
         return hint(k, status).into();
+    }
+    if a.live && a.inventory_changed {
+        return "Devices changed. Your meeting is still using the selected inputs.".into();
     }
     if a.live {
         return "You can switch devices without ending this meeting.".into();
@@ -217,7 +223,7 @@ fn tray(v: &WorkspaceView, s: &AppState, cx: &Context<WorkspaceView>) -> Div {
         .child(kit::help(message(a)).flex_1().when(warning, |d| d.text_color(t::yellow_text())));
     if live {
         if let Some((k, _)) = issue {
-            banner = banner.child(button("audioRetry", "Reconnect", Event::Retry(k), cx).raised().disabled(s.busy));
+            banner = banner.child(button("audioRetry", "Reconnect", Event::Retry(k, a.generation), cx).raised().disabled(s.busy));
         } else {
             banner = banner.child(button("audioRefresh", "Refresh devices", Event::Scan, cx).quiet());
         }
@@ -293,7 +299,10 @@ pub(in crate::ui) fn live_panel(v: &WorkspaceView, s: &AppState, cx: &Context<Wo
     }
     let (kind, status) = a.issue().filter(|issue| Some(*issue) != a.dismissed)?;
     let other = if kind == Microphone { System } else { Microphone };
-    let text = if *a.statuses.get(other) == Status::Detected {
+    let returned = a.returned(kind).is_some();
+    let text = if returned {
+        "Your device is back. Reconnect to resume this input."
+    } else if *a.statuses.get(other) == Status::Detected {
         if other == System { "System audio is still coming through." } else { "Your microphone is still picking up sound." }
     } else {
         hint(kind, status)
@@ -315,7 +324,11 @@ pub(in crate::ui) fn live_panel(v: &WorkspaceView, s: &AppState, cx: &Context<Wo
                 .child(kit::help(text)),
         )
         .child(
-            button("audioRepair", if kind == Microphone { "Check mic" } else { "Check output" }, Event::Open(Panel::Monitor), cx).primary(),
+            if returned {
+                button("audioReconnect", "Reconnect", Event::Retry(kind, a.generation), cx).primary().disabled(s.busy)
+            } else {
+                button("audioRepair", if kind == Microphone { "Check mic" } else { "Check output" }, Event::Open(Panel::Monitor), cx).primary()
+            },
         )
         .child(
             kit::icon_button("dismiss-audio", icons::CLOSE, "Dismiss audio warning").probe("dismissAudio").on_click(act(cx, Event::Hide)),

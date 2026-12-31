@@ -55,6 +55,11 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | 27 | [TOOLS · Recorder tools](27-recorder-tools.md) |
 | 28 | [DESK · Mouse navigation, card actions and saved meetings by project](28-desktop-navigation-and-actions.md) |
 | 29 | [DOCK · Floating voice dock](29-floating-voice-dock.md) |
+| 30 | [CHECK · Transcription provider validation](30-transcription-validation.md) |
+| 31 | [ROUTE · Device changes and microphone recovery](31-audio-recovery.md) |
+| 32 | [DIAG · Guided diagnostics](32-device-diagnostics.md) |
+| 33 | [HINT · Meeting detection controls](33-meeting-detection-controls.md) |
+| 34 | [HEALTH · Recording health across windows](34-recording-health.md) |
 
 ## Meeting experience
 

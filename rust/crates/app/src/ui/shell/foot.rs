@@ -39,11 +39,12 @@ pub(super) fn panels(view: &WorkspaceView, state: &AppState, place: Place) -> Di
 /// Active capture, elapsed time and transport controls.
 pub(super) fn session(view: &WorkspaceView, state: &AppState) -> Div {
     let word = state.capture_label();
-    let (color, sign) = match (state.listening, state.live) {
-        _ if state.listening_status.warning() => (t::yellow(), icons::WARNING),
-        (true, true) => (t::green_text(), icons::AUDIO),
-        (true, false) => (t::green_text(), icons::RECORD),
-        (false, _) => (t::yellow(), icons::PAUSE),
+    let color = state.capture_health().color();
+    let sign = match (state.listening, state.live) {
+        _ if state.listening_status.warning() || word == "Stopped" => icons::WARNING,
+        (true, true) => icons::AUDIO,
+        (true, false) => icons::RECORD,
+        (false, _) => icons::PAUSE,
     };
     let line = match state.clock() {
         Some(clock) => format!("{} / {clock}", Page::Meeting.title()),
@@ -58,6 +59,7 @@ pub(super) fn session(view: &WorkspaceView, state: &AppState) -> Div {
         (kit::icon_button("session-pause", icons::PLAY, "Resume audio").shortcut(key).on_click(act(view, Action::Capture)), kit::icon_button("session-end", icons::END, "End session"))
     };
     let tip = match (state.listening, state.live) {
+        _ if state.listening_status.warning() || word == "Stopped" => kit::Tip::new(word).line("Open the meeting for details."),
         (true, true) => kit::Tip::new("Listening to the conversation").line("Ask for help at any point. Listening continues."),
         (true, false) => kit::Tip::new("Recording a meeting clip").line("Pause or stop it to transcribe this clip."),
         (false, _) => kit::Tip::new("Listening is paused").line("The session stays open until you end it."),

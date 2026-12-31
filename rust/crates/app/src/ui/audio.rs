@@ -23,6 +23,7 @@ pub(super) const DEFAULT_DEVICE: &str = if cfg!(target_os = "macos") { "System d
 pub(super) struct Inputs {
     levels: Devices<Option<InputMeter>>,
     names: Devices<Option<String>>,
+    routes: Selection,
     failed: Devices<bool>,
 }
 
@@ -35,6 +36,9 @@ impl Inputs {
 
     fn add(&mut self, c: &audio::CaptureHandle) {
         for info in c.devices() {
+            self.routes.set(info.device, info.endpoint_id.as_ref().map(|id| Endpoint {
+                id: id.clone(), name: info.name.clone()
+            }));
             self.names.set(info.device, Some(info.name.clone()));
             self.levels.set(info.device, c.input(info.device));
         }
@@ -105,6 +109,9 @@ pub(super) struct Readiness {
     pub panel: Panel,
     inventory: Inventory,
     scanning: bool,
+    generation: u64,
+    removed: Devices<bool>,
+    inventory_changed: bool,
     scan_error: String,
     pub error: String,
     inputs: Inputs,
@@ -139,7 +146,36 @@ impl Readiness {
             })
     }
 
+    fn observe_devices(&mut self, list: Inventory) -> bool {
+        let changed = self.inventory != list;
+        for kind in KINDS {
+            if let Some(original) = self.inputs.routes.get(kind) {
+                let available = list.available.get(kind).iter().any(|d| d.id == original.id);
+                if !available {
+                    self.removed.set(kind, true);
+                } else if *self.removed.get(kind) && self.dismissed.is_some_and(|(k,_)| k == kind)
+                    && self.returned(kind).is_none() {
+                    self.dismissed = None;
+                }
+            }
+        }
+        self.inventory_changed |= changed && self.live && self.inventory != Inventory::default();
+        self.inventory = list;
+        changed
+    }
+
+    fn returned(&self, kind: CaptureDevice) -> Option<&Endpoint> {
+        if !*self.removed.get(kind) || !self.scan_error.is_empty() { return None; }
+        let original = self.inputs.routes.get(kind).as_ref()?;
+        self.inventory.available.get(kind).iter().find(|d| d.id == original.id)
+    }
+
     pub fn stop(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.scanning = false;
+        self.removed = Devices::default();
+        self.inventory_changed = false;
+        self.scan_error.clear();
         self.test = None;
         self.task = None;
         self.preview = None;
@@ -242,17 +278,19 @@ fn scan(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
         return;
     }
     v.audio.scanning = true;
+    let generation = v.audio.generation;
     let scan = cx.background_executor().spawn(async { audio::inventory() });
     cx.spawn(async move |this, cx| {
         let result = scan.await;
         let _ = this.update(cx, |v, cx| {
+            if v.audio.generation != generation { return; }
             v.audio.scanning = false;
             match result {
                 Ok(list) => {
-                    v.audio.inventory = list;
+                    if !v.audio.observe_devices(list) && v.audio.scan_error.is_empty() && v.audio.panel == Panel::Closed { return; }
                     v.audio.scan_error.clear();
                 }
-                Err(e) => v.audio.scan_error = e,
+                Err(_) => v.audio.scan_error = "Could not refresh audio devices. Try again.".into(),
             }
             cx.notify();
         });
@@ -269,17 +307,22 @@ fn monitor(v: &mut WorkspaceView, cx: &mut Context<WorkspaceView>) {
     v.audio.source = Some(store.state.audio_source());
     v.audio.attach(inputs, &v.store, cx);
     v.audio.refresh(false);
+    let native = !audio::synthetic_inputs();
+    if native { scan(v, cx); }
     v.audio.task = Some(cx.spawn(async move |this, cx| {
+        let mut ticks = 0;
         loop {
             cx.background_executor().timer(Duration::from_millis(250)).await;
             if this
                 .update(cx, |v, cx| {
-                    if v.audio.refresh(false) {
-                        if v.audio.issue().is_some() && v.audio.panel == Panel::Monitor {
-                            scan(v, cx);
-                        }
-                        cx.notify();
+                    ticks += 1;
+                    let changed = v.audio.refresh(false);
+                    let issue = v.audio.issue().is_some();
+                    if native && (ticks >= if issue { 8 } else { 20 } || changed && issue) {
+                        scan(v, cx);
+                        ticks = 0;
                     }
+                    if changed { cx.notify(); }
                 })
                 .is_err()
             {
@@ -397,7 +440,7 @@ enum Event {
     Scan,
     Source(AudioSource),
     Device(CaptureDevice, Option<Endpoint>),
-    Retry(CaptureDevice),
+    Retry(CaptureDevice, u64),
     Start,
 }
 
@@ -450,7 +493,17 @@ fn change(v: &mut WorkspaceView, event: Event, cx: &mut Context<WorkspaceView>) 
             devices.set(kind, choice);
             retry = Some(kind);
         }
-        Event::Retry(kind) => retry = Some(kind),
+        Event::Retry(kind, generation) => {
+            if generation != v.audio.generation { return; }
+            if !live || !v.audio.live || !audio::enabled(source, kind)
+                || !v.audio.statuses.get(kind).issue() || store.device_action().is_none() { return; }
+            // A default may have changed during the interruption. Reopen the
+            // original endpoint. Choosing a different device is a separate action.
+            if let Some(endpoint) = v.audio.returned(kind).or(v.audio.inputs.routes.get(kind).as_ref()) {
+                devices.set(kind, Some(endpoint.clone()));
+            }
+            retry = Some(kind);
+        }
         Event::Start => {
             if !live {
                 v.audio.stop();
@@ -475,6 +528,36 @@ fn change(v: &mut WorkspaceView, event: Event, cx: &mut Context<WorkspaceView>) 
 mod tests {
     use super::*;
     use core::prelude::v1::test;
+
+    #[test]
+    fn only_the_original_endpoint_is_a_reconnect_even_after_default_changes() {
+        let headset = Endpoint { id: "usb-A".into(), name: "Headset".into() };
+        let other = Endpoint { id: "usb-B".into(), name: "Headset".into() };
+        let mut a = Readiness { live: true, ..Default::default() };
+        a.inputs.routes.microphone = Some(headset.clone());
+        let mut list = Inventory::default();
+        list.defaults.microphone = Some(headset.clone());
+        list.available.microphone.push(headset.clone());
+        a.observe_devices(list.clone());
+        list.defaults.microphone = Some(other.clone());
+        list.available.microphone.push(other.clone());
+        a.observe_devices(list.clone());
+        assert!(a.inventory_changed && a.returned(Microphone).is_none());
+        list.available.microphone.remove(0);
+        a.observe_devices(list.clone());
+        a.dismissed = Some((Microphone,Status::Offline));
+        assert!(!a.observe_devices(list.clone()));
+        assert!(a.returned(Microphone).is_none());
+        list.available.microphone.push(headset.clone());
+        a.observe_devices(list);
+        assert_eq!(a.returned(Microphone),Some(&headset));
+        assert_eq!(a.inventory.defaults.microphone,Some(other));
+        assert!(a.dismissed.is_none());
+        let before = a.generation;
+        a.stop();
+        assert_ne!(before,a.generation);
+        assert!(a.returned(Microphone).is_none());
+    }
 
     #[test]
     fn quiet_pauses_do_not_warn_but_failed_endpoints_do() {

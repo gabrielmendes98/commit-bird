@@ -1268,7 +1268,10 @@ fn the_branches_of_a_ticket_are_its_own() {
 
 #[test]
 fn a_partial_settings_update_preserves_the_meeting_detection_opt_out() {
-    let saved = WorkbenchSettings { meeting_detection: Some(false), ..Default::default() };
+    let saved = WorkbenchSettings { meeting_detection: Some(false), meeting_exclusions: Some(128), ..Default::default() };
+    assert_eq!(with_stored(WorkbenchSettings::default(), &saved).meeting_exclusions,Some(128));
+    let cleared = WorkbenchSettings { meeting_exclusions: Some(0), ..Default::default() };
+    assert_eq!(with_stored(cleared, &saved).meeting_exclusions,Some(0));
     assert_eq!(with_stored(WorkbenchSettings::default(), &saved).meeting_detection, Some(false));
     let enabled = WorkbenchSettings { meeting_detection: Some(true), ..Default::default() };
     assert_eq!(with_stored(enabled, &saved).meeting_detection, Some(true));

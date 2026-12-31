@@ -93,7 +93,7 @@ def exercise(a, server):
                and s["transcriptView"]["reader"]["result"] == "1 of 1")
         resize(1360)
         a.cmd("time phrase")
-        verify("delayed recognition keeps words visible", lambda s: "delayed" in s["captureDetail"] and s["transcript"] == "First.", 18)
+        verify("delayed recognition keeps words visible", lambda s: s["captureLabel"] == "Transcript delayed" and "delayed" in s["captureDetail"] and s["transcript"] == "First.", 18)
         verify("delayed result arrives once", lambda s: s["transcript"] == "First. Second." and "delayed" not in s["captureDetail"])
         check("reader has one new confirmation", a.state()["transcriptView"]["reader"]["new"] == 1)
         click("returnLive")

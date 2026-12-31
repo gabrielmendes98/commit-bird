@@ -249,11 +249,11 @@ impl Listening {
         if self.active(Cause::Permission) {
             return "Capture stopped. Check device access before resuming.".into();
         }
-        if self.active(Cause::Delay) {
-            return "Audio active. Transcript delayed.".into();
-        }
         if self.inputs.iter().any(|i| i.problem()) {
             return format!("Mic {} · System audio {}", self.inputs[0].label(), self.inputs[1].label());
+        }
+        if self.active(Cause::Delay) {
+            return "Audio active. Transcript delayed.".into();
         }
         String::new()
     }
@@ -264,24 +264,58 @@ impl AppState {
         self.session_started_at.map_or(0, |started| started.elapsed().as_secs())
     }
 
-    pub fn capture_label(&self) -> &'static str {
-        let health = &self.listening_status;
-        match health.save {
-            Save::Pausing => return "Pausing",
-            Save::Saving => return "Saving",
-            Save::Failed => return "Save failed",
+    pub fn capture_health(&self) -> Health {
+        let status = &self.listening_status;
+        match status.save {
+            Save::Pausing => return Health::Pausing,
+            Save::Saving => return Health::Saving,
+            Save::Failed => return Health::SaveFailed,
+            Save::Saved(_) if !self.session_open() => return Health::Saved,
             _ => {}
         }
-        if !self.listening {
-            return if health.warning() || !self.listen_problem.is_empty() { "Stopped" } else { "Paused" };
+        if status.active(Cause::Failure) || status.active(Cause::Permission)
+            || (!self.listening && !self.listen_problem.is_empty()) {
+            return Health::Stopped;
         }
-        if health.inputs.iter().any(|i| i.problem()) {
-            return "Check audio";
+        if !self.listening { return Health::Paused; }
+        if status.inputs.iter().any(|i| i.problem()) { return Health::Interrupted; }
+        if status.active(Cause::Delay) { return Health::Delayed; }
+        if self.live { Health::Listening } else { Health::Recording }
+    }
+
+    pub fn capture_label(&self) -> &'static str { self.capture_health().label() }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Health {
+    Listening, Recording, Delayed, Interrupted, Pausing, Paused, Stopped, Saving, Saved, SaveFailed,
+}
+
+impl Health {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Listening => "Listening",
+            Self::Recording => "Recording",
+            Self::Delayed => "Transcript delayed",
+            Self::Interrupted => "Check audio",
+            Self::Pausing => "Pausing",
+            Self::Paused => "Paused",
+            Self::Stopped => "Stopped",
+            Self::Saving => "Saving",
+            Self::Saved => "Saved",
+            Self::SaveFailed => "Save failed",
         }
-        if health.active(Cause::Delay) {
-            return "Transcript delayed";
+    }
+
+    pub fn color(self) -> gpui_kit::Rgba {
+        use crate::theme as t;
+        match self {
+            Self::Listening | Self::Recording | Self::Saved => t::green_text(),
+            Self::Delayed => t::yellow_text(),
+            Self::Interrupted => t::orange_text(),
+            Self::Stopped | Self::SaveFailed => t::red_text(),
+            Self::Pausing | Self::Paused | Self::Saving => t::muted(),
         }
-        if self.live { "Listening" } else { "Recording" }
     }
 }
 
@@ -294,6 +328,32 @@ pub(crate) fn billing_button() -> crate::ui::kit::Button {
 mod tests {
     use super::*;
     use commit_bird_core::AudioSource::{Both, Microphone as MicOnly};
+
+    #[test]
+    fn health_follows_highest_priority_issue_through_recovery_and_save() {
+        let mut s = crate::shots::base_state();
+        s.listening = true;
+        s.live = true;
+        assert_eq!(s.capture_health(), Health::Listening);
+        s.listening_status.mark(Cause::Delay, 11, true, End::Recovered);
+        assert_eq!(s.capture_health(), Health::Delayed);
+        s.listening_status.inputs[0] = Input::Lost;
+        assert_eq!(s.capture_health(), Health::Interrupted);
+        assert!(s.listening_status.detail().contains("lost"));
+        s.listening_status.inputs[0] = Input::Active;
+        assert_eq!(s.capture_health(), Health::Delayed);
+        s.listening_status.failed(15,false);
+        s.listening = false;
+        assert_eq!(s.capture_label(), "Stopped");
+        s.listening_status.resume(20);
+        assert_eq!(s.capture_label(), "Paused");
+        s.listening_status.save = Save::Saving;
+        assert_eq!(s.capture_label(), "Saving");
+        s.listening_status.save = Save::Failed;
+        assert_eq!(s.capture_label(), "Save failed");
+        s.listening_status.save = Save::Saved("ok".into());
+        assert_eq!(s.capture_label(), "Saved");
+    }
 
     #[test]
     fn loss_is_independent_deduplicated_and_recovers_after_eight_seconds() {

@@ -68,6 +68,9 @@ pub fn frame_offset(capture_ns: u128, now_ns: u128, origin_ns: u128, frames: usi
 /// A device opened by a capture session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceInfo {
+    /// Identity of the endpoint actually opened, even when the caller selected
+    /// the OS default. Never serialize this as part of a support report.
+    pub endpoint_id: Option<String>,
     pub device: CaptureDevice,
     pub name: String,
     pub sample_rate: u32,
@@ -107,7 +110,7 @@ impl<T> Devices<T> {
 
 pub type Selection = Devices<Option<Endpoint>>;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inventory {
     pub defaults: Selection,
     pub available: Devices<Vec<Endpoint>>,
@@ -115,6 +118,15 @@ pub struct Inventory {
 
 /// Enumerating devices doesn't start a stream. Call off the UI thread.
 pub fn inventory() -> Result<Inventory, String> {
+    #[cfg(debug_assertions)]
+    if synthetic_inputs() {
+        let mic = Endpoint { id:"test-mic".into(), name:"Test microphone".into() };
+        let system = Endpoint { id:"test-system".into(), name:"Test output".into() };
+        return Ok(Inventory {
+            defaults: Selection { microphone:Some(mic.clone()), system:Some(system.clone()) },
+            available: Devices { microphone:vec![mic], system:vec![system] },
+        });
+    }
     imp::inventory()
 }
 
@@ -229,7 +241,7 @@ impl CaptureHandle {
         if synthetic_inputs() {
             return self.switch_with(source, selection, retry, |device, _, _, _| Ok(InputStream {
                 stop_tx: None, thread: None, shared: Arc::default(),
-                info: DeviceInfo { device, name: "Test audio".into(), sample_rate: 16000, channels: 1, sample_format: "f32".into() },
+                info: DeviceInfo { device, endpoint_id: None, name: "Test audio".into(), sample_rate: 16000, channels: 1, sample_format: "f32".into() },
             }));
         }
         self.switch_with(source, selection, retry, imp::start)
@@ -489,6 +501,7 @@ mod imp {
         let format = supported.sample_format();
         let info = DeviceInfo {
             device: kind,
+            endpoint_id: device.id().ok().map(|id| id.to_string()),
             name: device_name(device),
             sample_rate: config.sample_rate,
             channels: config.channels,
@@ -674,7 +687,7 @@ mod tests {
         };
         let open = |device, _, origin, _| {
             assert_eq!(origin, 987);
-            let info = DeviceInfo { device, name: format!("{device:?}"), channels: 1, sample_rate: 16_000, sample_format: "f32".into() };
+            let info = DeviceInfo { device, endpoint_id: None, name: format!("{device:?}"), channels: 1, sample_rate: 16_000, sample_format: "f32".into() };
             Ok(InputStream { info, shared: Arc::default(), stop_tx: None, thread: None })
         };
         let defaults = Selection::default();

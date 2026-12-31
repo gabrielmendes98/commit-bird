@@ -30,6 +30,7 @@ pub struct SettingsForm {
     pub audio_source: SelectBox,
     pub auto_answer: bool,
     pub meeting_detection: bool,
+    pub meeting_exclusions: u32,
     pub meeting_language: SelectBox,
     pub output_language: SelectBox,
     pub stt_key: Entity<InputState>,
@@ -152,6 +153,7 @@ impl WorkspaceView {
                 cx,
             ),
             auto_answer: v("AUTO_ANSWER") == "on",
+            meeting_exclusions: state.workbench.settings.meeting_exclusions.unwrap_or_default(),
             meeting_detection: state.workbench.settings.meeting_detection.unwrap_or(true),
             meeting_language: fields::new_select(languages.clone(), &v("MEETING_AUDIO_LANGUAGE"), window, cx),
             output_language: fields::new_select(languages, &v("OUTPUT_LANGUAGE"), window, cx),
@@ -178,6 +180,7 @@ impl WorkspaceView {
     pub fn reload_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.store.read(cx).state.clone();
         let place = self.settings.place.clone();
+        self.checks = Default::default();
         self.settings = SettingsForm { place, ..Self::build_settings(&state, window, cx) };
         self._settings_subscriptions = Self::subscribe_settings(&self.settings, window, cx);
         cx.notify();
@@ -201,6 +204,7 @@ impl WorkspaceView {
         let stored = &state.workbench;
         let code = [workbench.shell.is_some(), workbench.code_cli.is_some(), workbench.review_cli.is_some(), workbench.pair_programming.is_some(), workbench.sessions_folder.is_some()].contains(&true);
         f.appearance != stored.settings.appearance.unwrap_or_default()
+            || workbench.meeting_exclusions.is_some()
             || f.meeting_detection != stored.settings.meeting_detection.unwrap_or(true)
             || code || workbench.rooms.is_some() || !f.rooms.typed_keys(cx).is_empty() || workbench.agent.is_some() ||!f.agent.typed_key(cx).0.trim().is_empty() || workbench.focus_hotkey != stored.focus_hotkey || workbench.repo_folders != stored.repo_folders || f.input(cx) != f.filled
     }
@@ -209,6 +213,7 @@ impl WorkspaceView {
     pub(in crate::ui) fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.stop_recording(cx);
         self.settings.place.section = section;
+        super::checks::follow(self,cx);
         self.main_scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
     }
@@ -220,6 +225,8 @@ impl SettingsForm {
         let mut input = self.workbench.input();
         input.appearance = Some(self.appearance);
         // Older profiles omit this setting. Editing another section should not add it.
+        input.meeting_exclusions = (self.meeting_exclusions != state.workbench.settings.meeting_exclusions.unwrap_or_default())
+            .then_some(self.meeting_exclusions);
         input.meeting_detection = (self.meeting_detection != state.workbench.settings.meeting_detection.unwrap_or(true))
             .then_some(self.meeting_detection);
         input.focus_hotkey = self.shortcuts.iter().find(|s| s.key == FOCUS_HOTKEY).map(Shortcut::stored).unwrap_or_default();

@@ -24,6 +24,7 @@ pub(crate) struct Calls {
     candidate: Option<Prompt>,
     last_seen: Option<Instant>,
     present: bool,
+    scan: Option<Scan>,
     handled: bool,
 }
 
@@ -32,6 +33,7 @@ impl Calls {
         if self.last_seen.is_some_and(|at| now.duration_since(at) >= REARM) {
             *self = Self::default();
         }
+        self.scan = Some(scan);
         self.present = false;
         if let Scan::BrowserAudio(client) = scan {
             // The preview uses the same audio devices as a joined call. A
@@ -83,8 +85,31 @@ impl Calls {
 }
 
 impl AppState {
+    pub(crate) fn snoozed(&self) -> bool {
+        self.snoozed_until.is_some_and(|end| end > Instant::now())
+    }
+
+    pub(crate) fn detection_status(&self) -> &'static str {
+        if !self.workbench.settings.meeting_detection.unwrap_or(true) { return "Detection off"; }
+        if self.snoozed() { return "Suggestions snoozed for up to one hour"; }
+        if self.work_locked() || self.stealth { return "Detection paused for privacy"; }
+        if self.in_meeting() { return "Meeting already active"; }
+        if self.busy { return "Waiting for the current operation"; }
+        match self.calls.scan {
+            Some(Scan::BrowserAudio(_)) if cfg!(target_os="macos") =>
+                "Browser preview or hidden controls. Check Privacy & Security → Accessibility.",
+            Some(Scan::BrowserAudio(_)) => "Browser audio detected. Waiting for a joined call with visible controls.",
+            Some(Scan::Unavailable) => "Local call detection unavailable",
+            Some(Scan::Quiet) => "No eligible call detected",
+            Some(Scan::Call(_)) if self.calls.candidate.is_some() => "Confirming call",
+            Some(Scan::Call(_)) if self.calls.handled => "Suggestion dismissed or already used",
+            Some(Scan::Call(_)) if self.call_prompt().is_some() => "Call confirmed",
+            _ => "Waiting for local call detection",
+        }
+    }
+
     fn detection_enabled(&self) -> bool {
-        self.workbench.settings.meeting_detection.unwrap_or(true) && !self.work_locked() && !self.stealth
+        self.workbench.settings.meeting_detection.unwrap_or(true) && !self.work_locked() && !self.stealth && !self.snoozed()
     }
 
     fn in_meeting(&self) -> bool {
@@ -122,9 +147,9 @@ impl Source {
         if meeting::supported() { Self::Native } else { Self::Off }
     }
 
-    fn scan(&self) -> Scan {
-        match self {
-            Self::Native => meeting::scan(),
+    fn scan(&self, excluded: u32) -> Scan {
+        let scan = match self {
+            Self::Native => meeting::scan_excluding(excluded),
             Self::Off => Scan::Unavailable,
             Self::Fixture(path) => match std::fs::read_to_string(path).unwrap_or_default().trim() {
                 "teams" => Scan::Call(Client::Teams),
@@ -134,6 +159,10 @@ impl Source {
                 "error" => Scan::Unavailable,
                 _ => Scan::Quiet,
             },
+        };
+        match scan {
+            Scan::Call(c) | Scan::BrowserAudio(c) if excluded & c.bit() != 0 => Scan::Quiet,
+            _ => scan,
         }
     }
 }
@@ -144,9 +173,17 @@ pub(crate) struct Poller {
     pending: bool,
     generation: u64,
     enabled: bool,
+    excluded: u32,
 }
 
 impl Store {
+    pub(crate) fn snooze_detection(&mut self, snooze: bool, cx: &mut Context<Self>) {
+        self.state.snoozed_until = snooze.then(|| Instant::now() + Duration::from_secs(3600));
+        self.state.calls = Calls::default();
+        self.poll_calls(true, cx);
+        cx.notify();
+    }
+
     /// Called by the existing main loop. Only one background query can be in
     /// flight, including over sleep, profile changes and preference changes.
     pub(crate) fn poll_calls(&mut self, wake: bool, cx: &mut Context<Self>) {
@@ -157,37 +194,38 @@ impl Store {
         }
         let poll = &mut self.call_poller;
         let enabled = self.state.detection_enabled();
-        if poll.enabled != enabled || wake {
+        let excluded = self.state.workbench.settings.meeting_exclusions.unwrap_or_default();
+        if poll.enabled != enabled || poll.excluded != excluded || wake {
+            poll.excluded = excluded;
             poll.generation = poll.generation.wrapping_add(1);
             poll.next = None;
             poll.enabled = enabled;
-            let visible = self.state.calls.present;
             self.state.calls = Calls::default();
-            if visible {
-                cx.notify();
-            }
+            cx.notify();
         }
         if !enabled || poll.pending || poll.next.is_some_and(|at| at > Instant::now()) {
             return;
         }
         let generation = poll.generation;
         poll.pending = true;
-        let job = cx.background_executor().spawn(async move { source.scan() });
+        let job = cx.background_executor().spawn(async move { source.scan(excluded) });
         cx.spawn(async move |this, cx| {
             let scan = job.await;
             let _ = this.update(cx, |store, cx| {
                 store.call_poller.pending = false;
-                if store.call_poller.generation != generation || !store.state.detection_enabled() {
+                if store.call_poller.generation != generation || !store.state.detection_enabled()
+                    || store.state.workbench.settings.meeting_exclusions.unwrap_or_default() != excluded {
                     return;
                 }
                 let now = Instant::now();
                 let occupied = store.state.in_meeting();
                 let calls = &mut store.state.calls;
+                let old = (calls.scan, calls.candidate, calls.handled);
                 let before = calls.prompt(now);
                 let was_present = calls.present;
                 calls.observe(scan, now, occupied);
                 store.call_poller.next = Some(now + if calls.candidate.is_some() { CONFIRM } else { POLL });
-                if before != calls.prompt(now) || was_present != calls.present {
+                if old != (calls.scan, calls.candidate, calls.handled) || before != calls.prompt(now) || was_present != calls.present {
                     cx.notify();
                 }
             });
@@ -311,6 +349,26 @@ mod tests {
         calls.observe(sample, now + CONFIRM, true);
         calls.observe(sample, now + POLL + CONFIRM, false);
         assert_eq!(calls.prompt(now + POLL + CONFIRM), None);
+    }
+
+    #[test]
+    fn snooze_suppresses_suggestions_until_expiry_and_explains_status() {
+        let mut s = crate::shots::base_state();
+        let now = Instant::now();
+        s.snoozed_until = Some(now + Duration::from_secs(3600));
+        assert!(!s.detection_enabled());
+        assert!(s.detection_status().contains("snoozed"));
+        s.snoozed_until = Some(now);
+        assert!(s.detection_enabled());
+        s.calls.observe(Scan::BrowserAudio(Client::Chrome), now, false);
+        assert!(s.detection_status().contains("Browser"));
+        s.calls.observe(Scan::Unavailable, now, false);
+        assert!(s.detection_status().contains("unavailable"));
+        s.calls.observe(Scan::Call(Client::Teams), now, false);
+        assert_eq!(s.detection_status(),"Confirming call");
+        s.calls.observe(Scan::Call(Client::Teams), now + CONFIRM, false);
+        s.calls.consumed();
+        assert!(s.detection_status().contains("dismissed"));
     }
 
     #[test]

@@ -7,26 +7,34 @@ mod macos;
 mod windows;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Client {
-    Zoom,
-    Teams,
-    Webex,
-    FaceTime,
-    Slack,
-    Discord,
-    WhatsApp,
-    Chrome,
-    Edge,
-    Firefox,
-    Safari,
-    Brave,
-    Opera,
-    Vivaldi,
-    Arc,
-    WebView,
+    Zoom = 0,
+    Teams = 1,
+    Webex = 2,
+    FaceTime = 3,
+    Slack = 4,
+    Discord = 5,
+    WhatsApp = 6,
+    Chrome = 7,
+    Edge = 8,
+    Firefox = 9,
+    Safari = 10,
+    Brave = 11,
+    Opera = 12,
+    Vivaldi = 13,
+    Arc = 14,
+    WebView = 15,
 }
 
 impl Client {
+    // Bit positions are persisted in the device settings. Append new clients.
+    pub const ALL: [Self; 16] = [
+        Self::Zoom, Self::Teams, Self::Webex, Self::FaceTime, Self::Slack, Self::Discord, Self::WhatsApp, Self::Chrome, Self::Edge, Self::Firefox, Self::Safari, Self::Brave, Self::Opera, Self::Vivaldi, Self::Arc, Self::WebView,
+    ];
+
+    pub fn bit(self) -> u32 { 1 << self as u8 }
+
     /// Fixed labels only. A browser's audio graph cannot identify a particular tab or site.
     pub fn label(self) -> &'static str {
         use Client::*;
@@ -95,17 +103,20 @@ pub fn supported() -> bool {
 
 /// Always run off the GUI thread. Missing permission or a disappearing endpoint is
 /// not evidence of a new call.
-pub fn scan() -> Scan {
+pub fn scan() -> Scan { scan_excluding(0) }
+
+pub fn scan_excluding(excluded: u32) -> Scan {
     #[cfg(windows)]
     {
-        windows::scan()
+        windows::scan(excluded)
     }
     #[cfg(target_os = "macos")]
     {
-        macos::scan()
+        macos::scan(excluded)
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
+        let _ = excluded;
         Scan::Unavailable
     }
 }
@@ -162,16 +173,17 @@ impl Activity {
         }
     }
 
+    fn exclude(&mut self, clients: u32) {
+        self.input &= !clients;
+        self.output &= !clients;
+    }
+
     fn result(&self, mut joined: impl FnMut(Client) -> bool) -> Scan {
-        use Client::*;
         // Dedicated clients often have no output stream until the other side speaks.
         // For general apps, a mic test, voice memo or playing a video alone is insufficient.
         let mut preview = Scan::Quiet;
-        for client in [
-            Zoom, Teams, Webex, FaceTime, Slack, Discord, WhatsApp, Chrome, Edge, Firefox, Safari, Brave, Opera,
-            Vivaldi, Arc, WebView,
-        ] {
-            let mask = 1 << client as u32;
+        for client in Client::ALL {
+            let mask = client.bit();
             if self.input & mask != 0 && (client.dedicated() || self.output & mask != 0) {
                 if client.browser() && !joined(client) {
                     if preview == Scan::Quiet {
@@ -189,6 +201,21 @@ impl Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ignore_excluded_clients_before_inspecting_windows() {
+        let mut active = Activity::default();
+        for app in ["Zoom", "chrome", "msedge", "firefox"] {
+            active.add(app, true, true);
+        }
+        active.exclude(Client::Zoom.bit() | Client::Edge.bit());
+        assert_eq!(active.result(|c| {
+            assert_ne!(c, Client::Edge);
+            c == Client::Firefox
+        }), Scan::Call(Client::Firefox));
+        active.exclude(Client::Firefox.bit());
+        assert_eq!(active.result(|_| false), Scan::BrowserAudio(Client::Chrome));
+    }
 
     #[test]
     fn reject_music_notifications_and_unrelated_apps() {

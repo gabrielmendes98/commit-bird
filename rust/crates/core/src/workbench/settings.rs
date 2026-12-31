@@ -65,6 +65,9 @@ pub struct WorkbenchSettings {
     /// Only prompts. Missing in older profiles and partial shortcut updates.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meeting_detection: Option<bool>,
+    /// Bit mask keyed by the stable platform meeting client IDs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meeting_exclusions: Option<u32>,
     pub meeting_layout: MeetingLayout,
     pub overlay_layout: OverlayLayout,
     /// System-wide shortcut for Meeting focus; empty switches it off.
@@ -204,6 +207,7 @@ impl Default for WorkbenchSettings {
         Self {
             appearance: None,
             meeting_detection: None,
+            meeting_exclusions: None,
             meeting_layout: MeetingLayout::default(),
             overlay_layout: OverlayLayout::default(),
             focus_hotkey: FOCUS_HOTKEY_DEFAULT.into(),
@@ -432,6 +436,7 @@ impl WorkbenchSettings {
         Ok(WorkbenchSettings {
             appearance: self.appearance,
             meeting_detection: self.meeting_detection,
+            meeting_exclusions: self.meeting_exclusions,
             meeting_layout: self.meeting_layout,
             overlay_layout: self.overlay_layout,
             focus_hotkey,

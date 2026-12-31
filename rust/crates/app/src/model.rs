@@ -234,6 +234,7 @@ pub enum ReplyEdit {
 #[derive(Clone, Debug)]
 pub struct AppState {
     pub page: Page,
+    pub(crate) snoozed_until: Option<std::time::Instant>,
     pub(crate) calls: crate::call_detection::Calls,
     pub overlay: OverlayState,
     pub overlay_visible: bool,

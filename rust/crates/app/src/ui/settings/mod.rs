@@ -15,6 +15,7 @@ use crate::ui::workspace::WorkspaceView;
 use crate::ui::{fields, github, people, shell};
 
 mod agent;
+pub(crate) mod checks;
 mod code;
 mod desktop;
 mod form;
@@ -52,6 +53,7 @@ pub enum Section {
     Stealth,
     Appearance,
     Desktop,
+    Diagnostics,
     Updates,
     Github,
     People,
@@ -67,7 +69,7 @@ const GROUPS: &[(&str, &[Section])] = &[
         Section::Rooms,
         Section::Meeting,
     ]),
-    ("App", &[Section::Appearance, Section::Shortcuts, Section::OverlayShortcuts, Section::Stealth, Section::Desktop, Section::Updates]),
+    ("App", &[Section::Appearance, Section::Shortcuts, Section::OverlayShortcuts, Section::Stealth, Section::Desktop, Section::Diagnostics, Section::Updates]),
     ("Development", &[Section::Github, Section::People, Section::Code]),
 ];
 
@@ -97,7 +99,7 @@ impl Section {
                 "Every project has a voice room for your team, on a server of your own. One of you can take the notes for everybody.",
                 "livekit server address api key secret passphrase encryption voice call talk microphone headphones guest pass name",
             ),
-            Self::Meeting => ("meeting", "Meeting and overlay", icons::WIDGET, "Check your audio, adjust the overlay and manage Meeting focus.", "opacity audio microphone speakers quick check device check meeting setup focus shortcut repository folders board detect calls prompts automatic detection"),
+            Self::Meeting => ("meeting", "Meeting and overlay", icons::WIDGET, "Check your audio, adjust the overlay and manage Meeting focus.", "opacity audio microphone speakers quick check device check meeting setup focus shortcut repository folders board detect calls prompts automatic detection snooze exclude apps browsers suggestions"),
             Self::Shortcuts => ("shortcuts", "Shortcuts", icons::KEYBOARD, "Click a shortcut, then press the new keys.", "keyboard keys hotkey session screen improve new chat screenshot stealth"),
             Self::OverlayShortcuts => (
                 "overlay-shortcuts",
@@ -119,6 +121,7 @@ impl Section {
             ),
             Self::Appearance => ("appearance", "Appearance", icons::APPEARANCE, "Choose how Commit Bird looks across all windows.", "theme mode color colour light dark auto system white original commit bird icon"),
             Self::Desktop => ("desktop", "Desktop", icons::DESKTOP, "Choose the overlay display and how the app starts.", "overlay display screen monitor open at login start"),
+            Self::Diagnostics => ("diagnostics", "Diagnostics", icons::AUDIO, "Check devices and controls on this computer. No meeting is created.", "test mouse headset detection recovery microphone support report"),
             Self::Updates => ("updates", "Updates", icons::INFO, "Check for a new version and read release notes. Downloads start only when you choose.", "about install upgrade version download release diagnostics support export"),
             Self::Github => ("github", "GitHub accounts", icons::GITHUB, "Uses your GitHub sign-in on this PC and stores no password. It changes nothing there by itself.", "connect owner repository gh cli sign in"),
             Self::People => ("members", "Members", icons::MEMBERS, "Review collaborators and invite people to a connected project.", "people invite invitation team role collaborators"),
@@ -277,12 +280,15 @@ impl WorkspaceView {
                 let slide = Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint());
                 bar.with_animation("unsaved-in", slide, |bar, done| bar.bottom(px(20. - 24. * (1. - done))).opacity(done)).into_any_element()
             }));
-        let body = div().size_full().flex().child(self.navigation(state, window, cx)).child(content);
+        let body = div().size_full().flex().child(self.navigation(state, window, cx)).child(content)
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), cx.listener(checks::mouse))
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), cx.listener(checks::mouse))
+            .on_mouse_down(MouseButton::Right, cx.listener(checks::mouse));
         shell::full_window(self, state, body, room, window).on_key_up(cx.listener(|this, _, _, cx| this.store.update(cx, |store, cx| store.keys_released(cx)))).on_key_down(move |event: &KeyDownEvent, _, cx| {
             // A menu or a dialog took its Esc before (`windows::intercept_keys`).
             if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
                 cx.stop_propagation();
-                let _ = view.update(cx, |v, cx| v.leave_settings(cx));
+                let _ = view.update(cx, |v, cx| if !checks::escape(v,cx) { v.leave_settings(cx) });
             }
         })
     }
@@ -354,6 +360,7 @@ impl WorkspaceView {
                 Section::Stealth => stealth::section(self, state),
                 Section::Appearance => desktop::appearance(self, cx),
                 Section::Desktop => desktop::section(self),
+                Section::Diagnostics => checks::section(self, state, cx),
                 Section::Updates => updates::section(self, state),
                 Section::Github => github::settings_section(self, state),
                 Section::People => people::settings_section(self, state, &entity, cx),
@@ -406,7 +413,7 @@ mod tests {
     #[test]
     fn every_section_is_in_the_navigation_once_and_the_search_finds_its_settings() {
         let ids: std::collections::BTreeSet<_> = sections().map(|s| s.about().0).collect();
-        let count = if crate::agents::CAN_SEND_AGENT { 14 } else { 13 };
+        let count = if crate::agents::CAN_SEND_AGENT { 15 } else { 14 };
         assert_eq!((sections().count(), ids.len()), (count, count));
         let found = |query: &str| sections().filter(|s| s.found(query)).map(Section::name).collect::<Vec<_>>();
         assert_eq!(found("").len(), count);
