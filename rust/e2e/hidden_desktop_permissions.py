@@ -86,6 +86,7 @@ def exercise(a):
                lambda s: blocked(s) and not s["deviceAccess"]["started"] and s["hasAgentKey"] and s["hasSttKey"])
         s = attempt_routes()
         check("no session or provider call while locked", not s["session"] and not a.ask("/__requests"))
+        check("the voice dock stays hidden before a grant", not s["recorder"]["dock"])
         check("denial preserves meeting setup", a.read("onboarding.json") == before)
         if position is None:
             click("quitSetup")
@@ -121,11 +122,14 @@ def exercise(a):
     expect("cancelling quit returns to permission setup", lambda s: blocked(s) and "confirmQuit" not in s["probes"])
     s = attempt_routes()
     check("blocked actions keep the confirmed transcript", s["session"] and words in s["transcript"])
+    check("revocation closes the dock", not s["recorder"]["dock"])
     marker.unlink()
     click("retryAccess")
     expect("restoration leaves the recording paused", lambda s:
            ready(s) and s["session"] and not s["listening"] and not s["overlayVisible"]
            and words in s["transcript"])
+    expect("restoring access restores paused controls without starting", lambda s:
+           "recEdgeStop" in (s["recorder"]["dock"] or {}).get("controls", {}) and not s["listening"])
     a.cmd("capture")
     expect("only a new request resumes recording", lambda s: s["listening"] and words in s["transcript"])
     a.cmd("pause")

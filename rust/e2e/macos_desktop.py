@@ -18,6 +18,7 @@ import time
 
 import meeting_archive
 import live_transcript
+import recorder_checks
 
 
 SHORTCUTS = (
@@ -224,12 +225,16 @@ class Desktop:
               self.diagnostic())
         self.wait("a call at launch prompts without recording or user input", lambda s:
                   "callSetup" in s["probes"] and not s["session"] and not s["listening"] and not s["overlayShown"])
+        self.wait("idle microphone appears independently of the invitation", lambda s:
+                  "mic" in ((s.get("recorder") or {}).get("dock") or {}).get("controls", {})
+                  and s["recorder"]["dock"]["shown"] and not s["session"])
         self.wait("quiet call card renders above other windows", lambda s:
                   "recStart" in ((s.get("recorder") or {}).get("card") or {}).get("controls", {})
                   and s["recorder"]["card"]["shown"] and not s["session"])
         activity.write_text("", encoding="ascii")
         self.wait("idle call prompt clears when the call ends", lambda s:
                   "callPrompt" not in s["probes"] and not s["session"] and not s["recorder"]["card"])
+        recorder_checks.exercise_dock(self.command, self.wait)
         self.command("toggle-overlay")
         self.wait("overlay appears", lambda s: s.get("overlayShown") is True and s.get("overlayVisible") is True)
         self.command("toggle-overlay")
@@ -246,6 +251,7 @@ class Desktop:
         self.wait("native recorder opens on the saved summary", lambda s:
                   (s["recorder"].get("state") or {}).get("tab") == "summary" and not s["session"]
                   and "recThoughts" in s["recorder"]["desk"]["controls"])
+        recorder_checks.exercise_saved(self.command, self.wait, self.data)
         self.command("page settings")
         self.wait("Settings page opens", lambda s: s.get("page") == "Settings" and s.get("workspaceShown") is True)
 
@@ -266,10 +272,11 @@ class Desktop:
         self.command("stealth")
         self.wait("stealth hides workspace and menu bar item", lambda s: s.get("stealth") is True
                   and s.get("workspaceShown") is False and s.get("trayAvailable") is False
-                  and s.get("overlayShown") is True and not s["recorder"]["desk"])
+                  and s.get("overlayShown") is True and not s["recorder"]["desk"] and not s["recorder"]["dock"])
         self.command("stealth")
         self.wait("leaving stealth restores workspace and menu bar item", lambda s: s.get("stealth") is False
-                  and s.get("workspaceShown") is True and s.get("trayAvailable") is True)
+                  and s.get("workspaceShown") is True and s.get("trayAvailable") is True
+                  and (s["recorder"].get("dock") or {}).get("shown"))
         self.quit()
 
 

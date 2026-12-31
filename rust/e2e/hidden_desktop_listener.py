@@ -97,6 +97,9 @@ def exercise(a):
     check("no meeting agent in the live header", "moveToTray" in s["probes"] and "sendAgent" not in s["probes"])
     click("moveToTray")
     check("the toolbar moves the current meeting to the tray", panel("end") and not a.state()["workspaceShown"])
+    dock = a.state()["recorder"]["dock"]
+    check("the microphone and stop remain reachable in the tray",
+          dock["shown"] and {"mic", "recEdgeStop"} <= set(dock["controls"]))
     press("open")
     a.wait(lambda s: s["workspaceShown"] and not s["companion"])
     a.post(0x10, 0, 0, .3)

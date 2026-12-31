@@ -1,8 +1,11 @@
 //! A call hint never owns capture. The full window and edge controls both
 //! observe the workspace's live checkpoint, including stops from other windows.
 mod desk;
+mod dock;
 mod panel;
+mod replay;
 mod tools;
+pub(crate) use replay::replay;
 
 use super::{
     fields, home,
@@ -22,16 +25,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::{path::PathBuf, time::Duration};
 
-#[derive(Clone, Copy, PartialEq)]
-enum Card {
-    Invite(Prompt),
-    Edge,
-}
 #[derive(Default)]
 struct Windows {
     pending: bool,
     compact: bool,
-    card: Option<(AnyWindowHandle, isize, Card)>,
+    card: Option<(AnyWindowHandle, isize, Prompt)>,
+    dock: Option<(AnyWindowHandle, isize, Entity<dock::Dock>)>,
     desk: Option<(AnyWindowHandle, isize, Entity<Desk>)>,
     failed: Option<Prompt>,
 }
@@ -40,6 +39,7 @@ impl Global for Windows {}
 pub(crate) fn handles(cx: &App) -> impl Iterator<Item = isize> + use<> {
     let state = cx.try_global::<Windows>();
     [
+        state.and_then(|w| w.dock.as_ref().map(|d| d.1)),
         state.and_then(|w| w.card.map(|c| c.1)),
         state.and_then(|w| w.desk.as_ref().map(|d| d.1)),
     ]
@@ -49,7 +49,7 @@ pub(crate) fn handles(cx: &App) -> impl Iterator<Item = isize> + use<> {
 pub(crate) fn restore(hidden: Vec<(isize, bool)>, cx: &App) {
     for (hwnd, focused) in hidden {
         if let Some(w) = cx.try_global::<Windows>() {
-            if w.card.is_some_and(|c| c.1 == hwnd) {
+            if w.card.is_some_and(|c| c.1 == hwnd) || w.dock.as_ref().is_some_and(|d| d.1 == hwnd) {
                 win::show_no_activate(hwnd, true)
             }
             if !w.compact && w.desk.as_ref().is_some_and(|d| d.1 == hwnd) {
@@ -61,6 +61,7 @@ pub(crate) fn restore(hidden: Vec<(isize, bool)>, cx: &App) {
 
 pub(crate) fn install(store: Entity<Store>, cx: &mut App) {
     cx.set_global(Windows::default());
+    cx.defer(sync);
     cx.observe(&store, |_, cx| cx.defer(sync)).detach();
     cx.on_window_closed(|cx, id| {
         let w = cx.global_mut::<Windows>();
@@ -68,14 +69,12 @@ pub(crate) fn install(store: Entity<Store>, cx: &mut App) {
             w.desk = None;
             w.compact = false;
             cx.defer(sync);
-        } else if let Some((_, _, kind)) = w.card.filter(|c| c.0.window_id() == id) {
+        } else if let Some((_, _, prompt)) = w.card.filter(|c| c.0.window_id() == id) {
             w.card = None;
-            match kind {
-                Card::Edge => cx.defer(expand),
-                Card::Invite(prompt) => {
-                    w.failed = Some(prompt);
-                }
-            }
+            w.failed = Some(prompt);
+        } else if w.dock.as_ref().is_some_and(|d| d.0.window_id() == id) {
+            w.dock = None;
+            cx.defer(sync);
         }
     })
     .detach();
@@ -125,17 +124,13 @@ fn sync(cx: &mut App) {
     if finish && !drop_desk {
         expand(cx);
     }
-    let card = if cx.global::<Windows>().compact {
-        Some(Card::Edge)
-    } else {
-        prompt.map(Card::Invite)
-    };
-    if cx.global::<Windows>().card.map(|c| c.2) != card {
+    if cx.global::<Windows>().card.map(|c| c.2) != prompt {
         close_card(cx);
-        if let Some(kind) = card {
-            panel::open(kind, store, cx)
+        if let Some(prompt) = prompt {
+            panel::open(prompt, store.clone(), cx)
         }
     }
+    dock::sync(store, cx);
 }
 fn close_card(cx: &mut App) {
     if let Some((handle, _, _)) = cx.global_mut::<Windows>().card.take() {
@@ -150,12 +145,14 @@ fn close_desk(cx: &mut App) {
 }
 fn expand(cx: &mut App) {
     cx.global_mut::<Windows>().compact = false;
-    close_card(cx);
     if let Some((_, hwnd, _)) = &cx.global::<Windows>().desk {
         win::show_and_focus(*hwnd);
     }
 }
 fn compact(cx: &mut App) {
+    if cx.global::<Windows>().dock.is_none() {
+        return;
+    }
     if let Some((_, hwnd, _)) = &cx.global::<Windows>().desk {
         win::hide(*hwnd);
         cx.global_mut::<Windows>().compact = true;
@@ -201,10 +198,10 @@ fn show(
     saved: Option<commit_bird_core::history::Meeting>,
     cx: &mut App,
 ) {
-    if let Some((_, _, desk)) = cx.global::<Windows>().desk.clone() {
-        if desk.read(cx).id == review.meeting || !desk.update(cx, |v, cx| v.flush(cx)) {
-            return expand(cx);
-        }
+    if let Some((_, _, desk)) = cx.global::<Windows>().desk.clone()
+        && (desk.read(cx).id == review.meeting || !desk.update(cx, |v, cx| v.flush(cx)))
+    {
+        return expand(cx);
     }
     if saved.is_none() {
         close_card(cx);
@@ -235,12 +232,12 @@ fn show(
         });
         view
     });
-    if let Ok((handle, view)) = opened {
-        if let Some(hwnd) = place(handle, None, area, &store, cx) {
-            cx.global_mut::<Windows>().desk = Some((handle, hwnd, view));
-            win::show_and_focus(hwnd);
-            return;
-        }
+    if let Ok((handle, view)) = opened
+        && let Some(hwnd) = place(handle, false, area, &store, cx)
+    {
+        cx.global_mut::<Windows>().desk = Some((handle, hwnd, view));
+        win::show_and_focus(hwnd);
+        return;
     }
     windows::open_workspace(cx);
     store.update(cx, |s, cx| {
@@ -253,19 +250,19 @@ fn show(
 }
 fn place(
     handle: AnyWindowHandle,
-    card: Option<Card>,
+    invitation: bool,
     area: (i32, i32, i32, i32),
     store: &Entity<Store>,
     cx: &mut App,
 ) -> Option<isize> {
     let protect = store.read(cx).state.screen_share_protection;
     let result = handle
-        .update(cx, |_, window, _| {
+        .update(cx, |_, window, cx| {
             let hwnd = win::hwnd_of(window)?;
             if protect {
                 commit_bird_platform::window::set_exclude_from_capture(hwnd, true).ok()?;
             }
-            if card.is_some() {
+            if invitation {
                 win::make_popup(hwnd);
                 let _ = commit_bird_platform::window::set_tool_window(hwnd, true);
             }
@@ -273,10 +270,14 @@ fn place(
             let (left, top, width, height) = win::client_rect(hwnd);
             let (wx, wy, ww, wh) = win::window_rect(hwnd);
             let frame = (left - wx, top - wy, ww - width, wh - height);
-            let (x, y, width, height) =
-                fit(area, (width, height), frame, (12. * scale) as i32, card);
-            win::set_client_bounds(hwnd, x, y, width, height, card.is_some());
-            window.refresh();
+            let desired = if invitation {
+                ((364. * scale) as i32, (180. * scale) as i32)
+            } else {
+                (width, height)
+            };
+            let (x, y, width, height) = fit(area, desired, frame, (12. * scale) as i32, invitation);
+            win::set_client_bounds(hwnd, x, y, width, height, invitation);
+            window.bounds_changed(cx);
             #[cfg(target_os = "macos")]
             win::request_display(window);
             Some(hwnd)
@@ -334,6 +335,10 @@ pub(crate) fn snapshot(cx: &App) -> serde_json::Value {
         })
     };
     serde_json::json!({
+        "dock":w.dock.as_ref().map(|(_,hwnd,d)|serde_json::json!({
+            "hwnd":hwnd,"rect":win::client_rect(*hwnd),"shown":win::visible(*hwnd),
+            "expanded":d.read(cx).expanded,"controls":crate::ui::probe::dock()
+        })),
         "card":w.card.map(|(_,hwnd,_)|panel(hwnd,true)),
         "desk":w.desk.as_ref().map(|(_,hwnd,_)|panel(*hwnd,false)),
         "state":w.desk.as_ref().map(|(_,_,v)|v.read(cx).snapshot(cx))
@@ -347,12 +352,11 @@ fn fit(
     (cw, ch): (i32, i32),
     (left, top, dw, dh): (i32, i32, i32, i32),
     pad: i32,
-    card: Option<Card>,
+    invitation: bool,
 ) -> (i32, i32, i32, i32) {
     let width = cw.min(w - dw - 2 * pad).max(1);
     let height = ch.min(h - dh - 2 * pad).max(1);
-    let bottom = matches!(card, Some(Card::Invite(_)));
-    let offset = if bottom {
+    let offset = if invitation {
         h - height - dh - pad
     } else {
         (h - height - dh) / 2
@@ -367,23 +371,23 @@ fn fit(
 
 #[cfg(test)]
 mod tests {
-    use super::{Card, fit};
+    use super::fit;
     #[test]
     fn title_and_stop_fit_on_small_and_left_hand_displays() {
         let frame = (8, 32, 16, 40);
         assert_eq!(
-            fit((-1366, 0, 1366, 728), (508, 760), frame, 12, None),
+            fit((-1366, 0, 1366, 728), (508, 760), frame, 12, false),
             (-528, 44, 508, 664)
         );
         assert_eq!(
             fit(
                 (-1920, -150, 1920, 1080),
-                (68, 202),
+                (364, 180),
                 (0, 0, 0, 0),
                 12,
-                Some(Card::Edge)
+                true
             ),
-            (-80, 289, 68, 202)
+            (-376, 738, 364, 180)
         );
     }
 }

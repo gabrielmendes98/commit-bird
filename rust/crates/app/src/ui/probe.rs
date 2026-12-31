@@ -12,6 +12,13 @@ type Places = Mutex<BTreeMap<String, [f32; 4]>>;
 static PROBES: Places = Mutex::new(BTreeMap::new());
 /// The overlay, which draws on its own time.
 static OVERLAY: Places = Mutex::new(BTreeMap::new());
+static DOCK: Places = Mutex::new(BTreeMap::new());
+pub fn clear_dock() {
+    if let Ok(mut p) = DOCK.lock() { p.clear(); }
+}
+pub fn dock() -> BTreeMap<String, [f32; 4]> {
+    DOCK.lock().map(|p| p.clone()).unwrap_or_default()
+}
 static CARD: Places = Mutex::new(BTreeMap::new());
 static RECORDER: Places = Mutex::new(BTreeMap::new());
 pub fn clear_recorder(card: bool) {
@@ -66,6 +73,7 @@ pub fn all_overlay() -> BTreeMap<String, [f32; 4]> {
 pub fn probe(name: impl Into<String>) -> impl IntoElement {
     let name=name.into();
     let (places,key)=if let Some(key)=name.strip_prefix("desk:"){(&RECORDER,key)}
+        else if let Some(key)=name.strip_prefix("dock:"){(&DOCK,key)}
         else if let Some(key)=name.strip_prefix("card:"){(&CARD,key)}
         else{(&PROBES,name.as_str())};
     measure(places, key.into(), || {})

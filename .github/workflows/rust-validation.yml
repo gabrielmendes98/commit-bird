@@ -81,6 +81,13 @@ jobs:
       - if: runner.os == 'macOS'
         name: Compile and verify native helpers
         run: bash scripts/build-rust-mac-helpers.sh
+      - if: runner.os == 'macOS' && inputs.windows_desktop
+        name: Rehearse the recorder with synthetic inputs and a local assistant
+        working-directory: rust
+        timeout-minutes: 15
+        run: |
+          cargo build --locked -p commit-bird --bin commit-bird
+          python3 e2e/recorder_live.py target/debug/commit-bird target/debug/commit-bird-mock
       # The wide board test needs 1500 pixels. The hosted VM defaults to
       # 1024x768 and clips even an off-screen window to its tracking limit.
       - if: runner.os == 'Windows' && runner.environment == 'github-hosted' && inputs.windows_desktop

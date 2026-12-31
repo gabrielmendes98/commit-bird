@@ -8,6 +8,7 @@ The [launch checklist](../../TODO.md) tracks product decisions and sign-off. The
 | --- | --- | --- |
 | Accounts and transcription | [Development results](account-evidence.md) and [API, restore and browser checks](https://github.com/gabrielmendes98/commit-bird/actions/runs/51811115719) | Configure staging, verify email and real speech, measure usage and agree funding. |
 | Desktop and packaging | [Windows and Mac results](desktop-evidence.md) | Check the runtime license entries, physical devices, native credentials, signatures and notarization on the release builds. |
+| Floating voice dock | [Windows replay and remaining checks](29-floating-voice-dock.md#evidence) | Verify the packaged Mac app, physical displays and screen sharing. |
 | Mouse navigation and card actions | [Windows and Mac results](28-desktop-navigation-and-actions.md#evidence-for-desk-01-through-desk-08) | Verify physical mouse buttons on both systems and a Mac trackpad. |
 | Desktop experience | [Navigation, appearance and permission tests](ux-evidence.md) and [meeting recovery](delivery-evidence.md) | Exercise installed upgrades and real provider access with disposable profiles. |
 | Website | [Download verification](09-website.md#evidence) | Check public signed downloads and account activation once hosting and release artifacts exist. |
@@ -53,6 +54,7 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | 26 | [NOTE · Meeting recorder](26-meeting-recorder.md) |
 | 27 | [TOOLS · Recorder tools](27-recorder-tools.md) |
 | 28 | [DESK · Mouse navigation, card actions and saved meetings by project](28-desktop-navigation-and-actions.md) |
+| 29 | [DOCK · Floating voice dock](29-floating-voice-dock.md) |
 
 ## Meeting experience
 

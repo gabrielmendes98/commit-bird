@@ -35,6 +35,7 @@ Follow the [meeting verification sequence](docs/specs/README.md#meeting-experien
 - [ ] **P1 · Start from a detected call.** [Invitation and compact controls](docs/specs/25-meeting-invitation.md)
 - [ ] **P1 · Take private thoughts alongside a live transcript.** [Meeting recorder](docs/specs/26-meeting-recorder.md)
 - [ ] **P1 · Search, translate, ask and share locally.** [Recorder tools](docs/specs/27-recorder-tools.md)
+- [ ] **P1 · Start and control a transcript from the edge of the display.** [Floating voice dock](docs/specs/29-floating-voice-dock.md)
 
 [Recorder verification](docs/specs/recorder-evidence.md) covers Windows and the packaged Mac app. Keep real calls and physical device checks open.
 

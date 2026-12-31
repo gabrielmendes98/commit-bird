@@ -127,6 +127,7 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.to_string();
     let action = match cmd {
+        "recorder-input" => return crate::ui::recorder::replay(&arg, cx),
         "companion" => return crate::ui::companion::show(cx),
         "background" => return crate::tray::background(cx),
         "capture" => Action::Capture,

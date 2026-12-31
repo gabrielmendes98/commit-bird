@@ -327,6 +327,23 @@ impl Desk {
             let _ = weak.update(cx, |v, cx| v.act(cmd, w, cx));
         }
     }
+    /// The recorder and dock stop the same capture. Preserve the checkpoint
+    /// when a private edit needs attention, even if Stop came from the dock.
+    pub(super) fn end(&mut self, cx: &mut Context<Self>) {
+        let s = self.store.read(cx);
+        if !self.valid(s) || !self.live(s) || s.state.busy {
+            return;
+        }
+        if self.flush(cx) {
+            Store::dispatch(&self.store, Action::EndSession, cx);
+        } else {
+            if self.store.read(cx).state.listening {
+                Store::dispatch(&self.store, Action::Pause, cx);
+            }
+            cx.defer(expand);
+        }
+    }
+
     fn act(&mut self, cmd: Cmd, w: &mut Window, cx: &mut Context<Self>) {
         let s = self.store.read(cx);
         if !self.valid(s) {
@@ -381,15 +398,7 @@ impl Desk {
                     self.menu = None;
                 }
             }
-            Cmd::End if live && !s.state.busy => {
-                if self.flush(cx) {
-                    Store::dispatch(&self.store, Action::EndSession, cx);
-                } else if self.store.read(cx).state.listening {
-                    // Never keep recording because a local edit cannot be written.
-                    // Preserve the checkpoint until the user retries or discards it.
-                    Store::dispatch(&self.store, Action::Pause, cx);
-                }
-            }
+            Cmd::End => self.end(cx),
             Cmd::Compact if live => {
                 if self.flush(cx) {
                     cx.defer(compact);
@@ -501,6 +510,30 @@ impl Desk {
 mod view;
 
 impl Desk {
+    pub(super) fn replay_field(
+        &mut self,
+        key: &str,
+        text: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match key {
+            "recPrivate" => {
+                self.thoughts
+                    .update(cx, |t, cx| t.set_value(text.to_owned(), w, cx));
+                self.edited(cx);
+            }
+            "recQuery" => self
+                .search
+                .update(cx, |t, cx| t.set_value(text.to_owned(), w, cx)),
+            "recQuestion" => self
+                .question
+                .update(cx, |t, cx| t.set_value(text.to_owned(), w, cx)),
+            _ => return,
+        }
+        cx.notify();
+    }
+
     pub(super) fn snapshot(&self, cx: &App) -> serde_json::Value {
         let s = self.store.read(cx);
         let query = fields::input_value(&self.search, cx).to_lowercase();
@@ -508,6 +541,9 @@ impl Desk {
             "tab":match self.tab{Tab::Transcript=>"transcript",Tab::Thoughts=>"thoughts",Tab::Summary=>"summary"},
             "saved":self.saved.is_some(),"dirty":self.dirty,"error":!self.error.is_empty(),
             "answered":!self.assistant.answer.is_empty(),"translated":!self.assistant.translated.is_empty(),
+            "fixtureAnswer":commit_bird_platform::audio::synthetic_inputs().then_some(&self.assistant.answer),
+            "fixtureTranslation":commit_bird_platform::audio::synthetic_inputs().then_some(&self.assistant.translated),
+            "assistantFailed":!self.assistant.problem.is_empty(),
             "matches":self.source(s).lines().filter(|l|l.to_lowercase().contains(&query)).count(),
             "copied":self.message.starts_with("Copied"),"ready":self.saved.as_ref().is_some_and(|m|!m.notes.trim().is_empty())
         })

@@ -2,6 +2,12 @@
 
 **Start listening** uses the audio devices on this PC. **Quick check** and **Device check** are optional. Opening either panel lists devices. Only **Test audio** or **Start listening** starts capture. Listening uses your selected microphone, system audio, or both. No bot joins the call.
 
+## Start from the floating microphone
+
+While Commit Bird is running and unlocked, look for the microphone at the edge of the screen. Click or right-click it, check the workspace, choose **Mic**, **System** or **Both**, and select **Start listening**. This works without a detected call. **Set up transcription** takes you to Settings if a service is missing.
+
+Drag the small grip to move the microphone to either side of a display. The **×** button, Escape and clicking another window collapse the controls. During a meeting, click the microphone for **Open recorder**, **Pause**, **Resume** or **Stop listening**. Pausing keeps the same meeting. The square button on the narrow strip stops it. The microphone disappears in Stealth and returns when you leave it.
+
 ## Detect meetings
 
 Commit Bird checks for an ongoing call when you open it, after waking the computer and while it runs, including in the tray. On Windows and macOS 14.2 or later, **Settings → Meeting and overlay → Detect meetings** is on by default. Turn it off and save to stop checking.
