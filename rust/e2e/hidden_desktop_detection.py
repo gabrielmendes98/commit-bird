@@ -7,6 +7,7 @@ import tempfile
 import time
 
 from hidden_app import HiddenApp, check, run
+from recorder_checks import browser_preview
 
 
 def exercise(a):
@@ -52,8 +53,9 @@ def exercise(a):
     _, top, _, height = a.probes()["page"]
     check("dismissing restores the page height without moving the bottom controls",
           abs(height - page_height - banner_height) <= 2 and abs(top + height - page_top - page_height) <= 2)
-    activity("browser")
-    check("a different call gets its own prompt", visible("callStart"))
+    browser_preview(Path(a.auto, "call.txt"), a.state)
+    check("joining from preview offers a start without recording", visible("callStart")
+          and not a.state()["session"] and not a.state()["listening"])
     activity("error")
     check("an unavailable scan removes the suggestion without starting",
           "callPrompt" not in a.wait(lambda s: "callPrompt" not in s["probes"])["probes"] and not a.state()["session"])

@@ -236,6 +236,12 @@ class Desktop:
         activity.write_text("", encoding="ascii")
         self.wait("idle call prompt clears when the call ends", lambda s:
                   "callPrompt" not in s["probes"] and not s["session"] and not s["recorder"]["card"])
+        recorder_checks.browser_preview(activity, self.state)
+        self.wait("joining the browser call offers setup without recording", lambda s:
+                  "callSetup" in s["probes"] and recorder_checks.has(s, "recStart", "card"))
+        activity.write_text("", encoding="ascii")
+        self.wait("browser exit clears both invitations", lambda s:
+                  "callPrompt" not in s["probes"] and not s["recorder"]["card"])
         recorder_checks.exercise_dock(self.command, self.wait)
         self.command("toggle-overlay")
         self.wait("overlay appears", lambda s: s.get("overlayShown") is True and s.get("overlayVisible") is True)

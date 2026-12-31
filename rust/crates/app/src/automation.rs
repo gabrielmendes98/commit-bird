@@ -190,9 +190,17 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
         #[cfg(debug_assertions)]
         "meter" if commit_bird_platform::audio::synthetic_inputs() => {
             use commit_bird_core::CaptureDevice::{Microphone, System};
+            let Some((kind, signal)) = arg.split_once(' ') else { return };
+            let kind = match kind { "mic" => Microphone, "system" => System, _ => return };
+            if signal == "retry" {
+                store.update(cx, |s, cx| {
+                    if s.state.listening {
+                        let _ = s.route_audio(s.state.audio_source(), s.audio_devices.clone(), Some(kind), cx);
+                    }
+                });
+                return;
+            }
             if let Some(capture) = store.read(cx).services.as_ref().and_then(|s| s.capture.as_ref()) {
-                let Some((kind, signal)) = arg.split_once(' ') else { return };
-                let kind = match kind { "mic" => Microphone, "system" => System, _ => return };
                 let signal = match signal { "active" => Some(0.4), "quiet" => Some(0.), "lost" => None, _ => return };
                 capture.simulate_meter(kind, signal);
             }

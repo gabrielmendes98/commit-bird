@@ -33,6 +33,20 @@ impl Calls {
             *self = Self::default();
         }
         self.present = false;
+        if let Scan::BrowserAudio(client) = scan {
+            // The preview uses the same audio devices as a joined call. A
+            // background tab can also lose its controls. Keep an existing
+            // dismissal while audio continues, but never arm a preview.
+            self.candidate = None;
+            if self.current.is_some_and(|p| p.client == client) {
+                self.last_seen = Some(now);
+                self.handled |= in_session;
+                if !self.handled {
+                    self.current = None;
+                }
+            }
+            return;
+        }
         let Scan::Call(client) = scan else {
             self.candidate = None;
             return;
@@ -115,6 +129,7 @@ impl Source {
             Self::Fixture(path) => match std::fs::read_to_string(path).unwrap_or_default().trim() {
                 "teams" => Scan::Call(Client::Teams),
                 "zoom" => Scan::Call(Client::Zoom),
+                "browser-preview" => Scan::BrowserAudio(Client::Chrome),
                 "browser" => Scan::Call(Client::Chrome),
                 "error" => Scan::Unavailable,
                 _ => Scan::Quiet,
@@ -184,6 +199,53 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_preview_cannot_arm_a_card_or_contribute_to_confirmation() {
+        let mut calls = Calls::default();
+        let start = Instant::now();
+        let at = |sec| start + Duration::from_secs(sec);
+        let preview = Scan::BrowserAudio(Client::Chrome);
+        let joined = Scan::Call(Client::Chrome);
+        for t in (0..=120).step_by(4) {
+            calls.observe(preview, at(t), false);
+            assert!(calls.candidate.is_none() && calls.prompt(at(t)).is_none());
+        }
+        calls.observe(joined, at(124), false);
+        calls.observe(preview, at(126), false);
+        calls.observe(joined, at(130), false);
+        assert!(calls.prompt(at(130)).is_none());
+        calls.observe(joined, at(132), false);
+        let prompt = calls.prompt(at(132)).unwrap();
+        calls.observe(preview, at(136), false);
+        assert!(calls.prompt(at(136)).is_none());
+        calls.observe(joined, at(140), false);
+        assert!(calls.prompt(at(140)).is_none());
+        calls.observe(joined, at(142), false);
+        assert_ne!(calls.prompt(at(142)).unwrap(), prompt);
+    }
+
+    #[test]
+    fn hiding_the_browser_tab_keeps_a_dismissal_until_audio_ends() {
+        let mut calls = Calls::default();
+        let start = Instant::now();
+        let at = |sec| start + Duration::from_secs(sec);
+        let joined = Scan::Call(Client::Chrome);
+        calls.observe(joined, at(0), false);
+        calls.observe(joined, at(2), false);
+        assert!(calls.prompt(at(2)).is_some());
+        calls.consumed();
+        for t in (6..=26).step_by(4) {
+            calls.observe(Scan::BrowserAudio(Client::Chrome), at(t), false);
+        }
+        calls.observe(joined, at(30), false);
+        calls.observe(joined, at(34), false);
+        assert!(calls.prompt(at(34)).is_none());
+        calls.observe(Scan::Quiet, at(38), false);
+        calls.observe(joined, at(50), false);
+        calls.observe(joined, at(52), false);
+        assert!(calls.prompt(at(52)).is_some());
+    }
 
     #[test]
     fn startup_confirms_an_existing_call_but_not_a_single_probe() {

@@ -8,6 +8,24 @@ def panel(s, part="desk"):
     return (s.get("recorder") or {}).get(part) or {}
 
 
+def browser_preview(activity, state):
+    """Hold both browser streams open across the normal poll and confirmation."""
+    activity.write_text("browser-preview", encoding="ascii")
+    until = time.monotonic() + 8
+    samples = 0
+    while time.monotonic() < until:
+        s = state()
+        if s:
+            samples += 1
+            if s["session"] or s["listening"] or "callPrompt" in s["probes"] or panel(s, "card"):
+                raise AssertionError("browser preview triggered an offer or capture")
+        time.sleep(.1)
+    if samples < 20:
+        raise AssertionError("missing desktop snapshots during preview")
+    print("PASS browser preview stays quiet across polling and confirmation", flush=True)
+    activity.write_text("browser", encoding="ascii")
+
+
 def has(s, name, part="desk"):
     p = panel(s, part)
     return p.get("shown") and name in p.get("controls", {})

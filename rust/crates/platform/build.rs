@@ -8,6 +8,7 @@ fn main() {
         build.flag("-fobjc-arc").compile("commit_bird_macos");
         for framework in [
             "AppKit",
+            "ApplicationServices",
             "AVFoundation",
             "CoreGraphics",
             "CoreAudio",

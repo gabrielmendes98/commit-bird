@@ -63,7 +63,32 @@ def exercise(command, state, data, codex):
     click("recPrivate", text=PRIVATE)
     wait("private draft stays in the checkpoint", lambda s:
          any(PRIVATE in p.read_text("utf8") for p in (Path(data) / "interrupted-captures").glob("*.json")))
-    command("hear " + SPEECH)
+    if not codex:
+        # Reproduce an unplug on both desktop platforms. No hardware or
+        # permissions are required. The other input stays in the same session.
+        wait("both synthetic inputs selected", lambda s: s["meetingAudio"] == "both")
+        command("meter system active")
+        command("meter mic lost")
+        command("meter mic lost")
+        wait("microphone loss reported", lambda s: "Mic lost" in s["captureDetail"])
+        started = time.monotonic()
+        command("hear " + SPEECH)
+        while time.monotonic() - started < 12:
+            command("meter system active")
+            time.sleep(.3)
+            s = state() or {}
+            if s and (not s["listening"] or len(s["interruptions"]) != 1):
+                raise AssertionError("mic loss stopped capture or created duplicate interruptions")
+        wait("speech continued during mic loss", lambda s:
+             s["transcript"] == SPEECH and "System audio active" in s["captureDetail"])
+        command("meter mic retry")
+        s = wait("one interruption recovers without duplicating speech", lambda s:
+                 s["listening"] and len(s["interruptions"]) == 1
+                 and "Recovered" in s["interruptions"][0][1] and s["transcript"] == SPEECH)
+        if not 11 <= int(s["interruptions"][0][1].split()[-1][:-1]) <= 16:
+            raise AssertionError("incorrect microphone interruption duration")
+    else:
+        command("hear " + SPEECH)
     wait("Portuguese source arrives once", lambda s: s["transcript"].count(SPEECH) == 1)
     click("recTranscript")
     language_menu(False)
@@ -119,6 +144,8 @@ def windows(args, work):
     a = HiddenApp("isolated-tools", args.app, args.mock, str(work / "desktop"), "Ctrl+Alt+F19")
     try:
         a.env.update(COMMIT_BIRD_TEST_AUDIO="synthetic", COMMIT_BIRD_TEST_CALLS="1")
+        if not args.real_codex:
+            a.env["AUDIO_SOURCE"] = "both"
         if args.real_codex:
             exe = shutil.which("codex.exe")
             if not exe:
@@ -142,6 +169,7 @@ def mac(args, work):
     if args.real_codex:
         raise ValueError("Packaged Mac checks never contact an external provider")
     desktop = Desktop(Path(args.app), work, 20, "Command+Control+Option+Shift+F19")
+    desktop.write_json("settings.json", dict(desktop.settings, shortcutVersion="2", AUDIO_SOURCE="both"))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

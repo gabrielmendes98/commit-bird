@@ -1,7 +1,7 @@
-use super::{Activity, Scan};
+use super::{Activity, CALL_BUTTONS, Client, Scan};
 use ::windows::{
     Win32::{
-        Foundation::CloseHandle,
+        Foundation::{CloseHandle, HWND, LPARAM},
         Media::Audio::*,
         System::{
             Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize},
@@ -9,8 +9,15 @@ use ::windows::{
                 OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
             },
         },
+        UI::{
+            Accessibility::{
+                CUIAutomation8, IUIAutomation2, TreeScope_Descendants, UIA_ButtonControlTypeId,
+                UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
+            },
+            WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible},
+        },
     },
-    core::{Interface, PWSTR, Result},
+    core::{BOOL, Interface, PWSTR, Result},
 };
 
 struct Apartment;
@@ -36,10 +43,66 @@ pub(super) fn scan() -> Scan {
             return Scan::Unavailable;
         }
         // No reason to inspect playback when no call-capable app has a live input.
-        if active.input != 0 && active.result() == Scan::Quiet && endpoints(&devices, eRender, &mut active).is_err() {
+        if active.input != 0 && active.result(|_| false) == Scan::Quiet && endpoints(&devices, eRender, &mut active).is_err() {
             return Scan::Unavailable;
         }
-        active.result()
+        active.result(|client| has_call_button(client).unwrap_or(false))
+    }
+}
+
+// The audio process may be a helper. Match the owning executable of visible
+// top-level windows to the same browser, without looking at window titles.
+fn has_call_button(client: Client) -> Result<bool> {
+    struct Search {
+        client: Client,
+        windows: Vec<HWND>,
+    }
+    unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: EnumWindows calls back synchronously with our Search pointer.
+        unsafe {
+            let search = &mut *(data.0 as *mut Search);
+            if IsWindowVisible(hwnd).as_bool() {
+                let mut pid = 0;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                if pid != 0 && executable(pid).as_deref().and_then(Activity::client) == Some(search.client) {
+                    search.windows.push(hwnd);
+                }
+            }
+        }
+        BOOL(1)
+    }
+    // SAFETY: scan runs on a COM worker. All conditions and elements stay on
+    // this worker. The provider filters by role and exact label. We request
+    // no page text and never invoke a control or bring a window to the front.
+    unsafe {
+        let mut search = Search { client, windows: Vec::new() };
+        EnumWindows(Some(collect), LPARAM(std::ptr::addr_of_mut!(search) as isize))?;
+        if search.windows.is_empty() {
+            return Ok(false);
+        }
+        let ui: IUIAutomation2 = CoCreateInstance(&CUIAutomation8, None, CLSCTX_ALL)?;
+        ui.SetConnectionTimeout(500)?;
+        ui.SetTransactionTimeout(500)?;
+        let button = ui.CreatePropertyCondition(UIA_ControlTypePropertyId, &UIA_ButtonControlTypeId.0.into())?;
+        let visible = ui.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &false.into())?;
+        let names = CALL_BUTTONS
+            .iter()
+            .map(|name| ui.CreatePropertyCondition(UIA_NamePropertyId, &(*name).into()).map(Some))
+            .collect::<Result<Vec<_>>>()?;
+        let any_name = ui.CreateOrConditionFromNativeArray(&names)?;
+        let filter = ui.CreateAndCondition(&ui.CreateAndCondition(&button, &visible)?, &any_name)?;
+        let started = std::time::Instant::now();
+        for hwnd in search.windows {
+            if let Ok(window) = ui.ElementFromHandle(hwnd)
+                && window.FindFirst(TreeScope_Descendants, &filter).is_ok()
+            {
+                return Ok(true);
+            }
+            if started.elapsed().as_millis() >= 1000 {
+                break;
+            }
+        }
+        Ok(false)
     }
 }
 

@@ -53,7 +53,12 @@ pub(super) fn section(view: &WorkspaceView, cx: &Context<WorkspaceView>) -> Div 
                 || view.store.read(cx).state.session_open() || !view.store.read(cx).state.conversation.is_empty()))
             .width(super::CONTROL))
         .child(if commit_bird_platform::meeting::supported() {
-            kit::settings_row("Detect meetings", "Check local audio activity when Commit Bird opens and while it runs. Ask before listening.")
+            let detail = if cfg!(target_os = "macos") {
+                "Ask before listening. Browser calls need active audio, a recognized leave button and macOS Accessibility access. You can always start manually."
+            } else {
+                "Ask before listening. Browser calls need active audio and a recognized leave button. You can always start manually."
+            };
+            kit::settings_row("Detect meetings", detail)
                 .control(kit::switch("meeting-detection", f.meeting_detection).probe("meetingDetection")
                     .on_change(view.edit(|f, on| f.meeting_detection = on))).width(super::CONTROL)
         } else {
