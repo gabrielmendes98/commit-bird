@@ -2,7 +2,7 @@
 
 ## Current validation
 
-The desktop code under test is [2af3776](https://github.com/gabrielmendes98/commit-bird/commit/2af3776c5be4d5936e9c566b168802b3d6c8e946). The Windows debug executable had SHA-256 `631ccc2c8d5c0111a8b5bdd5f1fe575dc4d0124428a5547e8466a4d95f1dc944`. [Reproduction instructions](../../rust/TESTING.md#recorder-and-audio-verification) separate the mock, signed-in Codex and hardware tests.
+The Windows debug executable from [77e8dbc](https://github.com/gabrielmendes98/commit-bird/commit/77e8dbc12d39a2ce82f1f7812a8f9aa7e2957ea3) had SHA-256 `210e3bb4738f91192c1cef5464dd4c2559964aa2d88c07bb43320598543bb242`. The focused desktop suites and real Codex rehearsal passed on this build. The additional display and hardware checks were performed earlier in the same verification branch. [Reproduction instructions](../../rust/TESTING.md#recorder-and-audio-verification) separate the mock, signed-in Codex and hardware tests.
 
 | Spec | Observed result on Windows | Test boundary |
 | --- | --- | --- |
@@ -13,9 +13,23 @@ The desktop code under test is [2af3776](https://github.com/gabrielmendes98/comm
 | [28 · Navigation](28-desktop-navigation-and-actions.md) | Layout, archive, card actions and review passed 64/64, 64/64, 13/13 and 38/38. Windows reported a five-button mouse. | Programmatic input. A device count cannot verify physical button mapping. |
 | [29 · Dock](29-floating-voice-dock.md) | 30/30 additional Windows checks covered both edges of the second display above the primary, expansion within the work area, collapse and fallback from an unavailable saved display. Windows returned display affinity 0x11 with protection enabled and 0 when disabled. | Isolated desktop using actual display geometry and the native window API. The missing position was seeded. No live display removal or receiver was involved. |
 
-The Windows suite total was **443/443** across eleven scripts. It includes the four navigation suites above, detection (22), meeting recorder (68), audio (15), listening (28), listener (26), permissions (37) and [recorder tools](../../rust/e2e/hidden_desktop_recorder_tools.py) (68). This total excludes reruns, the additional display checks and real Codex requests.
+The [final GitHub Actions run](https://github.com/gabrielmendes98/commit-bird/actions/runs/52980366937) passed on `77e8dbc`. [Windows Server 2025](https://github.com/gabrielmendes98/commit-bird/actions/runs/52980366937/job/164037770992) passed **2,497 checks in 41 desktop suites**, 1,183 Rust tests and 32 packaging and integration checks. The site build succeeded on Windows and macOS.
 
-## Scope
+The local Windows suite total was **544/544** across twelve scripts. It includes the four navigation suites above, detection (22), meeting recorder (68), audio (15), listening (28), listener (26), permissions (37), [recorder tools](../../rust/e2e/hidden_desktop_recorder_tools.py) (78) and [overlay and main window](../../rust/e2e/hidden_desktop.py) (91). These overlap the hosted suite. This total excludes superseded runs, the additional display checks and real Codex requests.
+
+Stopping a recording can move the dock in front of the overlay. The original UI test clicked the first topmost window, causing the Cue strip close check to fail on Windows locally and on GitHub. [eabde25](https://github.com/gabrielmendes98/commit-bird/commit/eabde25) excluded other known windows before sending the click. The same executable then passed all 91 main-window checks.
+
+### Mac packages
+
+The first Mac live replay timed out reopening translation options. The macOS 15 package also timed out opening the private editor. Waiting for stable pointer targets alone left both failures reproducible. The [recorder redraw fix](https://github.com/gabrielmendes98/commit-bird/commit/506cd47) requests an AppKit display pass when recorder state changes. The new [macOS 15](https://github.com/gabrielmendes98/commit-bird/actions/runs/52974161316/job/164017161741) and [macOS 26](https://github.com/gabrielmendes98/commit-bird/actions/runs/52974165256/job/164017174403) Apple silicon packages each passed **118/118** checks, including ten additional checks for stable controls. Both hosts reported local speech as unsupported.
+
+The [Intel Mac on eabde25](https://github.com/gabrielmendes98/commit-bird/actions/runs/52977320771/job/164027705886) and [Apple silicon Mac on 77e8dbc](https://github.com/gabrielmendes98/commit-bird/actions/runs/52980366937/job/164037770745) also passed 118/118 checks each on macOS 26. The jobs verified the preview bundle signature and CPU architecture, queried audio inventory without recording and launched the packaged app. Each opened and collapsed the idle microphone without starting a session, edited exactly one saved private note, searched the transcript, copied the original and Markdown without private text, copied a local reference and restored the dock after Stealth. These jobs do not verify a physical headset, native microphone permission, a signed distribution release or the system clipboard.
+
+On a 508 × 621 recorder window, the previous translation opt-out was below the visible language list. The [short-window fix](https://github.com/gabrielmendes98/commit-bird/commit/77e8dbc) puts the opt-out first when translation is active. The live rehearsal checks its position, clicks it and verifies that the source text remains.
+
+The [macOS 26 live rehearsal](https://github.com/gabrielmendes98/commit-bird/actions/runs/52980366937/job/164037771146) passed 44 checks on `77e8dbc`. It started a single synthetic session, kept the private draft in its checkpoint, translated the source, disabled translation, answered a question, copied the clean transcript and saved the summary. The source occurred once. The Markdown export excluded the private marker. The assistant was a local fixture. The same job passed 1,184 Rust tests.
+
+## Earlier checks
 
 The initial Wispr Flow inspection was read-only. The meeting was already running. The [invitation](25-meeting-invitation.md) is a Commit Bird design. The [recorder](26-meeting-recorder.md) and [tools](27-recorder-tools.md) adapt the controls visible during that call. The inspection did not start or stop a recording, send a question, share a note or retain meeting content.
 
