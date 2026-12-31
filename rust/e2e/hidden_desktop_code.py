@@ -363,14 +363,17 @@ def main():
             return
         hit(place, button)
 
-    def wheel_to(name, over, above):
-        """Turns the wheel over one element until another one is above this height."""
+    def scroll_changes_to(name):
+        """Keep the entire row inside the changes list before clicking."""
         for _ in range(60):
             s = state()
             place = s["probes"].get(name)
-            if place and place[1] + place[3] < s["probes"][above][1]:
+            # The fixed footer starts a border and 12 px of padding above
+            # the summary. The pull button is below both and can hide a row.
+            bottom = s["probes"]["codeGoesIn"][1] - 13
+            if place and place[1] + place[3] <= bottom:
                 return
-            x, y, w, h = s["probes"][over]
+            x, y, w, h = s["probes"]["codeChanges"]
             corner = wt.POINT(int(x + w / 2), int(y + h / 2))
             user32.ClientToScreen(main_window(), ctypes.byref(corner))
             user32.PostMessageW(main_window(), 0x020A, (-360 & 0xFFFF) << 16, (corner.y & 0xFFFF) << 16 | (corner.x & 0xFFFF))
@@ -902,10 +905,10 @@ def main():
         expect("a long list shows its first 30 files", lambda s: len(s["code"]["work"]["5"]["trees"][0]["files"]) == 36 and "codeFile0-29" in s["probes"] and "codeFile0-30" not in s["probes"] and "codeAllFiles0" in s["probes"])
         rows = state()["probes"]
         check("... one under the other every 30 px", rows["codeFile0-0"][3] == 30 and rows["codeFile0-1"][1] - rows["codeFile0-0"][1] == 30, rows)
-        wheel_to("codeAllFiles0", "codeChanges", "codeCreatePull")
+        scroll_changes_to("codeAllFiles0")
         press("codeAllFiles0")
         expect("Show more shows the rest", lambda s: "codeFile0-35" in s["probes"] and "codeAllFiles0" not in s["probes"])
-        wheel_to("codeFile0-35", "codeChanges", "codeCreatePull")
+        scroll_changes_to("codeFile0-35")
         press("codeFile0-35")
         expect("... and the last one opens", lambda s: "codeDiff" in s["probes"])
         press("dialogCancel")
