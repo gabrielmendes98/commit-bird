@@ -63,7 +63,7 @@ pub(super) fn answer(state: &AppState, layout: OverlayLayout, text: &str, opacit
             health.notice().unwrap_or(text)
         } else { text };
         return body.text_size(px(15.)).line_height(relative(1.45))
-            .when(state.overlay.status == Status::Error, |d| d.text_color(t::yellow_text()))
+            .when(state.overlay.status == Status::Error, |d| d.text_color(t::red_text()))
             .child(text.to_owned());
     }
     if cue && plain(text) {

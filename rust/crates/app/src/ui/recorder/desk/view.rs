@@ -214,14 +214,9 @@ impl Desk {
         let empty_source = source.trim().is_empty();
         let mut list = column().pr(px(10.)).pb(px(8.));
         if empty_source {
-            list = list.child(empty(
-                if self.saved.is_none() {
-                    "Waiting for speech"
-                } else {
-                    "No speech saved"
-                },
-                "Confirmed words appear here as they arrive.",
-            ));
+            let health = if self.saved.is_none() { s.state.capture_health() } else { crate::listening::Health::Saved };
+            let (title, detail) = health.empty_transcript();
+            list = list.child(empty(title, detail));
         } else if !query.is_empty() {
             let hits = source
                 .lines()
@@ -343,11 +338,7 @@ impl Desk {
                         action(
                             cx,
                             "recEnd",
-                            if s.state.listening_status.save == crate::listening::Save::Failed {
-                                "Retry save"
-                            } else {
-                                "Stop listening"
-                            },
+                            s.state.capture_health().end_label(),
                             Cmd::End,
                         )
                         .icon(icons::STOP)

@@ -307,6 +307,29 @@ impl Health {
         }
     }
 
+    pub fn end_label(self) -> &'static str {
+        match self {
+            Self::SaveFailed => "Retry save",
+            Self::Listening | Self::Interrupted | Self::Delayed => "Stop listening",
+            Self::Recording => "Stop recording",
+            _ => "End session",
+        }
+    }
+
+    pub fn empty_transcript(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Listening => ("Waiting for speech", "Confirmed words appear here as they arrive."),
+            Self::Recording => ("Recording audio", "Pause or end the session to transcribe this clip."),
+            Self::Stopped => ("Transcription stopped", "Resolve the issue before resuming."),
+            Self::Paused => ("Paused", "Resume to capture more audio."),
+            Self::Interrupted => ("Check audio", "Review your microphone and system audio in the meeting."),
+            Self::Delayed => ("Transcript delayed", "Capture continues while the provider responds."),
+            Self::Pausing | Self::Saving => (self.label(), "Finishing the last words…"),
+            Self::SaveFailed => ("Save failed", "Retry saving before closing the meeting."),
+            Self::Saved => ("No speech saved", "This meeting has no transcript."),
+        }
+    }
+
     /// Short enough for the expanded microphone. Keep provider output and
     /// meeting content out of status messages on secondary windows.
     pub fn notice(self) -> Option<&'static str> {
@@ -362,6 +385,10 @@ mod tests {
         assert_eq!(s.capture_label(), "Stopped");
         assert_eq!(s.capture_health().notice(), Some("Capture stopped. Open the meeting."));
         assert_ne!(s.capture_health().notice(), Health::Paused.notice());
+        assert_eq!(s.capture_health().empty_transcript().0, "Transcription stopped");
+        assert_eq!(s.capture_health().end_label(), "End session");
+        assert_eq!(Health::Listening.end_label(), "Stop listening");
+        assert_eq!(Health::SaveFailed.end_label(), "Retry save");
         s.listening_status.resume(20);
         assert_eq!(s.capture_label(), "Paused");
         s.listening_status.save = Save::Saving;

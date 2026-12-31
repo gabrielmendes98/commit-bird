@@ -182,7 +182,7 @@ impl Dock {
                     .on_click(self.click(Command::Recorder, cx)),
             )
             .child(
-                kit::icon_button("voice-stop", icons::STOP, "Stop listening")
+                kit::icon_button("voice-stop", icons::STOP, s.capture_health().end_label())
                     .danger()
                     .filled()
                     .disabled(s.busy)
@@ -294,7 +294,7 @@ impl Dock {
                                 .on_click(self.click(cmd, cx)),
                         )
                         .child(
-                            kit::button("voice-end", "Stop listening")
+                            kit::button("voice-end", s.capture_health().end_label())
                                 .quiet_danger()
                                 .icon(icons::STOP)
                                 .disabled(s.busy)
