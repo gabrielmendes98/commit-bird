@@ -31,12 +31,22 @@ def exercise(command, state, data, codex):
             if panel(s, "state").get("assistantFailed"):
                 raise AssertionError("Assistant unavailable during " + name)
             time.sleep(.1)
-        raise AssertionError((name, s.get("page"), list(panel(s).get("controls", {})),
+        raise AssertionError((name, s.get("page"), panel(s).get("rect"), panel(s).get("controls"),
                               s.get("deviceAccess"), s.get("settings", {}).get("AGENT_PROVIDER")))
 
     def click(name, part="desk", text=""):
-        wait(name + " is present", settled(name, part))
+        wait(name + " is present", lambda s: has(s, name, part))
+        # A translation can reflow the toolbar and AppKit may have the
+        # previous frame's hit region. Move first, then check the rendered
+        # target again before dispatching a single press/release pair.
+        if not text:
+            command("recorder-input hover " + name)
+        wait(name + " settled", settled(name, part))
         command("recorder-input " + name + (" " + text if text else ""))
+
+    def language_menu():
+        click("recLang")
+        wait("language actions available", lambda s: has(s, "English") and has(s, "recOff"))
 
     s = wait("synthetic capture only", lambda s: s.get("syntheticInputs") and not s["session"])
     provider = "codex" if codex else "openai"
@@ -51,13 +61,13 @@ def exercise(command, state, data, codex):
     command("hear " + SPEECH)
     wait("Portuguese source arrives once", lambda s: s["transcript"].count(SPEECH) == 1)
     click("recTranscript")
-    click("recLang")
+    language_menu()
     click("English")
     s = wait("English translation returns", lambda s: panel(s, "state").get("translated"), 120)
     translated = panel(s, "state")["fixtureTranslation"]
     if PRIVATE in translated or (codex and not all(x in translated.lower() for x in ("aurora","friday","marina","report"))):
         raise AssertionError("translation changed the facts or exposed private text")
-    click("recLang")
+    language_menu()
     click("recOff")
     wait("turning off translation keeps source text", lambda s:
          not panel(s, "state")["translated"] and SPEECH in s["transcript"])

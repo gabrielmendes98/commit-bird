@@ -13,6 +13,8 @@ pub(crate) fn replay(arg: &str, cx: &mut App) {
     let Some(windows) = cx.try_global::<Windows>() else {
         return;
     };
+    let hover = arg.starts_with("hover ");
+    let arg = arg.strip_prefix("hover ").unwrap_or(arg);
     let (key, text) = arg.split_once(' ').unwrap_or((arg, ""));
     let simulated = commit_bird_platform::audio::synthetic_inputs();
     let local = matches!(
@@ -61,7 +63,7 @@ pub(crate) fn replay(arg: &str, cx: &mut App) {
                 return;
             };
             let bounds = probe::recorder(false).get(key).copied();
-            if matches!(key, "recQuery" | "recPrivate" | "recQuestion") {
+            if !hover && matches!(key, "recQuery" | "recPrivate" | "recQuestion") {
                 // Never edit a user's note. The packaged run uses the fixed
                 // synthetic history IDs seeded by meeting_archive.py.
                 if bounds.is_none()
@@ -96,6 +98,9 @@ pub(crate) fn replay(arg: &str, cx: &mut App) {
             }),
             cx,
         );
+        if hover {
+            return;
+        }
         window.dispatch_event(
             PlatformInput::MouseDown(MouseDownEvent {
                 button,
