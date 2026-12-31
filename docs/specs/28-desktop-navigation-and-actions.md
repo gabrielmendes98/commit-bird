@@ -69,4 +69,6 @@ The checkboxes track implementation. We tested the final desktop sources at [36b
 
 All 2,332 Windows checks passed across the local run and one rerun. The recap suite timed out waiting for the ticket confirmation dialog, then passed all 26 checks in isolation. The [hosted Windows job](https://github.com/gabrielmendes98/commit-bird/actions/runs/52607848068/job/162790116593) on the previous revision, `9ba9f28`, passed all 39 suites in one run before the menu redraw fix.
 
-**Physical input remains unverified.** On a Windows PC and a Mac, use a physical five-button mouse with its standard button mapping. Repeat the first two journeys, including a secondary click near the window edge. Record the mouse model, any remapping software and the observed result. On a Mac, also verify secondary click using a trackpad.
+On `ff60127`, the [Windows rerun](recorder-evidence.md#browser-confirmation) passed the layout (64), archive (64) and card (13) suites. These checks simulate input. They do not establish how a particular mouse maps its buttons.
+
+**Physical input remains unverified.** On a Windows PC and a Mac, use a physical five-button mouse with its standard button mapping. Open a sample meeting, press Back, Forward and Back, then right-click the card and dismiss its menu. Repeat the first two journeys, including a secondary click near the window edge. Record the mouse model, any remapping software and the observed result. On a Mac, also verify secondary click using a trackpad.

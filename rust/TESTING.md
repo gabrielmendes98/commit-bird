@@ -29,7 +29,11 @@ python e2e/hidden_desktop_recorder_tools.py target/debug/commit-bird.exe target/
 python e2e/recorder_live.py target/debug/commit-bird.exe target/debug/commit-bird-mock.exe
 ```
 
-The first test holds a translation until after opt-out, rejects the next request and checks explicit retry, paused catch-up, privacy and saved links across restarts. The second replays fictional speech. Append `--real-codex` on Windows only when authorized to use the signed-in Codex CLI. It sends fictional text and questions and may use account allowance. No device audio is needed. On Mac use `python3 e2e/recorder_live.py target/debug/commit-bird target/debug/commit-bird-mock` with the local mock. Run the separate packaged test above for actual release-window behavior.
+The first test holds a translation until after opt-out, rejects the next request and checks explicit retry, paused catch-up, privacy and saved links across restarts. The second replays fictional speech through a 12-second simulated microphone interruption. It requires a debug build. The other input must stay active, one interruption must recover and the transcript must contain the sentence once.
+
+Append `--real-codex` on Windows only when authorized to use the signed-in Codex CLI. This separate assistant run skips fault injection. It sends fictional text and questions and may use account allowance. No device audio is needed. On Mac use `python3 e2e/recorder_live.py target/debug/commit-bird target/debug/commit-bird-mock` with the local mock. Run the separate packaged test above for actual release-window behavior.
+
+The Windows detection script and Mac package test hold `browser-preview` for eight seconds, then switch to `browser` in the isolated test profile. Only the latter may show an invitation. This exercises the app after classification. Test native browser controls separately using the [private call procedure](../docs/specs/25-meeting-invitation.md#verification). On a Mac with no Accessibility grant, confirm browser audio alone never requests access or starts listening.
 
 ### Switch two real Windows outputs
 

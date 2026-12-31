@@ -2,12 +2,14 @@
 
 ## Current validation
 
+The [combined Windows and macOS validation](https://github.com/gabrielmendes98/commit-bird/actions/runs/53004257362) passed on `ff60127` after retrying unavailable Mac runners. The [browser confirmation regression](#browser-confirmation) supersedes the pre-join result on `5bdb801`. The [Windows device session](#windows-device-session) records the limits of the physical checks separately from the automated suites.
+
 The Windows debug executable from [77e8dbc](https://github.com/gabrielmendes98/commit-bird/commit/77e8dbc12d39a2ce82f1f7812a8f9aa7e2957ea3) had SHA-256 `210e3bb4738f91192c1cef5464dd4c2559964aa2d88c07bb43320598543bb242`. The focused desktop suites and real Codex rehearsal passed on this build. The additional display and hardware checks were performed earlier in the same verification branch. [Reproduction instructions](../../rust/TESTING.md#recorder-and-audio-verification) separate the mock, signed-in Codex and hardware tests.
 
 | Spec | Observed result on Windows | Test boundary |
 | --- | --- | --- |
-| [20 · Listening](20-listening-intelligence.md) | Switched system capture from a HyperX Cloud II Wireless to a BM2712GC monitor and back. Each delivered 48 kHz packets. Selecting an absent output preserved the working stream. Retrying reopened it and Stop prevented later retries. OS defaults stayed unchanged. | Physical outputs, no microphone. Packet flow alone does not establish speech quality. |
-| [25 · Invitation](25-meeting-invitation.md) | Detection passed 22/22 including a call in progress at startup, dismissal, signal loss, manual start, opt-out and setup. | Simulated call activity. A native scan during idle returned quiet. |
+| [20 · Listening](20-listening-intelligence.md) | Switched system capture from a HyperX Cloud II Wireless to a BM2712GC monitor and back. Each delivered 48 kHz packets. Selecting an absent output preserved the working stream. Retrying reopened it and Stop prevented later retries. OS defaults stayed unchanged. A [separate check](#windows-device-session) covered a physical mic disconnect. | Native audio capture. Packet flow alone does not establish speech quality. |
+| [25 · Invitation](25-meeting-invitation.md) | Detection passed 22/22 simulated checks. A [solo Google Meet](#windows-device-session) also exercised detection, dismissal, exit and rejoin. | Native Chrome signal relayed to an isolated desktop. The recorder used synthetic audio. |
 | [26 · Recorder](26-meeting-recorder.md) | Live and saved tests covered speech during private edits, a single checkpoint, closing and reopening, failed save, pause, recovery, end and persisted private notes. | Synthetic audio and disposable profiles. |
 | [27 · Tools](27-recorder-tools.md) | The signed-in Codex CLI translated a fictional Portuguese meeting into English, preserved the project, date, owner and deliverable, identified the owner and produced a catch-up. Source text survived opt-out and stop. A separate local server verified late replies, denied requests, retry and exclusion of private notes and images. Summary, Markdown and local links passed, including lookup after restart. | Real assistant, synthetic speech, isolated clipboard. No external transcription, personal meeting or public sharing. |
 | [28 · Navigation](28-desktop-navigation-and-actions.md) | Layout, archive, card actions and review passed 64/64, 64/64, 13/13 and 38/38. Windows reported a five-button mouse. | Programmatic input. A device count cannot verify physical button mapping. |
@@ -55,6 +57,47 @@ The [Windows regression run](https://github.com/gabrielmendes98/commit-bird/acti
 
 The first Intel Mac runs stalled while AppKit requested the application icon for the recorder window. [22be8c9](https://github.com/gabrielmendes98/commit-bird/commit/22be8c9c6a7b506e3e3c49d928f19c0cef74b772) registers the bundled icon at startup. The [packaged Mac test](../../rust/e2e/macos_desktop.py) then passed on [Intel macOS 26.7.3](https://github.com/gabrielmendes98/commit-bird/actions/runs/52728633974/job/163192224545) and [Apple silicon macOS 15.8.3](https://github.com/gabrielmendes98/commit-bird/actions/runs/52731153937/job/163200795027). A simulated call showed the invitation without capturing audio. The test opened a saved meeting in the recorder, then verified that stealth mode closed the recorder.
 
+### Browser confirmation
+
+The [updated detector](https://github.com/gabrielmendes98/commit-bird/commit/ff60127ee98d57d95ae70643227c313a0f1711a0) requires a matching in-call button before two consecutive observations can confirm a browser call. It runs on a worker and never invokes a control. Unrecognized controls and missing Accessibility access leave manual start available.
+
+On Windows 10 build 19045, Chrome exposed one active input and one active output for over 30 seconds in the Google Meet lobby. The counts stayed the same after joining. The camera was off and the test used a private solo call.
+
+| State | Observed with the updated detector |
+| --- | --- |
+| Before joining | The native scan returned `BrowserAudio(Chrome)` for about 33 seconds. No invitation or recording appeared. |
+| After joining | The Portuguese **Sair da chamada** control was present. The scan returned `Call(Chrome)`. One invitation appeared about four seconds later. Capture stayed off until explicit Start. |
+| Stop and mute | Stop saved one synthetic sentence in one meeting. No second start occurred. Muting in Meet left the joined signal present. |
+| After leaving | Meet confirmed exit and the native scan returned `Quiet`. |
+
+The 12 live regression assertions used the native detector and relayed only its classification to an isolated Windows app. The app used synthetic audio. This checks the transition through the recorder without transcribing a live call. It does not establish invitation placement or focus over a real browser.
+
+The local Windows debug build had SHA-256 `12eeefff9864ae0eef03d43689dc97894387fbab298110243b825a693e591c8b`. It passed **546/546 checks in 12 desktop suites**, including detection (22), archive (64), card actions (13), layout (64), listening (28), recorder (68) and recorder tools (78). Four platform tests, seven invitation-state tests and 32 Node tests also passed.
+
+The [Windows Server 2025 run](https://github.com/gabrielmendes98/commit-bird/actions/runs/53004257362/job/164117906965) passed **2,497 desktop checks across 41 suites** and **1,186 Rust tests**. The two local service fixtures and public GitHub avatar smoke test are opt-in and were skipped. The local and hosted suite counts overlap.
+
+The separate [recorder rehearsal](../../rust/e2e/recorder_live.py) simulated a 12-second mic interruption while the system stream stayed active. Repeated disconnect notifications produced one recovered interruption. The saved transcript contained the sentence once and the Markdown copy excluded the private note.
+
+**Mac verification on `ff60127`.** [Apple silicon macOS 15.8.3](https://github.com/gabrielmendes98/commit-bird/actions/runs/53004264117/job/164117942363), [Apple silicon macOS 26.7.3](https://github.com/gabrielmendes98/commit-bird/actions/runs/53007096665/job/164127418885) and [Intel macOS 26.7.3](https://github.com/gabrielmendes98/commit-bird/actions/runs/53004260858/job/164117917849) each passed 121 packaged desktop checks. The first Apple silicon macOS 26 jobs could not acquire a runner. The package succeeded on retry.
+
+Each packaged test held the simulated preview across polling and confirmation, switched to a joined call, verified setup without recording and cleared the invitations on exit. These jobs exercise the packaged UI with test classifications. They do not exercise a live browser's Accessibility tree, physical audio devices, a five-button mouse or a trackpad. All three hosts reported local speech as unsupported.
+
+The [macOS 26 Rust and recorder job](https://github.com/gabrielmendes98/commit-bird/actions/runs/53004257362/job/164156912896) passed 1,187 Rust tests, native helper verification and 48 recorder checks. Three opt-in Rust tests were skipped. The Mac replay used both synthetic inputs and a local assistant. During the 12-second microphone loss the transcript continued, the gap recovered once and the saved speech was not duplicated. It also verified translation, a question, private notes and a Markdown copy without private content.
+
+### Windows device session
+
+Windows 10 build 19045, checkout `5bdb801`. The debug app matched the SHA-256 above.
+
+**HyperX Cloud II Wireless microphone and BM2712GC loopback.** The Windows capture library detected microphone activity, reported a disconnect and reopened only the microphone on explicit retry. Sound registered again after the retry. Windows reported the microphone absent for one second. The independent output delivered 100 packets in that interval. Stop blocked a late retry. During a second five-minute run neither stream disconnected. The eight-second interruption remains unverified. The probe kept counters only. It did not check the on-screen interruption, clocks or speech content.
+
+**Original Google Meet issue on 5bdb801.** Dismissal hid both prompts for an ongoing private call. Restarting the app during the call offered the invitation without recording. Leaving cleared the signal and invitation. After more than 12 seconds away, returning to the lobby triggered detection before joining. The [new detector](#browser-confirmation) fixed this case.
+
+The test relayed the detector output to a disposable desktop profile. Explicit Start and Stop saved one synthetic sentence once. The first check counted the timing file as a second meeting. Counting only meeting JSON files passed all 10 checks on rerun. No live speech was transcribed. Foreground focus, card placement over Chrome, sleep and wake, and video-only activity still need direct verification.
+
+**Desktop regression checks.** The isolated Windows rerun passed 127 checks across layout (64), card actions (13), listening (28) and detection (22). The card suite needed a disposable work directory before it could start. These results include simulated side buttons and secondary clicks. Physical mouse mapping remains open.
+
+**Follow-up on the same PC.** An additional five-minute capture probe received packets from both inputs but measured no audible mic signal and no disconnect. The disposable mouse profile stayed on the initial Saved meetings view. No navigation or context menu transition was observed. The optional countdown panel closed before a guided headset run started. Neither test demonstrates a hardware failure or a pass. The sample app and device probe have been closed.
+
 ## Reproduction
 
 Run from `rust` on Windows with the existing mock binary and locked Cargo dependencies.
@@ -72,7 +115,7 @@ python e2e/hidden_desktop_detection.py target/debug/commit-bird.exe target/debug
 Use an installed build and a disposable profile on each OS. Record version, OS, device model, input mapping, pass or failure and any retry. Omit meeting URLs, participant information and captured content. Leave an item open until observed.
 
 1. **Headset and recovery.** Choose a headset microphone and a different system output so one route can remain healthy. With consent, speak and play a test phrase separately, then together. Disconnect one device for eight seconds. Confirm one interruption with duration, continued input on the healthy side and no duplicate speech after reconnect and retry. Verify elapsed time on the recorder, tray or menu bar and overlay. Pause, say a distinct phrase, resume and stop once. The paused phrase must be absent.
-2. **Meet.** Use a disposable Google Meet with consent. Join before launch and again after launch. Check one invitation, unchanged foreground focus, no recording before acceptance and a single session after acceptance. Dismiss and verify the same call stays dismissed. Leave for more than 12 seconds before rejoining. Check muted audio, video-only activity, sleep, wake and opt-out across restart. The detected client is the browser.
+2. **Meet.** Use a disposable Google Meet with consent. Remain in preview for at least 30 seconds with audio enabled. Expect no invitation. Join before launch and again after launch. Check one invitation, unchanged foreground focus, no recording before acceptance and a single session after acceptance. Dismiss and verify the same call stays dismissed even after switching tabs. Leave for more than 12 seconds before rejoining. Check muted audio, video-only activity, sleep, wake and opt-out across restart. The detected client is the browser.
 3. **Notes and sharing.** With approved disposable speech, verify live transcription, edits while speech arrives, rejection and recovery of a failed edit, and a single saved recap. Paste each copy action into a scratch document and verify private markers are absent. Test light and dark appearances.
 4. **Physical navigation.** Repeat the [first two navigation journeys](28-desktop-navigation-and-actions.md#5-verification) using a physical five-button mouse on each OS. Repeat secondary click near a window edge and on a Mac trackpad. Confirm the correct card is targeted and navigation never relaunches the terminal.
 5. **Dock.** Drag between displays with different scales, remove a display and wake the computer. Verify bounds, focus, collapse and profile changes. Check screen protection on the receiving side of an authorized share with fictional content. Quit and confirm all controls disappear.

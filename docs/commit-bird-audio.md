@@ -14,7 +14,9 @@ Commit Bird checks for an ongoing call when you open it, after waking the comput
 
 When Commit Bird sees sustained call activity, a **Possible call** card appears at the edge of the display. The workspace shows the same offer and the tray icon gets a blue dot. The card leaves the foreground app focused. Check the audio source, let everyone know and choose **Start listening**. If you need a transcription service, **Set up transcription** opens its settings. **Not now** dismisses the suggestion for the current call. A different client or a break in activity can bring it back.
 
-Detection checks which supported apps have active audio streams. It does not request microphone samples, read window titles, join a meeting, contact a service or save a call history. It never starts, resumes or ends a recording. Your normal [audio checks](#quick-check) and manual controls still work.
+Detection checks which supported apps have active audio streams. For a browser with active input and output, Commit Bird also checks local accessibility controls for a recognized button such as **Leave call**. The Google Meet preview can open both audio streams before you join. It should stay quiet until the call controls appear.
+
+On macOS, confirming a browser call needs existing Accessibility access for Commit Bird. The detector never asks for access in the background. If the controls are unavailable, in a hidden tab or in an unsupported language, use **Start listening** from the microphone or Meeting screen. Detection does not request microphone samples, read window titles or URLs, join a meeting, contact a service or save a call history. It never starts, resumes or ends a recording.
 
 ## Meeting recorder
 
@@ -27,7 +29,7 @@ Detection checks which supported apps have active audio streams. It does not req
 
 ## Detection limits
 
-The detector looks for microphone activity from Zoom, Teams, Webex and FaceTime. Browsers and chat apps such as Slack and Discord also need active output. Browser calls such as Google Meet appear under the browser name. A microphone test or unrelated tabs can resemble a call. Muting, joining without a microphone or using an unrecognized client can prevent detection.
+Zoom, Teams, Webex and FaceTime need microphone activity. Chat apps such as Slack and Discord also need active output. Browser calls such as Google Meet appear under the browser name. Muting, joining without a microphone or using an unrecognized client can prevent detection.
 
 ## Quick check
 
