@@ -214,6 +214,17 @@ impl WorkspaceView {
         // a native input event. Request a display pass only for a visible view.
         #[cfg(target_os = "macos")]
         {
+            // Section changes and local check results update the view without
+            // opening another page. Wake the visible Settings window once on
+            // each change, even if its Metal display link has gone idle.
+            subs.push(cx.observe_in(&cx.entity(), window, |this, _, window, cx| {
+                if this.store.read(cx).state.page == Page::Settings
+                    && crate::win::hwnd_of(window).is_some_and(crate::win::visible)
+                {
+                    window.refresh();
+                    crate::win::request_display(window);
+                }
+            }));
             let mut prompt = state.call_prompt();
             subs.push(cx.observe_in(&store, window, move |this, _, window, cx| {
                 let next = this.store.read(cx).state.call_prompt();
