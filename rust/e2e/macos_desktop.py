@@ -167,6 +167,7 @@ class Desktop:
         report = {key: self.last_state.get(key) for key in keys}
         report["navigation"] = self.last_state.get("navigation")
         report["recorder"] = (self.last_state.get("recorder") or {}).get("desk")
+        report["recorderTab"] = ((self.last_state.get("recorder") or {}).get("state") or {}).get("tab")
         report["transcriptView"] = self.last_state.get("transcriptView")
         report["matchVisible"] = self.last_state.get("transcriptMatchVisible")
         report["archiveView"] = self.last_state.get("archiveView")

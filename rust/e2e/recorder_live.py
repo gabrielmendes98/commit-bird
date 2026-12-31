@@ -31,7 +31,8 @@ def exercise(command, state, data, codex):
             if panel(s, "state").get("assistantFailed"):
                 raise AssertionError("Assistant unavailable during " + name)
             time.sleep(.1)
-        raise AssertionError((name, s.get("page"), panel(s).get("rect"), panel(s).get("controls"),
+        raise AssertionError((name, s.get("page"), panel(s, "state").get("tab"),
+                              panel(s, "state").get("languageMenu"), panel(s).get("rect"), panel(s).get("controls"),
                               s.get("deviceAccess"), s.get("settings", {}).get("AGENT_PROVIDER")))
 
     def click(name, part="desk", text=""):

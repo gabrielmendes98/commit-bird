@@ -115,6 +115,18 @@ impl Desk {
             .detach();
         }
         fields::on_enter(&question, w, cx, |v, w, cx| v.act(Cmd::Ask(""), w, cx)).detach();
+        // The recorder has its own Metal display link. A page change in the
+        // workspace can leave that link paused even after this view is dirty.
+        // Wake the recorder for state changes, including async save and
+        // translation replies, without repainting it continuously while idle.
+        #[cfg(target_os = "macos")]
+        cx.observe_in(&cx.entity(), w, |_, _, window, _| {
+            if win::hwnd_of(window).is_some_and(win::visible) {
+                window.refresh();
+                win::request_display(window);
+            }
+        })
+        .detach();
         cx.observe(&store, |v, _, cx| {
             v.refresh(cx);
             cx.notify();
@@ -539,6 +551,7 @@ impl Desk {
         let query = fields::input_value(&self.search, cx).to_lowercase();
         serde_json::json!({
             "tab":match self.tab{Tab::Transcript=>"transcript",Tab::Thoughts=>"thoughts",Tab::Summary=>"summary"},
+            "languageMenu":self.menu==Some(Menu::Language),
             "saved":self.saved.is_some(),"dirty":self.dirty,"error":!self.error.is_empty(),
             "answered":!self.assistant.answer.is_empty(),"translated":!self.assistant.translated.is_empty(),
             "fixtureAnswer":commit_bird_platform::audio::synthetic_inputs().then_some(&self.assistant.answer),
