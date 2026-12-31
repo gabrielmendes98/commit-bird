@@ -154,7 +154,15 @@ impl Desk {
                     "Markdown includes the transcript. My thoughts stay private.",
                 )),
             Menu::Language => {
-                let mut p=frame().child(kit::help("Send confirmed speech to your assistant for live translation. The original stays unchanged."));
+                // On a short display only the top of the language list fits.
+                // Stopping the send must never require scrolling past it.
+                let mut p = frame()
+                    .when(!self.assistant.lang.is_empty(), |menu| {
+                        menu.child(action(cx, "recOff", "Turn translation off", Cmd::Translate("")))
+                    })
+                    .child(kit::help(
+                        "Send confirmed speech to your assistant for live translation. The original stays unchanged.",
+                    ));
                 for group in LANGUAGES.chunks(3) {
                     let mut r = row();
                     for &lang in group {
@@ -165,12 +173,7 @@ impl Desk {
                     }
                     p = p.child(r);
                 }
-                p.child(action(
-                    cx,
-                    "recOff",
-                    "Turn translation off",
-                    Cmd::Translate(""),
-                ))
+                p
             }
             Menu::Search => row()
                 .child(
@@ -507,7 +510,7 @@ impl Render for Desk {
         if let Some(menu) = self.menu {
             page = page.child(
                 div()
-                    .id("rec-menu")
+                    .id(if menu == Menu::Language { "rec-languages" } else { "rec-menu" })
                     .max_h(px(if tight { 150. } else { 220. }))
                     .overflow_y_scroll()
                     .child(self.menu_view(menu, cx)),
