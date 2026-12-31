@@ -130,7 +130,14 @@ def main():
         return found
 
     def overlay():
-        return next((h for h, top in windows() if top), None)
+        # Stopping the recorder resizes the always-on-top dock and can
+        # move it ahead of the overlay in the native window order.
+        snapshot = state()
+        recorder = snapshot.get("recorder") or {}
+        others = [recorder.get(k) for k in ("dock", "card", "desk")]
+        others.append(snapshot.get("companion"))
+        excluded = {panel["hwnd"] for panel in others if panel and "hwnd" in panel}
+        return next((h for h, top in windows() if top and h not in excluded), None)
 
     def workspace():
         return next((h for h, top in windows() if not top), None)
