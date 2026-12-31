@@ -142,18 +142,38 @@ class Desktop:
             time.sleep(0.1)
         report = self.diagnostic()
         report["workspaceFramesBeforeWait"] = before
-        # Capture the window's display-link state only after a timeout. Never
-        # accept a late state or trigger a redraw to make an assertion pass.
+        # Request fresh display-link diagnostics without triggering a redraw.
         if (self.auto / "commands.txt").is_file():
             self.command("frame-status")
+            end_offset = (self.auto / "commands.txt").stat().st_size
             end = time.monotonic() + 1
             while time.monotonic() < end:
-                status = (self.state() or {}).get("frameStatus")
-                if status is not None:
-                    report["frameStatus"] = status
+                state = self.state() or {}
+                if state.get("commandBytes", 0) >= end_offset:
+                    report["frameStatus"] = state.get("frameStatus")
                     break
                 time.sleep(0.05)
         raise AssertionError(f"{name}: no matching state within {self.timeout:g}s; {report}")
+
+    def wait_for_inventory_frame(self):
+        # The asynchronous inventory can finish before the next native frame
+        # replaces the disabled mouse button. Inspect the frame without
+        # requesting a redraw or sending the click twice.
+        pending = None
+
+        def ready(state):
+            nonlocal pending
+            if pending is not None:
+                if state.get("commandBytes", 0) < pending:
+                    return False
+                frame = state.get("frameStatus") or {}
+                if frame.get("dirty") is False and "mouseCheck" in state["probes"]:
+                    return True
+            self.command("frame-status")
+            pending = (self.auto / "commands.txt").stat().st_size
+            return False
+
+        self.wait("local inventory result rendered", ready)
 
     def command(self, line):
         if "\n" in line or "\r" in line:
@@ -166,6 +186,7 @@ class Desktop:
                 "stealth", "stealthAvailable", "busy", "configurationError", "notice")
         report = {key: self.last_state.get(key) for key in keys}
         report["navigation"] = self.last_state.get("navigation")
+        report["deviceChecks"] = self.last_state.get("deviceChecks")
         report["recorder"] = (self.last_state.get("recorder") or {}).get("desk")
         report["recorderTab"] = ((self.last_state.get("recorder") or {}).get("state") or {}).get("tab")
         report["transcriptView"] = self.last_state.get("transcriptView")
@@ -270,6 +291,7 @@ class Desktop:
         self.wait("diagnostics navigation available", lambda s: "settings:diagnostics" in s["probes"])
         check_input("settings:diagnostics", lambda s: "runLocalCheck" in s["probes"])
         check_input("runLocalCheck", lambda s: s["deviceChecks"]["localComplete"] and not s["session"])
+        self.wait_for_inventory_frame()
         for key, stage in [("mouseCheck", "Back"), ("back", "Forward"), ("forward", "Right"),
                            ("context", "Dismiss"), ("escape", "Done")]:
             check_input(key, lambda s: s.get("deviceChecks", {}).get("mouse") == stage)
