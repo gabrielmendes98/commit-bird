@@ -41,11 +41,19 @@ def exercise_dock(command, wait):
 
 
 def exercise_saved(command, wait, data):
+    def click(name):
+        # Placing the native window and switching the workspace page can
+        # invalidate the first painted bounds on AppKit. Hover and settle
+        # before one click, as in the live recorder rehearsal.
+        command("recorder-input hover " + name)
+        wait(name + " settled", settled(name))
+        command("recorder-input " + name)
+
     # This app intentionally redirects clipboard writes to its own test buffer.
     command("page transcript")
     wait("recorder stays open when the workspace changes page", lambda s:
          s["page"] == "Transcript" and has(s, "recThoughts"))
-    command("recorder-input recThoughts")
+    click("recThoughts")
     wait("private editor opens on a saved note", lambda s: has(s, "recPrivate"))
     private = "fixture-private-817"
     command("recorder-input recPrivate " + private)
@@ -58,29 +66,29 @@ def exercise_saved(command, wait, data):
         return sum((r.get("review") or {}).get("private_notes") == private for r in records) == 1
 
     wait("exactly one saved note receives a private edit", saved)
-    command("recorder-input recTranscript")
+    click("recTranscript")
     wait("saved transcript opens without a device", lambda s: has(s, "recFind") and not s["session"])
-    command("recorder-input recFind")
+    click("recFind")
     wait("search is local", lambda s: has(s, "recQuery"))
     command("recorder-input recQuery absent-test-word")
     wait("nonmatching search hides the line", lambda s: panel(s, "state").get("matches") == 0)
     command("recorder-input recQuery synthetic")
     wait("search recovers the original line", lambda s: panel(s, "state").get("matches") == 1)
-    command("recorder-input recClear")
+    click("recClear")
     wait("dismiss search", lambda s: not has(s, "recQuery"))
-    command("recorder-input recCopy")
+    click("recCopy")
     wait("copy original omits private notes", lambda s: (s.get("transcriptClipboard") or "").startswith("Synthetic recording ")
          and private not in s["transcriptClipboard"])
-    command("recorder-input recSummary")
+    click("recSummary")
     wait("saved summary remains available", lambda s: panel(s, "state").get("tab") == "summary" and not s["session"])
-    command("recorder-input recShare")
-    wait("local share options are available", settled("recMarkdown"))
-    command("recorder-input recMarkdown")
+    click("recShare")
+    wait("local share options are available", lambda s: has(s, "recMarkdown"))
+    click("recMarkdown")
     wait("Markdown excludes private thoughts", lambda s: "Synthetic recording " in (s.get("transcriptClipboard") or "")
          and "Follow up on item" in s["transcriptClipboard"] and private not in s["transcriptClipboard"])
-    command("recorder-input recShare")
-    wait("reopen share after copying Markdown", settled("recRef"))
-    command("recorder-input recRef")
+    click("recShare")
+    wait("reopen share after copying Markdown", lambda s: has(s, "recRef"))
+    click("recRef")
     wait("link resolves to the edited note in this profile", lambda s:
          (s.get("transcriptClipboard") or "").startswith("commitbird:meeting/") and
          any(s["transcriptClipboard"] == "commitbird:meeting/" + f.stem
