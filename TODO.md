@@ -26,11 +26,13 @@ Use this checklist for launch decisions and sign-off. Track implementation, test
 
 ### Before the next hardware round
 
-- [ ] [Transcription provider validation](docs/specs/30-transcription-validation.md)
-- [ ] [Device changes and microphone recovery](docs/specs/31-audio-recovery.md)
-- [ ] [Guided diagnostics](docs/specs/32-device-diagnostics.md)
-- [ ] [Meeting detection controls](docs/specs/33-meeting-detection-controls.md)
-- [ ] [Recording health across windows](docs/specs/34-recording-health.md)
+- [x] [Transcription provider validation](docs/specs/30-transcription-validation.md)
+- [x] [Device changes and microphone recovery](docs/specs/31-audio-recovery.md)
+- [x] [Guided diagnostics](docs/specs/32-device-diagnostics.md)
+- [x] [Meeting detection controls](docs/specs/33-meeting-detection-controls.md)
+- [x] [Recording health across windows](docs/specs/34-recording-health.md)
+
+[Windows and Mac development results](docs/specs/readiness-evidence.md) cover the implementation. Complete the [installed-device checks](rust/TESTING.md#before-the-hardware-round) separately.
 
 ### Meeting workflows
 

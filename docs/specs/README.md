@@ -9,6 +9,7 @@ The [launch checklist](../../TODO.md) tracks product decisions and sign-off. The
 | Accounts and transcription | [Development results](account-evidence.md) and [API, restore and browser checks](https://github.com/gabrielmendes98/commit-bird/actions/runs/51811115719) | Configure staging, verify email and real speech, measure usage and agree funding. |
 | Desktop and packaging | [Windows and Mac results](desktop-evidence.md) | Check the runtime license entries, physical devices, native credentials, signatures and notarization on the release builds. |
 | Meeting recorder and floating voice dock | [Windows, Mac and Codex results](recorder-evidence.md#current-validation) and [Chrome lobby check](recorder-evidence.md#browser-confirmation) | Verify physical devices, Mac browser controls, focus and wake, native clipboard and receiver-side screen sharing on installed builds. |
+| Audio readiness and recording health | [Specs 30–34 on Windows and Mac](readiness-evidence.md) | Repeat the [installed-device checks](../../rust/TESTING.md#before-the-hardware-round) with physical inputs and a private call. |
 | Mouse navigation and card actions | [Windows and Mac results](28-desktop-navigation-and-actions.md#evidence-for-desk-01-through-desk-08) | Verify physical mouse buttons on both systems and a Mac trackpad. |
 | Desktop experience | [Navigation, appearance and permission tests](ux-evidence.md) and [meeting recovery](delivery-evidence.md) | Exercise installed upgrades and real provider access with disposable profiles. |
 | Website | [Download verification](09-website.md#evidence) | Check public signed downloads and account activation once hosting and release artifacts exist. |
@@ -71,6 +72,7 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | 4. Trace meeting outcomes | P2 · TRACE using TURN references and EDIT revisions | A changed source triggers review. Retrying a confirmed action produces one ticket in the intended project. |
 | 5. Join from another window | P1 · INVITE and NOTE | One click starts the existing listener and opens the same session in a separate window. |
 | 6. Work beside the call | P1 · TOOLS | Questions and translation use confirmed speech and respect private notes. |
+| 7. Prepare and monitor | CHECK, ROUTE, DIAG, HINT and HEALTH | [Run the device checks](../../rust/TESTING.md#before-the-hardware-round), verify the provider and confirm recovery across windows. |
 
 Use the same disposable meeting on Windows and macOS across phases. Include two overlapping voices, a silent listener, a headset disconnect, a private note and the [conditional release example](24-traceable-actions.md#example-review). Record simulated and physical-device results separately. General dictation, cross-app voice commands, calendar integration, automatic voice identification and cloud sharing are outside this sequence.
 
