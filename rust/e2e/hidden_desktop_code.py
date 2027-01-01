@@ -368,16 +368,19 @@ def main():
         for _ in range(60):
             s = state()
             place = s["probes"].get(name)
-            # The fixed footer starts a border and 12 px of padding above
-            # the summary. The pull button is below both and can hide a row.
+            # Match the fixed header and footer in changes.rs. The pull
+            # button sits below the summary and can hide a row.
+            _, header_y, _, header_height = s["probes"]["codeRefresh"]
+            top = header_y + header_height + 8
             bottom = s["probes"]["codeGoesIn"][1] - 13
-            if place and place[1] + place[3] <= bottom:
+            if place and top <= place[1] and place[1] + place[3] <= bottom:
                 return
+            delta = 360 if place and place[1] < top else -360
             x, y, w, h = s["probes"]["codeChanges"]
             corner = wt.POINT(int(x + w / 2), int(y + h / 2))
             user32.ClientToScreen(main_window(), ctypes.byref(corner))
-            user32.PostMessageW(main_window(), 0x020A, (-360 & 0xFFFF) << 16, (corner.y & 0xFFFF) << 16 | (corner.x & 0xFFFF))
-            time.sleep(0.15)
+            user32.PostMessageW(main_window(), 0x020A, (delta & 0xFFFF) << 16, (corner.y & 0xFFFF) << 16 | (corner.x & 0xFFFF))
+            commands_done()
         check(f"the wheel brings {name} to the page", False, state()["probes"])
 
     def gone(*names):
@@ -913,11 +916,7 @@ def main():
         expect("... and the last one opens", lambda s: "codeDiff" in s["probes"])
         press("dialogCancel")
         expect("... and closes", gone("codeDiff", "dialog"))
-        for _ in range(12):
-            x, y, w, h = state()["probes"]["codeChanges"]
-            corner = wt.POINT(int(x + w / 2), int(y + h / 2))
-            user32.ClientToScreen(main_window(), ctypes.byref(corner))
-            user32.PostMessageW(main_window(), 0x020A, 1200 << 16, (corner.y & 0xFFFF) << 16 | (corner.x & 0xFFFF))
+        scroll_changes_to("codeCopyBranch0")
         press("codeCopyBranch0")
         expect("the branch is copied", lambda s: "ranch" in notice(s))
         user32.SetWindowPos(main_window(), None, 0, 0, 940, 620, 0x2 | 0x4 | 0x10)
@@ -939,7 +938,7 @@ def main():
         cmd("terminal-text 2 exit")
         wait(lambda s: not tabs(s)[1]["running"])
         press("codeEndedClose")
-        expect("... and Close takes it away", lambda s: len(tabs(s)) == 1)
+        expect("... and Close takes it away", lambda s: len(tabs(s)) == 1 and "codeTab2-close" not in s["probes"])
 
         # ---- a tool and a plan from the menu of the tabs, and the shell of the next terminals
         count = len(cli_starts())
