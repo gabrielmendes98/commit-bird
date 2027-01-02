@@ -24,7 +24,11 @@ Select `groq` for [Groq speech to text](https://console.groq.com/docs/speech-to-
 
 ## Deployment order
 
-Use the same compiled API image for each step. With no arguments the API still applies migrations and starts serving. For a separate migration job, use the following sequence.
+Use one image for all steps. With no arguments only a local development instance can migrate and serve. For hosted builds use a full lower-case 40-character Git commit in `BIRD_REVISION` or let Railway supply `RAILWAY_GIT_COMMIT_SHA`. When both are present they must match. Name the Railway environments `staging` and `production` to match `BIRD_ENV`. Never share a database, issuer, mail sender, budget or provider key between the two.
+
+The [Railway service](railway.toml) runs [a pre-deploy command](https://docs.railway.com/deployments/pre-deploy-command) before starting the [container](Dockerfile). `commit-bird-api --prepare-deploy` validates the full configuration, migrates with a 90-second timeout, checks the resulting schema and exits. The image starts with `commit-bird-api --serve-only`. With this single-service configuration, the database login needs migration permissions. For separate roles, run steps 1–4 below as separate jobs and override the service pre-deploy command with `commit-bird-api --check-database` after the migration job. Keep the owner credential out of the running API.
+
+Verify a deployment from the service directory with `python ops/probe.py staging https://staging-api.commitbird.com "$REVISION"`, substituting the actual staging hostname. Repeat with `production` and the configured production origin after staging passes. The probe checks health, readiness, environment and source revision, the account page and rejection of an anonymous session. It follows no redirects and uses no credentials. A failing check stops promotion. Restore the previous compatible image or restore a verified backup to a separate database before redirecting traffic. Rehearse both paths in staging.
 
 1. Run `commit-bird-api --check-config` with the runtime environment. This validates settings without a database connection, provider request, listener or worker. It cannot confirm that credentials work. The database URL must include a host, with no host overrides in its query. Use a nonzero port.
 2. Back up the dedicated database and verify the proposed changes work with the currently deployed API. Run one `commit-bird-api --migrate-only` job with the migration role. Use a direct or session connection with `public` as the first schema. This initializes an empty database or upgrades a matching one, verifies the result and exits. Stop for review if an existing schema has lost its binding.
@@ -45,6 +49,7 @@ Use `X-Commit-Bird-Version: 1`. Omission defaults to v1. Unsupported versions re
 | Browser authorization | Desktop binds an ephemeral IPv4 loopback port, generates a random state and a 32-byte verifier, and opens `GET /authorize?port=…&state=…&challenge=…`. The challenge uses PKCE S256. |
 | Identity | The same-origin page posts `action`, `email`, `challenge` and the applicable `password` or `otp` to `/v1/identity`. Actions are `signup`, `resend`, `confirm`, `login`, `recover` and `reset`. Supabase receives these over HTTPS. The application issues its own grant after verifying the returned user. Passwords and Supabase tokens never enter the application database. |
 | Callback and session | The browser returns a single-use code and state to the initiating loopback port. The desktop checks state, times out after five minutes and posts `{"code":"…","verifier":"…"}` to `/v1/exchange`. The database atomically consumes the matching grant within 90 seconds. The result includes `id`, `token`, `refresh` and `expiresAt`. |
+| Sign out everywhere | Confirm in `/account`. Send `POST /v1/logout-all` with the bearer token and `X-Confirm-Sign-Out: all-devices`. A 204 revokes this account’s Commit Bird sessions and unused grants. Pending older logins cannot issue grants. Local files and third-party logins are unchanged. An offline device learns of the revocation on its next connection. |
 | Refresh and sign-out | `POST /v1/refresh` with `{"refresh":"…"}` rotates both credentials. The access window is 15 minutes, bounded by the original 30-day session. `POST /v1/logout` revokes that device. Offline sign-out removes the local credential. A disconnected server session expires on its existing schedule. |
 | Access | `GET /v1/session` or `/v1/access` returns version, expiry, logout path and access. Example below. |
 | Speech | `POST /v1/transcriptions` with `Content-Type: audio/wav`, UUID `Idempotency-Key` and two-letter `X-Audio-Language`. Send a canonical 16 kHz mono 16-bit PCM WAV of at most 60 seconds. Returns `{"text":"…","access":{…}}`. |
@@ -113,6 +118,12 @@ The [recovery timestamp](migrations/0006_password_recovery.sql) temporarily prev
 Drain API instances that predate this migration before accepting password changes through the upgraded service. They cannot enforce the recovery timestamp.
 
 ## Included transcription per plan
+
+For staging and production set `BIRD_SPEECH_BUDGET_SECONDS` explicitly. Zero pauses included speech for everyone. A funded ceiling accepts 10 through 1,000,000,000,000 whole seconds per UTC calendar month across **all** plans, users and API replicas on that database. Local tests default to 1,000,000. Set the same value on all replicas. Drain older workers before relying on a reduced cap or enabling public traffic. Do not direct requests to an older API without the budget check.
+
+Each accepted dispatch consumes the rounded duration with a ten-second minimum against this shared limit. The monthly row stores only a date and aggregate seconds. Personal time still uses the five-second minimum below. Failed calls release the personal reservation but keep the shared debit because the provider may have received the upload. Duplicate IDs and rejected uploads consume no new dispatch budget. A 503 with `included_speech_paused` means that the shared limit cannot cover that segment. Leave personal settings intact and stop automatic retries. No personal provider is selected automatically.
+
+Set a separate alert using `python ops/status.py --environment staging --warn-dispatch-seconds 800` with an operator-selected threshold below the funded limit. That option needs SELECT on `bird.speech_dispatch` and returns `dispatched_seconds` and a `dispatch_budget` warning. Include the aggregate table in backups. On recovery, reconcile dispatches after the snapshot with the provider before resuming. The seconds ceiling bounds dispatched audio, not an invoice. Set a provider-side spending limit and review the chosen model’s terms separately.
 
 `BIRD_INCLUDED_SECONDS` is the limit on Free. `BIRD_PLAN_SECONDS` sets one for each paid plan, for example `plus=108000,pro=360000` for 30 and 100 hours. Startup fails if a plan in `BIRD_STRIPE_PLANS` has no limit or a smaller one than Free. An account whose plan is no longer configured gets the Free limit. Each account has one allowance for all its devices.
 
@@ -288,6 +299,8 @@ From `service/` run `python -B ops/status.py --environment staging` for a snapsh
 The script does not contact a support recipient or install a scheduler. Set thresholds and designate the on-call recipient for each hosted environment before enabling alerts.
 
 ## Verification and recovery
+
+For a single disposable run on Windows or macOS install PostgreSQL 17 tools on PATH, Python with `psycopg[binary]==3.3.11`, Chrome and Node. In this directory run `cargo build --locked`, `npm ci --prefix tests --ignore-scripts`, then `python -B tests/native.py --browser --desktop`. The test initializes and removes a separate loopback cluster with a temporary password. It exercises the desktop contract with a memory vault and never contacts real identity, payment or speech providers. The full Rust desktop validation workflow runs this on both operating systems. Dispatch the service workflow to build and probe the container on Linux.
 
 In `service/` run `cargo fmt --check`, `cargo test --locked`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo build --locked`. For the next test set `TEST_DATABASE_URL` to an empty disposable database on loopback. The test binds it to temporary addresses, so allocate a new database each run.
 

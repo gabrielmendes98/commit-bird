@@ -206,7 +206,7 @@ class Provider(BaseHTTPRequestHandler):
         user = accounts.setdefault(email, {"id": str(uuid.uuid4()), "email": email, "email_confirmed_at": "verified"})
         if self.path.endswith("/verify") and email == "wrong-recovery@fixture.test":
             user = dict(user, email="somebody-else@fixture.test")
-        if email == "late-login@fixture.test" and form.get("password") == "previous-marker":
+        if email in ("late-login@fixture.test", "logout-race@fixture.test") and form.get("password") == "previous-marker":
             login_waiting.set()
             release_login.wait(8)
         self.reply({"user": user, "access_token": email})
@@ -340,7 +340,16 @@ def check_commands(binary, env):
     staging = dict(env, BIRD_ENV="staging", BIRD_ORIGIN="https://api.example.test",
                    BIRD_SUPABASE_URL="https://auth.example.test", BIRD_PROVIDER="groq", BIRD_ANSWER_PROVIDER="openai",
                    BIRD_DATABASE_URL="postgresql://postgres@db.example.test/db?sslmode=verify-full")
+    run(2, "--check-config", settings=staging, BIRD_SPEECH_BUDGET_SECONDS="", BIRD_REVISION="")
+    staging.update(BIRD_SPEECH_BUDGET_SECONDS="900", BIRD_REVISION="a"*40)
     run(0, "--check-config", settings=staging)
+    run(0, "--check-config", settings=staging, BIRD_SPEECH_BUDGET_SECONDS="0")
+    for bad in ("", "-1", "5", "1.1", "1000000000001"):
+        run(2, "--check-config", settings=staging, BIRD_SPEECH_BUDGET_SECONDS=bad)
+    run(2, "--check-config", settings=staging, BIRD_REVISION="not-a-commit")
+    run(2, "--check-config", settings=staging, RAILWAY_GIT_COMMIT_SHA="b"*40)
+    run(2, "--prepare-deploy", settings=staging, RAILWAY_ENVIRONMENT_NAME="production")
+    run(2, settings=staging)
     run(2, "--check-config", settings=staging, BIRD_PROVIDER="fixture")
     run(2, "--check-config", settings=staging,
         BIRD_DATABASE_URL=staging["BIRD_DATABASE_URL"] + "&ssl-mode=disable")
@@ -384,8 +393,16 @@ def check_commands(binary, env):
         assert db.execute("SELECT to_regclass('public._sqlx_migrations'), "
                           "to_regclass('bird.environment')").fetchone() == (None, None)
         run(4, "--migrate-only", settings=db_env, BIRD_DATABASE_URL=readonly)
+        run(2, "--prepare-deploy", BIRD_SPEECH_KEY="")
+        assert db.execute("SELECT to_regnamespace('bird')").fetchone() == (None,)
+        run(0, "--prepare-deploy")
+        run(0, "--prepare-deploy")
         run(0, "--migrate-only", settings=db_env)
-        run(0, "--migrate-only", settings=db_env)
+        db.execute("ALTER TABLE bird.speech_dispatch RENAME TO missing_budget")
+        try:
+            run(4, "--serve-only")
+        finally:
+            db.execute("ALTER TABLE bird.missing_budget RENAME TO speech_dispatch")
         run(0, "--check-database", settings=db_env, BIRD_DATABASE_URL=readonly)
         for flag in ("--check-database", "--migrate-only", "--serve-only"):
             run(4, flag, BIRD_ORIGIN="http://127.0.0.1:1")
@@ -505,6 +522,112 @@ def check_database():
         request("/v1/refresh", {"refresh": session["refresh"]},expect=401)
         request("/v1/access", token=session["token"], expect=401)
     print("PASS unavailable schema, readiness, billing owner denial, expiring grants and sessions",flush=True)
+
+
+def check_logout_all():
+    advance_rate_window()
+    email = "logout-race@fixture.test"
+    first, second = [request("/v1/exchange", grant(email)) for _ in range(2)]
+    pending = grant(email)
+    other = request("/v1/exchange", grant("separate@fixture.test"))
+    confirm = {"X-Confirm-Sign-Out": "all-devices"}
+    request("/v1/logout-all", {}, first["token"], 400)
+    request("/v1/logout-all", {}, None, 401, confirm)
+    request("/v1/session", token=first["token"])
+    passwords[email] = "previous-marker"
+    with futures.ThreadPoolExecutor(1) as pool:
+        old = pool.submit(grant, email, expect=401, password="previous-marker")
+        try:
+            assert login_waiting.wait(5)
+            request("/v1/logout-all", {}, first["token"], 204, confirm)
+        finally:
+            release_login.set()
+        assert old.result()["code"] is None
+    login_waiting.clear()
+    release_login.clear()
+    for device in first, second:
+        request("/v1/session", token=device["token"], expect=401)
+        request("/v1/refresh", {"refresh":device["refresh"]}, expect=401)
+    request("/v1/exchange", pending, expect=401)
+    request("/v1/session", token=other["token"])
+    passwords[email] = "password-marker"
+    assert request("/v1/exchange", grant(email))["id"] == first["id"]
+    print("PASS confirmed all-device sign-out, outstanding grants, old sign-ins and isolation", flush=True)
+
+
+def check_dispatch_budget(binary, env):
+    import psycopg
+    advance_rate_window()
+    clients = [request("/v1/exchange", grant(f"limit-{i}@fixture.test")) for i in range(2)]
+    month = "date_trunc('month',now() AT TIME ZONE 'UTC')::date"
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
+        def used():
+            return db.execute("SELECT seconds FROM bird.speech_dispatch WHERE month_utc="+month).fetchone()[0]
+        # Supply two replicas with just one dispatch left between them.
+        prior = used()
+        cap = int(env["BIRD_SPEECH_BUDGET_SECONDS"])
+        db.execute("UPDATE bird.speech_dispatch SET seconds=%s WHERE month_utc="+month, (cap - 10,))
+        try:
+            def send(api, client, rid):
+                req = urllib.request.Request(api+"/v1/transcriptions", wav, {
+                    "Authorization":"Bearer "+client["token"], "Idempotency-Key":rid,
+                    "Content-Type":"audio/wav", "X-Audio-Language":"pt"})
+                try:
+                    with urllib.request.urlopen(req, timeout=8) as result:
+                        assert json.load(result)["text"] == "local sample"
+                        return 200
+                except urllib.error.HTTPError as err:
+                    with err:
+                        assert err.code == 503 and json.load(err) == {"error":"included_speech_paused"}
+                    return 503
+
+            for remaining in (10, 0):
+                other = "http://127.0.0.1:"+str(port())
+                cfg = dict(env, PORT=other.rsplit(":",1)[1])
+                if not remaining:
+                    cfg.update(BIRD_SPEECH_BUDGET_SECONDS="0")
+                proc = subprocess.Popen([binary, "--serve-only"], env=cfg)
+                try:
+                    for _ in range(100):
+                        try:
+                            request("/ready", api=other, expect=204)
+                            break
+                        except urllib.error.URLError:
+                            time.sleep(.1)
+                    before = len(uploads)
+                    if not remaining:
+                        db.execute("UPDATE bird.speech_dispatch SET seconds=0 WHERE month_utc="+month)
+                        assert send(other, clients[0], str(uuid.uuid4())) == 503
+                        assert len(uploads) == before and used() == 0
+                        continue
+                    ids = [str(uuid.uuid4()) for _ in clients]
+                    with futures.ThreadPoolExecutor(2) as pool:
+                        results = list(pool.map(send, [origin, other], clients, ids))
+                    assert sorted(results) == [200,503] and len(uploads) == before + 1
+                    winner = results.index(200)
+                    audio(clients[winner]["token"], ids[winner], 409)
+                    assert used() == cap and len(uploads) == before + 1
+                    loser = 1 - winner
+                    token = clients[loser]["token"]
+                    assert request("/v1/session", token=token)["access"]["remainingSeconds"] == 10
+                    db.execute("UPDATE bird.speech_dispatch SET seconds=0 WHERE month_utc="+month)
+                    denied.set()
+                    try:
+                        audio(token, ids[loser], 503)
+                    finally:
+                        denied.clear()
+                    assert used() == 10
+                    assert request("/v1/session", token=token)["access"]["remainingSeconds"] == 10
+                    audio(token, ids[loser])
+                    assert used() == 20
+                    db.execute("DELETE FROM bird.accounts WHERE id=%s", (clients[loser]["id"],))
+                    assert used() == 20
+                finally:
+                    proc.terminate()
+                    proc.wait(timeout=10)
+        finally:
+            db.execute("UPDATE bird.speech_dispatch SET seconds=%s WHERE month_utc="+month, (prior,))
+    print("PASS shared dispatch cap, pause, duplicate, failed request, retry and deletion", flush=True)
 
 
 def check_reset_races():
@@ -1935,7 +2058,7 @@ if __name__ == "__main__":
                    BIRD_ORIGIN=origin,BIRD_DATABASE_URL=os.environ["TEST_DATABASE_URL"],
                    BIRD_SUPABASE_URL="http://127.0.0.1:"+str(server.server_port),
                    BIRD_SUPABASE_PUBLISHABLE_KEY="public-marker",BIRD_SUPABASE_SECRET_KEY="admin-marker",
-                   BIRD_INCLUDED_SECONDS="10", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE=str(REQUESTS),
+                   BIRD_SPEECH_BUDGET_SECONDS="1000000", BIRD_INCLUDED_SECONDS="10", BIRD_SPEECH_KEY="speech-marker", BIRD_REQUESTS_PER_MINUTE=str(REQUESTS),
                    BIRD_STRIPE_KEY="rk_test_marker", BIRD_STRIPE_WEBHOOK_SECRET="whsec_marker",
                    BIRD_STRIPE_PLANS="price_plus=plus,price_pro=pro",
                    BIRD_PLAN_SECONDS=",".join(f"{plan}={seconds}" for plan, seconds in INCLUDED.items()),
@@ -1952,8 +2075,14 @@ if __name__ == "__main__":
                     break
                 except urllib.error.URLError:
                     time.sleep(.1)
+            probe = str(Path(__file__).resolve().parents[1]/"ops"/"probe.py")
+            for sha, expected in [("local",0), ("f"*40,1)]:
+                outcome = subprocess.run([sys.executable, probe, "local", origin, sha], capture_output=True)
+                assert outcome.returncode == expected
             check()
             if os.getenv("CB_DB_FAULTS"):
+                check_logout_all()
+                check_dispatch_budget(binary, env)
                 check_database()
                 check_reset_races()
                 check_limits_and_errors()

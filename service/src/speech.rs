@@ -117,6 +117,27 @@ pub async fn transcribe(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Failure(StatusCode::CONFLICT, "already_submitted"))?;
+    // Commit both reservations together. A late failure may still cost the
+    // operator money, so only the personal allowance is refunded on error.
+    // The row lock ends before upload and covers all accounts and replicas.
+    let dispatched = i64::from(seconds.max(10));
+    let funded = sqlx::query(
+        "INSERT INTO bird.speech_dispatch AS budget(month_utc,seconds)
+         SELECT date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')::date,$1::bigint
+         WHERE $1::bigint <= $2
+         ON CONFLICT(month_utc) DO UPDATE SET seconds=budget.seconds+excluded.seconds
+         WHERE budget.seconds <= $2-excluded.seconds",
+    )
+    .bind(dispatched)
+    .bind(s.cfg.speech_budget)
+    .execute(&mut *tx)
+    .await?;
+    if funded.rows_affected() == 0 {
+        return Err(Failure(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "included_speech_paused",
+        ));
+    }
     tx.commit().await?;
 
     // Once accepted, a client disconnect must not abandon the provider result

@@ -87,6 +87,7 @@ const account = (() => {
   }
   async function call(method, path, body) {
     const headers = { "Content-Type": "application/json" };
+    if (path === "/v1/logout-all") headers["X-Confirm-Sign-Out"] = "all-devices";
     if (token) headers.Authorization = "Bearer " + token;
     const res = await fetch(path, {
       method,
@@ -138,6 +139,7 @@ const account = (() => {
   }
   function signedOut(message) {
     token = null;
+    confirmAll(false);
     panel.hidden = true;
     form.hidden = nav.hidden = part("intro").hidden = false;
     mode("login");
@@ -180,6 +182,37 @@ const account = (() => {
       if (problem.status === 409) await show().catch(() => {});
     }
   }
+  function confirmAll(on) {
+    part("confirmAll").hidden = !on;
+    part("allDevices").setAttribute("aria-expanded", String(on));
+    if (on) part("cancelAll").focus();
+  }
+  part("allDevices").addEventListener("click", () => {
+    confirmAll(part("confirmAll").hidden);
+  });
+  function cancelAll() {
+    confirmAll(false);
+    part("allDevices").focus();
+  }
+  part("cancelAll").addEventListener("click", cancelAll);
+  panel.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !part("confirmAll").hidden && !part("endAll").disabled)
+      cancelAll();
+  });
+  part("endAll").addEventListener("click", async () => {
+    busy(true);
+    try {
+      await call("POST", "/v1/logout-all");
+      signedOut("Signed out on all devices.");
+      heading.focus();
+    } catch (problem) {
+      if (problem.status === 401)
+        return signedOut("Sign in again to confirm sign-out on all devices.");
+      statusLine.textContent = "Could not confirm sign-out on all devices. Please retry.";
+    } finally {
+      busy(false);
+    }
+  });
   part("manage").addEventListener("click", () => leave("/v1/portal", {}));
   part("leave").addEventListener("click", async () => {
     busy(true);
@@ -191,10 +224,15 @@ const account = (() => {
   addEventListener("pageshow", (e) => {
     if (e.persisted) location.reload();
   });
-  if (web)
+  function showIntro() {
     part("intro").textContent =
       location.hash === "#plans"
         ? "Sign in or create an account to choose a plan. Stripe shows the price before you pay."
-        : "Sign in to see your plan and manage billing.";
+        : "Sign in to see your plan, manage billing or sign out on all devices.";
+  }
+  if (web) {
+    showIntro();
+    addEventListener("hashchange", showIntro);
+  }
   return { prove, open };
 })();

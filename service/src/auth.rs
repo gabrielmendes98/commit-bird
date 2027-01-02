@@ -81,14 +81,7 @@ async fn begin_reset(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AUTH)?;
-    sqlx::query("DELETE FROM bird.sessions WHERE account_id=$1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM bird.grants WHERE account_id=$1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    revoke_sessions(&mut tx, id).await?;
     tx.commit().await?;
     Ok(until)
 }
@@ -274,6 +267,51 @@ pub async fn refresh(State(s): State<App>, Json(body): Json<Refresh>) -> Result<
         json!({"id":id,"token":token,"refresh":refresh,"expiresAt":expires}),
     ))
 }
+async fn revoke_sessions(db: &mut sqlx::PgConnection, id: Uuid) -> Result<()> {
+    sqlx::query("DELETE FROM bird.sessions WHERE account_id=$1")
+        .bind(id)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query("DELETE FROM bird.grants WHERE account_id=$1")
+        .bind(id)
+        .execute(&mut *db)
+        .await?;
+    Ok(())
+}
+
+pub async fn logout_all(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
+    if h.get("x-confirm-sign-out")
+        .is_none_or(|v| v != "all-devices")
+    {
+        return Err(BAD);
+    }
+    let session = s.identify(&h).await?;
+    let mut tx = s.db.begin().await?;
+    // Order operations like exchange and password recovery. The cutoff also
+    // invalidates login attempts that are still waiting for the issuer.
+    sqlx::query(
+        "UPDATE bird.accounts SET sign_in_after=clock_timestamp()
+         WHERE id=$1 AND NOT deleting
+         AND (sign_in_after IS NULL OR sign_in_after<=clock_timestamp()) RETURNING id",
+    )
+    .bind(session.account_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AUTH)?;
+    sqlx::query(
+        "SELECT 1 FROM bird.sessions WHERE account_id=$1 AND token=$2
+         AND expires>clock_timestamp() AND valid_until>clock_timestamp() FOR UPDATE",
+    )
+    .bind(session.account_id)
+    .bind(bearer(&h)?)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AUTH)?;
+    revoke_sessions(&mut tx, session.account_id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn logout(State(s): State<App>, h: HeaderMap) -> Result<StatusCode> {
     sqlx::query("DELETE FROM bird.sessions WHERE token=$1")
         .bind(bearer(&h)?)

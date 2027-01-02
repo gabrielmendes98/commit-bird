@@ -286,6 +286,14 @@ pub async fn response<T: serde::de::DeserializeOwned>(
         401=>Err(SIGN_IN.into()),
         403=>Err("No included transcription time remains for this segment. Check your reset date or choose your own provider in Settings.".into()),
         409=>Err("That audio segment was already submitted.".into()),
+        503 => {
+            let reply: serde_json::Value = res.json().await.unwrap_or_default();
+            if reply["error"] == "included_speech_paused" {
+                Err("Commit Bird has paused included transcription. Your minutes are unchanged. Try later or choose another provider in Settings → Transcription.".into())
+            } else {
+                Err(OFFLINE.into())
+            }
+        }
         426=>Err(UPDATE.into()),
         429=>Err(BUSY.into()),
         _=>Err(OFFLINE.into()),

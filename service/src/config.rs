@@ -35,6 +35,8 @@ pub struct Config {
     // Transcription each plan includes. Free is always present.
     limits: HashMap<String, i64>,
     pub requests: i32,
+    pub revision: String,
+    pub speech_budget: i64,
     pub proxy: bool,
     pub billing: Option<billing::Billing>,
     pub answers: Option<Answers>,
@@ -137,6 +139,12 @@ fn origin(raw: String, local: bool) -> Result<String> {
 impl Binding {
     pub fn load() -> Result<(Self, PgConnectOptions)> {
         let environment = setting("BIRD_ENV")?;
+        // Never initialize a production database from the wrong Railway environment.
+        if let Ok(name) = var("RAILWAY_ENVIRONMENT_NAME")
+            && (name != environment || environment == "local")
+        {
+            return Err(BAD);
+        }
         let local = environment == "local";
         if !matches!(environment.as_str(), "local" | "staging" | "production") {
             return Err(BAD);
@@ -192,6 +200,29 @@ impl Config {
             _ => return Err(BAD),
         };
         let free = allowance(&setting("BIRD_INCLUDED_SECONDS")?, MONTH)?;
+        let revision = match (var("RAILWAY_GIT_COMMIT_SHA"), setting("BIRD_REVISION")) {
+            (Ok(sha), Ok(explicit)) if sha != explicit => return Err(BAD),
+            (Ok(sha), _) | (_, Ok(sha)) => sha,
+            _ if local => "local".into(),
+            _ => return Err(BAD),
+        };
+        if !(local && revision == "local")
+            && (revision.len() != 40
+                || !revision
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')))
+        {
+            return Err(BAD);
+        }
+        let speech_budget = match var("BIRD_SPEECH_BUDGET_SECONDS") {
+            Ok(raw) => raw
+                .parse::<i64>()
+                .ok()
+                .filter(|v| *v == 0 || (10..=1_000_000_000_000).contains(v))
+                .ok_or(BAD)?,
+            Err(std::env::VarError::NotPresent) if local => 1_000_000,
+            _ => return Err(BAD),
+        };
         let requests = var("BIRD_REQUESTS_PER_MINUTE")
             .unwrap_or_else(|_| "90".into())
             .parse::<i32>()
@@ -226,6 +257,8 @@ impl Config {
                 key: setting("BIRD_SPEECH_KEY")?,
                 endpoint,
                 requests,
+                revision,
+                speech_budget,
                 proxy: !local && var("BIRD_TRUST_PROXY").as_deref() == Ok("1"),
             },
             bind,
@@ -279,7 +312,7 @@ pub async fn verify_schema(db: &PgPool, cfg: &Binding) -> Result<()> {
             AND attname='checkout_until' AND NOT attisdropped AND atttypid='timestamptz'::regtype
         ) FROM unnest(ARRAY[
             'bird.accounts','bird.access','bird.events','bird.grants','bird.sessions',
-            'bird.rates','bird.chunks','bird.answers','bird.allowance','bird.operational_summary'
+            'bird.speech_dispatch','bird.rates','bird.chunks','bird.answers','bird.allowance','bird.operational_summary'
         ]) AS objects(name)",
     )
     .fetch_one(db)

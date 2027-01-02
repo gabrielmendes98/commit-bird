@@ -1,2 +1,3 @@
 # SQLx checksums include line endings. Keep identical bytes across builds.
 migrations/*.sql text eol=lf
+tests/*.sh text eol=lf

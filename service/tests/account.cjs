@@ -56,6 +56,19 @@ async function main() {
         headers: { Authorization: tokens.at(-1) },
       });
 
+    await signIn("web-signout");
+    await button("Sign out everywhere").click();
+    await button("Cancel").click();
+    assert.equal((await session()).status, 200);
+    await button("Sign out everywhere").click();
+    await page.keyboard.press("Escape");
+    assert.equal(await button("Sign out all devices").isVisible(), false);
+    await button("Sign out everywhere").click();
+    await button("Sign out all devices").click();
+    await page.getByText("Signed out on all devices.", { exact: true }).waitFor();
+    assert.equal((await session()).status, 401);
+    console.log("PASS account sign-out confirmation, Cancel and Escape");
+
     await page.goto(api + "/account#plans");
     await page.getByText(/create an account to choose a plan/).waitFor();
     await page.locator("[name=email]").fill("web-buyer@fixture.test");

@@ -18,7 +18,7 @@ import psycopg
 if os.environ.get("PGHOST") not in ("127.0.0.1", "localhost") or os.getenv("PGHOSTADDR"):
     raise SystemExit("Use a local PGHOST without a host address override.")
 files = sorted((Path(__file__).resolve().parents[1]/"migrations").glob("*.sql"))
-tables = ("accounts", "access", "events", "chunks", "answers")
+tables = ("accounts", "access", "events", "chunks", "answers", "speech_dispatch")
 before = "cb_source_" + uuid.uuid4().hex
 after = "cb_target_" + uuid.uuid4().hex
 default_binary = "commit-bird-api.exe" if os.name == "nt" else "commit-bird-api"
@@ -148,6 +148,8 @@ def check_monitor(db, name, uid):
     db.execute("INSERT INTO bird.answers VALUES(%s,%s,now(),true,NULL,NULL)", (uid,uuid.uuid4()))
     db.execute("INSERT INTO bird.answers VALUES(%s,%s,now(),false,NULL,NULL)", (uid,uuid.uuid4()))
     db.execute("INSERT INTO bird.answers VALUES(%s,%s," + first + "-interval '1 second',true,9,9)", (uid,uuid.uuid4()))
+    dispatch = report(1, *env, "--warn-dispatch-seconds", "10")
+    assert dispatch["warnings"] == ["dispatch_budget"] and dispatch["dispatched_seconds"] == 10
     clean = report(0, *env, "--warn-seconds", "4", "--warn-answers", "3")
     assert [clean[k] for k in ("completed_answers", "answer_tokens_in", "answer_tokens_out")] == [2, 1200, 80]
     assert clean["completed_seconds"] == 1 and clean["reserved_seconds"] == 2
@@ -195,7 +197,8 @@ try:
                 src.execute(migration.read_text())
         src.execute("INSERT INTO bird.chunks VALUES(%s,%s,1,now(),true)",(uid,uuid.uuid4()))
         src.execute("INSERT INTO bird.answers VALUES(%s,%s,now(),true,1200,80)",(uid,uuid.uuid4()))
-        assert counts(src) == [1,1,1,1,1]
+        src.execute("INSERT INTO bird.speech_dispatch VALUES(date_trunc('month',now() AT TIME ZONE 'UTC')::date,10)")
+        assert counts(src) == [1,1,1,1,1,1]
         # An event from the first schema keeps its processed date and has no account.
         assert src.execute("SELECT processed IS NOT NULL AND account_id IS NULL "
                            "FROM bird.events").fetchone() == (True,)

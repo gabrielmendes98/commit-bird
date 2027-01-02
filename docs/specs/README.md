@@ -61,6 +61,16 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | 32 | [DIAG · Guided diagnostics (retired)](32-device-diagnostics.md) |
 | 33 | [HINT · Meeting detection controls](33-meeting-detection-controls.md) |
 | 34 | [HEALTH · Recording health across windows](34-recording-health.md) |
+| 35 | [ENV · Production environments and deployment](35-deployment.md) |
+| 36 | [LOGIN · Production authentication and account lifecycle](36-account-lifecycle.md) |
+| 37 | [BUDGET · Transcription provisioning and cost protection](37-speech-budget.md) |
+| 38 | [SHIP · Trusted Windows and Mac distribution](38-trusted-installers.md) |
+| 39 | [UPDATE · Update discovery and rollback](39-update-discovery.md) |
+| 40 | [PUBLIC · Production website and download integration](40-public-downloads.md) |
+| 41 | [DATA · Privacy, consent and retention](41-consent-retention.md) |
+| 42 | [OPSREADY · Monitoring, crash reporting and incident recovery](42-operations.md) |
+| 43 | [RC · Release candidate verification](43-release-candidate.md) |
+| 44 | [BETA · Private beta rollout and feedback](44-private-beta.md) |
 
 ## Meeting experience
 

@@ -51,6 +51,21 @@ Follow the [meeting verification sequence](docs/specs/README.md#meeting-experien
 
 [Recorder verification](docs/specs/recorder-evidence.md#current-validation) tracks real output switching, Codex and desktop runs. Use the [device checklist](docs/specs/recorder-evidence.md#device-checks) for physical unplug, Meet, sharing, mouse and display checks.
 
+## Prepare the private beta
+
+Use [the release specs](docs/specs/README.md#work-tracker) to collect sign-off on one candidate. Keep purchases disabled during the free beta.
+
+- [ ] [ENV · Production environments and deployment](docs/specs/35-deployment.md)
+- [ ] [LOGIN · Production authentication and account lifecycle](docs/specs/36-account-lifecycle.md)
+- [ ] [BUDGET · Transcription provisioning and cost protection](docs/specs/37-speech-budget.md)
+- [ ] [SHIP · Trusted Windows and Mac distribution](docs/specs/38-trusted-installers.md)
+- [ ] [UPDATE · Update discovery and rollback](docs/specs/39-update-discovery.md)
+- [ ] [PUBLIC · Production website and download integration](docs/specs/40-public-downloads.md)
+- [ ] [DATA · Privacy, consent and retention](docs/specs/41-consent-retention.md)
+- [ ] [OPSREADY · Monitoring, crash reporting and incident recovery](docs/specs/42-operations.md)
+- [ ] [RC · Release candidate verification](docs/specs/43-release-candidate.md)
+- [ ] [BETA · Private beta rollout and feedback](docs/specs/44-private-beta.md)
+
 ## Build accounts and billing
 
 - [ ] Provision independent staging and production environments. Confirm owners, regions, recovery access and backups for the [API and database](docs/specs/02-backend.md).

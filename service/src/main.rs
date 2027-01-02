@@ -196,6 +196,11 @@ async fn ready(State(s): State<App>) -> Result<StatusCode> {
     config::check(&s.db, &s.binding).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+// Only public deployment identifiers. Never return database or provider configuration.
+async fn deployment(State(s): State<App>) -> Json<Value> {
+    Json(json!({"version":1,"environment":s.binding.environment,
+        "origin":s.binding.origin,"revision":s.cfg.revision}))
+}
 async fn session(State(s): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let session = s.identify(&h).await?;
     s.limit_account(session).await?;
@@ -284,6 +289,7 @@ fn routes(s: App) -> Router {
     Router::new()
         .route("/health", get(|| async { StatusCode::NO_CONTENT }))
         .route("/ready", get(ready))
+        .route("/v1/deployment", get(deployment))
         .route(
             "/authorize",
             get(|| async { Html(include_str!("../web/index.html")) }),
@@ -325,6 +331,7 @@ fn routes(s: App) -> Router {
         .route("/v1/session", get(session))
         .route("/v1/access", get(session))
         .route("/v1/logout", post(auth::logout))
+        .route("/v1/logout-all", post(auth::logout_all))
         .route("/v1/account", axum::routing::delete(auth::delete))
         .route("/v1/plans", get(billing::plans))
         .route("/v1/checkout", post(billing::checkout))
@@ -359,6 +366,7 @@ fn routes(s: App) -> Router {
 enum Mode {
     Start,
     CheckConfig,
+    PrepareDeploy,
     CheckDatabase,
     MigrateOnly,
     ServeOnly,
@@ -369,13 +377,14 @@ impl Mode {
         let mut args = std::env::args_os().skip(1);
         match (args.next().as_deref(), args.next()) {
             (None, None) => Self::Start,
+            (Some(arg), None) if arg == "--prepare-deploy" => Self::PrepareDeploy,
             (Some(arg), None) if arg == "--check-config" => Self::CheckConfig,
             (Some(arg), None) if arg == "--check-database" => Self::CheckDatabase,
             (Some(arg), None) if arg == "--migrate-only" => Self::MigrateOnly,
             (Some(arg), None) if arg == "--serve-only" => Self::ServeOnly,
             _ => {
                 eprintln!(
-                    "Usage: commit-bird-api [--check-config|--check-database|--migrate-only|--serve-only]"
+                    "Usage: commit-bird-api [--prepare-deploy|--check-config|--check-database|--migrate-only|--serve-only]"
                 );
                 std::process::exit(2)
             }
@@ -400,6 +409,10 @@ async fn main() {
         println!("API configuration valid.");
         return;
     }
+    if matches!(mode, Mode::Start) && binding.environment != "local" {
+        eprintln!("Hosted deployments require --prepare-deploy followed by --serve-only.");
+        std::process::exit(2);
+    }
     let Ok(db) = PgPoolOptions::new()
         .max_connections(12)
         .acquire_timeout(Duration::from_secs(3))
@@ -410,7 +423,11 @@ async fn main() {
         std::process::exit(3)
     };
     let result = match mode {
-        Mode::Start | Mode::MigrateOnly => config::migrate(&db, &binding).await,
+        Mode::Start | Mode::MigrateOnly | Mode::PrepareDeploy => {
+            tokio::time::timeout(Duration::from_secs(90), config::migrate(&db, &binding))
+                .await
+                .unwrap_or(Err(DOWN))
+        }
         Mode::CheckDatabase | Mode::ServeOnly => config::verify_schema(&db, &binding).await,
         Mode::CheckConfig => unreachable!(),
     };
@@ -418,7 +435,7 @@ async fn main() {
         eprintln!("Database migration or environment check failed.");
         std::process::exit(4)
     }
-    let Some((cfg, bind)) = api else {
+    let Some((cfg, bind)) = api.filter(|_| !matches!(mode, Mode::PrepareDeploy)) else {
         db.close().await;
         println!("Database binding and migration history verified.");
         return;

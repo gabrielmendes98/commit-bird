@@ -513,6 +513,24 @@ async fn refused_or_unsafe_purchases_open_nothing_and_say_why() {
 }
 
 #[tokio::test]
+async fn speech_pause_is_distinct_from_user_limits_and_outages() {
+    let root = tempfile::tempdir().unwrap();
+    let (client, listener, _) = local_session(root.path(), Default::default()).await;
+    for (status, reason, hint) in [
+        ("503 Service Unavailable", "included_speech_paused", "Your minutes are unchanged"),
+        ("503 Service Unavailable", "temporarily_unavailable", OFFLINE),
+        ("403 Forbidden", "allowance_exhausted", "Check your reset date"),
+    ] {
+        let req = client.http.post(format!("{}/v1/transcriptions", client.base));
+        let (result, ()) = tokio::join!(
+            response::<serde_json::Value>(req),
+            reply(&listener, "POST /v1/transcriptions ", status, serde_json::json!({"error":reason}))
+        );
+        assert!(result.unwrap_err().contains(hint));
+    }
+}
+
+#[tokio::test]
 async fn refused_answers_say_why_and_are_never_asked_again() {
     use commit_bird_ai::{openai::ABORTED_MESSAGE, request::AgentRequest, service::CUT_NOTE};
     let root = tempfile::tempdir().unwrap();

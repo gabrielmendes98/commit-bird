@@ -15,7 +15,7 @@ def positive(value):
     return value
 
 
-def collect(db, environment, warn_seconds=None, warn_stalled=None, warn_overdue=None, warn_answers=None):
+def collect(db, environment, warn_seconds=None, warn_stalled=None, warn_overdue=None, warn_answers=None, warn_dispatch_seconds=None):
     # Explicit selection prevents a future view addition from reaching support output.
     with db.cursor(row_factory=dict_row) as cursor:
         cursor.execute("""
@@ -29,6 +29,14 @@ def collect(db, environment, warn_seconds=None, warn_stalled=None, warn_overdue=
         raise ValueError("Environment mismatch")
     data["observed_at"] = data["observed_at"].astimezone(timezone.utc).isoformat()
     warnings = []
+    if warn_dispatch_seconds:
+        row = db.execute("""
+            SELECT coalesce(sum(seconds),0)::bigint FROM bird.speech_dispatch
+            WHERE month_utc = date_trunc('month', now() AT TIME ZONE 'UTC')::date
+        """).fetchone()
+        data["dispatched_seconds"] = row[0]
+        if row[0] >= warn_dispatch_seconds:
+            warnings.append("dispatch_budget")
     if warn_seconds and data["completed_seconds"] + data["reserved_seconds"] >= warn_seconds:
         warnings.append("speech_usage")
     if warn_answers and data["completed_answers"] >= warn_answers:
@@ -48,6 +56,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", choices=("local", "staging", "production"), required=True)
     parser.add_argument("--warn-seconds", type=positive)
+    parser.add_argument("--warn-dispatch-seconds", type=positive)
     parser.add_argument("--warn-answers", type=positive)
     parser.add_argument("--warn-stalled", type=positive)
     parser.add_argument("--warn-overdue", type=positive)

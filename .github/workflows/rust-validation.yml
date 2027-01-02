@@ -43,7 +43,7 @@ jobs:
           - ${{ inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
           - windows-2025
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 110
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -68,6 +68,36 @@ jobs:
       - run: cargo test --manifest-path rust/Cargo.toml --workspace --locked --no-fail-fast
       - name: Cursor bridge and packaging tests (offline, no account)
         run: npm test
+      - if: inputs.windows_desktop
+        name: Build and test the native API
+        working-directory: service
+        run: |
+          cargo test --locked
+          cargo build --locked
+          npm ci --prefix tests --ignore-scripts
+      - if: inputs.windows_desktop && runner.os == 'macOS'
+        name: Rehearse account, browser, speech and restore on Mac
+        working-directory: service
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          pg="$(brew --prefix postgresql@17)/bin"
+          if [ ! -x "$pg/pg_ctl" ]; then brew install postgresql@17; fi
+          export PATH="$pg:$PATH"
+          python3 -m venv "$RUNNER_TEMP/api-venv"
+          "$RUNNER_TEMP/api-venv/bin/python" -m pip install 'psycopg[binary]==3.3.11'
+          "$RUNNER_TEMP/api-venv/bin/python" -B tests/native.py --browser --desktop
+      - if: inputs.windows_desktop && runner.os == 'Windows'
+        name: Rehearse account, browser, speech and restore on Windows
+        working-directory: service
+        run: |
+          $pg = Get-ChildItem 'C:/Program Files/PostgreSQL/*/bin/pg_ctl.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$pg) { throw "PostgreSQL tools are missing" }
+          $env:PATH = "$($pg.DirectoryName);$env:PATH"
+          python -m venv "$env:RUNNER_TEMP/api-venv"
+          $python = "$env:RUNNER_TEMP/api-venv/Scripts/python.exe"
+          & $python -m pip install 'psycopg[binary]==3.3.11'
+          & $python -B tests/native.py --browser --desktop
       # Keep normal pull requests on the Linux site job. During the full
       # rehearsal, check the locked build in both fresh desktop checkouts.
       - if: inputs.windows_desktop

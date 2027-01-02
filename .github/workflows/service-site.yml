@@ -23,7 +23,7 @@ permissions:
 jobs:
   api:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     services:
       db:
         image: postgres:17
@@ -47,6 +47,11 @@ jobs:
           package-manager-cache: false
       - run: npm ci --prefix tests --ignore-scripts
       - run: cargo fmt --check
+      - name: Build the production image and rehearse deployment on loopback
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PGPASSWORD: local-fixture
+        run: bash tests/container.sh
       - run: cargo test --locked
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo build --locked

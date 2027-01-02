@@ -10,4 +10,4 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /source/target/release/commit-bird-api /usr/local/bin/commit-bird-api
 USER 65532:65532
-ENTRYPOINT ["/usr/local/bin/commit-bird-api"]
+CMD ["/usr/local/bin/commit-bird-api", "--serve-only"]
