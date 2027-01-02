@@ -17,6 +17,10 @@ on:
         description: Run Windows hidden-desktop regression and verify the site build on both platforms
         type: boolean
         default: false
+      windows_ui_only:
+        description: Run only the isolated Windows desktop regression
+        type: boolean
+        default: false
       mac_package_only:
         description: Only package and exercise the native Mac app
         type: boolean
@@ -35,7 +39,7 @@ permissions:
 
 jobs:
   tests:
-    if: ${{ !inputs.mac_package_only }}
+    if: ${{ !inputs.mac_package_only && !inputs.windows_ui_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -118,22 +122,12 @@ jobs:
         run: |
           cargo build --locked -p commit-bird --bin commit-bird
           python3 e2e/recorder_live.py target/debug/commit-bird target/debug/commit-bird-mock
-      # The wide board test needs 1500 pixels. The hosted VM defaults to
-      # 1024x768 and clips even an off-screen window to its tracking limit.
-      - if: runner.os == 'Windows' && runner.environment == 'github-hosted' && inputs.windows_desktop
-        name: Provide room for the wide layout on the disposable Windows runner
-        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
-      - if: runner.os == 'Windows' && inputs.windows_desktop
-        name: Desktop regression (local mock services)
-        working-directory: rust
-        run: |
-          cargo build --workspace --locked
-          python e2e/run_regression.py target/debug target/regression-ci
       - name: Record tool versions and verify tracked files
         if: "!cancelled()"
         run: node scripts/check-build.cjs desktop
 
   mac-package:
+    if: ${{ !inputs.windows_ui_only }}
     runs-on: ${{ inputs.macos_15_package && 'macos-15' || inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 75
     env:
@@ -196,3 +190,38 @@ jobs:
       - name: Record tool versions and verify tracked files
         if: "!cancelled()"
         run: node scripts/check-build.cjs mac-package
+
+  windows-ui:
+    if: inputs.windows_ui_only || (inputs.windows_desktop && !inputs.mac_package_only)
+    runs-on: windows-2025
+    timeout-minutes: 85
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup update stable
+      - run: rustup default stable
+      - name: Use the runner temporary directory for desktop tests
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      # Keep this VM independent of browser profiles and database setup.
+      # Never change the native permission settings to obtain a passing run.
+      - if: runner.environment == 'github-hosted'
+        name: Provide room for the wide layout on the disposable Windows runner
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Build the Windows desktop and test helpers
+        working-directory: rust
+        run: cargo build --workspace --locked
+      - name: Check the native permission gate before the full run
+        working-directory: rust
+        run: python e2e/run_regression.py target/debug target/permission-ci permissions
+      - name: Desktop regression (local mock services)
+        working-directory: rust
+        run: python e2e/run_regression.py target/debug target/regression-ci
+      - name: Record tool versions and verify tracked files
+        if: "!cancelled()"
+        run: node scripts/check-build.cjs desktop

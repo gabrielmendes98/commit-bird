@@ -102,9 +102,19 @@ test("the full desktop rehearsal builds the locked site in each OS checkout", ()
   assert.ok(job.indexOf(steps[1]) < job.indexOf("node scripts/check-build.cjs desktop"));
 });
 
+test("Windows UI runs on a separate VM and checks permissions first", () => {
+  const [other, ui] = definitions.get("rust-validation").split("\n  windows-ui:");
+  assert.ok(other.includes("tests/native.py --browser --desktop"));
+  assert.ok(!other.includes("target/regression-ci"));
+  assert.ok(!ui.includes("tests/native.py"));
+  assert.ok(ui.includes("inputs.windows_ui_only") && ui.includes("inputs.windows_desktop"));
+  const preflight = ui.indexOf("target/permission-ci permissions");
+  assert.ok(preflight > 0 && ui.indexOf("target/regression-ci") > preflight);
+});
+
 test("each CI job records tool versions and checks tracked files even after failure", () => {
   const expected = {
-    "rust-validation": ["desktop", "mac-package"],
+    "rust-validation": ["desktop", "mac-package", "desktop"],
     "service-site": ["api", "website"],
     "windows-installer": ["windows-package", "windows-install"],
   };
