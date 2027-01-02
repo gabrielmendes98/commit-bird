@@ -9,6 +9,13 @@ Keep the free beta within a funded allowance even when many accounts use speech 
 - [ ] **BUDGET-01** Enforce the existing per-user limits plus one shared UTC monthly dispatch limit across replicas. Charge at least ten seconds per attempt. A zero limit pauses included uploads. A missing hosted limit blocks startup. Reject duplicates and over-budget requests before provider contact.
 - [ ] **BUDGET-02** Retain conservative dispatch accounting through failures, restarts and account deletion. Release personal reservations after provider failure. Distinguish a service pause from exhausted personal minutes. Expose aggregate usage for alerts without user data.
 
+## Operating procedure
+
+1. Select the provider independently for staging and production. Record the funded maximum with the owner. Keep `BIRD_SPEECH_BUDGET_SECONDS=0` until approval. Never infer a production allowance from example values.
+2. Use a synthetic clip. A one-second upload uses five personal seconds and ten dispatch seconds. A provider failure returns the five personal seconds. The dispatch debit remains because the upstream request may have incurred a charge.
+3. With one dispatch remaining, race two accounts on separate replicas. Exactly one reaches the provider. Confirm rejection leaves no account reservation. Recheck after restart, after deleting the account and across the UTC month boundary.
+4. Alert before exhaustion and compare totals with the provider dashboard. The local cap counts attempted audio duration. Provider-side spending controls remain necessary. Pause all replicas before reconciling a restored snapshot. Repeat the funded smoke test only after confirming the restored balance.
+
 ## Verification and release decision
 
 Use the [speech runbook](../../service/README.md#included-transcription-per-plan). Record measured usage, provider limits, reset time and approved funding. Rehearse with synthetic audio before any authorized live sample.

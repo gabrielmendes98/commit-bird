@@ -1,5 +1,6 @@
 """Run the service contract and recovery tests on a disposable native PostgreSQL."""
 import argparse
+import csv
 import os
 from pathlib import Path
 import secrets
@@ -35,6 +36,15 @@ def run(args):
 
     with tempfile.TemporaryDirectory(prefix="bird-pg-") as dirname:
         tmp = Path(dirname)
+        if os.name == "nt":
+            # initdb drops the administrator group. A runner-created temp
+            # directory can otherwise leave the restricted process locked out.
+            # Grant only this user access, only inside this new fixture.
+            who = subprocess.check_output(
+                ["whoami.exe", "/user", "/fo", "csv", "/nh"], text=True, errors="replace"
+            )
+            sid = next(csv.reader(who.splitlines()))[1]
+            execute("icacls.exe", tmp, "/grant:r", f"*{sid}:(OI)(CI)F")
         data = tmp / "data"
         pw = tmp / "password"
         pw.write_text(env["PGPASSWORD"] + "\n", encoding="ascii")
