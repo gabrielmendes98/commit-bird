@@ -1,3 +1,33 @@
 # Beta verification
 
 The [launch checklist](../../TODO.md#prepare-the-private-beta) tracks external sign-off. Keep staging evidence separate from local exercises and automated fixtures.
+
+**Scope decision.** Deliver the implementation on `main` with live activation deferred. Specs 35–37 separate completed development checks from the [live requirements](#external-sign-off). No active provider allowance follows from the example settings.
+
+## Development evidence · 2 January 2027
+
+[7cd082a](https://github.com/gabrielmendes98/commit-bird/commit/7cd082a3e14b49669da13b6ea14d587d0cb5a5f3) contains the deployment, account and budget changes. [2ab15c8](https://github.com/gabrielmendes98/commit-bird/commit/2ab15c8184ef1cfa65de91f7ed4bf56bc03ac2b3) separates the sign-out controls and adds coverage. [f1f596b](https://github.com/gabrielmendes98/commit-bird/commit/f1f596b5e30d54ac92f0b70eaf2cdc7d8095d7ed) changes the disposable Windows database setup and specs. Desktop sources are identical on these three revisions.
+
+| Scope | Result | Evidence |
+| --- | --- | --- |
+| [ENV-01](35-deployment.md) | Verified in rehearsal | [Linux container, API and site](https://github.com/gabrielmendes98/commit-bird/actions/runs/53340550888). Built from the service context, rejected an empty schema, prepared the database, started the same image without migrations and verified its revision. |
+| ENV-02 | Local checks passed, hosted sign-off pending | Two temporary PostgreSQL databases on Windows used verified TLS and separate staging and production bindings. Both rejected an untrusted root and missing budget. Repeated preparation and read-only checks passed. Production rejected the staging database. A different issuer and a different expected revision were rejected. |
+| [LOGIN-01](36-account-lifecycle.md) | Verified with synthetic accounts | The [contract](../../service/tests/contract.py) revoked two sessions, refresh credentials, an outstanding grant and a delayed login. An independent account stayed active. [Browser checks](../../service/tests/account.cjs) exercised confirmation, Escape, Cancel, failed sign-out and retry. |
+| LOGIN-02 | Simulated checks passed, hosted sign-off pending | Windows Chrome at 320, 375 and 1366 pixels showed no horizontal overflow. An active simulated upload returned no transcript to a revoked desktop. A new login showed one usage debit. Recovery, interrupted deletion and session refresh used a simulated identity issuer and a memory vault. |
+| [BUDGET-01 and BUDGET-02](37-speech-budget.md) | Verified with a loopback provider | Two replicas raced for ten dispatch seconds. One reached the provider. The other retained all personal minutes. Tested zero budget, stale retries, duplicates, failed upstream calls, deletion, restored counters and alert thresholds. A separate restart preserved exhaustion. Moving the exhausted test row to the previous month retained its total and opened one new UTC bucket. |
+
+## Platform checks
+
+- Windows development machine ran 1,193 desktop tests with three opt-in skips, 14 service tests, 32 root tests and all 2,519 checks in 42 isolated desktop suites, including listening, recorder and readiness. The desktop account contract also ran explicitly against the local API. The [native harness](../../service/tests/native.py) ran with Chrome and PostgreSQL 17.12, including a populated upgrade, migration rollback and isolated restore.
+- [Mac desktop and account rehearsal](https://github.com/gabrielmendes98/commit-bird/actions/runs/53337455714/job/165181926829) passed. The [first Windows hosted run](https://github.com/gabrielmendes98/commit-bird/actions/runs/53337455714/job/165181927022) stopped when the restricted PostgreSQL process could not read its temporary password file. The fixture now grants the invoking Windows user access to that temporary directory.
+- [macOS 26](https://github.com/gabrielmendes98/commit-bird/actions/runs/53340536343/job/165191776458) passed 1,194 Rust desktop tests with three opt-in skips. The job also ran the desktop account contract explicitly and passed the live recorder rehearsal. [Windows Server 2025](https://github.com/gabrielmendes98/commit-bird/actions/runs/53340536343/job/165191776679) passed 1,193 Rust desktop tests with three opt-in skips and the service, native account, browser and database checks on the same revision. The subsequent Windows UI tests encountered the permission screen and the combined job timed out. The macOS packaging job in that run expired in the runner queue. The successful standalone package run below covers the same source.
+- [23e6426](https://github.com/gabrielmendes98/commit-bird/commit/23e6426f8087b6c86250a68f979161ba6446cf4c) separates desktop UI testing from browser and PostgreSQL setup. The [isolated Windows job](https://github.com/gabrielmendes98/commit-bird/actions/runs/53354079731/job/165235142157) passed the 37 permission checks before the full run, then passed all 2,519 checks in 42 suites on a fresh Windows Server 2025 runner. The total excludes the extra preflight. No privacy setting or permission check changed. All 33 root tests passed.
+- Native packages launched on [macOS 15 Apple silicon](https://github.com/gabrielmendes98/commit-bird/actions/runs/53339782113/job/165189351346), [macOS 26 Apple silicon](https://github.com/gabrielmendes98/commit-bird/actions/runs/53342429332/job/165197874044) and [macOS 26 Intel](https://github.com/gabrielmendes98/commit-bird/actions/runs/53336941481/job/165180296667). The [first macOS 15 attempt](https://github.com/gabrielmendes98/commit-bird/actions/runs/53336944635/job/165180308033) timed out dismissing saved transcript search. The same interaction passed in all three linked runs. The cause is unconfirmed. Some Apple silicon jobs expired before acquiring runners. The links above identify the successful runs.
+
+## External sign-off
+
+- [ ] Configure separate hosting, identity projects, database roles, hostnames, mail senders, regions and backup ownership. Run the [deployment probe](../../service/ops/probe.py) against the actual public staging endpoint, rehearse rollback, then verify the approved production image.
+- [ ] Verify email delivery and expiration, profile isolation, account recovery, locked Windows Credential Manager and Mac Keychain, and deletion on installed builds with disposable identities.
+- [ ] Approve provider funding and limits. Configure alert delivery and compare authorized synthetic uploads against measured provider usage for the supported languages. Keep included speech paused while the budget is undecided.
+
+No remote infrastructure, real mail, customer data, paid speech requests or billing activation were used in these rehearsals.

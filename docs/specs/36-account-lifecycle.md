@@ -6,7 +6,7 @@ Support verified sign-up, recovery, explicit profile linking and revocation on a
 
 ## Acceptance
 
-- [ ] **LOGIN-01** From the account page, allow a confirmed sign-out on every device. Cancel leaves all sessions intact. Revoke sessions and outstanding grants atomically, including older pending sign-ins. Leave other accounts and local work untouched.
+- [x] **LOGIN-01** From the account page, allow a confirmed sign-out on every device. Cancel leaves all sessions intact. Revoke sessions and outstanding grants atomically, including older pending sign-ins. Leave other accounts and local work untouched.
 - [ ] **LOGIN-02** Verify real confirmation and recovery mail, sign-in and switching after restart, locked Windows Credential Manager and Mac Keychain, deletion recovery and a revoked session during transcription.
 
 ## Test matrix

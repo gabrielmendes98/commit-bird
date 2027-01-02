@@ -55,9 +55,10 @@ Follow the [meeting verification sequence](docs/specs/README.md#meeting-experien
 
 Use [the release specs](docs/specs/README.md#work-tracker) to collect sign-off on one candidate. Keep purchases disabled during the free beta.
 
-- [ ] [ENV · Production environments and deployment](docs/specs/35-deployment.md)
-- [ ] [LOGIN · Production authentication and account lifecycle](docs/specs/36-account-lifecycle.md)
-- [ ] [BUDGET · Transcription provisioning and cost protection](docs/specs/37-speech-budget.md)
+- [x] [ENV · Production environments and deployment](docs/specs/35-deployment.md) · Deployment controls implemented.
+- [x] [LOGIN · Production authentication and account lifecycle](docs/specs/36-account-lifecycle.md) · Account lifecycle controls implemented.
+- [x] [BUDGET · Transcription provisioning and cost protection](docs/specs/37-speech-budget.md) · Shared speech limits implemented.
+- [ ] Complete [live activation for specs 35–37](docs/specs/beta-evidence.md#external-sign-off) after hosting, identity and funding approval.
 - [ ] [SHIP · Trusted Windows and Mac distribution](docs/specs/38-trusted-installers.md)
 - [ ] [UPDATE · Update discovery and rollback](docs/specs/39-update-discovery.md)
 - [ ] [PUBLIC · Production website and download integration](docs/specs/40-public-downloads.md)

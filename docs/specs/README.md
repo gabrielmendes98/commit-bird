@@ -6,6 +6,7 @@ The [launch checklist](../../TODO.md) tracks product decisions and sign-off. The
 
 | Area | Evidence | Next step |
 | --- | --- | --- |
+| Beta deployment, account lifecycle and cost protection | [Specs 35–37](beta-evidence.md) | Confirm independent hosted deployments, real email, credential stores and funded speech. |
 | Accounts and transcription | [Development results](account-evidence.md) and [API, restore and browser checks](https://github.com/gabrielmendes98/commit-bird/actions/runs/51811115719) | Configure staging, verify email and real speech, measure usage and agree funding. |
 | Desktop and packaging | [Windows and Mac results](desktop-evidence.md) | Check the runtime license entries, physical devices, native credentials, signatures and notarization on the release builds. |
 | Meeting recorder and floating voice dock | [Windows, Mac and Codex results](recorder-evidence.md#current-validation) and [Chrome lobby check](recorder-evidence.md#browser-confirmation) | Verify physical devices, Mac browser controls, focus and wake, native clipboard and receiver-side screen sharing on installed builds. |

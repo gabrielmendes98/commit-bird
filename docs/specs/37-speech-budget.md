@@ -6,8 +6,9 @@ Keep the free beta within a funded allowance even when many accounts use speech 
 
 ## Acceptance
 
-- [ ] **BUDGET-01** Enforce the existing per-user limits plus one shared UTC monthly dispatch limit across replicas. Charge at least ten seconds per attempt. A zero limit pauses included uploads. A missing hosted limit blocks startup. Reject duplicates and over-budget requests before provider contact.
-- [ ] **BUDGET-02** Retain conservative dispatch accounting through failures, restarts and account deletion. Release personal reservations after provider failure. Distinguish a service pause from exhausted personal minutes. Expose aggregate usage for alerts without user data.
+- [x] **BUDGET-01** Enforce the existing per-user limits plus one shared UTC monthly dispatch limit across replicas. Reserve at least ten seconds per provider attempt against the shared cap. A zero limit pauses included uploads. A missing hosted limit blocks startup. Reject duplicates and over-budget requests before provider contact.
+- [x] **BUDGET-02** Retain conservative dispatch accounting through failures, restarts and account deletion. Release personal reservations after provider failure. Distinguish a service pause from exhausted personal minutes. Expose aggregate usage for alerts without user data.
+- [ ] **BUDGET-03** Activate only after the funding owner approves a provider and limits. Verify a real test upload, alert delivery and usage totals in the approved environment.
 
 ## Operating procedure
 

@@ -99,6 +99,7 @@ A rejected request returns a status and a short JSON error. For example, an unsu
 | 401 | `sign_in_again`, `check_details_or_request_new_code` | Start a new sign-in or request a fresh code. |
 | 403 | `owner_only`, `allowance_exhausted`, `answers_not_included` | Check billing ownership, `resetsAt` or the plan. |
 | 404, 405 | `unknown_route`, `method_not_allowed` | Check the endpoint and HTTP method. |
+| 503 | `included_speech_paused` | Included speech cannot cover this upload. The user keeps their remaining time. |
 | 408, 503 | `request_timeout`, `temporarily_unavailable` | Check connectivity and reuse the same ID for an interrupted segment. |
 | 409 | `already_submitted`, `answers_not_enabled`, `billing_not_enabled`, `manage_subscription_first`, `purchase_in_progress`, `nothing_to_manage` | Avoid resubmitting completed work. Open Manage billing for an existing subscription, and resolve any ownership or subscription issue before deletion. Retry a purchase in progress after a few seconds. `nothing_to_manage` means the account never opened checkout. |
 | 413, 415 | `request_too_large`, `unsupported_media_type` | Keep JSON at or below 8 KiB and use `application/json`. Speech uses `audio/wav` with a 1,920,044 byte maximum. An AI answer takes up to 240,000 bytes of text and a 3 MB picture. |

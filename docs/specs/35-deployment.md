@@ -6,7 +6,7 @@ Deploy the same API image to independent staging and production services. Each h
 
 ## Acceptance
 
-- [ ] **ENV-01** A configuration error stops deployment before SQL runs. Build the Docker image from the service directory, including the SQLx build script. Run migrations once before starting replicas. Normal hosted startup only verifies schema and binding.
+- [x] **ENV-01** A configuration error stops deployment before SQL runs. Build the Docker image from the service directory, including the SQLx build script. Run migrations once before starting replicas. Normal hosted startup only verifies schema and binding.
 - [ ] **ENV-02** Verify the public HTTPS origin, environment, source revision, service readiness and account routes without credentials. Reject redirects and mismatched targets. Verify restore and a failed rollout in staging before promoting an image.
 
 ## Rollout procedure

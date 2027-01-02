@@ -1,5 +1,7 @@
 # Test steps
 
+For the full hosted rehearsal, dispatch **Rust desktop validation** with `windows_desktop`. The Windows UI runs on a fresh runner separately from service and account tests. Choose `windows_ui_only` to repeat just the UI job. A failure at the permission check means the full suite did not run. Inspect the device access screen and verify permissions on an eligible host before retrying.
+
 ## macOS
 
 Use a Mac with Xcode, the macOS 26 SDK and a logged-in graphical desktop. The following commands start in `rust/`. The temporary desktop profile uses memory-backed secrets. It runs without recording audio, capturing the screen or contacting a provider.
