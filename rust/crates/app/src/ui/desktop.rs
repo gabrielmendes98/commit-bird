@@ -342,7 +342,7 @@ pub fn key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     }
     if k.key == "escape" && !m.modified() && !kit::dialog_is_open(cx) && !kit::has_menu(cx)
         && let Some(view) = current(cx)
-        && view.update(cx,super::settings::checks::escape) {
+        && view.update(cx, super::settings::speech_check::escape) {
         return true;
     }
     let cmd = match k.key.as_str() {

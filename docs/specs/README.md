@@ -58,7 +58,7 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | 29 | [DOCK · Floating voice dock](29-floating-voice-dock.md) |
 | 30 | [CHECK · Transcription provider validation](30-transcription-validation.md) |
 | 31 | [ROUTE · Device changes and microphone recovery](31-audio-recovery.md) |
-| 32 | [DIAG · Guided diagnostics](32-device-diagnostics.md) |
+| 32 | [DIAG · Guided diagnostics (retired)](32-device-diagnostics.md) |
 | 33 | [HINT · Meeting detection controls](33-meeting-detection-controls.md) |
 | 34 | [HEALTH · Recording health across windows](34-recording-health.md) |
 
@@ -72,7 +72,7 @@ rg --no-heading '^- \[ \] \*\*' docs/specs
 | 4. Trace meeting outcomes | P2 · TRACE using TURN references and EDIT revisions | A changed source triggers review. Retrying a confirmed action produces one ticket in the intended project. |
 | 5. Join from another window | P1 · INVITE and NOTE | One click starts the existing listener and opens the same session in a separate window. |
 | 6. Work beside the call | P1 · TOOLS | Questions and translation use confirmed speech and respect private notes. |
-| 7. Prepare and monitor | CHECK, ROUTE, DIAG, HINT and HEALTH | [Run the device checks](../../rust/TESTING.md#before-the-hardware-round), verify the provider and confirm recovery across windows. |
+| 7. Prepare and monitor | CHECK, ROUTE, HINT and HEALTH | [Run the device checks](../../rust/TESTING.md#before-the-hardware-round), verify the provider and confirm recovery across windows. |
 
 Use the same disposable meeting on Windows and macOS across phases. Include two overlapping voices, a silent listener, a headset disconnect, a private note and the [conditional release example](24-traceable-actions.md#example-review). Record simulated and physical-device results separately. General dictation, cross-app voice commands, calendar integration, automatic voice identification and cloud sharing are outside this sequence.
 

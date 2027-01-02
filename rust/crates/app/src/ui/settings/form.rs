@@ -180,7 +180,7 @@ impl WorkspaceView {
     pub fn reload_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.store.read(cx).state.clone();
         let place = self.settings.place.clone();
-        self.checks = Default::default();
+        self.speech_check = Default::default();
         self.settings = SettingsForm { place, ..Self::build_settings(&state, window, cx) };
         self._settings_subscriptions = Self::subscribe_settings(&self.settings, window, cx);
         cx.notify();
@@ -213,7 +213,7 @@ impl WorkspaceView {
     pub(in crate::ui) fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.stop_recording(cx);
         self.settings.place.section = section;
-        super::checks::follow(self,cx);
+        super::speech_check::follow(self, cx);
         self.main_scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
     }

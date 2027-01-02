@@ -35,14 +35,6 @@ In **Settings → Meeting and overlay**, look under **Suggestions** for the late
 
 **Snooze 1 hour** withdraws suggestions immediately for up to an hour in this app run. **Resume now** waits for fresh confirmation. Neither action changes an active recording. For a persistent exception, open **Excluded apps → Choose apps**, check the ones to ignore and save settings. A browser exception applies to all its sites and windows. Uncheck it and save to include it again.
 
-## Device diagnostics
-
-In **Settings → Diagnostics**, choose **Run local check**. Availability means the selected endpoint is listed. A configured assistant or transcription provider can still need network access or account credit. This check never opens a recording or contacts a provider.
-
-- **Test mouse** captures Back, Forward and a secondary click inside Settings. Press Escape to finish. Stop early to leave the result incomplete.
-- **Test headset** uses microphone and output levels locally for up to three minutes. First select a removable mic and a separate playback device under **Meeting and overlay → Audio checks → Device check**. Play a clip continuously and speak until prompted. Disconnect the mic, wait for the 12-second countdown, then reconnect the same device and speak again. Leaving Diagnostics cancels the test. No audio or meeting is saved.
-- **Preview report** shows the fields that **Save report** writes locally. You control whether to share the file. See [troubleshooting](troubleshooting.md).
-
 ## Quick check
 
 Open **Settings → Meeting and overlay → Audio checks → Quick check**. Enable both inputs to check both sides of a call. Select the microphone you speak into and the output where the call plays. Choose **Test audio**, then speak and play a sound on that output.

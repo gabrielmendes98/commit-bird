@@ -155,26 +155,6 @@ class Desktop:
                 time.sleep(0.05)
         raise AssertionError(f"{name}: no matching state within {self.timeout:g}s; {report}")
 
-    def wait_for_inventory_frame(self):
-        # The asynchronous inventory can finish before the next native frame
-        # replaces the disabled mouse button. Inspect the frame without
-        # requesting a redraw or sending the click twice.
-        pending = None
-
-        def ready(state):
-            nonlocal pending
-            if pending is not None:
-                if state.get("commandBytes", 0) < pending:
-                    return False
-                frame = state.get("frameStatus") or {}
-                if frame.get("dirty") is False and "mouseCheck" in state["probes"]:
-                    return True
-            self.command("frame-status")
-            pending = (self.auto / "commands.txt").stat().st_size
-            return False
-
-        self.wait("local inventory result rendered", ready)
-
     def command(self, line):
         if "\n" in line or "\r" in line:
             raise ValueError("Automation commands must occupy one line")
@@ -186,7 +166,6 @@ class Desktop:
                 "stealth", "stealthAvailable", "busy", "configurationError", "notice")
         report = {key: self.last_state.get(key) for key in keys}
         report["navigation"] = self.last_state.get("navigation")
-        report["deviceChecks"] = self.last_state.get("deviceChecks")
         report["recorder"] = (self.last_state.get("recorder") or {}).get("desk")
         report["recorderTab"] = ((self.last_state.get("recorder") or {}).get("state") or {}).get("tab")
         report["transcriptView"] = self.last_state.get("transcriptView")
@@ -288,14 +267,11 @@ class Desktop:
             self.command("check-input " + key)
             self.wait("local settings rehearsal · " + key, condition)
 
-        self.wait("diagnostics navigation available", lambda s: "settings:diagnostics" in s["probes"])
-        check_input("settings:diagnostics", lambda s: "runLocalCheck" in s["probes"])
-        check_input("runLocalCheck", lambda s: s["deviceChecks"]["localComplete"] and not s["session"])
-        self.wait_for_inventory_frame()
-        for key, stage in [("mouseCheck", "Back"), ("back", "Forward"), ("forward", "Right"),
-                           ("context", "Dismiss"), ("escape", "Done")]:
-            check_input(key, lambda s: s.get("deviceChecks", {}).get("mouse") == stage)
-        check_input("settings:meeting", lambda s: "detectionSnooze" in s["probes"])
+        navigation = self.wait("settings navigation rendered", lambda s:
+                               {"settings:meeting", "settings:updates"} <= s["probes"].keys())
+        check("Settings omits guided diagnostics", "settings:diagnostics" not in navigation["probes"])
+        check_input("settings:meeting", lambda s:
+                    {"quickCheck", "meetingPrep", "detectionSnooze"} <= s["probes"].keys())
         check_input("detectionSnooze", lambda s: s["detectionSnoozed"])
         check_input("detectionSnooze", lambda s: not s["detectionSnoozed"])
 

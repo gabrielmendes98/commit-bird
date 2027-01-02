@@ -20,7 +20,7 @@ Use this checklist for launch decisions and sign-off. Track implementation, test
   - [x] Add right-click renaming, note editing, project changes and confirmed deletion to saved meetings.
   - [x] Group Saved meetings by project and retain the chronological view, filters and Ask AI selection.
 
-- [ ] Verify physical mouse side buttons and secondary clicks on Windows and macOS. [Input verification](docs/specs/28-desktop-navigation-and-actions.md#evidence-for-desk-01-through-desk-08)
+- [ ] Verify normal page navigation and context menus on Windows and macOS after the [Windows button check](docs/specs/readiness-evidence.md#installed-device-round). [Input verification](docs/specs/28-desktop-navigation-and-actions.md#evidence-for-desk-01-through-desk-08)
 
 ## Improve the meeting experience
 
@@ -28,7 +28,7 @@ Use this checklist for launch decisions and sign-off. Track implementation, test
 
 - [x] [Transcription provider validation](docs/specs/30-transcription-validation.md)
 - [x] [Device changes and microphone recovery](docs/specs/31-audio-recovery.md)
-- [x] [Guided diagnostics](docs/specs/32-device-diagnostics.md)
+- [x] [Guided diagnostics completed and retired](docs/specs/32-device-diagnostics.md)
 - [x] [Meeting detection controls](docs/specs/33-meeting-detection-controls.md)
 - [x] [Recording health across windows](docs/specs/34-recording-health.md)
 

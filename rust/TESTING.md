@@ -37,14 +37,14 @@ The Windows detection script and Mac package test hold `browser-preview` for eig
 
 ### Before the hardware round
 
-On Windows, run `python e2e/run_regression.py target/debug checks-results diagnostics detection listening` from `rust/` with a new output directory. This uses the debug build, an isolated desktop, local HTTP fixtures and synthetic audio. The packaged Mac rehearsal exercises navigation, local inventory, mouse input and snooze through GPUI. Run the recorder rehearsal above separately.
+On Windows, run `python e2e/run_regression.py target/debug checks-results readiness audio detection listening updates` from `rust/` with a new output directory. The tests use an isolated desktop, local HTTP fixtures and synthetic audio. The packaged Mac rehearsal checks Settings navigation, both audio controls and snooze. Run the recorder rehearsal above separately.
 
 | Check on the installed build | Expected result |
 | --- | --- |
 | Save transcription settings and use **Test connection** | Model access or a specific local explanation appears. This makes no audio upload. Only send an optional cloud sample with approval for any charges. |
-| Run **Settings → Diagnostics → Test mouse** | Back, Forward, right-click and Escape advance in order without leaving Settings. Repeat normal navigation after the check. |
-| Use **Test headset** with continuous sound from another output | The mic and playback respond independently. Disconnect, wait for the full countdown, reconnect and speak. Stop early on another run and check the incomplete result. |
-| Repeat the unplug during an authorized meeting | The other stream continues. Change the OS default and return the same headset. Reconnect explicitly. Check one recovered interruption with the right duration and no repeated speech. |
+| Visit two pages, use mouse Back and Forward, then right-click a saved meeting and press Escape | The pages follow history and the context menu closes without changing the meeting. |
+| In **Meeting and overlay → Audio checks → Device check**, select the headset mic and a separate output and start **Test audio** | Speak and play a clip separately, then together. The two meters follow their own inputs. Stop the test before starting a meeting. |
+| Disconnect the headset mic for 12 seconds during an authorized meeting | The other stream continues. Change the OS default and return the same headset. Reconnect explicitly. Check one recovered interruption with the right duration and no repeated speech. |
 | Visit a private browser lobby, join, snooze and resume | No prompt in the lobby. After joining, confirm the prompt withdraws on snooze and returns after fresh confirmation. Save a browser exception and repeat after relaunch. |
 | Compare recording, pause, loss, recovery and stop in both appearances | The main window, tray, microphone, recorder and overlay agree. Check that clocks and independent waveforms still work. |
 

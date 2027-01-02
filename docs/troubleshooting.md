@@ -63,6 +63,4 @@ Stop if the package is unsigned, withdrawn, incompatible, or fails verification.
 3. Choose **Cancel** to discard the preview or **Save report** to write the reviewed fields to a JSON file in the current profile’s `support` folder. Select **Show in folder** to find it.
 4. Open the file locally before sharing it. The app does not upload it. Delete the file when no longer needed. If you close a saved preview with **Done**, the local copy stays in place.
 
-For a report with device checks, start a new preview in **Settings → Diagnostics**. It includes fixed result categories for microphone, output, transcription, assistant, mouse and headset. Device names and IDs stay out of the report. Finish or cancel any existing preview first.
-
 A report describes the current state. It contains no logs, meeting text, audio, screenshots, paths, credentials or raw error messages. If an issue has cleared, the report may no longer show it.

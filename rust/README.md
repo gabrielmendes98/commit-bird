@@ -54,7 +54,6 @@ The Cursor SDK helper runs only for requests to Cursor. It uses a temporary work
 
 - Each request sends the supplied context and attachments to the selected provider. The CLI runs with coding tools disabled and returns the complete answer. A failed request stays with the selected provider.
 - Configure speech separately in **Settings → Transcription**. To repeat an audio test, open **Settings → Meeting and overlay → Audio checks** and choose **Quick check** or **Device check**.
-- For a local headset or mouse rehearsal, use **Settings → Diagnostics**. [Device diagnostics](../docs/commit-bird-audio.md#device-diagnostics) explains what each check verifies.
 - **Settings → Meeting and overlay** shows why a suggestion is waiting. Snooze for an hour or exclude specific apps from detection. You can always start listening manually.
 
 ## Listening

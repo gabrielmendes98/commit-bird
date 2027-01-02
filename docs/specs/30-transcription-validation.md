@@ -21,6 +21,6 @@ Exercise the saved settings and a local mock with success, denied access, model 
 
 | ID | Owner | State | Build | Environment | Result |
 | --- | --- | --- | --- | --- | --- |
-| CHECK-01–04 | Codex | Verified | [6dd1989 and de78c41](readiness-evidence.md) | Windows and macOS, development | 16 [speech tests](../../rust/crates/ai/src/tests/stt.rs) cover model access, the generated WAV, request limits and error handling. The [Windows rehearsal](../../rust/e2e/hidden_desktop_diagnostics.py) verified the request bodies, unsaved edits and cancellation against a loopback server. Provider billing and production key permissions remain opt-in checks. |
+| CHECK-01–04 | Codex | Verified | [6dd1989 and de78c41](readiness-evidence.md) | Windows and macOS, development | 16 [speech tests](../../rust/crates/ai/src/tests/stt.rs) cover model access, the generated WAV, request limits and error handling. The [Windows rehearsal](../../rust/e2e/hidden_desktop_readiness.py) verified the request bodies, unsaved edits and cancellation against a loopback server. Provider billing and production key permissions remain opt-in checks. |
 
 The [installed-device round](../../rust/TESTING.md#before-the-hardware-round) remains open for release sign-off.

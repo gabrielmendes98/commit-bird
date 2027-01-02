@@ -8,7 +8,6 @@ use uuid::Uuid;
 #[derive(Clone, Copy, Debug)]
 pub enum Command {
     Preview,
-    PreviewChecks(Snapshot),
     Cancel,
     Export,
     Reveal,
@@ -21,28 +20,6 @@ pub enum Stage {
     Saved,
 }
 
-/// No free-form fields are accepted from the device check UI.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-pub enum Check {
-    #[default]
-    Unchecked,
-    Available,
-    Unavailable,
-    Configured,
-    Incomplete,
-    Passed,
-}
-
-#[derive(Clone, Copy, Debug, Default, Serialize)]
-pub struct Snapshot {
-    pub microphone: Check,
-    pub output: Check,
-    pub transcription: Check,
-    pub assistant: Check,
-    pub mouse: Check,
-    pub headset: Check,
-}
-
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
@@ -51,8 +28,6 @@ pub struct Report {
     pub operation: &'static str,
     pub error_category: &'static str,
     pub correlation_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub checks: Option<Snapshot>,
 }
 
 #[derive(Clone, Debug)]
@@ -84,7 +59,6 @@ impl Report {
             platform: updates::target(),
             operation,
             error_category,
-            checks: None,
             correlation_id: Uuid::new_v4().to_string(),
         }
     }
@@ -111,11 +85,9 @@ impl Store {
             return;
         }
         match cmd {
-            Command::Preview | Command::PreviewChecks(_) => {
-                let mut report = Report::capture(&self.state);
-                if let Command::PreviewChecks(checks) = cmd { report.checks = Some(checks); }
+            Command::Preview => {
                 self.state.diagnostics = Some(Preview {
-                    report,
+                    report: Report::capture(&self.state),
                     stage: Stage::Preview,
                 });
             }
@@ -196,23 +168,6 @@ mod tests {
         let data: serde_json::Value = serde_json::from_str(&contents).unwrap();
         assert_eq!(data.as_object().unwrap().len(), 5);
         assert_eq!(data, serde_json::to_value(report).unwrap());
-    }
-
-    #[test]
-    fn device_report_is_a_frozen_snapshot_of_categories() {
-        let mut state = crate::shots::base_state();
-        state.listen_problem = "private-marker".into();
-        let mut report = Report::capture(&state);
-        report.checks = Some(Snapshot { headset:Check::Incomplete, mouse:Check::Passed, ..Default::default() });
-        let preview = serde_json::to_value(&report).unwrap();
-        assert_eq!(preview["checks"]["headset"],"Incomplete");
-        assert_eq!(preview["checks"]["mouse"],"Passed");
-        assert_eq!(preview["checks"].as_object().unwrap().len(),6);
-        assert!(!preview.to_string().contains("private-marker"));
-        let root = tempfile::tempdir().unwrap();
-        assert!(report.export(root.path()));
-        let saved = std::fs::read(report.path(root.path())).unwrap();
-        assert_eq!(serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),preview);
     }
 
     #[test]

@@ -33,7 +33,7 @@ pub(super) fn section(view: &WorkspaceView, state: &AppState, cx: &Context<Works
         .when(!cloud && selected!="included" && !state.local_transcription(), |d| d.child(kit::help(state.speech.hint()).mb(px(10.))))
         .when(cloud, |d| d.child(kit::help("When listening, the selected cloud provider receives meeting audio. Device checks stay local.").mb(px(10.))))
         .when(!crate::readiness::mic_supported(), |d| d.child(kit::help(crate::readiness::MIC_LIMIT).mb(px(10.))))
-        .child(super::checks::speech_controls(view, state, cloud, cx))
+        .child(super::speech_check::controls(view, state, cloud, cx))
         .child(super::rows().child(kit::settings_row("Audio source", "What Commit Bird hears.").control(kit::select(&f.audio_source)).width(super::CONTROL))
             .child(
                 kit::settings_row("Auto-answer interview prompts", "Answers a question as soon as it is heard. Works with system audio only.")

@@ -45,24 +45,29 @@ def exercise(a, server):
     def expect(label, test, timeout=10):
         state = a.wait(test, timeout)
         ok = bool(state and test(state))
-        check(label, ok, (state.get("page"), state.get("deviceChecks"), list(state.get("probes", {}))) if state else "")
+        check(label, ok, (state.get("page"), state.get("speechCheckPassed"), list(state.get("probes", {}))) if state else "")
         assert ok, label
 
-    def device(field, value):
-        return lambda s: s.get("deviceChecks", {}).get(field) == value and s["page"] == "Settings"
+    def speech_result(value):
+        return lambda s: s["page"] == "Settings" and s["speechCheckPassed"] is value
 
     a.start()
     a.page("settings")
     click("settings:transcription")
     click("checkSpeech", True)
-    expect("metadata request succeeds", device("connection", True))
+    expect("metadata request succeeds", speech_result(True))
     check("no audio or prompt on a key check", server.requests == [("GET", "/v1/models/gpt-4o-mini-transcribe", 0)])
+    click("sampleSpeech")
+    expect("sample confirmation opens", lambda s: "sendSilence" in s["probes"])
+    a.key(0x1B)
+    expect("Escape cancels the sample and stays in Transcription",
+           lambda s: "sampleSpeech" in s["probes"] and "sendSilence" not in s["probes"])
     click("sampleSpeech")
     click("cancelSpeechCheck")
     check("cancel before confirmation makes no request", len(server.requests) == 1)
     click("sampleSpeech")
     click("sendSilence")
-    expect("confirmed generated audio succeeds", device("connection", True))
+    expect("confirmed generated audio succeeds", speech_result(True))
     check("one synthetic upload, no returned speech in the UI",
           server.requests[1:] == [("POST", "/v1/audio/transcriptions", True)]
           and "private-test-response" not in json.dumps(a.state()))
@@ -72,48 +77,21 @@ def exercise(a, server):
     click("cancelSpeechCheck")
     server.resume.set()
     time.sleep(.5)
-    check("a cancelled result stays cleared", device("connection", None)(a.state()))
+    check("a cancelled result stays cleared", speech_result(None)(a.state()))
     click("autoAnswer", True)
     click("checkSpeech", True)
     check("unsaved changes cannot use old credentials", len(server.requests) == 3)
     click("resetSettings")
 
-    click("settings:diagnostics")
-    click("runLocalCheck")
-    expect("inventory check finishes without listening", lambda s: device("localComplete", True)(s) and not s["listening"])
-    click("mouseCheck", True)
-    a.side_button(True)
-    expect("wrong order does not change history", device("mouse", "Back"))
-    a.side_button()
-    expect("Back stays in the test", device("mouse", "Forward"))
-    a.side_button(True)
-    expect("Forward stays in the test", device("mouse", "Right"))
-    a.right_click("mouseCheck")
-    expect("secondary click is recognized", device("mouse", "Dismiss"))
-    a.key(0x1B)
-    expect("Escape finishes the check without closing Settings", device("mouse", "Done"))
-    click("headsetCheck", True)
-    expect("local headset test has a stop action", device("headsetRunning", True))
-    click("settings:meeting")
-    expect("changing sections stops a local test", device("headsetRunning", False))
-    click("settings:diagnostics")
-    click("diagnosticPreview", True)
-    files = Path(a.data, "support")
-    check("a preview alone writes nothing", not files.exists())
-    click("diagnosticExport", True)
-    expect("export completes", lambda s: "diagnosticClose" in s["probes"])
-    saved = json.loads(next(files.glob("diagnostics-*.json")).read_text("utf8"))
-    result = saved.pop("checks")
-    check("export has only allowlisted results",
-          set(saved) == {"build", "platform", "operation", "errorCategory", "correlationId"}
-          and set(result) == {"assistant", "transcription", "microphone", "output", "mouse", "headset"}
-          and set(result.values()) <= {"Incomplete", "Passed", "Configured", "Available", "Unavailable"}
-          and result["mouse"] == "Passed" and result["headset"] == "Incomplete", result)
-    check("diagnostics never transcribes or saves a meeting",
+    check("provider checks never start a meeting",
           len(server.requests) == 3 and not a.state()["session"] and not os.listdir(a.path("meetings")))
 
     activity = Path(a.auto, "call.txt")
     click("settings:meeting")
+    expect("meeting audio controls remain available",
+           lambda s: {"quickCheck", "meetingPrep", "detectionSnooze"} <= s["probes"].keys())
+    check("guided diagnostics are absent from Settings",
+          not {"settings:diagnostics", "runLocalCheck", "headsetCheck", "mouseCheck"}.intersection(a.probes()))
     click("detectionSnooze")
     activity.write_text("browser", encoding="ascii")
     expect("snooze is visible", lambda s: s.get("detectionSnoozed"))
@@ -141,7 +119,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="commit-bird-checks-") as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Speech) as server:
         server.requests, server.delay, server.resume = [], False, threading.Event()
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        a = HiddenApp("diagnostics", app, mock, os.path.join(tmp, "desktop"), "Ctrl+Alt+F18")
+        a = HiddenApp("readiness", app, mock, os.path.join(tmp, "desktop"), "Ctrl+Alt+F18")
         try:
             exercise(a, server)
         finally:

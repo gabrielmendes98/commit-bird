@@ -17,6 +17,6 @@ Replay mixed clients, preview and join, mute, dismissal, exclusions across resta
 
 | ID | Owner | State | Build | Environment | Result |
 | --- | --- | --- | --- | --- | --- |
-| HINT-01–04 | Codex | Verified | [6dd1989 and de78c41](readiness-evidence.md) | Windows and macOS, development | [Detection checks](../../rust/e2e/hidden_desktop_detection.py) passed 22/22 on Windows. [Fixture checks](../../rust/e2e/hidden_desktop_diagnostics.py) verified fresh confirmation after snooze, a saved Chrome exclusion after restart and another eligible app. [Candidate tests](../../rust/crates/platform/src/meeting.rs) covered a mix of excluded, preview and joined windows. Mac packages exercised the lobby, join, snooze and resume. |
+| HINT-01–04 | Codex | Verified | [6dd1989 and de78c41](readiness-evidence.md) | Windows and macOS, development | [Detection checks](../../rust/e2e/hidden_desktop_detection.py) passed 22/22 on Windows. [Fixture checks](../../rust/e2e/hidden_desktop_readiness.py) verified fresh confirmation after snooze, a saved Chrome exclusion after restart and another eligible app. [Candidate tests](../../rust/crates/platform/src/meeting.rs) covered a mix of excluded, preview and joined windows. Mac packages exercised the lobby, join, snooze and resume. |
 
 The [installed-device round](../../rust/TESTING.md#before-the-hardware-round) remains open for release sign-off.

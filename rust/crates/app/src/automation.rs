@@ -266,18 +266,7 @@ fn run(line: &str, store: &Entity<Store>, cx: &mut App) {
             let page = if cmd == "check-input" { Page::Settings } else { Page::History };
             if std::env::var_os("COMMIT_BIRD_DATA_DIR").is_none() || store.read(cx).state.page != page { return; }
             let (button, target) = match (cmd, arg.as_str()) {
-                ("check-input", key @ ("settings:diagnostics" | "runLocalCheck" | "mouseCheck" | "settings:meeting" | "detectionSnooze")) => (MouseButton::Left,key),
-                ("check-input", "back") => (MouseButton::Navigate(NavigationDirection::Back), "mouseCheck"),
-                ("check-input", "forward") => (MouseButton::Navigate(NavigationDirection::Forward), "mouseCheck"),
-                ("check-input", "context") => (MouseButton::Right, "mouseCheck"),
-                ("check-input", "escape") => {
-                    if let Some((handle,_,_))=cx.global::<AppWindows>().workspace.clone() {
-                        let _=handle.update(cx,|_,window,cx| {
-                            if let Ok(key) = gpui_kit::Keystroke::parse("escape") { window.dispatch_keystroke(key,cx); }
-                        });
-                    }
-                    return;
-                }
+                ("check-input", key @ ("settings:meeting" | "detectionSnooze")) => (MouseButton::Left, key),
                 ("review-click", key @ ("reviewMeeting"|"reviewAdd"|"reviewSpeaker0"|"reviewVoice"|"selectOption1"|"confirmSpeaker"|"reviewUndo"|"dialogCancel"|"reviewEdit0"|"reviewPrivate"|"reviewSaveText"|"meetingMore"|"openSavedRecorder")) => (MouseButton::Left, key),
                 ("archive-input", "back") => (MouseButton::Navigate(NavigationDirection::Back), "nav-history"),
                 ("archive-input", "forward") => (MouseButton::Navigate(NavigationDirection::Forward), "nav-history"),
@@ -1014,7 +1003,7 @@ fn state_snapshot(store: &Entity<Store>, notified: u64, clock: Instant, cx: &App
             }));
             all.insert("boardLayout".into(), v.board.layout(cx, &s.workbench));
             if s.page == Page::Settings {
-                all.insert("deviceChecks".into(), view.read(cx).checks.summary());
+                all.insert("speechCheckPassed".into(), v.speech_check.successful().into());
                 all.insert("detectionSnoozed".into(), s.snoozed().into());
                 all.insert("detectionStatus".into(), s.detection_status().into());
             }

@@ -23,7 +23,7 @@ pub struct WorkspaceView {
     pub mode_select: SelectBox,
     pub settings: SettingsForm,
     pub page_state: pages::PageState,
-    pub(crate) checks: super::settings::checks::Panel,
+    pub(crate) speech_check: super::settings::speech_check::SpeechCheck,
     pub(super) audio: super::audio::Readiness,
     pub(super) onboarding: super::onboarding::Onboarding,
     pub board: BoardView,
@@ -81,7 +81,7 @@ impl WorkspaceView {
                     this.onboarding.leave(window, cx);
                 }
                 super::audio::follow(this, cx);
-                super::settings::checks::follow(this,cx);
+                super::settings::speech_check::follow(this, cx);
                 pages::follow(this, cx);
                 cx.notify()
             }),
@@ -341,7 +341,7 @@ impl WorkspaceView {
                 v.desktop.cancel_resize();
             }
         }));
-        Self { desktop, store, focus, onboarding, checks: Default::default(), audio: Default::default(), view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), _settings_subscriptions: settings_subs, _subscriptions: subs }
+        Self { desktop, store, focus, onboarding, speech_check: Default::default(), audio: Default::default(), view: cx.entity().downgrade(), question, mode_select, settings, page_state, board, projects, github, people, code: code::CodeView::default(), shell: ShellState::default(), main_scroll: ScrollHandle::new(), reveal: None, model_selections: Default::default(), _settings_subscriptions: settings_subs, _subscriptions: subs }
     }
 
     /// Test automation only.
@@ -511,7 +511,7 @@ impl Render for WorkspaceView {
         crate::ui::home::room::dialog(&state, window, cx);
         code::questions(self, &state, window, cx);
         crate::ui::pulls::begin_frame(self, &state, window, cx);
-        super::settings::checks::follow(self,cx);
+        super::settings::speech_check::follow(self, cx);
         let shown = if self.onboarding.showing(&state) {
             super::onboarding::render(self, &state, window, cx)
         } else if state.page == Page::Settings {

@@ -39,10 +39,17 @@ The [recorder rehearsal](../../rust/e2e/recorder_live.py) ran on Windows and mac
 
 ## Installed-device round
 
+On [aa05194](https://github.com/gabrielmendes98/commit-bird/commit/aa0519443f397df860234f18812f531d46e2e57c), the Windows local check showed the microphone and output as available and the assistant and transcription as configured. The user reported both physical checks passed. The [guided page](32-device-diagnostics.md) was retired after this round.
+
+- [x] Windows guided mouse sequence with Back, Forward, right-click and Escape (user reported).
+- [x] Windows guided headset recovery (user reported).
+
+### Release follow-up
+
 Follow the [hardware guide](../../rust/TESTING.md#before-the-hardware-round) on each system. Record observations against the installed build and preserve the [earlier recorder evidence](recorder-evidence.md#device-checks).
 
-- [ ] Test a physical headset with independent playback, including early reconnection and a change to the default device.
-- [ ] Check physical mouse buttons and a Mac trackpad, including normal navigation after the test.
+- [ ] Verify headset recovery in a live meeting with independent playback, early reconnection and a change to the default device.
+- [ ] Check normal navigation and menus on both platforms with physical buttons and a Mac trackpad.
 - [ ] Compare a real browser lobby and joined meeting, then test snooze, resume and exclusion after restart.
 - [ ] Inspect the tray, dock, recorder, overlay and main window during screen sharing from a second participant’s view.
 - [ ] Check local speech recognition on a Mac with a supported language and installed model.
