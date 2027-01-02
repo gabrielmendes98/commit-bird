@@ -58,12 +58,23 @@ async function main() {
 
     await signIn("web-signout");
     await button("Sign out everywhere").click();
+    assert.equal(await page.locator("#sessionOptions").isVisible(), false);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "cancelAll");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await button("Cancel").click();
     assert.equal((await session()).status, 200);
     await button("Sign out everywhere").click();
     await page.keyboard.press("Escape");
     assert.equal(await button("Sign out all devices").isVisible(), false);
     await button("Sign out everywhere").click();
+    await page.route(
+      "**/v1/logout-all",
+      (route) => route.fulfill({ status: 503, json: { error: "temporarily_unavailable" } }),
+      { times: 1 },
+    );
+    await button("Sign out all devices").click();
+    await page.getByText(/Could not confirm sign-out/).waitFor();
+    assert.equal((await session()).status, 200);
     await button("Sign out all devices").click();
     await page.getByText("Signed out on all devices.", { exact: true }).waitFor();
     assert.equal((await session()).status, 401);

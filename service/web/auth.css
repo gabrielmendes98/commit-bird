@@ -100,6 +100,36 @@ dd {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+#confirmAll,
+#sessionOptions {
+  border-top: 1px solid #e3e0d8;
+  padding-top: 16px;
+}
+#confirmAll h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.session-actions button {
+  flex: 1 0 auto;
+  border: 1px solid #d5cfc3;
+  border-radius: 9px;
+  font-size: 14px;
+  padding: 9px 12px;
+  min-height: 44px;
+}
+.session-actions button:hover {
+  background: #faf6ef;
+}
+#endAll {
+  background: #422c20;
+  color: white;
+  border-color: #422c20;
+}
 button:disabled {
   opacity: 0.6;
 }

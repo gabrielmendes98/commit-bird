@@ -774,7 +774,7 @@ def check_speech_revocation():
         assert db.execute("SELECT count(*),sum(count) FROM bird.rates").fetchone() == rates
         assert len(uploads) == uploads_before
 
-        for event in ("refresh", "logout", "reset", "expired", "disabled", "deleted"):
+        for event in ("refresh", "logout", "logout-all", "reset", "expired", "disabled", "deleted"):
             email = event + "-speech@fixture.test"
             current = request("/v1/exchange", grant(email))
             other = request("/v1/exchange", grant(email))
@@ -791,6 +791,9 @@ def check_speech_revocation():
                         current = request("/v1/refresh", {"refresh":current["refresh"]})
                     elif event == "logout":
                         request("/v1/logout", {}, current["token"], 204)
+                    elif event == "logout-all":
+                        request("/v1/logout-all", {}, other["token"], 204,
+                                {"X-Confirm-Sign-Out": "all-devices"})
                     elif event == "reset":
                         request("/v1/exchange", grant(email, "reset"))
                     elif event == "deleted":
@@ -815,12 +818,12 @@ def check_speech_revocation():
             if event == "logout":
                 assert request("/v1/access", token=other["token"])["access"]["remainingSeconds"] == 5
                 audio(current["token"], str(uuid.uuid4()), 401)
-            if event == "reset":
+            if event in ("reset", "logout-all"):
                 request("/v1/session", token=other["token"], expect=401)
             assert db.execute("SELECT complete, seconds FROM bird.chunks WHERE account_id=%s "
                               "AND request_id=%s", (current["id"],rid)).fetchall() == ([] if event == "deleted" else [(True,5)])
-        assert len(uploads) == uploads_before + 6
-    print("PASS no writes on rejected credentials and in-flight speech refresh, logout, reset, "
+        assert len(uploads) == uploads_before + 7
+    print("PASS no writes on rejected credentials and in-flight speech refresh, single and global logout, reset, "
           "expiry and access changes", flush=True)
 
 

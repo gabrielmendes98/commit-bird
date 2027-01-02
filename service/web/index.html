@@ -59,15 +59,18 @@
           On every plan, code changes need your own Claude Code or Codex
           subscription.
         </p>
-        <button id="leave">Sign out</button>
-        <button id="allDevices" aria-controls="confirmAll" aria-expanded="false">
-          Sign out everywhere
-        </button>
+        <div class="session-actions" id="sessionOptions">
+          <button id="leave">Sign out</button>
+          <button id="allDevices" aria-controls="confirmAll">Sign out everywhere</button>
+        </div>
         <div id="confirmAll" hidden>
-          <p id="allNote">End all Commit Bird sessions, including this browser?
-            Saved meetings stay on each device. Other apps stay signed in.</p>
-          <button id="cancelAll">Cancel</button>
-          <button id="endAll" aria-describedby="allNote">Sign out all devices</button>
+          <h2>Sign out everywhere?</h2>
+          <p id="allNote">This ends every Commit Bird session, including this browser.
+            Saved meetings stay on each device.</p>
+          <div class="session-actions">
+            <button id="cancelAll">Cancel</button>
+            <button id="endAll" aria-describedby="allNote">Sign out all devices</button>
+          </div>
         </div>
       </section>
       <p role="status" aria-live="polite"></p>

@@ -184,14 +184,15 @@ const account = (() => {
   }
   function confirmAll(on) {
     part("confirmAll").hidden = !on;
-    part("allDevices").setAttribute("aria-expanded", String(on));
+    part("sessionOptions").hidden = on;
     if (on) part("cancelAll").focus();
   }
   part("allDevices").addEventListener("click", () => {
-    confirmAll(part("confirmAll").hidden);
+    confirmAll(true);
   });
   function cancelAll() {
     confirmAll(false);
+    statusLine.textContent = "";
     part("allDevices").focus();
   }
   part("cancelAll").addEventListener("click", cancelAll);
